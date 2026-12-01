@@ -76,7 +76,7 @@ export function TerminalViewer({
           )}
 
           {isRunning ? (
-            <span className="text-[10px] bg-info-soft text-info-fg px-1.5 py-0.5 rounded font-medium animate-pulse flex items-center gap-1">
+            <span className="text-[10px] bg-brand-soft text-brand-fg px-1.5 py-0.5 rounded font-medium animate-pulse flex items-center gap-1">
               <Play className="w-2.5 h-2.5 fill-current" />
               运行中...
             </span>

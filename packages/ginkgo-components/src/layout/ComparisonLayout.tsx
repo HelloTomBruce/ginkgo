@@ -45,7 +45,7 @@ export const ComparisonLayout: React.FC<ComparisonLayoutProps> = ({
           <div className="min-w-0">
             {title && (
               <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
-                <Scale className="w-4 h-4 text-info-fg shrink-0" />
+                <Scale className="w-4 h-4 text-brand-fg shrink-0" />
                 <span className="truncate">{title}</span>
               </h2>
             )}
@@ -55,7 +55,7 @@ export const ComparisonLayout: React.FC<ComparisonLayoutProps> = ({
               </p>
             )}
           </div>
-          <span className="text-[10px] bg-info-soft text-info-fg px-2.5 py-1 rounded-full font-semibold border border-info-border shrink-0">
+          <span className="text-[10px] bg-brand-soft text-brand-fg px-2.5 py-1 rounded-full font-semibold border border-brand-border shrink-0">
             A/B Compare
           </span>
         </div>
@@ -69,8 +69,8 @@ export const ComparisonLayout: React.FC<ComparisonLayoutProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-2 @lg:grid-cols-2 gap-4 items-start">
           {/* 左栏：蓝色系 */}
           <section className="bg-card border border-border rounded-xl shadow-xs overflow-hidden">
-            <header className="px-4 py-2.5 bg-info-soft border-b border-info-border">
-              <h3 className="text-sm font-semibold text-info-fg-strong truncate">
+            <header className="px-4 py-2.5 bg-brand-soft border-b border-brand-border">
+              <h3 className="text-sm font-semibold text-brand-fg-strong truncate">
                 {leftLabel || "左"}
               </h3>
             </header>

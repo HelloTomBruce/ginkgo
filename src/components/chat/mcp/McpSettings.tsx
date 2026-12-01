@@ -423,7 +423,7 @@ export function McpSettings() {
           </button>
           <button
             onClick={handleOpenCreate}
-            className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-info-solid text-info-on-solid hover:bg-info-solid-hover font-medium cursor-pointer shadow-xs"
+            className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-brand-solid text-brand-on-solid hover:bg-brand-solid-hover font-medium cursor-pointer shadow-xs"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>注册 MCP 服务</span>
@@ -439,7 +439,7 @@ export function McpSettings() {
       >
         <CollapsibleTrigger className="flex items-center justify-between w-full text-left font-medium text-foreground cursor-pointer">
           <div className="flex items-center gap-1.5">
-            <Sliders className="w-3.5 h-3.5 text-info-fg" />
+            <Sliders className="w-3.5 h-3.5 text-brand-fg" />
             <span>MCP 客户端运行时参数（连接池与超时）</span>
           </div>
           <ChevronDown
@@ -500,7 +500,7 @@ export function McpSettings() {
       {/* 服务器列表 */}
       {loading ? (
         <div className="flex items-center justify-center py-10 text-muted-foreground gap-2">
-          <Loader2 className="w-4 h-4 animate-spin text-info-fg" />
+          <Loader2 className="w-4 h-4 animate-spin text-brand-fg" />
           <span>正在加载 MCP 服务配置...</span>
         </div>
       ) : servers.length === 0 ? (
@@ -512,7 +512,7 @@ export function McpSettings() {
           </p>
           <button
             onClick={handleOpenCreate}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-info-solid text-info-on-solid hover:bg-info-solid-hover text-xs font-medium cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-solid text-brand-on-solid hover:bg-brand-solid-hover text-xs font-medium cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>立即注册第一个 MCP 服务</span>
@@ -587,9 +587,9 @@ export function McpSettings() {
                       title="探活连接并发现可用 Tools"
                     >
                       {isProbing ? (
-                        <Loader2 className="w-3 h-3 animate-spin text-info-fg" />
+                        <Loader2 className="w-3 h-3 animate-spin text-brand-fg" />
                       ) : (
-                        <Wrench className="w-3 h-3 text-info-fg" />
+                        <Wrench className="w-3 h-3 text-brand-fg" />
                       )}
                       <span>测试探活</span>
                     </button>
@@ -642,7 +642,7 @@ export function McpSettings() {
                                 key={t.name}
                                 className="flex items-start justify-between gap-2"
                               >
-                                <span className="font-mono text-xs text-info-fg font-medium">
+                                <span className="font-mono text-xs text-brand-fg font-medium">
                                   {t.name}
                                 </span>
                                 <span className="text-[11px] text-foreground-faint truncate max-w-xs">
@@ -804,7 +804,7 @@ export function McpSettings() {
                               toast.error("JSON 格式错误，无法美化");
                             }
                           }}
-                          className="text-[10px] text-info-fg hover:underline cursor-pointer"
+                          className="text-[10px] text-brand-fg hover:underline cursor-pointer"
                         >
                           美化格式
                         </button>
@@ -932,9 +932,9 @@ export function McpSettings() {
                   className="flex items-center gap-1 px-3 py-1 rounded-lg border border-border bg-card hover:bg-muted text-xs font-medium cursor-pointer"
                 >
                   {formProbing ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-info-fg" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-brand-fg" />
                   ) : (
-                    <Wrench className="w-3.5 h-3.5 text-info-fg" />
+                    <Wrench className="w-3.5 h-3.5 text-brand-fg" />
                   )}
                   <span>测试连接与扫描工具</span>
                 </button>
@@ -986,7 +986,7 @@ export function McpSettings() {
             <button
               type="button"
               onClick={handleSaveForm}
-              className="px-4 py-1.5 rounded-lg bg-info-solid text-info-on-solid hover:bg-info-solid-hover text-xs font-medium cursor-pointer"
+              className="px-4 py-1.5 rounded-lg bg-brand-solid text-brand-on-solid hover:bg-brand-solid-hover text-xs font-medium cursor-pointer"
             >
               保存配置
             </button>

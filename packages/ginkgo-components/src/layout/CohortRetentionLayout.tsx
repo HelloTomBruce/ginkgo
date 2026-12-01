@@ -44,7 +44,7 @@ export const CohortRetentionLayout: React.FC<CohortRetentionLayoutProps> = ({
           <div className="min-w-0">
             {title && (
               <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
-                <Users2 className="w-4 h-4 text-info-fg shrink-0" />
+                <Users2 className="w-4 h-4 text-brand-fg shrink-0" />
                 <span className="truncate">{title}</span>
               </h2>
             )}
@@ -52,7 +52,7 @@ export const CohortRetentionLayout: React.FC<CohortRetentionLayoutProps> = ({
               <p className="text-xs text-muted-foreground mt-0.5">{subtitle}</p>
             )}
           </div>
-          <span className="text-[10px] bg-info-soft text-info-fg px-2.5 py-1 rounded-full font-semibold border border-info-border shrink-0">
+          <span className="text-[10px] bg-brand-soft text-brand-fg px-2.5 py-1 rounded-full font-semibold border border-brand-border shrink-0">
             Cohort Retention
           </span>
         </div>

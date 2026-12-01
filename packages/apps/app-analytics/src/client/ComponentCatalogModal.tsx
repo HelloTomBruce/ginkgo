@@ -51,7 +51,7 @@ export function ComponentCatalogModal({ open, onClose }: ComponentCatalogModalPr
 
         {/* 头部 */}
         <div className="flex items-center gap-2.5 px-5 py-4 border-b border-border shrink-0">
-          <div className="w-8 h-8 rounded-lg bg-info-solid flex items-center justify-center text-white shrink-0">
+          <div className="w-8 h-8 rounded-lg bg-brand-solid flex items-center justify-center text-white shrink-0">
             <LayoutGrid className="w-4 h-4" />
           </div>
           <div className="min-w-0 flex-1">
@@ -97,7 +97,7 @@ export function ComponentCatalogModal({ open, onClose }: ComponentCatalogModalPr
                             aria-pressed={active}
                             className={`w-full text-left text-[11px] font-mono px-2 py-1.5 rounded-lg truncate transition-colors ${
                               active
-                                ? "bg-info-soft text-info-fg font-semibold"
+                                ? "bg-brand-soft text-brand-fg font-semibold"
                                 : "text-foreground-subtle hover:bg-muted"
                             }`}
                           >

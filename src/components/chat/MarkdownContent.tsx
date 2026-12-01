@@ -120,7 +120,7 @@ const MARKDOWN_COMPONENTS: Components = {
     </li>
   ),
   blockquote: ({ children }) => (
-    <blockquote className="border-l-2 border-info-border pl-3 my-2 text-foreground-subtle italic bg-info-soft/10 py-1 rounded-r-md">
+    <blockquote className="border-l-2 border-brand-border pl-3 my-2 text-foreground-subtle italic bg-brand-soft/10 py-1 rounded-r-md">
       {children}
     </blockquote>
   ),
@@ -131,7 +131,7 @@ const MARKDOWN_COMPONENTS: Components = {
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      className="text-info-fg hover:underline underline-offset-2 transition-colors cursor-pointer"
+      className="text-brand-fg hover:underline underline-offset-2 transition-colors cursor-pointer"
     >
       {children}
     </a>

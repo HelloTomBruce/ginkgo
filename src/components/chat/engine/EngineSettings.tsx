@@ -61,7 +61,7 @@ export function EngineSettings({
       {/* 头部说明与推荐预设 */}
       <div>
         <h3 className="font-semibold text-foreground flex items-center gap-1.5 text-sm">
-          <Zap className="w-4 h-4 text-info-fg" />
+          <Zap className="w-4 h-4 text-brand-fg" />
           <span>Harness 引擎调度与韧性配置</span>
         </h3>
         <p className="text-[11px] text-foreground-subtle mt-0.5">
@@ -104,7 +104,7 @@ export function EngineSettings({
       <div className="rounded-xl border border-border bg-card p-4 space-y-3">
         <div className="flex items-center justify-between border-b border-border-subtle pb-2">
           <div className="flex items-center gap-2">
-            <Clock className="w-4 h-4 text-info-fg" />
+            <Clock className="w-4 h-4 text-brand-fg" />
             <h4 className="font-semibold text-foreground">执行与韧性策略（Resilience）</h4>
           </div>
           <span className="text-[10px] text-foreground-faint font-mono">
@@ -255,7 +255,7 @@ export function EngineSettings({
                 onChange={(e) => updateEngine({ autoHealing: e.target.checked })}
                 className="sr-only peer"
               />
-              <div className="w-9 h-5 bg-surface-raised peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-border after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-info-solid"></div>
+              <div className="w-9 h-5 bg-surface-raised peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-border after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-brand-solid"></div>
             </label>
           </div>
 
@@ -270,7 +270,7 @@ export function EngineSettings({
                     onClick={() => updateEngine({ autoHealingAttempts: num })}
                     className={`px-3 py-1 rounded-lg border text-xs cursor-pointer font-medium transition-all ${
                       engine.autoHealingAttempts === num
-                        ? "border-info-border bg-info-soft text-info-fg"
+                        ? "border-brand-border bg-brand-soft text-brand-fg"
                         : "border-border bg-card text-foreground-subtle hover:bg-muted"
                     }`}
                   >

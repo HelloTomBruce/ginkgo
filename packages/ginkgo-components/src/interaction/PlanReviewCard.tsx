@@ -125,11 +125,11 @@ export const PlanReviewCard: React.FC<PlanReviewCardProps> = ({
   };
 
   return (
-    <div className="bg-card border border-info-border rounded-xl p-5 shadow-xs">
+    <div className="bg-card border border-brand-border rounded-xl p-5 shadow-xs">
         {/* 头部：标题 + 原问题复述 */}
         <div className="mb-4">
           <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-            <ClipboardList className="w-4 h-4 text-info-fg" />
+            <ClipboardList className="w-4 h-4 text-brand-fg" />
             <span>{title}</span>
           </h3>
           {question && (
@@ -157,7 +157,7 @@ export const PlanReviewCard: React.FC<PlanReviewCardProps> = ({
         {/* 分步思路 */}
         <div className="mb-4">
           <div className="text-xs font-semibold text-foreground-subtle mb-2 flex items-center gap-1.5">
-            <ListChecks className="w-3.5 h-3.5 text-info-fg" />
+            <ListChecks className="w-3.5 h-3.5 text-brand-fg" />
             分析思路（{safeSteps.length} 步）
           </div>
           <ol className="space-y-2">
@@ -166,7 +166,7 @@ export const PlanReviewCard: React.FC<PlanReviewCardProps> = ({
                 key={`step-${i}`}
                 className="flex gap-2.5 items-start bg-surface-sunken dark:bg-surface-inverse/40 border border-border-subtle rounded-lg px-3 py-2"
               >
-                <span className="shrink-0 w-5 h-5 rounded-full bg-info-solid text-white text-[10px] font-bold flex items-center justify-center mt-0.5">
+                <span className="shrink-0 w-5 h-5 rounded-full bg-brand-solid text-white text-[10px] font-bold flex items-center justify-center mt-0.5">
                   {i + 1}
                 </span>
                 <div className="min-w-0 flex-1">
@@ -175,7 +175,7 @@ export const PlanReviewCard: React.FC<PlanReviewCardProps> = ({
                     <div className="text-[11px] text-muted-foreground mt-0.5">{s.detail}</div>
                   )}
                   {s.chart && (
-                    <div className="text-[10px] text-info-fg font-mono mt-1 truncate">
+                    <div className="text-[10px] text-brand-fg font-mono mt-1 truncate">
                       📊 {s.chart}
                     </div>
                   )}
@@ -214,8 +214,8 @@ export const PlanReviewCard: React.FC<PlanReviewCardProps> = ({
                             }
                             className={`text-[11px] px-2.5 py-1 rounded-full border transition-colors cursor-pointer ${
                               selected
-                                ? "bg-info-solid border-info-border-strong text-white font-medium"
-                                : "bg-card border-border text-foreground-subtle hover:border-info-border-strong"
+                                ? "bg-brand-solid border-brand-border-strong text-white font-medium"
+                                : "bg-card border-border text-foreground-subtle hover:border-brand-border-strong"
                             }`}
                           >
                             {opt}
@@ -240,7 +240,7 @@ export const PlanReviewCard: React.FC<PlanReviewCardProps> = ({
           type="button"
           onClick={handleConfirm}
           disabled={!triggerAction || confirming}
-          className="no-print w-full bg-info-solid hover:bg-info-solid-hover disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg px-4 py-2.5 text-sm font-medium transition-colors flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+          className="no-print w-full bg-brand-solid hover:bg-brand-solid-hover disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg px-4 py-2.5 text-sm font-medium transition-colors flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
         >
           <Play className="w-3.5 h-3.5" />
           <span>{confirmLabel}</span>

@@ -33,7 +33,7 @@ export interface RadarChartProps {
   height?: number;
 }
 
-/* 读取主题 token --chart-1..5（见应用层 globals.css） */
+/* 读取主题 token --chart-1..5（见 @ginkgolab/components/styles/theme.css） */
 const DEFAULT_RADAR_COLORS = [
   "var(--chart-1)",
   "var(--chart-2)",
@@ -75,7 +75,7 @@ export const RadarChart: React.FC<RadarChartProps> = ({
         <div className="mb-4">
           {title && (
             <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-              <Compass className="w-4 h-4 text-info-fg" />
+              <Compass className="w-4 h-4 text-brand-fg" />
               <span>{title}</span>
             </h3>
           )}

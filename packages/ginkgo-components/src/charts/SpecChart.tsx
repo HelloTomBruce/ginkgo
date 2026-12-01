@@ -223,7 +223,7 @@ export const SpecChart: React.FC<SpecChartProps> = ({
       {(title || parsedSpec?.title) && (
         <div className="mb-4">
           <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-            <BarChart3 className="w-4 h-4 text-info-fg shrink-0" />
+            <BarChart3 className="w-4 h-4 text-brand-fg shrink-0" />
             <span>{title || parsedSpec?.title}</span>
           </h3>
         </div>

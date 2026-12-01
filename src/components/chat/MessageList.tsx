@@ -194,8 +194,8 @@ const ReasoningViewer = React.memo(function ReasoningViewer({
         </div>
         <div>
           {isActivelyThinking ? (
-            <span className="text-[10px] bg-surface-raised text-foreground-subtle border border-border px-2 py-0.5 rounded font-sans font-medium flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-info-fg animate-pulse" />
+            <span className="animate-sheen text-[10px] bg-surface-raised text-foreground-subtle border border-gold-border/60 px-2 py-0.5 rounded font-sans font-medium flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-gold-solid animate-pulse" />
               思考中
             </span>
           ) : (
@@ -217,7 +217,7 @@ const ReasoningViewer = React.memo(function ReasoningViewer({
           )}
           {displayReasoning}
           {isActivelyThinking && (
-            <span className="inline-block w-1.5 h-3 bg-info-solid animate-pulse ml-0.5 align-middle rounded-xs" />
+            <span className="stream-caret ml-0.5 align-middle" />
           )}
         </div>
       </div>
@@ -382,7 +382,7 @@ const MessageItem = React.memo(function MessageItem({
                 disabled={isStreaming}
                 aria-label={`从该消息分叉新会话（消息 ${msg.id}）`}
                 title="复制到此为止的对话，分叉为新会话"
-                className="flex items-center gap-1 px-1.5 py-0.5 rounded hover:text-info-fg hover:bg-info-soft disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                className="flex items-center gap-1 px-1.5 py-0.5 rounded hover:text-brand-fg hover:bg-brand-soft disabled:opacity-40 disabled:pointer-events-none transition-colors"
               >
                 <GitFork className="w-3 h-3" />
                 <span>分叉</span>
@@ -503,12 +503,12 @@ const MessageItem = React.memo(function MessageItem({
                     isStreaming={isStreaming && block.isLast}
                   />
                   {isStreaming && block.isLast && !block.uiSpecPart && (
-                    <span className="inline-block w-1.5 h-3.5 bg-info-solid animate-pulse ml-1 align-middle rounded-xs" />
+                    <span className="stream-caret ml-1 align-middle" />
                   )}
                 </div>
               ) : isStreaming && block.isLast && !block.uiSpecPart && !isWaitingAfterTools ? (
                 <div className="no-print leading-relaxed">
-                  <span className="inline-block w-1.5 h-3.5 bg-info-solid animate-pulse rounded-xs" />
+                  <span className="stream-caret" />
                 </div>
               ) : null}
 
@@ -537,11 +537,11 @@ const MessageItem = React.memo(function MessageItem({
                 <div className="mt-5 space-y-4">
                   <div className="no-print flex items-center justify-between text-xs font-semibold text-foreground-faint uppercase tracking-wider">
                       <div className="flex items-center gap-2">
-                      <Sparkles className="w-3.5 h-3.5 text-info-fg" />
+                      <Sparkles className="w-3.5 h-3.5 text-brand-fg" />
                       <span>{dashboardTitle ?? "动态看板"}</span>
                       {isStreaming && block.isLast ? (
-                        <span className="text-[10px] text-info-fg font-normal lowercase flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-info-solid animate-ping"></span>
+                        <span className="text-[10px] text-brand-fg font-normal lowercase flex items-center gap-1">
+                          <span className="w-1.5 h-1.5 rounded-full bg-brand-solid animate-ping"></span>
                           streaming...
                         </span>
                       ) : !isStreaming && block.isClosed === false ? (
@@ -564,8 +564,8 @@ const MessageItem = React.memo(function MessageItem({
                             aria-label={isPinned ? `已钉选（消息 ${msg.id}）` : `钉选看板（消息 ${msg.id}）`}
                             className={`flex items-center gap-1 text-[10px] normal-case tracking-normal px-1.5 py-0.5 rounded transition-colors disabled:opacity-40 disabled:pointer-events-none ${
                               isPinned
-                                ? "text-info-fg bg-info-soft font-medium"
-                                : "text-foreground-faint hover:text-info-fg hover:bg-info-soft"
+                                ? "text-brand-fg bg-brand-soft font-medium"
+                                : "text-foreground-faint hover:text-brand-fg hover:bg-brand-soft"
                             }`}
                           >
                             <Pin className={`w-3 h-3 ${isPinned ? "fill-current" : ""}`} />
@@ -611,7 +611,7 @@ const MessageItem = React.memo(function MessageItem({
                             onClick={() => onPrintDashboard?.(msg.id)}
                             disabled={isStreaming}
                             aria-label={`导出 PDF（消息 ${msg.id}）`}
-                            className="flex items-center gap-1 text-[10px] normal-case tracking-normal text-foreground-faint hover:text-info-fg px-1.5 py-0.5 rounded hover:bg-info-soft disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                            className="flex items-center gap-1 text-[10px] normal-case tracking-normal text-foreground-faint hover:text-brand-fg px-1.5 py-0.5 rounded hover:bg-brand-soft disabled:opacity-40 disabled:pointer-events-none transition-colors"
                           >
                             <Printer className="w-3 h-3" />
                             <span>导出 PDF</span>
@@ -690,7 +690,7 @@ const MessageItem = React.memo(function MessageItem({
         {/* 如果工具刚执行完，模型正在构思下一段文本/看板（过渡文案由应用声明，缺省中性） */}
         {isWaitingAfterTools && (
           <div className="flex items-center gap-2 text-xs text-foreground-subtle py-1 font-medium animate-pulse">
-            <Loader2 className="w-3.5 h-3.5 animate-spin text-info-fg" />
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-brand-fg" />
             <span>
               {messageExtensions?.toolSettledHint ?? "工具执行完成，正在组织回复..."}
             </span>
@@ -721,7 +721,7 @@ const MessageItem = React.memo(function MessageItem({
               disabled={isStreaming}
               aria-label={`从该消息分叉新会话（消息 ${msg.id}）`}
               title="复制到此为止的对话，分叉为新会话"
-              className="flex items-center gap-1 px-1.5 py-0.5 rounded hover:text-info-fg hover:bg-info-soft disabled:opacity-40 disabled:pointer-events-none transition-colors"
+              className="flex items-center gap-1 px-1.5 py-0.5 rounded hover:text-brand-fg hover:bg-brand-soft disabled:opacity-40 disabled:pointer-events-none transition-colors"
             >
               <GitFork className="w-3 h-3" />
               <span>分叉</span>
@@ -919,9 +919,9 @@ export function MessageList({
     const el = document.getElementById(`message-${msgId}`);
     if (el) {
       el.scrollIntoView({ behavior: "smooth", block: "start" });
-      el.classList.add("ring-2", "ring-info-solid", "transition-all");
+      el.classList.add("ring-2", "ring-brand-solid", "transition-all");
       setTimeout(() => {
-        el.classList.remove("ring-2", "ring-info-solid");
+        el.classList.remove("ring-2", "ring-brand-solid");
       }, 1500);
     }
     setShowNavigator(false);
@@ -1108,9 +1108,9 @@ export function MessageList({
       {isLoading && messages[messages.length - 1]?.role === "user" && (
         <div className="flex flex-col items-start">
           <div className="max-w-4xl rounded-2xl p-4 text-sm bg-card border border-border text-foreground-strong rounded-bl-xs w-full shadow-xs space-y-3">
-            <div className="flex items-center justify-between text-xs text-info-fg font-medium">
+            <div className="flex items-center justify-between text-xs text-brand-fg font-medium">
               <div className="flex items-center gap-2">
-                <Loader2 className="w-4 h-4 animate-spin text-info-fg" />
+                <Loader2 className="w-4 h-4 animate-spin text-brand-fg" />
                 <span>
                   {activeSources && activeSources.length > 0
                     ? `AI 正在分析意图并连接 ${activeSources
@@ -1188,7 +1188,7 @@ export function MessageList({
                     aria-label="消息快捷跳转"
                     className={`w-7 h-7 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
                       showNavigator
-                        ? "bg-info-soft text-info-fg font-semibold shadow-xs"
+                        ? "bg-brand-soft text-brand-fg font-semibold shadow-xs"
                         : "text-muted-foreground hover:text-foreground hover:bg-muted"
                     }`}
                   >
@@ -1203,7 +1203,7 @@ export function MessageList({
                   >
                     <div className="flex items-center justify-between pb-1.5 border-b border-border-subtle">
                       <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                        <ListOrdered className="w-3.5 h-3.5 text-info-fg" />
+                        <ListOrdered className="w-3.5 h-3.5 text-brand-fg" />
                         <span>消息快捷跳转</span>
                         <span className="text-[10px] text-foreground-faint px-1.5 py-0.5 rounded-full bg-surface-sunken font-mono">
                           {userMessages.length}
@@ -1227,7 +1227,7 @@ export function MessageList({
                           onClick={() => handleJumpToMessage(um.id)}
                           className="w-full text-left p-2 rounded-lg hover:bg-muted/80 transition-colors flex items-start gap-2 group cursor-pointer"
                         >
-                          <span className="shrink-0 text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-info-soft text-info-fg group-hover:bg-info-soft-strong transition-colors">
+                          <span className="shrink-0 text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-brand-soft text-brand-fg group-hover:bg-brand-soft-strong transition-colors">
                             #{idx + 1}
                           </span>
                           <span className="line-clamp-2 text-foreground-subtle group-hover:text-foreground leading-relaxed break-all">

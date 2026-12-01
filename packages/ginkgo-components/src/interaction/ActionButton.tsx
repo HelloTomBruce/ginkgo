@@ -49,7 +49,7 @@ export const ActionButton: React.FC<ActionButtonProps> = ({
   };
 
   const variantStyles = {
-    primary: "bg-info-solid hover:bg-info-solid-hover text-white shadow-xs",
+    primary: "bg-brand-solid hover:bg-brand-solid-hover text-white shadow-xs",
     secondary: "bg-muted hover:bg-surface-raised text-foreground-strong",
     outline: "border border-border hover:bg-surface-sunken text-foreground-subtle",
     success: "bg-success-solid hover:bg-success-solid-hover text-white shadow-xs",

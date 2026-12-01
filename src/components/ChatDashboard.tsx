@@ -1124,9 +1124,9 @@ export default function ChatDashboard() {
               )}
             </button>
             {activeApp.manifest.icon === "Bot" ? (
-              <Bot className="w-4 h-4 text-info-fg shrink-0" />
+              <Bot className="w-4 h-4 text-brand-fg shrink-0" />
             ) : (
-              <TrendingUp className="w-4 h-4 text-info-fg shrink-0" />
+              <TrendingUp className="w-4 h-4 text-brand-fg shrink-0" />
             )}
             <span className="font-semibold truncate max-w-md">
               {activeSession?.title || activeApp.manifest.name}

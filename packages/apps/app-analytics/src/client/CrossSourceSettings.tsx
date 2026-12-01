@@ -274,7 +274,7 @@ export function CrossSourceSettings({ request }: AppSettingsSectionProps) {
     <div className="space-y-4 text-xs">
       {/* 头部：能力状态（服务端判定） */}
       <div className="flex items-start gap-2.5">
-        <div className="w-8 h-8 rounded-lg bg-info-solid flex items-center justify-center text-white shrink-0">
+        <div className="w-8 h-8 rounded-lg bg-brand-solid flex items-center justify-center text-white shrink-0">
           <Link2 className="w-4 h-4" />
         </div>
         <div className="min-w-0 flex-1">
@@ -312,7 +312,7 @@ export function CrossSourceSettings({ request }: AppSettingsSectionProps) {
             type="button"
             onClick={retry}
             disabled={busy}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-info-solid hover:bg-info-solid-hover text-white text-xs font-medium transition-colors disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium transition-colors disabled:opacity-50 cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             重试
@@ -520,7 +520,7 @@ export function CrossSourceSettings({ request }: AppSettingsSectionProps) {
                   type="button"
                   onClick={() => void submit()}
                   disabled={busy}
-                  className="px-4 py-1.5 rounded-lg bg-info-solid text-white text-xs font-medium hover:bg-info-solid-hover shadow-xs disabled:opacity-50 flex items-center gap-1 cursor-pointer"
+                  className="px-4 py-1.5 rounded-lg bg-brand-solid text-white text-xs font-medium hover:bg-brand-solid-hover shadow-xs disabled:opacity-50 flex items-center gap-1 cursor-pointer"
                 >
                   {busy && <Loader2 className="w-3 h-3 animate-spin" />}
                   <span>保存</span>

@@ -146,7 +146,7 @@ export function SchemaCardStatus({ sourceId }: { sourceId: string }) {
           onClick={() => void refresh()}
           disabled={refreshing}
           aria-label={`刷新结构卡 ${sourceId}`}
-          className="p-1 rounded text-foreground-faint hover:text-info-fg hover:bg-info-soft disabled:opacity-50 transition-colors"
+          className="p-1 rounded text-foreground-faint hover:text-brand-fg hover:bg-brand-soft disabled:opacity-50 transition-colors"
         >
           {refreshing ? (
             <Loader2 className="w-3 h-3 animate-spin" />

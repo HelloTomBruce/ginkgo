@@ -117,7 +117,7 @@ export function getDesignFileIcon(filePath: string) {
     return <Layers className="w-3.5 h-3.5 text-brand-fg shrink-0" />;
   }
   if (filePath.endsWith(".dashboard.html") || filePath === "dashboard.html") {
-    return <BarChart3 className="w-3.5 h-3.5 text-info-fg shrink-0" />;
+    return <BarChart3 className="w-3.5 h-3.5 text-brand-fg shrink-0" />;
   }
   if (filePath.endsWith("canvas.json")) {
     return <Palette className="w-3.5 h-3.5 text-warning-fg shrink-0" />;

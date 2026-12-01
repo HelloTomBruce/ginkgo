@@ -289,7 +289,7 @@ export function ChatSidebar({
       <div className="p-3 border-b border-border-subtle">
         <div className="flex items-center justify-between gap-2 mb-2.5 px-1">
           <div className="flex items-center gap-2 min-w-0">
-            <GinkgoLogo className="w-5 h-5 shrink-0" />
+            <GinkgoLogo className="logo-glow w-5 h-5 shrink-0" />
             <span className="text-sm font-semibold tracking-tight text-foreground truncate">Ginkgo</span>
           </div>
           {onToggleCollapse && (
@@ -316,7 +316,7 @@ export function ChatSidebar({
       <div className="p-3 border-b border-border-subtle flex items-center gap-2">
         <button
           onClick={() => onCreateNewChat({ workspaceId: currentSessionWorkspaceId })}
-          className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-foreground hover:bg-foreground-strong text-background text-xs font-medium shadow-2xs active:scale-[0.99] transition-all"
+          className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-medium shadow-2xs hover:shadow-glow-brand active:scale-[0.985] transition-[background-color,box-shadow,transform] duration-base"
         >
           <Plus className="w-4 h-4" />
           <span>新建会话</span>
@@ -341,7 +341,7 @@ export function ChatSidebar({
             onClick={() => setSidebarTab("history")}
             className={`flex-1 flex items-center justify-center gap-1 py-1.5 rounded-md transition-all ${
               effectiveTab === "history"
-                ? "bg-card text-info-fg shadow-xs font-semibold"
+                ? "bg-card text-brand-fg shadow-xs font-semibold"
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
@@ -371,7 +371,7 @@ export function ChatSidebar({
                 onClick={() => setSidebarTab(tab.key)}
                 className={`flex-1 flex items-center justify-center gap-1 py-1.5 rounded-md transition-all ${
                   effectiveTab === tab.key
-                    ? "bg-card text-info-fg shadow-xs font-semibold"
+                    ? "bg-card text-brand-fg shadow-xs font-semibold"
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >
@@ -446,7 +446,7 @@ export function ChatSidebar({
                         {ws.path ? (
                           <Folder className="w-3.5 h-3.5 text-brand-fg shrink-0" />
                         ) : (
-                          <Box className="w-3.5 h-3.5 text-info-fg shrink-0" />
+                          <Box className="w-3.5 h-3.5 text-brand-fg shrink-0" />
                         )}
                         <span className="truncate text-foreground font-medium text-[12px]">
                           {ws.name}
@@ -562,7 +562,7 @@ export function ChatSidebar({
               <button
                 onClick={() => importFileRef.current?.click()}
                 aria-label="导入看板快照"
-                className="shrink-0 flex items-center gap-1 text-[11px] text-muted-foreground hover:text-info-fg px-1.5 py-1 rounded-lg hover:bg-info-soft transition-colors"
+                className="shrink-0 flex items-center gap-1 text-[11px] text-muted-foreground hover:text-brand-fg px-1.5 py-1 rounded-lg hover:bg-brand-soft transition-colors"
               >
                 <Upload className="w-3.5 h-3.5" />
                 <span>导入</span>
@@ -623,7 +623,7 @@ export function ChatSidebar({
                 onClick={() => onPresetSelect(preset.query)}
                 className="w-full text-left text-xs p-2.5 rounded-lg hover:bg-muted text-foreground-subtle transition-colors flex items-start gap-2"
               >
-                <Sparkles className="w-3.5 h-3.5 text-info-fg shrink-0 mt-0.5" />
+                <Sparkles className="w-3.5 h-3.5 text-brand-fg shrink-0 mt-0.5" />
                 <span className="line-clamp-2 leading-relaxed">
                   <span className="text-foreground-faint">[{preset.title}]</span>{" "}
                   {preset.query}
@@ -746,7 +746,7 @@ function DashboardListItem({
                 if (e.key === "Escape") setEditing(false);
               }}
               aria-label={`重命名看板 ${dashboard.title}`}
-              className="flex-1 min-w-0 px-2 py-1 bg-surface-sunken border border-info-border-strong rounded-lg focus:outline-none focus:ring-1 focus:ring-ring"
+              className="flex-1 min-w-0 px-2 py-1 bg-surface-sunken border border-brand-border-strong rounded-lg focus:outline-none focus:ring-1 focus:ring-ring"
             />
             <button
               onClick={saveRename}
@@ -762,7 +762,7 @@ function DashboardListItem({
               <Star className="w-3 h-3 text-warning-fg fill-current shrink-0" />
               <span className="font-medium truncate">{dashboard.title}</span>
               {dashboard.kind === "template" && (
-                <span className="shrink-0 px-1 py-0.5 rounded bg-info-soft text-info-fg text-[10px] font-medium">
+                <span className="shrink-0 px-1 py-0.5 rounded bg-brand-soft text-brand-fg text-[10px] font-medium">
                   模板
                 </span>
               )}
@@ -819,7 +819,7 @@ function DashboardListItem({
             <button
               onClick={() => onPreview(dashboard.id)}
               aria-label={`查看看板 ${dashboard.title}`}
-              className="p-1.5 rounded-lg text-foreground-faint hover:text-info-fg hover:bg-info-soft"
+              className="p-1.5 rounded-lg text-foreground-faint hover:text-brand-fg hover:bg-brand-soft"
             >
               <Eye className="w-3.5 h-3.5" />
             </button>

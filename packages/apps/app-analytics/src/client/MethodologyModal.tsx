@@ -102,7 +102,7 @@ export function MethodologyModal({ open, onClose }: MethodologyModalProps) {
 
         {/* 头部 */}
         <div className="flex items-center gap-2.5 px-5 py-4 border-b border-border shrink-0">
-          <div className="w-8 h-8 rounded-lg bg-info-solid flex items-center justify-center text-white shrink-0">
+          <div className="w-8 h-8 rounded-lg bg-brand-solid flex items-center justify-center text-white shrink-0">
             <BookOpen className="w-4 h-4" />
           </div>
           <div className="min-w-0 flex-1">
@@ -134,7 +134,7 @@ export function MethodologyModal({ open, onClose }: MethodologyModalProps) {
               <p className="text-xs text-muted-foreground">加载失败：{error}</p>
               <button
                 onClick={retry}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-info-solid hover:bg-info-solid-hover text-white text-xs font-medium transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium transition-colors"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 重试
@@ -189,7 +189,7 @@ function MethodCardItem({ card }: { card: MethodCardView }) {
         <span
           className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${
             card.source === "user"
-              ? "bg-info-soft text-info-fg"
+              ? "bg-brand-soft text-brand-fg"
               : "bg-muted text-foreground-faint"
           }`}
         >

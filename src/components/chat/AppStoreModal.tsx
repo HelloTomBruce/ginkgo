@@ -268,15 +268,25 @@ export function AppStoreModal({
     return Array.from(set);
   }, [apps]);
 
+  // 分类胶囊是随应用列表推导的，选中项可能在列表变化后消失
+  // （如该分类下的应用被卸载）——此处在渲染期直接收敛到「全部」。
+  // 不用 effect 去 setState：派生值没有级联渲染，也不会先渲染一帧空列表。
+  const activeCategory =
+    selectedCategory === "all" ||
+    selectedCategory === "installed" ||
+    categories.includes(selectedCategory)
+      ? selectedCategory
+      : "all";
+
   // 过滤后的列表
   const filteredApps = useMemo(() => {
     return apps.filter((app) => {
       // 类别过滤
-      if (selectedCategory === "installed" && !app.enabled) return false;
+      if (activeCategory === "installed" && !app.enabled) return false;
       if (
-        selectedCategory !== "all" &&
-        selectedCategory !== "installed" &&
-        app.category !== selectedCategory
+        activeCategory !== "all" &&
+        activeCategory !== "installed" &&
+        app.category !== activeCategory
       ) {
         return false;
       }
@@ -290,7 +300,7 @@ export function AppStoreModal({
       }
       return true;
     });
-  }, [apps, selectedCategory, searchQuery]);
+  }, [apps, activeCategory, searchQuery]);
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
@@ -301,7 +311,7 @@ export function AppStoreModal({
         {/* 顶部标题栏 */}
         <div className="flex items-center justify-between border-b border-border pb-3 shrink-0">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-info-soft text-info-fg flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-xl bg-brand-soft text-brand-fg flex items-center justify-center shrink-0">
               <Boxes className="w-4 h-4" />
             </div>
             <div>
@@ -354,8 +364,8 @@ export function AppStoreModal({
               type="button"
               onClick={() => setSelectedCategory("all")}
               className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer shrink-0 ${
-                selectedCategory === "all"
-                  ? "bg-foreground text-background"
+                activeCategory === "all"
+                  ? "bg-brand-soft text-brand-fg border border-brand-border"
                   : "bg-surface-sunken text-foreground-subtle hover:text-foreground border border-border"
               }`}
             >
@@ -365,8 +375,8 @@ export function AppStoreModal({
               type="button"
               onClick={() => setSelectedCategory("installed")}
               className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer shrink-0 ${
-                selectedCategory === "installed"
-                  ? "bg-foreground text-background"
+                activeCategory === "installed"
+                  ? "bg-brand-soft text-brand-fg border border-brand-border"
                   : "bg-surface-sunken text-foreground-subtle hover:text-foreground border border-border"
               }`}
             >
@@ -378,8 +388,8 @@ export function AppStoreModal({
                 type="button"
                 onClick={() => setSelectedCategory(cat)}
                 className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer shrink-0 ${
-                  selectedCategory === cat
-                    ? "bg-foreground text-background"
+                  activeCategory === cat
+                    ? "bg-brand-soft text-brand-fg border border-brand-border"
                     : "bg-surface-sunken text-foreground-subtle hover:text-foreground border border-border"
                 }`}
               >
@@ -520,7 +530,7 @@ export function AppStoreModal({
                                 {app.name}
                               </span>
                               {app.category && (
-                                <span className="text-[10px] px-1.5 py-0.2 rounded bg-info-soft text-info-fg shrink-0 font-normal">
+                                <span className="text-[10px] px-1.5 py-0.2 rounded bg-brand-soft text-brand-fg shrink-0 font-normal">
                                   {app.category}
                                 </span>
                               )}
@@ -544,7 +554,7 @@ export function AppStoreModal({
                             aria-checked={app.enabled}
                             onClick={() => handleToggle(app.id, app.enabled)}
                             className={`w-9 h-5 rounded-full transition-colors relative cursor-pointer ${
-                              app.enabled ? "bg-info-fg" : "bg-border-strong"
+                              app.enabled ? "bg-brand-fg" : "bg-border-strong"
                             }`}
                             title={app.enabled ? "点击停用" : "点击启用"}
                           >

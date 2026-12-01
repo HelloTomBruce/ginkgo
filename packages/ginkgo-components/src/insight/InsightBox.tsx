@@ -19,10 +19,10 @@ export const InsightBox: React.FC<InsightBoxProps> = ({
   content,
 }) => {
   const defaultStyle = {
-    bg: "bg-info-soft",
-    border: "border-info-border",
-    text: "text-info-fg-strong",
-    icon: <Info className="w-4 h-4 text-info-fg" />,
+    bg: "bg-brand-soft",
+    border: "border-brand-border",
+    text: "text-brand-fg-strong",
+    icon: <Info className="w-4 h-4 text-brand-fg" />,
   };
 
   const styles = {

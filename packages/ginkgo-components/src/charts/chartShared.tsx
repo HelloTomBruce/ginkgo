@@ -21,7 +21,7 @@ export type ReferenceLineSpec = NonNullable<
 >[number];
 
 /**
- * 语义色名 → globals.css solid token（唯一颜色事实来源）：
+ * 语义色名 → styles/theme.css solid token（唯一颜色事实来源）：
  * SVG fill/stroke 用 var() 透传，禁止任何裸色值（AGENTS.md 约束）。
  */
 export const SEMANTIC_SOLID: Record<SemanticColorName, string> = {
@@ -99,7 +99,7 @@ export function formatMeasureValue(value: unknown, format: MeasureFormat): strin
   }
 }
 
-/* 系列色读取主题 token（--chart-1..6，见应用层 globals.css），
+/* 系列色读取主题 token（--chart-1..6，见 @ginkgolab/components/styles/theme.css），
  * var() 引用直接透传到 SVG 属性，浏览器端解析，SSR/测试环境无需兜底 */
 export const CHART_COLORS = [
   "var(--chart-1)",

@@ -86,7 +86,7 @@ export function SourcePicker({
         {disabled ? (
           <Lock className="w-3.5 h-3.5 text-foreground-faint shrink-0" />
         ) : (
-          <Database className="w-3.5 h-3.5 text-info-fg shrink-0" />
+          <Database className="w-3.5 h-3.5 text-brand-fg shrink-0" />
         )}
         <span className="font-medium truncate max-w-[120px] sm:max-w-[160px]">
           数据源 {checkedCount}/{enabledIds.length}

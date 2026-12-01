@@ -69,7 +69,7 @@ export const MonitoringLayout: React.FC<MonitoringLayoutProps> = ({
           <div className="min-w-0">
             {title && (
               <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
-                <StatusIcon className="w-4 h-4 shrink-0 text-info-fg" />
+                <StatusIcon className="w-4 h-4 shrink-0 text-brand-fg" />
                 <span className="truncate">{title}</span>
               </h2>
             )}

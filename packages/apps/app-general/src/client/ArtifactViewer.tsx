@@ -260,7 +260,7 @@ export function ArtifactViewer({
       return <FileCode2 className="w-3.5 h-3.5 text-brand-fg shrink-0" />;
     }
     if (itemPath.endsWith(".md") || itemPath.endsWith(".txt")) {
-      return <FileText className="w-3.5 h-3.5 text-info-fg shrink-0" />;
+      return <FileText className="w-3.5 h-3.5 text-brand-fg shrink-0" />;
     }
     if (itemPath.endsWith(".json") || itemPath.endsWith(".yaml") || itemPath.endsWith(".yml")) {
       return <Code2 className="w-3.5 h-3.5 text-warning-fg shrink-0" />;
@@ -388,7 +388,7 @@ export function ArtifactViewer({
                 : "text-foreground-subtle hover:text-foreground"
             }`}
           >
-            <GitBranch className="w-3.5 h-3.5 text-info-fg" />
+            <GitBranch className="w-3.5 h-3.5 text-brand-fg" />
             <span>Git 变更</span>
             {gitChanges.length > 0 && (
               <span className="text-[10px] bg-brand-soft text-brand-fg px-1.5 py-0.2 rounded-full font-bold">
@@ -604,7 +604,7 @@ export function ArtifactViewer({
             <div className="w-64 border-r border-border flex flex-col bg-muted/20 shrink-0">
               <div className="px-3 py-2 text-[11px] font-medium text-foreground-subtle uppercase tracking-wider border-b border-border flex items-center justify-between">
                 <div className="flex items-center gap-1.5 truncate">
-                  <FolderGit2 className="w-3.5 h-3.5 text-info-fg shrink-0" />
+                  <FolderGit2 className="w-3.5 h-3.5 text-brand-fg shrink-0" />
                   <span className="truncate">分支: {gitBranch}</span>
                 </div>
                 <span className="text-[10px] text-foreground-faint">
@@ -619,7 +619,7 @@ export function ArtifactViewer({
                     <button
                       type="button"
                       onClick={() => handleRunCommand("git init")}
-                      className="px-2.5 py-1 rounded bg-brand-solid text-brand-solid-fg text-xs font-medium hover:opacity-90"
+                      className="px-2.5 py-1 rounded bg-brand-solid text-brand-on-solid text-xs font-medium hover:opacity-90"
                     >
                       执行 git init
                     </button>
@@ -760,7 +760,7 @@ export function ArtifactViewer({
               <button
                 type="submit"
                 disabled={!commandInput.trim() || isExecutingCmd}
-                className="px-3.5 py-1.5 rounded-lg bg-brand-solid text-brand-solid-fg text-xs font-medium hover:opacity-90 disabled:opacity-40 transition-opacity flex items-center gap-1.5 shrink-0"
+                className="px-3.5 py-1.5 rounded-lg bg-brand-solid text-brand-on-solid text-xs font-medium hover:opacity-90 disabled:opacity-40 transition-opacity flex items-center gap-1.5 shrink-0"
               >
                 {isExecutingCmd ? (
                   <RefreshCw className="w-3.5 h-3.5 animate-spin" />

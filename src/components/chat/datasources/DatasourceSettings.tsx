@@ -279,7 +279,7 @@ export function DatasourceSettings({
         className={`flex items-start gap-2 p-2.5 rounded-lg border text-[11px] ${
           currentAppHasDataTools
             ? "bg-success-soft/40 border-success-border text-success-fg"
-            : "bg-info-soft/40 border-info-border text-info-fg"
+            : "bg-brand-soft/40 border-brand-border text-brand-fg"
         }`}
         data-testid="datasource-scope-hint"
       >
@@ -664,7 +664,7 @@ export function DatasourceSettings({
                 type="button"
                 onClick={() => void submit()}
                 disabled={saving}
-                className="px-4 py-1.5 rounded-lg bg-info-solid text-white text-xs font-medium hover:bg-info-solid-hover shadow-xs disabled:opacity-50 flex items-center gap-1"
+                className="px-4 py-1.5 rounded-lg bg-brand-solid text-white text-xs font-medium hover:bg-brand-solid-hover shadow-xs disabled:opacity-50 flex items-center gap-1"
               >
                 {saving && <Loader2 className="w-3 h-3 animate-spin" />}
                 <span>保存</span>

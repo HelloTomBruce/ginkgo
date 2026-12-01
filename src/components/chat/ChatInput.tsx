@@ -121,7 +121,7 @@ export function ChatInput({
                     onClick={() => handleToggleMode(isPlan ? "build" : "plan")}
                     className={`flex items-center h-full gap-1 px-2.5 rounded-md text-xs font-medium transition-colors cursor-pointer select-none ${
                       isPlan
-                        ? "bg-card text-info-fg shadow-2xs font-semibold"
+                        ? "bg-card text-brand-fg shadow-2xs font-semibold"
                         : "text-foreground-faint hover:text-foreground-subtle"
                     }`}
                   >
@@ -167,7 +167,7 @@ export function ChatInput({
                 <button
                   type="submit"
                   disabled={!input.trim()}
-                  className="h-8 px-3.5 bg-info-solid hover:bg-info-solid-hover text-white rounded-lg text-xs font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5 shadow-xs cursor-pointer select-none"
+                  className="h-8 px-3.5 bg-brand-solid hover:bg-brand-solid-hover text-brand-on-solid rounded-lg text-xs font-medium transition-[background-color,box-shadow] duration-base hover:shadow-glow-brand disabled:opacity-40 disabled:cursor-not-allowed disabled:shadow-none flex items-center gap-1.5 shadow-xs cursor-pointer select-none"
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span>发送</span>

@@ -54,7 +54,7 @@ export const FILTER_OPS = [
 ] as const;
 export type FilterOp = (typeof FILTER_OPS)[number];
 
-/** 条件样式/辅助线可用色：语义色名 → 应用层 globals.css token，禁止裸色值 */
+/** 条件样式/辅助线可用色：语义色名 → 主题契约 token（styles/theme.css），禁止裸色值 */
 export const SEMANTIC_COLORS = ["success", "warning", "danger", "info"] as const;
 export type SemanticColor = (typeof SEMANTIC_COLORS)[number];
 

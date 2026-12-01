@@ -169,13 +169,13 @@ export function GovernanceSettings({
       <div className="rounded-xl border border-border bg-card p-4 space-y-3">
         <div className="flex items-center justify-between border-b border-border-subtle pb-2">
           <div className="flex items-center gap-2">
-            <Activity className="w-4 h-4 text-info-fg" />
+            <Activity className="w-4 h-4 text-brand-fg" />
             <h4 className="font-semibold text-foreground">OpenTelemetry 遥测与链路追踪</h4>
           </div>
           <span
             className={`px-2 py-0.5 rounded text-[10px] font-medium ${
               governance.telemetryEnabled
-                ? "bg-info-soft text-info-fg"
+                ? "bg-brand-soft text-brand-fg"
                 : "bg-muted text-muted-foreground"
             }`}
           >
@@ -198,7 +198,7 @@ export function GovernanceSettings({
                 onChange={(e) => updateGovernance({ telemetryEnabled: e.target.checked })}
                 className="sr-only peer"
               />
-              <div className="w-9 h-5 bg-surface-raised peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-border after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-info-solid"></div>
+              <div className="w-9 h-5 bg-surface-raised peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-border after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-brand-solid"></div>
             </label>
           </div>
 
@@ -286,7 +286,7 @@ export function GovernanceSettings({
             onClick={handleExport}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-foreground-subtle font-medium cursor-pointer transition-colors"
           >
-            <Download className="w-3.5 h-3.5 text-info-fg" />
+            <Download className="w-3.5 h-3.5 text-brand-fg" />
             <span>导出配置 JSON</span>
           </button>
           <button
@@ -338,7 +338,7 @@ export function GovernanceSettings({
               <button
                 type="button"
                 onClick={handleImport}
-                className="px-3 py-1 rounded-lg bg-info-solid text-info-on-solid hover:bg-info-solid-hover text-xs font-medium cursor-pointer"
+                className="px-3 py-1 rounded-lg bg-brand-solid text-brand-on-solid hover:bg-brand-solid-hover text-xs font-medium cursor-pointer"
               >
                 确认导入
               </button>

@@ -70,13 +70,13 @@ export function AppSwitcher({
       <button
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
-        className="w-full flex items-center justify-between gap-2.5 p-2 rounded-xl border border-border bg-card hover:bg-muted text-foreground transition-all duration-150 group text-left"
+        className="w-full flex items-center justify-between gap-2.5 p-2 rounded-xl border border-border bg-card hover:bg-muted text-foreground transition-[background-color,border-color,box-shadow] duration-base group text-left"
         aria-expanded={isOpen}
         aria-haspopup="listbox"
         data-testid="app-switcher-button"
       >
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-foreground text-background flex items-center justify-center shrink-0 shadow-2xs">
+          <div className="w-8 h-8 rounded-lg bg-surface-inverse text-surface-inverse-foreground flex items-center justify-center shrink-0 shadow-2xs">
             {renderAppIcon(currentApp.manifest.icon, "w-4 h-4")}
           </div>
           <div className="min-w-0 flex-1">
@@ -85,7 +85,7 @@ export function AppSwitcher({
                 {currentApp.manifest.name}
               </span>
               {currentApp.manifest.category && (
-                <span className="text-[10px] px-1.5 py-0.2 bg-info-soft text-info-fg rounded font-normal shrink-0">
+                <span className="text-[10px] px-1.5 py-0.2 bg-brand-soft text-brand-fg rounded font-normal shrink-0">
                   {currentApp.manifest.category}
                 </span>
               )}
@@ -126,17 +126,13 @@ export function AppSwitcher({
                   }}
                   className={`w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-lg text-left transition-colors ${
                     isSelected
-                      ? "bg-info-soft text-info-fg font-medium"
+                      ? "bg-brand-soft text-brand-fg font-medium"
                       : "hover:bg-muted text-foreground"
                   }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <div
-                      className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 ${
-                        isSelected
-                          ? "bg-info-soft text-info-fg"
-                          : "bg-surface-sunken text-foreground"
-                      }`}
+                      className="w-7 h-7 rounded-md flex items-center justify-center shrink-0 bg-surface-sunken text-foreground"
                     >
                       {renderAppIcon(app.manifest.icon, "w-3.5 h-3.5")}
                     </div>
@@ -150,7 +146,7 @@ export function AppSwitcher({
                     </div>
                   </div>
                   {isSelected && (
-                    <Check className="w-4 h-4 text-info-fg shrink-0" />
+                    <Check className="w-4 h-4 text-brand-fg shrink-0" />
                   )}
                 </button>
               );

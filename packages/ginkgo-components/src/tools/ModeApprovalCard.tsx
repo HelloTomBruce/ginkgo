@@ -39,8 +39,8 @@ function getChangeTypeBadge(type: ModeEscalationChangeItem["type"]) {
     case "file_modify":
       return {
         label: "修改文件",
-        icon: <FileCode className="w-3.5 h-3.5 text-info-fg shrink-0" />,
-        badgeClass: "bg-info-soft text-info-fg",
+        icon: <FileCode className="w-3.5 h-3.5 text-brand-fg shrink-0" />,
+        badgeClass: "bg-brand-soft text-brand-fg",
       };
     case "dependency_install":
       return {
@@ -86,11 +86,11 @@ export function ModeApprovalCard({
 
   const riskConfig = {
     low: {
-      border: "border-info-border/80",
-      bg: "bg-info-soft/30",
-      badge: "bg-info-soft-strong text-info-fg-strong",
+      border: "border-brand-border/80",
+      bg: "bg-brand-soft/30",
+      badge: "bg-brand-soft-strong text-brand-fg-strong",
       badgeLabel: "低风险构建",
-      icon: <Info className="w-4 h-4 text-info-fg shrink-0" />,
+      icon: <Info className="w-4 h-4 text-brand-fg shrink-0" />,
     },
     medium: {
       border: "border-warning-border/80",
@@ -217,7 +217,7 @@ export function ModeApprovalCard({
       {changes.length > 0 && isChangesExpanded && (
         <div className="space-y-1.5 rounded-lg border border-border/70 bg-card/70 p-2.5">
           <div className="text-[11px] font-medium text-foreground-subtle flex items-center gap-1 mb-1">
-            <Sparkles className="w-3 h-3 text-info-fg" />
+            <Sparkles className="w-3 h-3 text-brand-fg" />
             <span>本次提权拟执行的改动项：</span>
           </div>
           <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">

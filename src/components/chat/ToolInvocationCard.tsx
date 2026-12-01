@@ -390,7 +390,7 @@ function DefaultToolCard({ tool, activeSources, defaultOpen = false }: DefaultTo
     <div
       className={`rounded-xl border transition-all overflow-hidden text-xs ${
         isRunning
-          ? "bg-info-soft/20 border-info-border"
+          ? "bg-brand-soft/20 border-brand-border"
           : isFailed
           ? "bg-danger-soft/20 border-danger-border"
           : "bg-surface-sunken/60 border-border"
@@ -413,7 +413,7 @@ function DefaultToolCard({ tool, activeSources, defaultOpen = false }: DefaultTo
         }`}
       >
         {isRunning ? (
-          <Loader2 className="w-3.5 h-3.5 animate-spin text-info-fg shrink-0" />
+          <Loader2 className="w-3.5 h-3.5 animate-spin text-brand-fg shrink-0" />
         ) : isFailed ? (
           <AlertCircle className="w-3.5 h-3.5 text-danger-fg shrink-0" />
         ) : (
@@ -426,7 +426,7 @@ function DefaultToolCard({ tool, activeSources, defaultOpen = false }: DefaultTo
           {getFallbackBadgeText(tool.toolName, tool.args, activeSources)}
         </span>
         {isRunning ? (
-          <span className="text-[10px] bg-info-soft-strong text-info-fg-strong px-2 py-0.5 rounded font-sans font-medium flex items-center gap-1 shrink-0">
+          <span className="text-[10px] bg-brand-soft-strong text-brand-fg-strong px-2 py-0.5 rounded font-sans font-medium flex items-center gap-1 shrink-0">
             查询中...
           </span>
         ) : isFailed ? (
@@ -496,7 +496,7 @@ function DefaultToolCard({ tool, activeSources, defaultOpen = false }: DefaultTo
 
             {isRunning ? (
               <div className="text-foreground-subtle font-sans italic py-1 flex items-center gap-1.5 animate-pulse">
-                <Loader2 className="w-3 h-3 animate-spin text-info-fg" />
+                <Loader2 className="w-3 h-3 animate-spin text-brand-fg" />
                 等待工具执行返回...
               </div>
             ) : isFailed ? (

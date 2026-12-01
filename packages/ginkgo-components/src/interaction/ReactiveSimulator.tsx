@@ -93,7 +93,7 @@ export const ReactiveSimulator: React.FC<ReactiveSimulatorProps> = ({
       <div className="flex items-center justify-between">
         <div>
           <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-            <Calculator className="w-4 h-4 text-info-fg" />
+            <Calculator className="w-4 h-4 text-brand-fg" />
             <span>{title}</span>
           </h3>
           <p className="text-xs text-foreground-faint mt-0.5">
@@ -110,7 +110,7 @@ export const ReactiveSimulator: React.FC<ReactiveSimulatorProps> = ({
         <div>
           <div className="flex justify-between font-medium mb-1">
             <span className="text-foreground-subtle">模拟投放预算</span>
-            <span className="font-mono text-info-fg font-bold">
+            <span className="font-mono text-brand-fg font-bold">
               ${budget.toLocaleString()}
             </span>
           </div>
@@ -121,7 +121,7 @@ export const ReactiveSimulator: React.FC<ReactiveSimulatorProps> = ({
             step="10000"
             value={budget}
             onChange={(e) => handleBudgetChange(Number(e.target.value))}
-            className="w-full h-1.5 bg-surface-raised rounded-lg appearance-none cursor-pointer accent-info-solid"
+            className="w-full h-1.5 bg-surface-raised rounded-lg appearance-none cursor-pointer accent-brand-solid"
           />
         </div>
 
@@ -188,7 +188,7 @@ export const ReactiveSimulator: React.FC<ReactiveSimulatorProps> = ({
 
         <div className="bg-surface-sunken p-3 rounded-lg border border-border/60">
           <div className="text-[11px] text-foreground-faint">预估贡献营收</div>
-          <div className="text-lg font-bold text-info-fg font-mono mt-0.5">
+          <div className="text-lg font-bold text-brand-fg font-mono mt-0.5">
             ${estimatedRevenue.toLocaleString()}
           </div>
         </div>
@@ -214,7 +214,7 @@ export const ReactiveSimulator: React.FC<ReactiveSimulatorProps> = ({
         <button
           onClick={handleAskAIToAudit}
           disabled={!!validationError}
-          className="px-3.5 py-1.5 rounded-lg bg-info-solid hover:bg-info-solid-hover text-white text-xs font-medium flex items-center gap-1.5 shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
+          className="px-3.5 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium flex items-center gap-1.5 shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
         >
           <Sparkles className="w-3.5 h-3.5" />
           <span>将此测算案交由 Agent 深度归因 (ToAssistant)</span>

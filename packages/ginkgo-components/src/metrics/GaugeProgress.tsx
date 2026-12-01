@@ -35,7 +35,7 @@ export const GaugeProgress: React.FC<GaugeProgressProps> = ({
     ? "var(--success-solid)"
     : isWarning
     ? "var(--warning-solid)"
-    : "var(--info-solid)";
+    : "var(--brand-solid)";
 
   return (
     <div className="bg-card border border-border rounded-xl p-5 shadow-xs">
@@ -43,7 +43,7 @@ export const GaugeProgress: React.FC<GaugeProgressProps> = ({
         <div>
           {title && (
             <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-              <Target className="w-4 h-4 text-info-fg" />
+              <Target className="w-4 h-4 text-brand-fg" />
               <span>{title}</span>
             </h3>
           )}
@@ -59,7 +59,7 @@ export const GaugeProgress: React.FC<GaugeProgressProps> = ({
               ? "bg-success-soft text-success-fg-strong"
               : isWarning
               ? "bg-warning-soft text-warning-fg-strong"
-              : "bg-info-soft text-info-fg-strong"
+              : "bg-brand-soft text-brand-fg-strong"
           }`}
         >
           {isCompleted ? (

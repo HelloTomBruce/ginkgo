@@ -151,7 +151,7 @@ export function DashboardPreviewModal({
                     if (e.key === "Escape") setEditing(false);
                   }}
                   aria-label="看板标题"
-                  className="flex-1 min-w-0 px-2 py-1 text-sm bg-surface-sunken border border-info-border-strong rounded-lg focus:outline-none focus:ring-1 focus:ring-ring"
+                  className="flex-1 min-w-0 px-2 py-1 text-sm bg-surface-sunken border border-brand-border-strong rounded-lg focus:outline-none focus:ring-1 focus:ring-ring"
                 />
                 <button
                   onClick={saveRename}
@@ -169,7 +169,7 @@ export function DashboardPreviewModal({
                   <button
                     onClick={startRename}
                     aria-label="重命名看板"
-                    className="p-1 rounded text-foreground-faint hover:text-info-fg hover:bg-info-soft shrink-0"
+                    className="p-1 rounded text-foreground-faint hover:text-brand-fg hover:bg-brand-soft shrink-0"
                   >
                     <Edit3 className="w-3.5 h-3.5" />
                   </button>
@@ -236,7 +236,7 @@ export function DashboardPreviewModal({
               <button
                 onClick={() => onReanalyze(dashboard.prompt, dashboard.origin?.sessionId)}
                 disabled={!dashboard.prompt}
-                className="flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border border-info-border text-info-fg hover:bg-info-soft transition-colors disabled:opacity-40 disabled:pointer-events-none"
+                className="flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border border-brand-border text-brand-fg hover:bg-brand-soft transition-colors disabled:opacity-40 disabled:pointer-events-none"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>重新分析</span>
@@ -251,7 +251,7 @@ export function DashboardPreviewModal({
                     onClose();
                   }}
                   aria-label="钉选至画布"
-                  className="flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border border-info-border text-info-fg hover:bg-info-soft transition-colors"
+                  className="flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border border-brand-border text-brand-fg hover:bg-brand-soft transition-colors"
                 >
                   <Pin className="w-3.5 h-3.5" />
                   <span>钉选到画布</span>
@@ -262,7 +262,7 @@ export function DashboardPreviewModal({
               <button
                 onClick={handleExportSnapshot}
                 aria-label="导出快照"
-                className="p-1.5 rounded-lg text-foreground-faint hover:text-info-fg hover:bg-info-soft transition-colors"
+                className="p-1.5 rounded-lg text-foreground-faint hover:text-brand-fg hover:bg-brand-soft transition-colors"
               >
                 <Download className="w-4 h-4" />
               </button>
@@ -271,7 +271,7 @@ export function DashboardPreviewModal({
               <button
                 onClick={handleCopyDsl}
                 aria-label="复制 DSL"
-                className="p-1.5 rounded-lg text-foreground-faint hover:text-info-fg hover:bg-info-soft transition-colors"
+                className="p-1.5 rounded-lg text-foreground-faint hover:text-brand-fg hover:bg-brand-soft transition-colors"
               >
                 <Copy className="w-4 h-4" />
               </button>

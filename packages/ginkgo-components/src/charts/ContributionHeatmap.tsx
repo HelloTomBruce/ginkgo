@@ -47,10 +47,10 @@ export const ContributionHeatmap: React.FC<ContributionHeatmapProps> = ({
     green: defaultTheme,
     blue: {
       0: "bg-muted",
-      1: "bg-info-scale-1",
-      2: "bg-info-scale-2",
-      3: "bg-info-scale-3",
-      4: "bg-info-scale-4",
+      1: "bg-brand-scale-1",
+      2: "bg-brand-scale-2",
+      3: "bg-brand-scale-3",
+      4: "bg-brand-scale-4",
     },
     purple: {
       0: "bg-muted",

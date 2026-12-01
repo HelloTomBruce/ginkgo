@@ -140,7 +140,7 @@ export function FileSourcePanel({ sourceId }: { sourceId: string }) {
         }}
         className={`flex items-center justify-center gap-1.5 py-2 rounded-lg border border-dashed text-[10px] transition-colors cursor-pointer ${
           dragOver
-            ? "border-info-border-strong bg-info-soft text-info-fg"
+            ? "border-brand-border-strong bg-brand-soft text-brand-fg"
             : "border-border-strong text-muted-foreground hover:bg-surface-sunken"
         }`}
       >

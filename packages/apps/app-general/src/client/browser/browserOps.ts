@@ -35,7 +35,7 @@ export function getBrowserToolMeta(toolName: string) {
     case "browser_open":
       return { label: "打开网页", icon: Globe, color: "text-brand-fg" };
     case "browser_click":
-      return { label: "点击元素", icon: MousePointerClick, color: "text-info-fg" };
+      return { label: "点击元素", icon: MousePointerClick, color: "text-sky-fg" };
     case "browser_type":
       return { label: "输入文本", icon: Keyboard, color: "text-warning-fg" };
     case "browser_press":
@@ -45,9 +45,9 @@ export function getBrowserToolMeta(toolName: string) {
     case "browser_screenshot":
       return { label: "网页截图", icon: Camera, color: "text-success-fg" };
     case "browser_find":
-      return { label: "查找定位", icon: Search, color: "text-info-fg" };
+      return { label: "查找定位", icon: Search, color: "text-indigo-fg" };
     case "browser_network":
-      return { label: "网络捕获", icon: Wifi, color: "text-purple-fg" };
+      return { label: "网络捕获", icon: Wifi, color: "text-violet-fg" };
     case "browser_download":
       return { label: "文件下载", icon: Download, color: "text-brand-fg" };
     case "browser_form_fill":

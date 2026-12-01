@@ -40,14 +40,14 @@ export const ActivityTimeline: React.FC<ActivityTimelineProps> = ({
     success: <CheckCircle2 className="w-3.5 h-3.5 text-success-fg" />,
     warning: <AlertTriangle className="w-3.5 h-3.5 text-warning-fg" />,
     error: <XCircle className="w-3.5 h-3.5 text-danger-fg" />,
-    info: <GitCommit className="w-3.5 h-3.5 text-info-fg" />,
+    info: <GitCommit className="w-3.5 h-3.5 text-brand-fg" />,
   };
 
   const statusDotBg = {
     success: "bg-success-solid/10 border-success-solid/30",
     warning: "bg-warning-solid/10 border-warning-solid/30",
     error: "bg-danger-solid/10 border-danger-solid/30",
-    info: "bg-info-solid/10 border-info-solid/30",
+    info: "bg-brand-solid/10 border-brand-solid/30",
   };
 
   return (
@@ -55,7 +55,7 @@ export const ActivityTimeline: React.FC<ActivityTimelineProps> = ({
       <div className="mb-4">
         {title && (
           <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-            <Clock className="w-4 h-4 text-info-fg" />
+            <Clock className="w-4 h-4 text-brand-fg" />
             <span>{title}</span>
           </h3>
         )}

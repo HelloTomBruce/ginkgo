@@ -49,16 +49,16 @@ export function SessionListItem({
   return (
     <div
       onClick={() => onSelect(session.id)}
-      className={`group relative flex items-center justify-between py-1.5 px-2 rounded-lg text-xs cursor-pointer transition-all border ${
+      className={`group relative flex items-center justify-between py-1.5 px-2 rounded-lg text-xs cursor-pointer border transition-[background-color,border-color,color,box-shadow] duration-base ease-out-quint ${
         isActive
-          ? "bg-info-soft/90 border-info-border text-info-fg-strong font-medium"
-          : "border-transparent hover:bg-muted/80 text-foreground-subtle"
+          ? "bg-brand-soft/90 border-brand-border text-brand-fg-strong font-medium before:absolute before:left-0 before:top-1/2 before:-translate-y-1/2 before:h-3.5 before:w-[2.5px] before:rounded-full before:bg-gold-solid"
+          : "border-transparent hover:bg-muted/80 hover:shadow-xs text-foreground-subtle"
       }`}
     >
       <div className="flex items-center gap-1.5 min-w-0 flex-1 pr-1">
         <MessageSquare
           className={`w-3.5 h-3.5 shrink-0 ${
-            isActive ? "text-info-fg" : "text-foreground-faint"
+            isActive ? "text-brand-fg" : "text-foreground-faint"
           }`}
         />
         {isEditing ? (
@@ -72,7 +72,7 @@ export function SessionListItem({
             }}
             onClick={(e) => e.stopPropagation()}
             autoFocus
-            className="flex-1 px-1.5 py-0.5 bg-card border border-info-border-strong rounded text-xs focus:outline-none"
+            className="flex-1 px-1.5 py-0.5 bg-card border border-brand-border-strong rounded text-xs focus:outline-none"
           />
         ) : (
           <div className="min-w-0 flex-1">

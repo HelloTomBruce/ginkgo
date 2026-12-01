@@ -47,7 +47,7 @@ export const ActionPlanCard: React.FC<ActionPlanCardProps> = ({
   const priorityStyles = {
     high: "bg-danger-soft text-danger-fg-strong border-danger-border",
     medium: "bg-warning-soft text-warning-fg-strong border-warning-border",
-    low: "bg-info-soft text-info-fg-strong border-info-border",
+    low: "bg-brand-soft text-brand-fg-strong border-brand-border",
   };
 
   const priorityLabels = {
@@ -112,7 +112,7 @@ export const ActionPlanCard: React.FC<ActionPlanCardProps> = ({
 
                 <button
                   onClick={() => handleExecuteAction(action)}
-                  className="shrink-0 opacity-80 group-hover:opacity-100 p-1.5 bg-card border border-border rounded-md text-foreground-subtle hover:text-info-fg hover:border-info-border-strong active:scale-95 text-xs flex items-center gap-1 shadow-2xs transition-all duration-150"
+                  className="shrink-0 opacity-80 group-hover:opacity-100 p-1.5 bg-card border border-border rounded-md text-foreground-subtle hover:text-brand-fg hover:border-brand-border-strong active:scale-95 text-xs flex items-center gap-1 shadow-2xs transition-all duration-150"
                   title="触发深入分析"
                 >
                   <span className="text-[11px]">拆解</span>

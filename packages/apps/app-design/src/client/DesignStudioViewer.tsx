@@ -209,7 +209,7 @@ export function DesignStudioViewer({
       <header className="flex items-center justify-between px-3 py-2 border-b border-border bg-surface-raised select-none shrink-0 gap-2">
         {/* 左侧应用/画板信息 */}
         <div className="flex items-center gap-2 min-w-0 shrink">
-          <div className="flex items-center justify-center w-7 h-7 rounded-lg bg-info-soft text-info-fg shrink-0">
+          <div className="flex items-center justify-center w-7 h-7 rounded-lg bg-brand-soft text-brand-fg shrink-0">
             <Palette className="w-4 h-4" />
           </div>
           <div className="flex flex-col min-w-0">
@@ -432,7 +432,7 @@ export function DesignStudioViewer({
                         href={effectivePreviewUrl || previewUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="flex items-center gap-1 px-2 py-0.5 text-[11px] rounded text-info-fg hover:bg-info-soft"
+                        className="flex items-center gap-1 px-2 py-0.5 text-[11px] rounded text-brand-fg hover:bg-brand-soft"
                         title="在外部全屏浏览器标签页打开"
                       >
                         <ExternalLink className="w-3 h-3" />
@@ -503,7 +503,7 @@ export function DesignStudioViewer({
                 </div>
               ) : (
                 <div className="flex flex-col items-center justify-center text-center max-w-md p-8 rounded-2xl border border-dashed border-border bg-card">
-                  <div className="w-12 h-12 rounded-xl bg-info-soft text-info-fg flex items-center justify-center mb-4">
+                  <div className="w-12 h-12 rounded-xl bg-brand-soft text-brand-fg flex items-center justify-center mb-4">
                     <Sparkles className="w-6 h-6" />
                   </div>
                   <h3 className="font-semibold text-sm text-foreground mb-1">
@@ -711,7 +711,7 @@ export function DesignStudioViewer({
                       href={systemPreviewUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="flex items-center gap-1 px-2 py-0.5 text-[11px] rounded text-info-fg hover:bg-info-soft"
+                      className="flex items-center gap-1 px-2 py-0.5 text-[11px] rounded text-brand-fg hover:bg-brand-soft"
                       title="在外部全屏浏览器标签页打开设计系统"
                     >
                       <ExternalLink className="w-3 h-3" />
@@ -758,7 +758,7 @@ export function DesignStudioViewer({
                   </div>
                 ) : (
                   <div className="flex flex-col items-center justify-center text-center max-w-md p-8 rounded-2xl border border-dashed border-border bg-card">
-                    <div className="w-12 h-12 rounded-xl bg-info-soft text-info-fg flex items-center justify-center mb-4">
+                    <div className="w-12 h-12 rounded-xl bg-brand-soft text-brand-fg flex items-center justify-center mb-4">
                       <ShieldCheck className="w-6 h-6" />
                     </div>
                     <h3 className="font-semibold text-sm text-foreground mb-1">
@@ -790,7 +790,7 @@ export function DesignStudioViewer({
                   <div className="flex items-center justify-between">
                     <div>
                       <h4 className="font-semibold text-xs text-foreground flex items-center gap-1.5">
-                        <ShieldCheck className="w-4 h-4 text-info-fg" />
+                        <ShieldCheck className="w-4 h-4 text-brand-fg" />
                         <span>Design Token 合规性体检</span>
                       </h4>
                       <p className="text-[11px] text-foreground-subtle mt-0.5">
@@ -800,7 +800,7 @@ export function DesignStudioViewer({
                     <button
                       onClick={handleRunAudit}
                       disabled={isLoading}
-                      className="px-3 py-1 text-xs font-medium rounded-lg bg-info-soft text-info-fg hover:bg-info/20 transition-colors"
+                      className="px-3 py-1 text-xs font-medium rounded-lg bg-brand-soft text-brand-fg hover:bg-brand-soft-hover transition-colors"
                     >
                       {isLoading ? "审查中..." : "重新运行 Audit 审查"}
                     </button>
@@ -846,7 +846,7 @@ export function DesignStudioViewer({
                       <span>全局 Design Tokens 概览</span>
                     </h4>
                     {hasDesignSystem && (
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-info-soft text-info-fg font-medium">
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-brand-soft text-brand-fg font-medium">
                         已加载 design-system.json
                       </span>
                     )}

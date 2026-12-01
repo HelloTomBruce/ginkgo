@@ -61,7 +61,7 @@ export function AnalysisCanvas({
       {/* 画布顶部工具栏 */}
       <header className="h-14 border-b border-border px-5 flex items-center justify-between shrink-0 bg-surface-sunken/40">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-7 h-7 rounded-lg bg-info-soft border border-info-border flex items-center justify-center text-info-fg shrink-0">
+          <div className="w-7 h-7 rounded-lg bg-brand-soft border border-brand-border flex items-center justify-center text-brand-fg shrink-0">
             <Pin className="w-3.5 h-3.5" />
           </div>
           <div className="min-w-0">

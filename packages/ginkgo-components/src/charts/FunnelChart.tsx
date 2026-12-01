@@ -22,7 +22,7 @@ export interface FunnelChartProps {
   unit?: string;
 }
 
-/* 阶段色读取主题 token --chart-1..6（见应用层 globals.css），
+/* 阶段色读取主题 token --chart-1..6（见 @ginkgolab/components/styles/theme.css），
  * 用 color-mix 提亮渐变终点，保持原 600→500 的层次观感 */
 const STAGE_COLORS = [
   "var(--chart-1)",
@@ -63,7 +63,7 @@ export const FunnelChart: React.FC<FunnelChartProps> = ({
         <div className="mb-4">
           {title && (
             <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-              <Filter className="w-4 h-4 text-info-fg" />
+              <Filter className="w-4 h-4 text-brand-fg" />
               <span>{title}</span>
             </h3>
           )}

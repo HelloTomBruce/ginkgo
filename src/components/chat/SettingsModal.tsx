@@ -279,7 +279,7 @@ function TestConnectionButton({
         disabled={probing}
         className="px-2.5 py-1 rounded-lg border border-border bg-card hover:bg-muted text-xs font-medium text-foreground-subtle hover:text-foreground flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
       >
-        <Zap className={`w-3.5 h-3.5 ${probing ? "animate-spin text-warning-fg" : "text-info-fg"}`} />
+        <Zap className={`w-3.5 h-3.5 ${probing ? "animate-spin text-warning-fg" : "text-brand-fg"}`} />
         <span>{probing ? "探测中..." : "测试连接"}</span>
       </button>
 
@@ -459,7 +459,7 @@ function ModelCatalogEditor({
           type="button"
           onClick={handleFetchModels}
           disabled={fetching}
-          className="text-xs text-info-fg hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-50"
+          className="text-xs text-brand-fg hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-50"
         >
           <RefreshCw className={`w-3 h-3 ${fetching ? "animate-spin" : ""}`} />
           <span>{fetching ? "获取中..." : "获取可用模型"}</span>
@@ -467,7 +467,7 @@ function ModelCatalogEditor({
       </div>
 
       {fetchNotice && (
-        <div className="text-[11px] px-2.5 py-1 rounded-md bg-info-soft text-info-fg-strong border border-info-border">
+        <div className="text-[11px] px-2.5 py-1 rounded-md bg-brand-soft text-brand-fg-strong border border-brand-border">
           {fetchNotice}
         </div>
       )}
@@ -487,7 +487,7 @@ function ModelCatalogEditor({
                 key={`${m.id}-${idx}`}
                 className={`flex items-center justify-between p-2 rounded-lg border transition-colors ${
                   isCurrentEditing
-                    ? "border-info-border bg-info-soft/30"
+                    ? "border-brand-border bg-brand-soft/30"
                     : "border-border bg-card hover:border-border-strong"
                 }`}
               >
@@ -539,7 +539,7 @@ function ModelCatalogEditor({
 
       {/* 模型参数编辑 / 添加面板 */}
       {isAdding || editingIndex !== null ? (
-        <div className="p-3 rounded-xl border border-info-border/60 bg-surface-sunken space-y-2.5">
+        <div className="p-3 rounded-xl border border-brand-border/60 bg-surface-sunken space-y-2.5">
           <div className="flex items-center justify-between">
             <span className="font-semibold text-xs text-foreground">
               {editingIndex !== null ? "配置模型参数" : "添加模型"}
@@ -686,7 +686,7 @@ function ModelCatalogEditor({
                   type="checkbox"
                   checked={modelInputEnabled}
                   onChange={(e) => setModelInputEnabled(e.target.checked)}
-                  className="rounded border-border text-info-fg focus:ring-ring w-4 h-4 cursor-pointer"
+                  className="rounded border-border text-brand-fg focus:ring-ring w-4 h-4 cursor-pointer"
                 />
                 <span className="text-xs font-medium text-foreground">
                   在快捷模型选择器中展示此模型
@@ -706,7 +706,7 @@ function ModelCatalogEditor({
             <button
               type="button"
               onClick={handleSaveModelItem}
-              className="px-3.5 py-1 rounded-md bg-info-solid text-white text-xs font-medium hover:bg-info-solid-hover shadow-xs cursor-pointer"
+              className="px-3.5 py-1 rounded-md bg-brand-solid text-white text-xs font-medium hover:bg-brand-solid-hover shadow-xs cursor-pointer"
             >
               {editingIndex !== null ? "保存参数" : "添加模型"}
             </button>
@@ -881,7 +881,7 @@ export function SettingsModal({
       >
         <div className="flex items-center justify-between border-b border-border-subtle pb-3">
           <div className="flex items-center gap-2">
-            <Sliders className="w-5 h-5 text-info-fg" />
+            <Sliders className="w-5 h-5 text-brand-fg" />
             <DialogTitle className="font-bold text-sm">设置</DialogTitle>
           </div>
           <button
@@ -906,7 +906,7 @@ export function SettingsModal({
               <TabsTrigger
                 key={id}
                 value={id}
-                className="flex-1 h-auto py-1.5 gap-1.5 text-xs data-active:font-semibold data-active:text-info-fg data-active:bg-surface-active data-active:shadow-xs cursor-pointer"
+                className="flex-1 h-auto py-1.5 gap-1.5 text-xs data-active:font-semibold data-active:text-brand-fg data-active:bg-surface-active data-active:shadow-xs cursor-pointer"
               >
                 <Icon className="w-3.5 h-3.5" />
                 <span>{label}</span>
@@ -1178,7 +1178,7 @@ export function SettingsModal({
                       <button
                         type="button"
                         onClick={handleSaveProviderForm}
-                        className="px-4 py-1.5 rounded-lg bg-info-solid text-white text-xs font-medium hover:bg-info-solid-hover shadow-xs cursor-pointer"
+                        className="px-4 py-1.5 rounded-lg bg-brand-solid text-white text-xs font-medium hover:bg-brand-solid-hover shadow-xs cursor-pointer"
                       >
                         {isAddingNew ? "创建提供商" : "保存"}
                       </button>
@@ -1204,7 +1204,7 @@ export function SettingsModal({
                             key={p.id}
                             className={`p-3 rounded-xl border transition-colors flex items-center justify-between ${
                               isCurrentActive
-                                ? "border-info-border bg-info-soft/30"
+                                ? "border-brand-border bg-brand-soft/30"
                                 : "border-border bg-surface-sunken hover:bg-surface-raised/40"
                             }`}
                           >
@@ -1226,7 +1226,7 @@ export function SettingsModal({
                                     </span>
                                   )}
                                   {isCurrentActive && (
-                                    <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-info-soft-strong text-info-fg-strong font-medium">
+                                    <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-brand-soft-strong text-brand-fg-strong font-medium">
                                       当前: {activeModel || p.defaultModel || (p.models[0] ? getModelId(p.models[0]) : "")}
                                     </span>
                                   )}
@@ -1288,7 +1288,7 @@ export function SettingsModal({
                     <button
                       type="button"
                       onClick={startAdding}
-                      className="w-full py-2.5 rounded-xl border border-dashed border-border hover:border-info-border hover:bg-info-soft/20 text-xs font-medium text-foreground-subtle hover:text-info-fg flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      className="w-full py-2.5 rounded-xl border border-dashed border-border hover:border-brand-border hover:bg-brand-soft/20 text-xs font-medium text-foreground-subtle hover:text-brand-fg flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>添加模型提供商</span>
@@ -1509,7 +1509,7 @@ export function SettingsModal({
                     htmlFor="settings-temperature"
                     className="text-muted-foreground font-medium flex items-center gap-1.5"
                   >
-                    <Sliders className="w-3.5 h-3.5 text-info-fg" />
+                    <Sliders className="w-3.5 h-3.5 text-brand-fg" />
                     <span>采样温度（Temperature）</span>
                   </label>
                   <span className="font-mono text-foreground font-medium text-xs">
@@ -1556,7 +1556,7 @@ export function SettingsModal({
             <div className="p-4 rounded-xl border border-border bg-surface-sunken space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-info-soft text-info-fg flex items-center justify-center shrink-0">
+                  <div className="w-8 h-8 rounded-lg bg-brand-soft text-brand-fg flex items-center justify-center shrink-0">
                     <Boxes className="w-4 h-4" />
                   </div>
                   <div>
@@ -1630,7 +1630,7 @@ export function SettingsModal({
           </button>
           <button
             onClick={onSave}
-            className="px-4 py-1.5 rounded-lg bg-info-solid text-white text-xs font-medium hover:bg-info-solid-hover shadow-xs cursor-pointer"
+            className="px-4 py-1.5 rounded-lg bg-brand-solid text-white text-xs font-medium hover:bg-brand-solid-hover shadow-xs cursor-pointer"
           >
             保存配置
           </button>

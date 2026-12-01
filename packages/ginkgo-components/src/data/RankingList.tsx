@@ -110,7 +110,7 @@ export const RankingList: React.FC<RankingListProps> = ({
 
               const rankBadgeClass =
                 rank === 1
-                  ? "bg-rank-1-soft text-rank-1-fg border border-rank-1-border"
+                  ? "bg-rank-1-soft text-rank-1-fg border border-rank-1-border shadow-glow-gold"
                   : rank === 2
                   ? "bg-rank-2-soft text-rank-2-fg border border-rank-2-border"
                   : rank === 3
@@ -124,7 +124,7 @@ export const RankingList: React.FC<RankingListProps> = ({
                   ? "bg-rank-2-solid"
                   : rank === 3
                   ? "bg-rank-3-solid"
-                  : "bg-info-solid";
+                  : "bg-brand-solid";
 
               return (
                 <div

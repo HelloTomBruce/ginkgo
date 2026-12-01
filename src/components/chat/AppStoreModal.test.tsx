@@ -185,4 +185,29 @@ describe("AppStoreModal 应用中心组件", () => {
     fireEvent.click(screen.getByText("载入失败 (点击查看)"));
     expect(screen.getByText(/无法在插件目录解析包/)).toBeDefined();
   });
+  it("选中的分类随应用列表消失时回落「全部」，而不是停在空结果上", async () => {
+    // 首轮：两个分类
+    let payload = [{ ...mockApps[0] }, { ...mockApps[1] }];
+    global.fetch = vi.fn().mockImplementation((url: string) => {
+      if (url === "/api/apps") {
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ apps: payload }) });
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+    }) as unknown as typeof fetch;
+
+    const { rerender } = render(<AppStoreModal isOpen={true} onClose={() => {}} />);
+    await waitFor(() => expect(screen.getByText("智能数据分析")).toBeDefined());
+
+    // 切到「体验设计」：另一个分类的应用被筛掉
+    fireEvent.click(screen.getByRole("button", { name: "体验设计" }));
+    await waitFor(() => expect(screen.queryByText("智能数据分析")).toBeNull());
+
+    // 「体验设计」分类下的应用被卸载，重新打开弹窗触发第二次取数
+    payload = [{ ...mockApps[0] }];
+    rerender(<AppStoreModal isOpen={false} onClose={() => {}} />);
+    rerender(<AppStoreModal isOpen={true} onClose={() => {}} />);
+
+    // 若停在已失效的分类筛选上，列表会是空的、这条断言就不会通过
+    await waitFor(() => expect(screen.getByText("智能数据分析")).toBeDefined());
+  });
 });

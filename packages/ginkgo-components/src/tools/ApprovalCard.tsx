@@ -49,10 +49,10 @@ export function ApprovalCard({
 
   const riskStyles = {
     info: {
-      border: "border-info-border",
-      bg: "bg-info-soft/40",
-      badge: "bg-info-soft-strong text-info-fg-strong",
-      icon: <Info className="w-4 h-4 text-info-fg shrink-0" />,
+      border: "border-brand-border",
+      bg: "bg-brand-soft/40",
+      badge: "bg-brand-soft-strong text-brand-fg-strong",
+      icon: <Info className="w-4 h-4 text-brand-fg shrink-0" />,
       badgeLabel: "信息确认",
     },
     warning: {
@@ -203,7 +203,7 @@ export function ApprovalCard({
             <button
               type="button"
               onClick={() => onApprove?.()}
-              className="px-3.5 py-1 rounded-md bg-brand-solid text-brand-solid-fg hover:opacity-90 transition-opacity text-xs font-semibold shadow-xs"
+              className="px-3.5 py-1 rounded-md bg-brand-solid text-brand-on-solid hover:opacity-90 transition-opacity text-xs font-semibold shadow-xs"
             >
               批准执行
             </button>

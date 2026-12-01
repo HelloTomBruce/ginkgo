@@ -95,9 +95,9 @@ const DeclarativeFilterBar: React.FC<{
   return (
     <div className="bg-surface-sunken dark:bg-surface-inverse/80 border border-border rounded-xl p-4 shadow-xs">
       <div className="flex items-center gap-2 mb-3">
-        <Filter className="w-4 h-4 text-info-fg" />
+        <Filter className="w-4 h-4 text-brand-fg" />
         <h4 className="text-xs font-semibold text-foreground-strong">{title}</h4>
-        <span className="text-[10px] bg-info-soft-strong text-info-fg px-2 py-0.5 rounded-full font-medium ms-auto">
+        <span className="text-[10px] bg-brand-soft-strong text-brand-fg px-2 py-0.5 rounded-full font-medium ms-auto">
           筛选联动
         </span>
       </div>
@@ -209,11 +209,11 @@ const DemoFilterBar: React.FC<Omit<AnalyticsFilterBarProps, "filterField" | "fil
   return (
     <div className="bg-surface-sunken dark:bg-surface-inverse/80 border border-border rounded-xl p-4 shadow-xs">
       <div className="flex items-center gap-2 mb-3">
-        <Filter className="w-4 h-4 text-info-fg" />
+        <Filter className="w-4 h-4 text-brand-fg" />
         <h4 className="text-xs font-semibold text-foreground-strong">
           {title}
         </h4>
-        <span className="text-[10px] bg-info-soft-strong text-info-fg px-2 py-0.5 rounded-full font-medium ms-auto">
+        <span className="text-[10px] bg-brand-soft-strong text-brand-fg px-2 py-0.5 rounded-full font-medium ms-auto">
           Interactive Form
         </span>
       </div>
@@ -276,7 +276,7 @@ const DemoFilterBar: React.FC<Omit<AnalyticsFilterBarProps, "filterField" | "fil
         </span>
         <button
           onClick={handleSubmit}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-info-solid hover:bg-info-solid-hover text-white rounded-lg text-xs font-medium transition-colors shadow-xs"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-brand-solid hover:bg-brand-solid-hover text-white rounded-lg text-xs font-medium transition-colors shadow-xs"
         >
           <Play className="w-3 h-3 fill-current" />
           <span>应用筛选并钻取</span>

@@ -189,7 +189,7 @@ export function ModelSwitcher({
           }`}
           title={hasApiKey ? "已配置 API Key" : "未配置 API Key"}
         />
-        <Bot className="w-3.5 h-3.5 text-info-fg shrink-0" />
+        <Bot className="w-3.5 h-3.5 text-brand-fg shrink-0" />
         <span className="font-medium truncate max-w-[140px] sm:max-w-[200px]">
           {shouldShowProvider ? `${displayName} / ${activeModel}` : activeModel}
         </span>
@@ -221,7 +221,7 @@ export function ModelSwitcher({
                     setIsOpen(false);
                     onOpenSettings();
                   }}
-                  className="hover:text-info-fg transition-colors flex items-center gap-1 text-[11px] font-normal lowercase tracking-normal"
+                  className="hover:text-brand-fg transition-colors flex items-center gap-1 text-[11px] font-normal lowercase tracking-normal"
                 >
                   <Settings className="w-3 h-3" />
                   <span>管理</span>
@@ -258,7 +258,7 @@ export function ModelSwitcher({
             {!searchQuery.trim() && recentList.length > 0 && (
               <div className="space-y-1">
                 <div className="flex items-center gap-1 px-1 text-[11px] text-muted-foreground font-medium">
-                  <Clock className="w-3 h-3 text-info-fg" />
+                  <Clock className="w-3 h-3 text-brand-fg" />
                   <span>最近使用</span>
                 </div>
                 <div className="grid grid-cols-1 gap-1">
@@ -282,7 +282,7 @@ export function ModelSwitcher({
                         onClick={() => handleSelect(item.providerId, item.model)}
                         className={`w-full text-left flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
                           isSelected
-                            ? "bg-info-soft text-info-fg-strong font-medium"
+                            ? "bg-brand-soft text-brand-fg-strong font-medium"
                             : "hover:bg-muted text-foreground"
                         }`}
                       >
@@ -299,7 +299,7 @@ export function ModelSwitcher({
                           )}
                         </div>
                         {isSelected && (
-                          <Check className="w-3.5 h-3.5 shrink-0 text-info-fg ml-1" />
+                          <Check className="w-3.5 h-3.5 shrink-0 text-brand-fg ml-1" />
                         )}
                       </button>
                     );
@@ -363,7 +363,7 @@ export function ModelSwitcher({
                             onClick={() => handleSelect(provider.id, m)}
                             className={`w-full text-left flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
                               isSelected
-                                ? "bg-info-soft text-info-fg-strong font-medium"
+                                ? "bg-brand-soft text-brand-fg-strong font-medium"
                                 : "hover:bg-muted text-foreground"
                             }`}
                           >
@@ -382,7 +382,7 @@ export function ModelSwitcher({
                               )}
                             </div>
                             {isSelected && (
-                              <Check className="w-3.5 h-3.5 shrink-0 text-info-fg ml-1" />
+                              <Check className="w-3.5 h-3.5 shrink-0 text-brand-fg ml-1" />
                             )}
                           </button>
                         );
@@ -403,7 +403,7 @@ export function ModelSwitcher({
                   setIsOpen(false);
                   onOpenSettings();
                 }}
-                className="w-full flex items-center justify-center gap-1.5 py-1.5 text-xs text-foreground-subtle hover:text-info-fg hover:bg-info-soft rounded-lg transition-colors cursor-pointer"
+                className="w-full flex items-center justify-center gap-1.5 py-1.5 text-xs text-foreground-subtle hover:text-brand-fg hover:bg-brand-soft rounded-lg transition-colors cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>添加或管理模型提供商...</span>
