@@ -43,6 +43,7 @@ next-env.d.ts
 graphify-out
 /config
 /data/
+/plugins/
 .worktrees/
 .pnpm-store/
 

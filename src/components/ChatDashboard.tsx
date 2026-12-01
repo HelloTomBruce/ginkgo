@@ -10,7 +10,6 @@ import { useLlmSettings } from "@/hooks/useLlmSettings";
 import { useSessionManager } from "@/hooks/useSessionManager";
 import { useDashboards, type FavoriteDashboardInput } from "@/hooks/useDashboards";
 import { DashboardPreviewModal } from "@/components/chat/DashboardPreviewModal";
-import { WorkspaceErrorBoundary } from "@/components/chat/WorkspaceErrorBoundary";
 // 仅取类型（编译期擦除）
 import type { DashboardRecord } from "@ginkgolab/app-analytics/server";
 import {
@@ -18,6 +17,7 @@ import {
   parseDashboardSnapshot,
 } from "@ginkgolab/app-analytics/isomorphic";
 import { ChatSidebar } from "@/components/chat/ChatSidebar";
+import { WorkspaceSlot } from "@/components/chat/WorkspaceSlot";
 import { MessageList } from "@/components/chat/MessageList";
 import { ChatInput } from "@/components/chat/ChatInput";
 import { useDatasourceList } from "@/components/chat/datasources/useDatasources";
@@ -31,6 +31,8 @@ import { extractUiSpec } from "@/lib/extractUiSpec";
 import { appRegistry, DEFAULT_APP_ID } from "@/lib/apps/registry";
 import { getInitialAppId, saveActiveAppId } from "@/lib/activeAppStorage";
 import { useEnabledApps } from "@/hooks/useEnabledApps";
+import { useClientAppCatalog } from "@/hooks/useClientAppCatalog";
+import { useAppClientWorkspace } from "@/hooks/useAppClientWorkspace";
 import {
   type ChatRequestMetadata,
   buildStreamErrorMessage,
@@ -139,6 +141,8 @@ export default function ChatDashboard() {
   const [showAppStore, setShowAppStore] = useState(false);
   // 启用态以服务端为准（客户端 registry 是打包期常量，无法反映运行期启停）
   const { ids: enabledAppIds, refresh: refreshEnabledApps } = useEnabledApps();
+  // 客户端应用目录（含服务端补注册的第三方应用投影，见 useClientAppCatalog）
+  const { apps: catalogApps, refresh: refreshAppCatalog } = useClientAppCatalog();
 
   const handleSwitchApp = useCallback((appId: string) => {
     if (!appRegistry.has(appId)) return;
@@ -154,24 +158,26 @@ export default function ChatDashboard() {
       : activeAppId;
 
   const activeApp = useMemo(
-    () => appRegistry.getOrDefault(effectiveAppId),
-    [effectiveAppId]
+    () =>
+      catalogApps.find((a) => a.manifest.id === effectiveAppId) ??
+      appRegistry.getOrDefault(effectiveAppId),
+    [catalogApps, effectiveAppId]
   );
 
-  // 应用中心变更 → 重新拉取启用态；若当前应用已被停用/卸载则立即切到默认应用
+  // 应用中心变更 → 重新拉取启用态与应用目录；若当前应用已被停用/卸载则立即切到默认应用
   const handleAppsChanged = useCallback(async () => {
+    await refreshAppCatalog();
     const next = await refreshEnabledApps();
     if (next && !next.has(activeAppId)) {
       handleSwitchApp(DEFAULT_APP_ID);
     }
-  }, [refreshEnabledApps, activeAppId, handleSwitchApp]);
+  }, [refreshAppCatalog, refreshEnabledApps, activeAppId, handleSwitchApp]);
 
-  // 侧栏只展示已启用应用；未加载完成时保持 registry 全量（不闪空）
+  // 侧栏只展示已启用应用；未加载完成时保持目录全量（不闪空）
   const switcherApps = useMemo(() => {
-    const all = appRegistry.list();
-    if (!enabledAppIds) return all;
-    return all.filter((app) => enabledAppIds.has(app.manifest.id));
-  }, [enabledAppIds]);
+    if (!enabledAppIds) return catalogApps;
+    return catalogApps.filter((app) => enabledAppIds.has(app.manifest.id));
+  }, [catalogApps, enabledAppIds]);
   // 应用自治弹层（sidebarQuickActions 声明 Component 的快捷动作）：按 key 管理 open
   const [openQuickActionKey, setOpenQuickActionKey] = useState<string | null>(null);
   // 上下文用量兜底（仅在未收到 StreamData 时生效，按 sessionId 绑定）
@@ -184,7 +190,18 @@ export default function ChatDashboard() {
   const [canvasData, setCanvasData] = useState<AppCanvasData | null>(null);
   // 插槽能力：由当前应用声明的工作台与辅助插槽组件
   const hasWorkspace = Boolean(activeApp.client.hasWorkspace);
-  const WorkspaceComponent = activeApp.client.WorkspaceComponent;
+  // 客户端插槽组件：内置应用取本地定义；npm 安装的第三方应用经 manifest.clientEntry
+  // 由宿主下发 IIFE 并取回组件（平台机制，零应用领域语义）
+  const {
+    WorkspaceComponent: pluginWorkspace,
+    state: pluginClientState,
+  } = useAppClientWorkspace(activeApp.manifest.id, activeApp.manifest.clientEntry);
+  const WorkspaceComponent = activeApp.client.WorkspaceComponent ?? pluginWorkspace;
+  // 有客户端入口但仍在加载：先占位，避免闪一下通用文件视图
+  const pluginClientLoading =
+    Boolean(activeApp.manifest.clientEntry) &&
+    !activeApp.client.WorkspaceComponent &&
+    pluginClientState === "loading";
   const InputAccessoryComponent = activeApp.client.InputAccessoryComponent;
   // 工作区视图语义（应用声明）：canvas=分析画布 / files=文件产物（缺省）
   const workspaceView = activeApp.client.workspaceView ?? "files";
@@ -1310,37 +1327,38 @@ export default function ChatDashboard() {
               />
             </div>
           )}
-          {/* 右侧扩展工作台插槽：仅当当前应用声明需要工作台插槽且有插槽组件、处于展开态时渲染 */}
-          {hasWorkspace && viewMode !== "chat-only" && WorkspaceComponent && (
+          {/* 右侧扩展工作台插槽：仅当当前应用声明需要工作台插槽且处于展开态时渲染；
+              无 WorkspaceComponent（第三方应用投影形态）回落宿主通用文件产物工作台 */}
+          {hasWorkspace && viewMode !== "chat-only" && (
             <div
               className={`flex flex-col h-full min-w-0 transition-all duration-300 ${
                 viewMode === "canvas-only" ? "w-full" : "hidden md:flex flex-1"
               }`}
             >
-              <WorkspaceErrorBoundary
-                fallbackTitle={`${activeApp.manifest.name} 工作台异常`}
-                onReset={() => {
+              <WorkspaceSlot
+                appName={activeApp.manifest.name}
+                workspaceComponent={WorkspaceComponent ?? undefined}
+                pluginClientLoading={pluginClientLoading}
+                workspaceTitle={activeApp.client.workspaceTitle}
+                data={canvasData}
+                sessionId={currentSessionId}
+                appId={activeAppId}
+                messages={messages}
+                isStreaming={isLoading}
+                onClose={() => setViewMode("chat-only")}
+                onAction={handleRendererAction}
+                onRefresh={handleCanvasRefresh}
+                onPrint={handleCanvasPrint}
+                isExpanded={viewMode === "canvas-only"}
+                onToggleExpand={() =>
+                  setViewMode((prev) =>
+                    prev === "canvas-only" ? "split" : "canvas-only"
+                  )
+                }
+                onBoundaryReset={() => {
                   void handleCanvasRefresh("");
                 }}
-              >
-                <WorkspaceComponent
-                  data={canvasData}
-                  sessionId={currentSessionId}
-                  appId={activeAppId}
-                  messages={messages}
-                  isStreaming={isLoading}
-                  onClose={() => setViewMode("chat-only")}
-                  onAction={handleRendererAction}
-                  onRefresh={handleCanvasRefresh}
-                  onPrint={handleCanvasPrint}
-                  isExpanded={viewMode === "canvas-only"}
-                  onToggleExpand={() =>
-                    setViewMode((prev) =>
-                      prev === "canvas-only" ? "split" : "canvas-only"
-                    )
-                  }
-                />
-              </WorkspaceErrorBoundary>
+              />
             </div>
           )}
         </div>

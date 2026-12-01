@@ -17,6 +17,13 @@ describe("/api/apps 应用管理 API 薄壳路由", () => {
     const analytics = json.apps.find((a: { id: string }) => a.id === "analytics");
     expect(analytics).toBeDefined();
     expect(analytics.health).toBeDefined();
+
+    // 客户端目录投影：已注册应用携带 manifest + 纯数据 clientProjection
+    // （浏览器侧补注册第三方应用的通道，见 clientProjection.ts）
+    expect(analytics.manifest?.id).toBe("analytics");
+    expect(typeof analytics.clientProjection?.welcomeMessage).toBe("string");
+    expect(analytics.clientProjection.WorkspaceComponent).toBeUndefined();
+    expect(analytics.clientProjection.resolvePresetQueries).toBeUndefined();
   });
 
   describe("POST /api/apps/install 高危能力三道闸门", () => {

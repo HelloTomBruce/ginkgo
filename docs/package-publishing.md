@@ -22,6 +22,8 @@
            @ginkgolab/llm（依赖 app-sdk + harness-core）                    │
 第 4 层    @ginkgolab/app-analytics（依赖 app-sdk / chart-spec / components / datasources）
            @ginkgolab/app-design（依赖 app-sdk / harness-core / sandbox）
+           @ginkgolab/app-ppt（依赖 app-sdk / harness-core / sandbox / pptxgenjs / zod；
+             npm 分发样本：根出口 "." 为 install 定义，clientEntry 指向 IIFE 插件入口）
 ```
 
 `@ginkgolab/app-general` 仍在发布范围之外（`private: true`），需要发布时按同样模式改造。
@@ -42,7 +44,7 @@
 ## 3. 发布：CI 为主路径（打 tag）
 
 ```bash
-# 1) 统一升版本（10 个包必须同版本，tag 要和它一致）
+# 1) 统一升版本（12 个包必须同版本，tag 要和它一致）
 pnpm pkg:bump patch          # 或 minor / major / 显式版本如 0.1.2
 #    脚本会：断言当前版本一致 → 批量写入 → 回读校验
 #    若上次批量写被中断（半新半旧），会拒绝并提示：
@@ -129,7 +131,7 @@ pnpm --filter @ginkgolab/app-design    publish --access public --no-git-checks
 3. **`node:sqlite` 为实验特性**：Node 22 会打印 ExperimentalWarning，属预期。
 4. **`./definition` 是客户端件**：它含插槽组件，带 `"use client"` banner。服务端只需要
    manifest/运行时能力时请用 `./manifest` / `./server`，不要 import `./definition`。
-5. **版本必须整体推进**：10 个包共享同一版本号，`release-version.mjs` 会强制校验；
+5. **版本必须整体推进**：12 个包共享同一版本号，`release-version.mjs` 会强制校验；
    将来接 changesets 后可改为独立版本，但需同步调整该脚本与流水线。
 
 ## 6. 许可证：MIT（已落地）
@@ -138,7 +140,7 @@ pnpm --filter @ginkgolab/app-design    publish --access public --no-git-checks
 各包 `license` 字段为 `"MIT"`，README 末尾有授权说明段。
 
 - tarball 内含 `LICENSE`（npm/pnpm 会自动纳入包目录内的 LICENSE，无需写进 `files` 白名单）；
-- 如需更换著作权主体或年份，改根 `LICENSE` 后同步到 10 个包目录（`cp LICENSE <pkg>/`）；
+- 如需更换著作权主体或年份，改根 `LICENSE` 后同步到 12 个包目录（`cp LICENSE <pkg>/`）；
 - MIT 要求"在软件的所有副本中包含版权声明与许可声明"——包内带 `LICENSE` 正是为此。
 
 ## 7. 发布后

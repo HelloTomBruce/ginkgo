@@ -63,6 +63,21 @@ export interface AppManifest {
   tags?: string[];
   /** 作者或团队 */
   author?: string;
+  /**
+   * 客户端组件入口（npm 安装形态专用，领域中立机制）。
+   *
+   * 第三方应用经 npm 安装后，其客户端插槽组件（WorkspaceComponent 等）无法随
+   * `clientProjection` 纯数据投影送达浏览器。声明本字段后，宿主经
+   * `GET /api/apps/[appId]/client-entry` 下发该入口（包内相对路径，如
+   * `dist/client-runtime.js`），浏览器以 IIFE 加载并由宿主从全局注册表取回组件。
+   *
+   * 约定（构建侧）：入口须打包为 **IIFE + globalName `__GINKGO_PLUGIN__`**，
+   * `react` / `react/jsx-runtime` 走 `window.__GINKGO_RUNTIME__`（宿主注入的
+   * 同一 React 实例），其余依赖内联；导出对象含 `WorkspaceComponent` 等插槽组件。
+   *
+   * 未声明时宿主不尝试加载客户端组件，工作台回落宿主通用文件产物视图。
+   */
+  clientEntry?: string;
   /** 最小权限申请声明清单 */
   permissions?: AppPermission[];
   /** 应用生命周期钩子 */
@@ -617,6 +632,13 @@ export interface AppServerContract {
   healthCheck?: (
     ctx: AppHealthCheckContext
   ) => Promise<AppHealthCheckResult>;
+
+  /**
+   * 应用交付物契约（finish_task 终态语义与证据标记）。
+   * 声明后宿主编排层按 appId 经本字段声明式消费（多应用共享编排无需组合根
+   * 逐应用注入）；未声明回落编排层的中立缺省文案 + 平台 DSL 证据标记。
+   */
+  deliverable?: AppDeliverableContract;
 
   /** 是否需要挂载数据库探查工具（标志位） */
   requiresDataTools?: boolean;

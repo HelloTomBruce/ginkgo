@@ -186,11 +186,13 @@ describe("AppRegistry 配置驱动注册表", () => {
   it("全局单例按打包种子注册了三个内置应用（引导前的同步兜底）", () => {
     // 服务端启动引导会用磁盘配置覆盖；但客户端首屏与同步调用依赖这份种子，
     // 缺了它就会出现「首屏没有应用」这类只在真实运行时才暴露的问题。
+    // 注意：app-ppt 不在内置种子（走 npm 安装的第三方应用分发形态）。
     expect(appRegistry.get(DEFAULT_APP_ID)).toBeDefined();
     for (const id of ["analytics", "general", "design"]) {
       expect(appRegistry.has(id), id).toBe(true);
       expect(appRegistry.isAppEnabled(id), id).toBe(true);
     }
+    expect(appRegistry.has("ppt"), "ppt 应走 npm 安装而非内置注册").toBe(false);
     expect(appRegistry.list().map((a) => a.manifest.id)).toEqual([
       "analytics",
       "general",

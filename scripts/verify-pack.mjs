@@ -27,10 +27,13 @@ const PACKAGES = [
   "packages/ginkgo-llm",
   "packages/apps/app-analytics",
   "packages/apps/app-design",
+  "packages/apps/app-ppt",
   "packages/ginkgo-cli",
 ];
 
-/** 刻意不发布根入口的包（根入口内联客户端插槽组件，只能作客户端件） */
+/** 刻意不发布根入口的包（根入口内联客户端插槽组件，只能作客户端件）。
+ *  app-ppt 例外：其根出口是服务端安全的 install 定义（npm 安装器 resolve
+ *  裸包名的入口），不含客户端组件，故不入 ROOTLESS。 */
 const ROOTLESS = new Set([
   "@ginkgolab/app-analytics",
   "@ginkgolab/app-design",

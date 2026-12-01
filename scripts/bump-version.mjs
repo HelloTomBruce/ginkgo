@@ -25,6 +25,7 @@ const PACKAGES = [
   "packages/ginkgo-llm",
   "packages/apps/app-analytics",
   "packages/apps/app-design",
+  "packages/apps/app-ppt",
   "packages/ginkgo-cli",
 ];
 

@@ -7,6 +7,7 @@ import {
   getAppsBootstrapReport,
 } from "@/lib/apps/bootstrap";
 import { checkAppHealth } from "@/lib/apps/capabilityNegotiator";
+import { buildClientProjection } from "@/lib/apps/clientProjection";
 import type { AppHealthCheckResult } from "@ginkgolab/app-sdk";
 
 /** 应用未注册且无明确失败原因时的兜底说明 */
@@ -62,6 +63,17 @@ export async function GET() {
         /** 载入失败原因（仅未注册时有值），供 UI 展示可操作信息 */
         loadError: isRegistered ? undefined : getAppLoadFailure(entry.id),
         health,
+        /**
+         * 客户端目录投影：npm 安装的第三方应用只在服务端 bootstrap 注册——
+         * 浏览器侧经本字段补注册进客户端 registry（纯数据，组件/函数已剥离，
+         * 见 clientProjection.ts）。内置应用同样返回，客户端以本地定义为准。
+         */
+        ...(app
+          ? {
+              manifest: app.manifest,
+              clientProjection: buildClientProjection(app.client),
+            }
+          : {}),
       };
     })
   );

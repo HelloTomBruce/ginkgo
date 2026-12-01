@@ -67,6 +67,11 @@ factory 级测试 + 接入规范增量章节。
 > 工具门禁（`src/lib/apps/permissionGate.ts`）。
 > **未落地**：`runtimeServers` 的工厂装配仍未配置驱动（当前为 appId 分支，属组合根既有形态）；
 > 待 devops 这类"纯配置接入"应用出现时再收敛。
+> **2026-12 进展**：`@ginkgolab/app-ppt`（演示工坊）成为**首个 npm 安装的第三方应用**——
+> 内置注册已撤离、以 `builtin:false` 经 plugins 目录 + `config/apps.json` 安装；其客户端
+> 组件经 `manifest.clientEntry` 机制由宿主下发加载（见接入规范 §4.11 例外节），证明
+> "工具装配随定义自带"的第三方形态可行，且**无需** runtimeServers 分支；工厂装配的
+> 配置驱动收敛（本段剩余事项）仍待更多纯配置应用出现后统一处理。
 
 - `config/apps.json`：`{apps: [{package: "@ginkgolab/app-devops", enabled: true, runtime?: {...}}]}`
   ——符合仓库「配置零硬编码」原则；

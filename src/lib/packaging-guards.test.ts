@@ -47,9 +47,29 @@ describe("打包/分发守卫", () => {
         fs.readFile(path.join(CONFIG_DIR, file), "utf-8"),
         fs.readFile(path.join(SEEDS_DIR, file), "utf-8"),
       ]);
-      expect(seedSrc, `seeds/${file} 与 config/${file} 内容漂移（跑 pnpm cli:assemble）`).toBe(
-        configSrc
-      );
+      if (file === "apps.json") {
+        // apps.json 语义升级：npm 安装的第三方应用条目（builtin !== false）是
+        // 用户本地运行态，**不进 seeds**（其包不在 CLI 分发内）——双方都投影为
+        // 仅内置条目后做结构比较；assemble-cli 拷贝时做同样的投影。
+        const builtinProjection = (src: string) => {
+          const parsed = JSON.parse(src) as {
+            apps?: Array<{ builtin?: boolean }>;
+          } & Record<string, unknown>;
+          return {
+            ...parsed,
+            apps: (parsed.apps ?? []).filter((a) => a.builtin !== false),
+          };
+        };
+        expect(
+          builtinProjection(seedSrc),
+          `seeds/${file} 内置应用与 config/${file} 漂移（跑 pnpm cli:assemble）`
+        ).toEqual(builtinProjection(configSrc));
+      } else {
+        expect(
+          seedSrc,
+          `seeds/${file} 与 config/${file} 内容漂移（跑 pnpm cli:assemble）`
+        ).toBe(configSrc);
+      }
     }
   });
 

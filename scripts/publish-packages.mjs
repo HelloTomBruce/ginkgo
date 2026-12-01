@@ -22,7 +22,7 @@ const LAYERS = [
   ["packages/ginkgo-app-sdk", "packages/ginkgo-models", "packages/ginkgo-chart-spec", "packages/ginkgo-datasources"],
   ["packages/ginkgo-components", "packages/ginkgo-harness-core"],
   ["packages/ginkgo-sandbox", "packages/ginkgo-llm"],
-  ["packages/apps/app-analytics", "packages/apps/app-design"],
+  ["packages/apps/app-analytics", "packages/apps/app-design", "packages/apps/app-ppt"],
   ["packages/ginkgo-cli"],
 ];
 

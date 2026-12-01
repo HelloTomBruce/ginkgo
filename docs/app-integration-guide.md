@@ -82,6 +82,7 @@ packages/apps/app-<id>/
 | `sidebarQuickActions` | | 侧栏底部快捷操作：`onClick` 应用自治；**`Component` 弹层插槽**（`{ open, onClose }`，宿主统一管理 open 状态——方法论查看器等）；内置能力 key `component-catalog` 保持宿主解析 |
 | `settingsSections` | | 设置中心应用分区：宿主在平台 tab（模型/数据源/…）之后按声明追加，仅渲染当前应用的分区；Props 为 `AppSettingsSectionProps`（`appId` + 宿主签发的带鉴权 `request`），内容与持久化应用自治（即时保存语义，不经宿主底部「保存配置」）。平台级、跨应用共享的配置（模型/数据源/MCP）归宿主与能力包，不在此声明 |
 | `dashboardToolbar` | | 消息内看板区块工具条能力声明（`title`/`pin`/`favorite`/`exportPdf`）；未声明的应用不渲染操作按钮 |
+| `clientEntry` | | **npm 分发应用专用**：客户端组件入口（包内相对路径，如 `dist/client-runtime.global.js`）——宿主经 `GET /api/apps/[appId]/client-entry` 下发该 IIFE，浏览器加载后取回插槽组件。构建约定：IIFE + globalName `__GINKGO_PLUGIN__`，`react`/`react/jsx-runtime` 走 `window.__GINKGO_RUNTIME__`（宿主注入的同一实例），其余依赖内联；未声明则工作台回落宿主通用文件产物视图 |
 | `messageExtensions` | | 消息区扩展声明：`planConfirm`（patterns 子串匹配 → 确认按钮）/ `completion`（finish_task 后无看板代码的总结卡）/ `toolSettledHint`（工具完成过渡文案）；未声明的应用全部中性渲染 |
 | `hasWorkspace` / `hasInputAccessory` | | 标志位（快速判定，避免取组件判空） |
 
@@ -101,6 +102,12 @@ interface AppServerContract {
   buildSystemPrompt?(ctx: AppServerContext): Promise<string> | string;
   getTools?(ctx: AppServerContext): Promise<Record<string, unknown>> | Record<string, unknown>;
   requiresDataTools?: boolean;
+  /**
+   * 应用交付物契约（finish_task 终态语义与证据标记，AppDeliverableContract）：
+   * 声明后宿主编排层按 appId 经本字段声明式消费（多应用共享编排无需组合根
+   * 逐应用注入）；未声明回落编排层中立缺省文案 + 平台 DSL 证据标记。
+   */
+  deliverable?: AppDeliverableContract;
   /** 声明需要会话沙箱（宿主解析 workspace 并注入 AppServerContext.workspace） */
   needsWorkspace?: boolean;
   /** 声明依赖的平台底层能力（组合根按 KNOWN_APP_CAPABILITIES 词汇表校验） */
@@ -395,3 +402,11 @@ import analyticsAppPackage from "@ginkgolab/app-analytics/definition";
 // ❌ 根入口在发布形态下不存在（ERR_PACKAGE_PATH_NOT_EXPORTED）
 import analyticsAppPackage from "@ginkgolab/app-analytics";
 ```
+
+#### 例外：npm 分发应用的根入口（install 定义）
+
+第三方应用经「安装」链路分发时，宿主安装器从 plugins 目录 `require.resolve(裸包名)` 解析**根出口**（`resolveInstalledPackage`），因此这类应用（首个样本：`@ginkgolab/app-ppt`）**必须**发布根入口 `"."`，且指向**服务端安全的 install 定义**（manifest + 纯数据 client 契约 + server 全量，工具装配随定义自带——第三方应用没有宿主 runtimeServers 分支）。同时注意：
+
+- install 定义的 client 契约为纯数据（无 `WorkspaceComponent`）且 `hasWorkspace: false`——宿主当前不加载第三方应用的客户端组件，安装形态为纯对话布局；
+- exports 条件必须同时声明 `"import"` 与 **`"default"`**：安装器用 CJS `require.resolve` 解析（`"import"` 条件不命中会报 `No "exports" main defined`），加载侧再回退到 ESM 动态 import；
+- `verify-pack.mjs` 的 ROOTLESS 封禁名单只含「根入口内联客户端组件」的应用；install 形态应用不入名单，冒烟脚本断言恰好相反（根入口必须可加载，且 `getTools`/`dispatchAction`/`deliverable` 随定义自带）。

@@ -157,6 +157,22 @@ export class AppRegistry {
   }
 
   /**
+   * 客户端目录投影注册（**浏览器侧专用**）。
+   *
+   * npm 安装的第三方应用只在服务端 bootstrap 注册——浏览器侧经 /api/apps 的
+   * `clientProjection`（纯数据客户端契约）补注册，使切换器/工作台渲染链路可达。
+   * 与服务端 register 的差异：投影定义无服务端运行时（server 为空对象），
+   * 不可用于任何执行路径（工具装配 / 动作分发 / 产物刷新）。
+   * 内置应用**不要**走本方法——本地静态定义（含真实插槽组件）优先。
+   */
+  public registerProjection(
+    app: AppPackageDefinition,
+    options?: { enabled?: boolean }
+  ): void {
+    this.register(app, options);
+  }
+
+  /**
    * 获取指定应用，不存在或已禁用则兜底返回默认应用（analytics）
    */
   getOrDefault(id?: string | null): AppPackageDefinition {

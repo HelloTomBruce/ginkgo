@@ -1,4 +1,5 @@
 import {
+  analyticsDeliverable,
   createAnalyticsServer,
   type AnalyticsArtifactServices,
 } from "@ginkgolab/app-analytics/server";
@@ -20,9 +21,13 @@ const artifacts: AnalyticsArtifactServices = {
   refreshDashboard: refreshDashboard as unknown as AnalyticsArtifactServices["refreshDashboard"],
 };
 
-export const analyticsServer = createAnalyticsServer({
-  datasources,
-  // 组合根显式注入用户方法卡目录（随存储根解析，不依赖包内 cwd 兜底）
-  methodology: createAppMethodology(getStoragePath("data", "methodology")).library,
-  artifacts,
-});
+export const analyticsServer = {
+  ...createAnalyticsServer({
+    datasources,
+    // 组合根显式注入用户方法卡目录（随存储根解析，不依赖包内 cwd 兜底）
+    methodology: createAppMethodology(getStoragePath("data", "methodology")).library,
+    artifacts,
+  }),
+  // 交付物契约声明在应用 server 契约上（finish_task 终态语义，见 AppServerContract.deliverable）
+  deliverable: analyticsDeliverable,
+};

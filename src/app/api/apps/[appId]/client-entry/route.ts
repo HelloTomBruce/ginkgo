@@ -1,0 +1,74 @@
+import path from "node:path";
+import fs from "node:fs/promises";
+import { NextResponse } from "next/server";
+import { appRegistry } from "@/lib/apps/registry";
+import { getPluginsDir } from "@/lib/storagePaths";
+
+/**
+ * 第三方应用客户端入口下发（领域中立机制）
+ * GET /api/apps/[appId]/client-entry
+ *
+ * 为什么要它：npm 安装的应用，其客户端插槽组件无法经 `clientProjection`
+ * 纯数据投影送达浏览器（组件不可序列化）。应用在 manifest 声明
+ * `clientEntry`（包内相对路径）后，宿主把该产物原样下发给浏览器，
+ * 由加载器以 IIFE 执行并取回组件。
+ *
+ * 安全门禁（三重）：
+ * 1. 仅已注册应用；
+ * 2. 仅已启用应用（停用后不得再下发任意脚本）；
+ * 3. 入口路径必须落在**该应用自己的包目录内**（防 `../../` 读取任意文件）。
+ */
+export async function GET(
+  _req: Request,
+  context: { params: Promise<{ appId: string }> }
+) {
+  const { appId } = await context.params;
+
+  if (!appRegistry.has(appId)) {
+    return NextResponse.json({ error: `App not found: ${appId}` }, { status: 404 });
+  }
+  if (!appRegistry.isAppEnabled(appId)) {
+    return NextResponse.json({ error: `App disabled: ${appId}` }, { status: 403 });
+  }
+
+  const app = appRegistry.get(appId);
+  const clientEntry = app?.manifest.clientEntry;
+  const packageName = app?.manifest.package;
+  if (!clientEntry || !packageName) {
+    return NextResponse.json(
+      { error: `App has no clientEntry: ${appId}` },
+      { status: 404 }
+    );
+  }
+
+  // 包根目录：plugins 目录下的 node_modules/<packageName>
+  const pluginsDir = getPluginsDir();
+  const packageRoot = path.join(pluginsDir, "node_modules", packageName);
+  const target = path.resolve(packageRoot, clientEntry);
+
+  // 路径穿越守卫：解析结果必须在该包目录内
+  const normalizedRoot = path.resolve(packageRoot) + path.sep;
+  if (!target.startsWith(normalizedRoot)) {
+    return NextResponse.json(
+      { error: "clientEntry 解析越出应用包目录" },
+      { status: 400 }
+    );
+  }
+
+  try {
+    const source = await fs.readFile(target, "utf-8");
+    return new Response(source, {
+      headers: {
+        "Content-Type": "application/javascript; charset=utf-8",
+        // 应用升级后必须立刻生效：不做共享缓存
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  } catch {
+    return NextResponse.json(
+      { error: `clientEntry 文件不存在：${clientEntry}` },
+      { status: 404 }
+    );
+  }
+}

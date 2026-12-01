@@ -10,7 +10,6 @@ import { sessionStore } from "@/lib/sessionStore";
 import { appRegistry, DEFAULT_APP_ID } from "@/lib/apps/registry";
 import { gateAppTools } from "@/lib/apps/permissionGate";
 import {
-  analyticsDeliverable,
   analyticsNoApiKeyMessage,
   buildAnalyticsSummaryPrompt,
 } from "@ginkgolab/app-analytics/server";
@@ -65,7 +64,10 @@ export const POST = createAnalyzeHandler({
   // 计费口径与 tokenizer 映射随存储根解析（不再固定 cwd）：存储根外移后仍读同一份配置
   pricing: new ModelPricingTable(getModelPricingFile()),
   tokenizerConfigPath: getTokenizerConfigFile(),
-  deliverable: analyticsDeliverable,
+  // 交付物契约声明式解析（多应用共享编排）：应用在 server 契约上自持 deliverable
+  // （AppServerContract.deliverable，如 app-ppt / analytics），未声明的应用回落
+  // 编排层中立缺省文案（resolveAppDeliverable 内建）；宿主零应用静态导入。
+  deliverable: (appId) => resolveRuntimeServer(appId)?.deliverable,
   noApiKeyMessage: analyticsNoApiKeyMessage,
   summaryPromptBuilder: buildAnalyticsSummaryPrompt,
   resolveAppPrompt: async (appId, ctx) => {

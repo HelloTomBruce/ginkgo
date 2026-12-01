@@ -572,12 +572,24 @@ async function main() {
     console.log(`   - 拷贝种子配置模板...`);
     const files = await fs.readdir(CONFIG_DIR);
     for (const f of files) {
-      if (f.endsWith(".json")) {
-        await fs.copyFile(
-          path.join(CONFIG_DIR, f),
-          path.join(CLI_SEEDS_DIR, f)
-        );
+      if (!f.endsWith(".json")) continue;
+      const srcPath = path.join(CONFIG_DIR, f);
+      const destPath = path.join(CLI_SEEDS_DIR, f);
+      // apps.json 特殊：seeds 只承载**内置应用**——npm 安装的第三方应用是用户
+      // 本地运行态（其包不在 CLI 分发内），烘进 seeds 会让全新安装的 bootstrap
+      // 报包解析失败。拷贝时投影为仅内置条目（builtin !== false）。
+      if (f === "apps.json") {
+        const cfg = await readJsonSafe(srcPath);
+        if (cfg && Array.isArray(cfg.apps)) {
+          const builtinOnly = {
+            ...cfg,
+            apps: cfg.apps.filter((a) => a.builtin !== false),
+          };
+          await fs.writeFile(destPath, JSON.stringify(builtinOnly, null, 2) + "\n");
+          continue;
+        }
       }
+      await fs.copyFile(srcPath, destPath);
     }
   }
 

@@ -1,0 +1,57 @@
+import { describe, it, expect } from "vitest";
+import type { AppServerContext } from "@ginkgolab/app-sdk";
+import { getPptTools } from "./index";
+
+/**
+ * 装配契约：preset/permission 与 prompt 工具说明段同源判定
+ * （plan → readonly 只读档且不装配 compile_deck；execute/direct → full 全量档）。
+ */
+function ctxOf(mode: AppServerContext["mode"]): AppServerContext {
+  return {
+    appId: "ppt",
+    sessionId: "test-sess-ppt-1",
+    mode,
+    workspace: { appId: "ppt", sandboxDir: "/tmp/ginkgo-ppt-tools-test" },
+  };
+}
+
+describe("getPptTools 沙箱与编译工具装配", () => {
+  it("plan 模式只装配只读工具（read_file/list_dir，无写/命令/编译）", () => {
+    const tools = getPptTools(ctxOf("plan")) as Record<string, unknown>;
+
+    expect(tools.read_file).toBeDefined();
+    expect(tools.list_dir).toBeDefined();
+    expect(tools.request_build_permission).toBeDefined();
+    expect(tools.write_file).toBeUndefined();
+    expect(tools.edit_file).toBeUndefined();
+    expect(tools.run_command).toBeUndefined();
+    // 安全默认：plan 档不装配确定性编译工具
+    expect(tools.compile_deck).toBeUndefined();
+  });
+
+  it("execute 模式装配全量沙箱工具与 compile_deck", () => {
+    const tools = getPptTools(ctxOf("execute")) as Record<string, unknown>;
+
+    expect(tools.read_file).toBeDefined();
+    expect(tools.write_file).toBeDefined();
+    expect(tools.edit_file).toBeDefined();
+    expect(tools.run_command).toBeDefined();
+    expect(tools.list_dir).toBeDefined();
+    expect(tools.compile_deck).toBeDefined();
+  });
+
+  it("direct 模式与 execute 同档（全量）", () => {
+    const tools = getPptTools(ctxOf("direct")) as Record<string, unknown>;
+    expect(tools.compile_deck).toBeDefined();
+    expect(tools.write_file).toBeDefined();
+  });
+
+  it("workspace 缺失时降级进程内默认沙箱（不抛错）", () => {
+    const tools = getPptTools({
+      appId: "ppt",
+      sessionId: "fallback-sess",
+      mode: "direct",
+    }) as Record<string, unknown>;
+    expect(tools.read_file).toBeDefined();
+  });
+});

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { createAnalyzeHandler, repairToolCallToFeedback, type SessionContextMeta, type SessionContextStore } from "./handler";
+import { createAnalyzeHandler, repairToolCallToFeedback, resolveAppDeliverable, type SessionContextMeta, type SessionContextStore } from "./handler";
 import {
   InMemoryTaskStore,
   InMemoryCostLedger,
@@ -2319,5 +2319,45 @@ describe("Prompt Caching 断点编排与缓存观测", () => {
     expect(record).toHaveBeenCalledWith(
       expect.not.objectContaining({ cachedPromptTokens: expect.anything() })
     );
+  });
+});
+
+describe("resolveAppDeliverable 应用交付物契约解析（多应用共享编排机制）", () => {
+  const neutralDefault = resolveAppDeliverable(undefined, "any-app");
+
+  it("未注入时回落中立缺省（平台 DSL 标记 + 中立终态文案）", () => {
+    expect(neutralDefault.evidenceMarkers).toEqual(["```ginkgo"]);
+    expect(neutralDefault.toolDescription).toContain("显式宣告任务已达成终态");
+    expect(neutralDefault.rejectReason).toContain("不能宣告 completed");
+  });
+
+  it("静态契约透传（单应用组合根零回归）", () => {
+    const resolved = resolveAppDeliverable(
+      { evidenceMarkers: ["```custom"], wrapUpWithArtifact: "静态收尾" },
+      "any-app"
+    );
+    expect(resolved.evidenceMarkers).toEqual(["```custom"]);
+    expect(resolved.wrapUpWithArtifact).toBe("静态收尾");
+    // 未声明字段仍回落中立缺省
+    expect(resolved.toolDescription).toBe(neutralDefault.toolDescription);
+  });
+
+  it("解析器函数按 appId 分发各自领域契约（多应用共享编排）", () => {
+    const resolve = (appId: string) =>
+      appId === "ppt"
+        ? { evidenceMarkers: ["decks/", ".pptx"], wrapUpWithArtifact: "幻灯片已交付" }
+        : { evidenceMarkers: ["```ginkgo"] };
+    expect(resolveAppDeliverable(resolve, "ppt").evidenceMarkers).toEqual(["decks/", ".pptx"]);
+    expect(resolveAppDeliverable(resolve, "ppt").wrapUpWithArtifact).toBe("幻灯片已交付");
+    expect(resolveAppDeliverable(resolve, "analytics").evidenceMarkers).toEqual(["```ginkgo"]);
+    expect(resolveAppDeliverable(resolve, "analytics").wrapUpWithArtifact).toBe(
+      neutralDefault.wrapUpWithArtifact
+    );
+  });
+
+  it("解析器返回 undefined 时回落中立缺省（前向兼容未声明交付物的应用）", () => {
+    const resolved = resolveAppDeliverable(() => undefined, "plain-app");
+    expect(resolved.evidenceMarkers).toEqual(neutralDefault.evidenceMarkers);
+    expect(resolved.rejectReason).toBe(neutralDefault.rejectReason);
   });
 });

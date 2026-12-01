@@ -30,6 +30,7 @@ const PACKAGE_DIRS = [
   "packages/ginkgo-llm",
   "packages/apps/app-analytics",
   "packages/apps/app-design",
+  "packages/apps/app-ppt",
   // CLI 是 bin 型大包：不 import、只验 bin 可执行（见 verifyCli）
   "packages/ginkgo-cli",
 ];
@@ -45,6 +46,7 @@ const PACKAGES = [
   "@ginkgolab/llm",
   "@ginkgolab/app-analytics",
   "@ginkgolab/app-design",
+  "@ginkgolab/app-ppt",
   "@ginkgolab/cli",
 ];
 

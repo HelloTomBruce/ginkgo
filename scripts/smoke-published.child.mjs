@@ -64,5 +64,26 @@ for (const app of APPS) {
   });
 }
 
+// app-ppt：npm 安装形态（第一个走通「resolve 裸包名 → 根出口 install 定义」闭环的应用）。
+// 与上面 ROOTLESS 应用相反——根入口**必须**可加载，且工具装配随定义自带
+// （第三方应用没有宿主 runtimeServers 分支）。
+await check("@ginkgolab/app-ppt 根入口（npm 安装定义）", async () => {
+  const mod = await import("@ginkgolab/app-ppt");
+  const def = mod.default ?? mod.pptInstallPackage;
+  if (def?.manifest?.id !== "ppt") throw new Error("install 定义 manifest.id != ppt");
+  if (typeof def.server?.getTools !== "function")
+    throw new Error("安装定义缺 server.getTools（第三方应用工具必须自带）");
+  if (typeof def.server?.dispatchAction !== "function")
+    throw new Error("安装定义缺 server.dispatchAction");
+  if (typeof def.server?.buildSystemPrompt !== "function")
+    throw new Error("安装定义缺 server.buildSystemPrompt");
+  if (!def.server?.deliverable?.evidenceMarkers?.length)
+    throw new Error("安装定义缺 server.deliverable 证据标记");
+  if (!def.client?.welcomeMessage) throw new Error("缺 client.welcomeMessage");
+  return "id=ppt，getTools/dispatchAction/deliverable 随定义自带";
+});
+
+await check("@ginkgolab/app-ppt/server", async () => `${Object.keys(await import("@ginkgolab/app-ppt/server")).length} 个导出`);
+
 console.log(out.join("\n"));
 if (failed) process.exit(1);
