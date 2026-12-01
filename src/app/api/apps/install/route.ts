@@ -6,7 +6,7 @@ import type { AppPermission } from "@ginkgolab/app-sdk";
 /**
  * 动态安装应用包（高危：`npm install` + 模块求值 = 任意代码执行）。
  *
- * 三重闸门（缺一不可，对应 docs/app-store-remediation-plan.md D4）：
+ * 三重闸门（缺一不可）：
  *   1. `GINKGO_ALLOW_APP_INSTALL=1` 显式开启，默认关闭；
  *   2. 配置了 `GINKGO_APP_INSTALL_TOKEN` 时必须匹配 `x-ginkgo-install-token`；
  *   3. spec 白名单校验（appSpec.validatePackageSpec）。

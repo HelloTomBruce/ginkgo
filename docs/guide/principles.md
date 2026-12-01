@@ -32,10 +32,12 @@ Next.js 文件路由只做「拆包 → 委托应用/能力包 handler → 状�
 
 ### 主题维护
 
-- **唯一颜色事实来源**：`src/app/globals.css`，所有颜色是 CSS 变量（oklch），经 `@theme inline` 桥接为 Tailwind 类；
+- **契约在能力包**：唯一颜色/动效事实来源是 `packages/ginkgo-components/src/styles/theme.css`（纯 CSS，零 Tailwind 依赖）+ `tailwind.css`（`@theme inline` 适配层）；宿主 `src/app/globals.css` 只做装配，禁止再内联定义颜色；
+- **色彩角色分工**：`brand` = 青玉（结构色：主按钮/选中/焦点环/图表主序列）、`gold` = 秋金（签名色：logo/成就/微光/思考态流光，永不做主按钮或正文）、`info` 只给纯信息提示；
 - **禁止硬编码色板类**（`bg-slate-50` 等），eslint `no-restricted-syntax` 直接报错，颜色一律用语义 token；
-- 暗色模式跟随系统 `prefers-color-scheme`，组件侧不写 `dark:` 类；
-- 完整 token 清单见 [主题 Token 规范](/theme-tokens)。
+- **动效分级**：`duration-quick|base|panel|brand` + `ease-out-quint|inout|spring`，不写裸 ms；微光用 `glow-brand` / `shadow-glow-gold`，禁止硬编码 `rgba()`；
+- 暗色模式跟随系统 `prefers-color-scheme`（亮暗双套必须齐全），组件侧不写 `dark:` 类；
+- 完整 token 清单、动效表与三种扩展方式见 [主题 Token 规范](/theme-tokens)；三方向视觉对照见 [主题定调对照](/design/theme-directions.html)。
 
 ### 数据源零硬编码
 

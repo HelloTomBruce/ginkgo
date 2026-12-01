@@ -136,7 +136,7 @@ export class AppPackageManager {
   /**
    * 动态安装应用包。
    *
-   * 安全约束（详见 docs/app-store-remediation-plan.md D4）：
+   * 安全约束（对应安装接口的三重闸门）：
    *   - spec 白名单校验（appSpec.validatePackageSpec），拒绝路径穿越与裸包名；
    *   - 内置 id 不可被覆盖；
    *   - 声明了 `permissions` 的包必须由调用方确认权限后才注册（两段握手，

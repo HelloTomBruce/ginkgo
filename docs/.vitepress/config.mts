@@ -31,16 +31,11 @@ export default defineConfig({
         items: [
           { text: "应用接入规范", link: "/app-integration-guide" },
           { text: "平台生态路线图", link: "/platform-ecosystem-roadmap" },
-          {
-            text: "应用中心整改实施文档",
-            link: "/app-store-remediation-plan",
-          },
           { text: "包发布手册", link: "/package-publishing" },
           { text: "主题 Token 规范", link: "/theme-tokens" },
-          { text: "LLM Harness 加固方案", link: "/llm-harness-hardening-plan" },
           {
-            text: "LLM Harness 成熟度计划 v2",
-            link: "/llm-harness-maturity-plan-v2",
+            text: "主题定调对照",
+            link: "/design/theme-directions.html",
           },
           { text: "LLM Harness 多实例部署", link: "/llm-harness-multi-instance" },
         ],
@@ -71,13 +66,14 @@ export default defineConfig({
       },
       {
         text: "设计规范",
-        items: [{ text: "主题 Token 规范", link: "/theme-tokens" }],
+        items: [
+          { text: "主题 Token 规范", link: "/theme-tokens" },
+          { text: "三方向视觉对照", link: "/design/theme-directions.html" },
+        ],
       },
       {
         text: "LLM Harness",
         items: [
-          { text: "加固方案", link: "/llm-harness-hardening-plan" },
-          { text: "成熟度计划 v2", link: "/llm-harness-maturity-plan-v2" },
           { text: "多实例部署", link: "/llm-harness-multi-instance" },
         ],
       },

@@ -19,12 +19,14 @@
 
 ## 主题维护
 
-- **唯一颜色事实来源**：`src/app/globals.css`。所有颜色都是那里定义的 CSS 变量（oklch），经 `@theme inline` 桥接为 Tailwind 类。
-- **禁止硬编码色板类**（`bg-slate-50`、`dark:text-blue-400` 等），eslint `no-restricted-syntax` 会直接报错。颜色一律用语义 token：`bg-card`、`text-foreground-subtle`、`bg-info-soft`、`text-success-fg` 等。
-- **暗色模式跟随系统** `prefers-color-scheme`，无手动开关；暗色值在 globals.css 底部的暗色媒体查询块里覆写 token，组件侧不写 `dark:` 类。
+- **唯一颜色/动效事实来源在能力包**：`packages/ginkgo-components/src/styles/theme.css`（纯 CSS token，零 Tailwind 依赖）+ `tailwind.css`（`@theme inline` 适配层）。宿主 `src/app/globals.css` **只做装配**（`@import` 上面两个 + 打印**版式** + 滚动条；打印配色归契约），**禁止**再内联定义颜色——契约必须住在能力层，否则应用包/能力包会吃到第二份真相。改 token 一律改 `theme.css`。
+- **色彩角色分工**（改主题前必读）：`brand` = 青玉（hue 172）= **结构色**，承担主按钮/选中态/焦点环/链接/图表主序列；`gold` = 秋金（hue 78）= **签名色**，只做 logo/成就徽章/活跃指示/CTA 微光/思考态流光，**永不做主按钮底或正文文字**（亮金白底对比度仅 ~1.9:1）；`info` 只给纯信息提示，**不再用于交互强调**。详见 [docs/theme-tokens.md](docs/theme-tokens.md)。
+- **禁止硬编码色板类**（`bg-slate-50`、`dark:text-blue-400` 等），eslint `no-restricted-syntax` 会直接报错。颜色一律用语义 token：`bg-card`、`text-foreground-subtle`、`bg-brand-soft`、`text-success-fg` 等。`src/lib/theme-contract.test.ts` 还会拦住契约漂移与 `bg-[#xxx]` 任意值绕过。
+- **暗色模式跟随系统** `prefers-color-scheme`，无手动开关；暗色值在 `theme.css` 的暗色媒体查询块里覆写 token（**必须亮暗双套**），组件侧不写 `dark:` 类。
+- **动效分级**：`duration-quick|base|panel|brand`（120/200/280/460ms）+ `ease-out-quint|inout`；不要写裸 ms。现成类：`animate-surface-appear`、`animate-sheen`（思考态金流光）、`stream-caret`；微光只有 `glow-brand` / `glow-gold` 两档（有真实消费者），禁止 `rgba()` 硬编码；新增工具类前先确认有消费者，别预置空转 API。
+- **应用包取色**：直接用语义 token（颜色是运行期变量，天然从宿主继承，无需 import）；需要应用自有强调色时用别名声 `--app-accent-*` / `bg-app-accent`，配合容器 `data-app-accent="gold|info|violet|danger"` 换指向。局部换肤只需在容器上重写对应 token。
 - **图表颜色**用 `var(--chart-1..6)` / 语义 solid token，直接写进 SVG 属性或 inline style。
-- 完整的 token 清单与「旧类 → token」映射表见 [docs/theme-tokens.md](docs/theme-tokens.md)。
-- 新增颜色需求：先在 globals.css 加 token（亮暗双套），再在组件里引用。
+- 完整的 token 清单、动效表与「旧类 → token」映射表见 [docs/theme-tokens.md](docs/theme-tokens.md)。
 
 ## 数据源零硬编码
 
