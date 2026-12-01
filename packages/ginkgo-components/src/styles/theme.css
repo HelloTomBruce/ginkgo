@@ -1,0 +1,630 @@
+/* ============================================================================
+ * Ginkgo 主题契约（theme tokens）—— 全平台唯一颜色/动效事实来源
+ *
+ * 为什么住在这里而不是宿主 src/app/globals.css：
+ *   宿主壳（L4）、应用包（L3）、能力包（L2）都要用同一套语义 token，
+ *   依赖方向要求「壳 → 应用 → 能力 → 协议」，所以契约必须住在能力层。
+ *   本文件是**纯 CSS**（零 Tailwind 依赖），VitePress 文档站、第三方宿主、
+ *   甚至非 React 页面都可以直接 @import 复用同一套皮肤。
+ *
+ * 分层约定：
+ *   1. 中性阶梯 —— 微暖纸白 / 墨玉近黑（hue 100~165，chroma ≤0.015）；
+ *   2. 语义表面 —— surface-page / card / sunken / subtle / raised / inverse；
+ *   3. 墨色阶梯 —— foreground > -strong > -subtle > muted-foreground > -faint；
+ *   4. 边框阶梯 —— border > border-strong，border-subtle 更弱；
+ *   5. 品牌层（结构色）—— brand = 青玉（hue 172）。承担主按钮、选中态、
+ *      焦点环、链接、图表主序列。选它是因为它「能深」：oklch 42% 可承载
+ *      白字（对比度 ~7:1），既能当文字色也能当填充色；
+ *   6. 签名层（情绪色）—— gold = 秋金（hue 78）。**永不做结构色**：
+ *      亮金在白底对比度仅 ~1.9:1，只能做徽章、高光、渐变、微光、
+ *      以及「智能体正在思考」的流动光带。占屏 ≤5%，越少越贵；
+ *   7. 状态色 —— info / success / warning / danger，各自十档；
+ *   8. 图表色板 —— chart-1..6（亮暗同值），数据可视化专用；
+ *   9. 动效层 —— dur-1..4 四级时长 + 三条缓动 + 微光阴影；
+ *  10. 应用别名声 —— app-accent-*，应用包只依赖这一层，宿主可整体换肤。
+ *
+ * 继承与扩展（三条，按从轻到重）：
+ *   A. 级联覆盖：在任意容器写 `--brand-solid: …` 即可局部换肤，
+ *      因为 token 是普通自定义属性，就近覆盖、天然继承给子树；
+ *   B. 别名声换肤：给容器加 `data-app-accent="gold|info|violet|danger"`，
+ *      该子树内所有 `--app-accent-*` 立刻改指向，应用包无需改代码；
+ *   C. 整主题替换：在引入本文件之后覆盖 `:root` 即可，宿主/第三方不必
+ *      修改本文件（本文件不参与任何构建期计算，纯运行期变量）。
+ *
+ * 暗色：跟随系统 prefers-color-scheme（本项目无手动开关）。
+ * 新增颜色需求：先在这里加 token（亮暗双套），再在组件里引用。
+ * 类名映射表见 docs/theme-tokens.md。
+ * ========================================================================== */
+
+:root {
+  /* ---- 字体与圆角 ---- */
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  --radius: 0.625rem;
+
+  /* ==========================================================================
+   * 中性阶梯（微暖纸白：hue 100~120、chroma ≤0.009）
+   * 暖中性是青玉与秋金的必要条件——冷蓝灰底会让青玉显脏、金显廉价。
+   * ======================================================================== */
+  --background: oklch(99.2% 0.003 100);
+  --foreground: oklch(19.5% 0.014 165);           /* 墨玉近黑正文 */
+  --foreground-strong: oklch(26% 0.014 160);      /* 次强深墨 */
+  --foreground-subtle: oklch(45.5% 0.014 155);    /* 次级说明文字 */
+  --foreground-faint: oklch(62.8% 0.014 150);     /* 占位/辅助图标（3.43:1，仍弱于 muted-foreground） */
+
+  /* ---- 语义表面 ---- */
+  --card: oklch(100% 0.0015 100);
+  --card-foreground: var(--foreground);
+  --popover: oklch(100% 0.0015 100);
+  --popover-foreground: var(--foreground);
+  --surface-page: oklch(98.8% 0.004 100);         /* 画布底：比卡片略暖一档 */
+  --surface-sunken: oklch(96.9% 0.006 110);       /* 内嵌凹槽/表头 */
+  --surface-subtle: oklch(96.3% 0.007 110);       /* 微填充 hover */
+  --surface-raised: oklch(92.8% 0.009 120);       /* 浮起层/进度槽/气泡底 */
+  --surface-inverse: oklch(15% 0.012 165);        /* 常暗面板 */
+  --surface-inverse-foreground: oklch(96% 0.006 120);
+  --surface-active: oklch(100% 0.0015 100);       /* 激活态页签 */
+
+  /* ==========================================================================
+   * 品牌层 · 青玉（结构色，hue 172）
+   * 口径：fg 深到能当文字色，solid 深到能承载白字，soft 淡到不抢内容。
+   * ======================================================================== */
+  --brand-soft: oklch(96.6% 0.014 172);
+  --brand-soft-hover: oklch(94% 0.022 172);
+  --brand-soft-strong: oklch(92.4% 0.030 172);
+  --brand-border: oklch(88.6% 0.040 172);
+  --brand-border-strong: oklch(74.5% 0.070 172);
+  --brand-fg: oklch(42% 0.075 172);
+  --brand-fg-strong: oklch(34% 0.070 172);
+  --brand-solid: oklch(42% 0.072 172);
+  --brand-solid-hover: oklch(36% 0.068 172);
+  --brand-on-solid: oklch(99.5% 0.004 172);
+
+  /* ---- 主操作 = 品牌青玉（暗色为亮青玉底深字） ---- */
+  --primary: var(--brand-solid);
+  --primary-foreground: var(--brand-on-solid);
+  --primary-hover: var(--brand-solid-hover);
+  --secondary: var(--surface-subtle);
+  --secondary-foreground: var(--foreground);
+  --muted: var(--surface-subtle);
+  --muted-foreground: oklch(52% 0.014 155);
+  --accent: var(--surface-subtle);
+  --accent-foreground: var(--foreground);
+  --destructive: oklch(56% 0.15 22);
+
+  /* ---- 边框与焦点环 ---- */
+  --border: oklch(91.2% 0.008 120);
+  --border-subtle: oklch(95.4% 0.005 110);
+  --border-strong: oklch(83.6% 0.012 130);
+  --input: oklch(91.2% 0.008 120);
+  --ring: oklch(52% 0.080 172);                   /* 品牌焦点环 */
+
+  /* ---- 侧栏 ---- */
+  --sidebar: oklch(100% 0.0015 100);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--surface-subtle);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+
+  /* ==========================================================================
+   * 签名层 · 秋金（情绪色，hue 78）—— 只做点缀，永不承担结构性语义
+   * 与 warning 同属暖色：区分靠「gold 带渐变/高光质感、warning 是扁平纯色」，
+   * 且 gold 绝不用于错误/警示场景。
+   * ======================================================================== */
+  --gold-soft: oklch(97.3% 0.022 85);
+  --gold-soft-hover: oklch(95.2% 0.035 85);
+  --gold-soft-strong: oklch(93.4% 0.045 84);
+  --gold-border: oklch(88.4% 0.062 82);
+  --gold-border-strong: oklch(76% 0.100 80);
+  --gold-fg: oklch(46% 0.095 68);
+  --gold-fg-strong: oklch(38% 0.085 66);
+  --gold-solid: oklch(74% 0.130 78);
+  --gold-solid-hover: oklch(68% 0.130 76);
+  --gold-on-solid: oklch(26% 0.040 70);
+
+  /* ---- 状态/强调色（大幅降低 Chroma，去除满屏荧光感与 AI 模板感） ---- */
+  /* info = 沉静灰蓝（信息提示专用；交互强调请用 brand，见迁移说明） */
+  --info-soft: oklch(97.2% 0.008 245);
+  --info-soft-hover: oklch(94.5% 0.015 245);
+  --info-soft-strong: oklch(93% 0.02 245);
+  --info-border: oklch(89% 0.03 245);
+  --info-border-strong: oklch(75% 0.07 245);
+  --info-fg: oklch(46% 0.11 250);
+  --info-fg-strong: oklch(38% 0.10 250);
+  --info-solid: oklch(48% 0.12 250);
+  --info-solid-hover: oklch(42% 0.11 250);
+  --info-on-solid: oklch(1 0 0);
+
+  /* success = 草绿（hue 152，刻意与青玉 172 拉开 20°：成功是「亮草绿」，品牌是「深青玉」） */
+  --success-soft: oklch(97.2% 0.012 152);
+  --success-soft-hover: oklch(95% 0.02 152);
+  --success-soft-strong: oklch(93.5% 0.03 152);
+  --success-border: oklch(89.5% 0.042 152);
+  --success-border-strong: oklch(75% 0.075 152);
+  --success-fg: oklch(47% 0.095 152);
+  --success-fg-strong: oklch(39% 0.085 152);
+  --success-solid: oklch(54% 0.10 152);
+  --success-solid-hover: oklch(46% 0.09 152);
+  --success-on-solid: oklch(1 0 0);
+
+  /* warning = 沉着温和琥珀 */
+  --warning-soft: oklch(97.8% 0.012 85);
+  --warning-soft-hover: oklch(95.5% 0.025 85);
+  --warning-soft-strong: oklch(94% 0.035 85);
+  --warning-border: oklch(90% 0.05 85);
+  --warning-border-strong: oklch(78% 0.09 85);
+  --warning-fg: oklch(52% 0.10 75);
+  --warning-fg-strong: oklch(44% 0.09 75);
+  --warning-solid: oklch(62% 0.11 75);
+  --warning-solid-hover: oklch(54% 0.10 75);
+  --warning-on-solid: oklch(1 0 0);
+
+  /* danger = 典雅砖红珊瑚 */
+  --danger-soft: oklch(97.2% 0.01 22);
+  --danger-soft-hover: oklch(95% 0.02 22);
+  --danger-soft-strong: oklch(93.5% 0.03 22);
+  --danger-border: oklch(89.5% 0.045 22);
+  --danger-border-strong: oklch(74% 0.09 22);
+  --danger-fg: oklch(50% 0.12 22);
+  --danger-fg-strong: oklch(42% 0.11 22);
+  --danger-solid: oklch(54% 0.13 22);
+  --danger-solid-hover: oklch(46% 0.12 22);
+  --danger-on-solid: oklch(1 0 0);
+
+  /* indigo = 低调靛墨（数据源类型等区分色，非交互强调） */
+  --indigo-soft: oklch(97.2% 0.008 268);
+  --indigo-soft-hover: oklch(94.8% 0.016 268);
+  --indigo-soft-strong: oklch(93.2% 0.024 268);
+  --indigo-border: oklch(89% 0.032 268);
+  --indigo-border-strong: oklch(74% 0.07 268);
+  --indigo-fg: oklch(46% 0.10 268);
+  --indigo-fg-strong: oklch(38% 0.09 268);
+
+  /* sky = 浅灰石青 */
+  --sky-soft: oklch(97.5% 0.007 235);
+  --sky-soft-hover: oklch(95.2% 0.014 235);
+  --sky-soft-strong: oklch(93.5% 0.02 235);
+  --sky-border: oklch(89.5% 0.03 235);
+  --sky-border-strong: oklch(76% 0.06 235);
+  --sky-fg: oklch(48% 0.09 235);
+  --sky-fg-strong: oklch(40% 0.08 235);
+
+  /* violet = 烟灰紫 */
+  --violet-soft: oklch(97.2% 0.008 285);
+  --violet-soft-hover: oklch(94.8% 0.016 285);
+  --violet-soft-strong: oklch(93.2% 0.024 285);
+  --violet-border: oklch(89% 0.03 285);
+  --violet-border-strong: oklch(74% 0.065 285);
+  --violet-fg: oklch(48% 0.085 285);
+  --violet-fg-strong: oklch(40% 0.075 275);
+
+  /* ---- 连续强度刻度（热力图等） ---- */
+  --success-scale-1: oklch(91% 0.03 152);
+  --success-scale-2: oklch(78% 0.06 152);
+  --success-scale-3: oklch(64% 0.08 152);
+  --success-scale-4: oklch(50% 0.10 152);
+  --info-scale-1: oklch(90% 0.03 250);
+  --info-scale-2: oklch(76% 0.06 250);
+  --info-scale-3: oklch(62% 0.09 250);
+  --info-scale-4: oklch(48% 0.12 250);
+  --brand-scale-1: oklch(91% 0.025 172);
+  --brand-scale-2: oklch(78% 0.05 172);
+  --brand-scale-3: oklch(62% 0.068 172);
+  --brand-scale-4: oklch(46% 0.075 172);
+  --gold-scale-1: oklch(94% 0.04 86);
+  --gold-scale-2: oklch(86% 0.08 82);
+  --gold-scale-3: oklch(78% 0.11 80);
+  --gold-scale-4: oklch(68% 0.13 74);
+
+  /* ---- 竞技排行/梯队色阶（Gold / Silver / Bronze） ----
+     金牌就是金色：直接别名到签名层，避免同一份调色板存两个副本（改一处忘另一处就漂移）。 */
+  --rank-1-soft: var(--gold-soft);
+  --rank-1-border: var(--gold-border);
+  --rank-1-fg: var(--gold-fg);
+  --rank-1-solid: var(--gold-solid);
+
+  --rank-2-soft: oklch(96.8% 0.005 120);
+  --rank-2-border: oklch(88% 0.010 120);
+  --rank-2-fg: oklch(44% 0.014 150);
+  --rank-2-solid: oklch(65% 0.020 150);
+
+  --rank-3-soft: oklch(97% 0.012 50);
+  --rank-3-border: oklch(88% 0.035 50);
+  --rank-3-fg: oklch(48% 0.07 48);
+  --rank-3-solid: oklch(62% 0.08 48);
+
+  /* ==========================================================================
+   * 图表色板（亮暗同值）：青玉 → 靛墨 → 秋金 → 苔绿 → 砖红 → 冷青灰
+   * 冷（青玉/靛墨）与暖（秋金/砖红）交替，保证 6 序列在灰度下也可区分。
+   * ======================================================================== */
+  --chart-1: oklch(45% 0.075 172);
+  --chart-2: oklch(48% 0.100 265);
+  --chart-3: oklch(74% 0.130 80);
+  --chart-4: oklch(58% 0.090 145);
+  --chart-5: oklch(56% 0.120 22);
+  --chart-6: oklch(64% 0.060 220);
+
+  /* ==========================================================================
+   * 动效层：四级时长 + 三条缓动
+   * 分级的意义 —— 微反馈要"立刻"，面板要"从容"，品牌动效要"有呼吸"。
+   * 全站只有一个时长是"没有动效体系"最典型的症状。
+   * ======================================================================== */
+  --dur-1: 120ms;   /* 按压 scale、勾选、开关 */
+  --dur-2: 200ms;   /* hover 底色/边框/文字色 */
+  --dur-3: 280ms;   /* 卡片面板入场、滑块位移、展开收起 */
+  --dur-4: 460ms;   /* 品牌动效：logo 叶脉描边、首屏序列 */
+  --motion-ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-ease-inout: cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* ==========================================================================
+   * 微光层：品牌光晕 / 金签名光 / 焦点光圈 / 思考流光
+   * 全部基于 oklch + alpha，天然随主题色变化，不要在组件里写死 rgba。
+   * ======================================================================== */
+  --glow-brand: 0 0 0 1px oklch(42% 0.072 172 / 0.14), 0 6px 20px -10px oklch(42% 0.072 172 / 0.38);
+  --glow-gold: 0 0 22px -6px oklch(74% 0.130 78 / 0.45);
+  --sheen-color: oklch(78% 0.130 80 / 0.18);   /* 思考态金色流光（低透明度，扫过时不压倒徽章文字） */
+
+  /* ==========================================================================
+   * 应用别名声（扩展点 B）—— 应用包只依赖 `--app-accent-*`，不直接绑死 brand。
+   * 宿主或第三方只需给容器加 data-app-accent="gold|info|violet|danger" 即可换肤。
+   * ======================================================================== */
+  --app-accent: var(--brand-solid);
+  --app-accent-hover: var(--brand-solid-hover);
+  --app-accent-fg: var(--brand-on-solid);
+  --app-accent-soft: var(--brand-soft);
+  --app-accent-soft-hover: var(--brand-soft-hover);
+  --app-accent-border: var(--brand-border);
+  --app-accent-text: var(--brand-fg);
+}
+
+/* ===== 应用级换肤（扩展点 B 落地）=====
+ * 用法：<div data-app-accent="gold"> … 该子树内 bg-app-accent / text-app-accent-text 全部改指向
+ * 注意：这是「强调色别名」不是整主题替换，表面/墨色/状态色不受影响。 */
+[data-app-accent="gold"] {
+  --app-accent: var(--gold-solid);
+  --app-accent-hover: var(--gold-solid-hover);
+  --app-accent-fg: var(--gold-on-solid);
+  --app-accent-soft: var(--gold-soft);
+  --app-accent-soft-hover: var(--gold-soft-hover);
+  --app-accent-border: var(--gold-border);
+  --app-accent-text: var(--gold-fg);
+}
+[data-app-accent="info"] {
+  --app-accent: var(--info-solid);
+  --app-accent-hover: var(--info-solid-hover);
+  --app-accent-fg: var(--info-on-solid);
+  --app-accent-soft: var(--info-soft);
+  --app-accent-soft-hover: var(--info-soft-hover);
+  --app-accent-border: var(--info-border);
+  --app-accent-text: var(--info-fg);
+}
+[data-app-accent="violet"] {
+  --app-accent: oklch(50% 0.10 285);
+  --app-accent-hover: oklch(44% 0.09 285);
+  --app-accent-fg: oklch(1 0 0);
+  --app-accent-soft: var(--violet-soft);
+  --app-accent-soft-hover: var(--violet-soft-hover);
+  --app-accent-border: var(--violet-border);
+  --app-accent-text: var(--violet-fg);
+}
+[data-app-accent="danger"] {
+  --app-accent: var(--danger-solid);
+  --app-accent-hover: var(--danger-solid-hover);
+  --app-accent-fg: var(--danger-on-solid);
+  --app-accent-soft: var(--danger-soft);
+  --app-accent-soft-hover: var(--danger-soft-hover);
+  --app-accent-border: var(--danger-border);
+  --app-accent-text: var(--danger-fg);
+}
+
+/* ===== 暗色 token：跟随系统（深空墨玉，去刺眼荧光与 AI 塑料感） ===== */
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* ---- 中性阶梯（暗：深邃墨玉黑，带极轻绿意而非蓝意） ---- */
+    --background: oklch(14.5% 0.012 170);
+    --foreground: oklch(95% 0.006 150);
+    --foreground-strong: oklch(98% 0.003 150);
+    --foreground-subtle: oklch(76% 0.012 150);
+    --foreground-faint: oklch(50.7% 0.014 150);   /* 3.42:1 */
+
+    /* ---- 语义表面（暗） ---- */
+    --card: oklch(18% 0.012 170);
+    --card-foreground: oklch(95% 0.006 150);
+    --popover: oklch(18% 0.012 170);
+    --popover-foreground: oklch(95% 0.006 150);
+    --surface-page: oklch(14.5% 0.012 170);
+    --surface-sunken: oklch(12.5% 0.011 170);
+    --surface-subtle: oklch(21.5% 0.014 170);
+    --surface-raised: oklch(25.5% 0.015 170);
+    --surface-active: oklch(24% 0.014 170);
+
+    /* ---- 品牌层（暗：亮青玉底深字） ---- */
+    --brand-soft: oklch(23% 0.022 172);
+    --brand-soft-hover: oklch(26% 0.030 172);
+    --brand-soft-strong: oklch(30% 0.036 172);
+    --brand-border: oklch(35% 0.040 172);
+    --brand-border-strong: oklch(45% 0.060 172);
+    --brand-fg: oklch(82% 0.075 172);
+    --brand-fg-strong: oklch(89% 0.050 172);
+    --brand-solid: oklch(64% 0.072 172);
+    --brand-solid-hover: oklch(71% 0.072 172);
+    --brand-on-solid: oklch(14% 0.022 172);
+
+    --primary-hover: var(--brand-solid-hover);
+    --muted-foreground: oklch(65% 0.012 150);
+    --destructive: oklch(62% 0.14 22);
+
+    /* ---- 边框阶梯（暗） ---- */
+    --border: oklch(23.5% 0.012 170);
+    --border-subtle: oklch(19.5% 0.010 170);
+    --border-strong: oklch(30.5% 0.016 170);
+    --input: oklch(23.5% 0.012 170);
+    --ring: oklch(68% 0.080 172);
+
+    /* ---- 签名层（暗：金色在深底才是主角） ---- */
+    --gold-soft: oklch(26% 0.045 82);
+    --gold-soft-hover: oklch(30% 0.060 82);
+    --gold-soft-strong: oklch(34% 0.070 82);
+    --gold-border: oklch(42% 0.070 80);
+    --gold-border-strong: oklch(54% 0.090 80);
+    --gold-fg: oklch(88% 0.090 82);
+    --gold-fg-strong: oklch(93% 0.060 84);
+    --gold-solid: oklch(80% 0.130 80);
+    --gold-solid-hover: oklch(85% 0.120 82);
+    --gold-on-solid: oklch(20% 0.040 70);
+
+    /* ---- 状态/强调色（暗：严控透明度与彩度，绝不发荧光） ---- */
+    --info-soft: oklch(22% 0.02 245 / 35%);
+    --info-soft-hover: oklch(22% 0.02 245 / 55%);
+    --info-soft-strong: oklch(22% 0.02 245 / 80%);
+    --info-border: oklch(35% 0.04 245);
+    --info-border-strong: oklch(45% 0.06 245);
+    --info-fg: oklch(78% 0.07 245);
+    --info-fg-strong: oklch(86% 0.05 245);
+    --info-solid: oklch(56% 0.10 250);
+    --info-solid-hover: oklch(50% 0.09 250);
+
+    --success-soft: oklch(22% 0.022 152 / 35%);
+    --success-soft-hover: oklch(22% 0.022 152 / 55%);
+    --success-soft-strong: oklch(22% 0.022 152 / 80%);
+    --success-border: oklch(34% 0.042 152);
+    --success-border-strong: oklch(44% 0.062 152);
+    --success-fg: oklch(79% 0.072 152);
+    --success-fg-strong: oklch(87% 0.052 152);
+    --success-solid: oklch(58% 0.09 152);
+    --success-solid-hover: oklch(50% 0.08 152);
+
+    --warning-soft: oklch(23% 0.02 85 / 35%);
+    --warning-soft-hover: oklch(23% 0.02 85 / 55%);
+    --warning-soft-strong: oklch(23% 0.02 85 / 80%);
+    --warning-border: oklch(38% 0.045 85);
+    --warning-border-strong: oklch(48% 0.07 85);
+    --warning-fg: oklch(82% 0.07 85);
+    --warning-fg-strong: oklch(88% 0.05 85);
+    --warning-solid: oklch(64% 0.09 85);
+    --warning-solid-hover: oklch(56% 0.08 85);
+
+    --danger-soft: oklch(22% 0.025 22 / 35%);
+    --danger-soft-hover: oklch(22% 0.025 22 / 55%);
+    --danger-soft-strong: oklch(22% 0.025 22 / 80%);
+    --danger-border: oklch(36% 0.05 22);
+    --danger-border-strong: oklch(46% 0.08 22);
+    --danger-fg: oklch(76% 0.08 22);
+    --danger-fg-strong: oklch(84% 0.06 22);
+    --danger-solid: oklch(58% 0.11 22);
+    --danger-solid-hover: oklch(50% 0.10 22);
+
+    --indigo-soft: oklch(22% 0.02 268 / 35%);
+    --indigo-soft-hover: oklch(22% 0.02 268 / 55%);
+    --indigo-soft-strong: oklch(22% 0.02 268 / 80%);
+    --indigo-border: oklch(35% 0.035 268);
+    --indigo-border-strong: oklch(45% 0.06 268);
+    --indigo-fg: oklch(76% 0.065 268);
+    --indigo-fg-strong: oklch(85% 0.05 268);
+
+    --sky-soft: oklch(22% 0.015 235 / 35%);
+    --sky-soft-hover: oklch(22% 0.015 235 / 55%);
+    --sky-soft-strong: oklch(22% 0.015 235 / 80%);
+    --sky-border: oklch(35% 0.03 235);
+    --sky-border-strong: oklch(45% 0.05 235);
+    --sky-fg: oklch(78% 0.06 235);
+    --sky-fg-strong: oklch(86% 0.045 235);
+
+    --violet-soft: oklch(22% 0.02 285 / 35%);
+    --violet-soft-hover: oklch(22% 0.02 285 / 55%);
+    --violet-soft-strong: oklch(22% 0.02 285 / 80%);
+    --violet-border: oklch(35% 0.035 285);
+    --violet-border-strong: oklch(45% 0.06 285);
+    --violet-fg: oklch(76% 0.065 285);
+    --violet-fg-strong: oklch(85% 0.05 285);
+
+    /* ---- 连续强度刻度（暗） ---- */
+    --success-scale-1: oklch(25% 0.02 152);
+    --success-scale-2: oklch(36% 0.04 152);
+    --success-scale-3: oklch(48% 0.06 152);
+    --success-scale-4: oklch(60% 0.08 152);
+    --info-scale-1: oklch(25% 0.02 250);
+    --info-scale-2: oklch(36% 0.04 250);
+    --info-scale-3: oklch(48% 0.07 250);
+    --info-scale-4: oklch(60% 0.09 250);
+    --brand-scale-1: oklch(25% 0.02 172);
+    --brand-scale-2: oklch(36% 0.04 172);
+    --brand-scale-3: oklch(48% 0.06 172);
+    --brand-scale-4: oklch(66% 0.075 172);
+    --gold-scale-1: oklch(26% 0.03 86);
+    --gold-scale-2: oklch(40% 0.06 84);
+    --gold-scale-3: oklch(60% 0.10 82);
+    --gold-scale-4: oklch(80% 0.13 80);
+
+    /* ---- 竞技排行/梯队色阶（暗） ---- */
+    --rank-1-soft: var(--gold-soft);
+    --rank-1-border: var(--gold-border);
+    --rank-1-fg: var(--gold-fg);
+    --rank-1-solid: var(--gold-solid);
+
+    --rank-2-soft: oklch(24% 0.010 120 / 35%);
+    --rank-2-border: oklch(38% 0.018 130);
+    --rank-2-fg: oklch(86% 0.015 140);
+    --rank-2-solid: oklch(65% 0.022 145);
+
+    --rank-3-soft: oklch(24% 0.02 50 / 35%);
+    --rank-3-border: oklch(38% 0.04 50);
+    --rank-3-fg: oklch(84% 0.05 50);
+    --rank-3-solid: oklch(62% 0.06 50);
+
+    /* ---- 微光层（暗：光晕更重要，因为深底缺少层次） ---- */
+    --glow-brand: 0 0 0 1px oklch(64% 0.072 172 / 0.20), 0 6px 22px -10px oklch(64% 0.072 172 / 0.45);
+    --glow-gold: 0 0 24px -6px oklch(80% 0.13 80 / 0.50);
+    --sheen-color: oklch(85% 0.120 82 / 0.16);
+  }
+}
+
+/* ============================================================================
+ * 动效体系
+ * 曲线：quintic 级流畅减速（前段从容起步、后段丝滑落位）+ GPU 合成加速。
+ * 所有位移一律 translate3d + will-change，禁止过渡 top/left/width/height。
+ * ========================================================================== */
+
+@keyframes surface-appear {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.993);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+/* 思考态流光：一道斜向光带扫过胶囊，表达「在推进」而非「在等待」 */
+@keyframes sheen-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+/* 流式文字光标 */
+@keyframes caret-blink {
+  0%,
+  50% {
+    opacity: 1;
+  }
+  51%,
+  100% {
+    opacity: 0;
+  }
+}
+
+.animate-surface-appear {
+  animation: surface-appear var(--dur-3) var(--motion-ease-out-quint) both;
+  will-change: transform, opacity;
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+}
+
+/* 思考态流光容器：套在任意胶囊/条形上即可 */
+.animate-sheen {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.animate-sheen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 20%, var(--sheen-color) 48%, transparent 76%);
+  transform: translate3d(-100%, 0, 0);
+  animation: sheen-sweep 2.1s var(--motion-ease-inout) infinite;
+  pointer-events: none;
+}
+
+/* 流式文字光标：<span class="stream-caret" /> */
+.stream-caret {
+  display: inline-block;
+  width: 6px;
+  height: 1em;
+  translate: 0 2px;
+  border-radius: 1px;
+  background: var(--brand-solid);
+  animation: caret-blink 1.05s steps(1) infinite;
+}
+
+/* 微光工具类：直接给已存在的元素加光，不改变布局 */
+.glow-brand {
+  box-shadow: var(--glow-brand);
+}
+.glow-gold {
+  box-shadow: var(--glow-gold);
+}
+
+/* logo 品牌光：金色叶片自带一层极淡外发光（暗色下更明显），hover 时加强 */
+.logo-glow {
+  filter: drop-shadow(0 0 5px color-mix(in oklch, var(--gold-solid) 22%, transparent));
+  transition: filter var(--dur-2) var(--motion-ease-out-quint);
+}
+.logo-glow:hover {
+  filter: drop-shadow(0 0 11px color-mix(in oklch, var(--gold-solid) 45%, transparent));
+}
+
+/* ===== 无障碍：尊重系统降低动态偏好 ===== */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ============================================================================
+ * 打印 / 导出 PDF：纸张主题
+ *
+ * 为什么放在契约里而不是宿主：打印态本质上就是「另一套 token 取值」，
+ * 是调色板数据，不是版式。宿主只该决定隐藏什么、怎么分页，不该定义颜色——
+ * 否则一份调色板又会在两个地方漂移（历史上这里就残留过迁移前的旧冷灰值）。
+ *
+ * 位置必须在暗色媒体块之后：打印时两者可能同时命中，靠源码顺序决定胜负。
+ * 纸张一律亮色（省墨、可读），并把对比度整体抬高——打印比屏幕更易失真。
+ * ========================================================================== */
+:root {
+  --paper-bg: oklch(100% 0 0);
+  --paper-fg: oklch(21% 0.014 165);
+  --paper-border: oklch(89% 0.006 120);
+}
+
+@media print {
+  :root {
+    --background: var(--paper-bg);
+    --card: var(--paper-bg);
+    --card-foreground: var(--paper-fg);
+    --popover: var(--paper-bg);
+    --popover-foreground: var(--paper-fg);
+    --surface-page: var(--paper-bg);
+    --surface-sunken: var(--paper-bg);
+    --surface-subtle: oklch(96.5% 0.006 110);
+    --surface-raised: oklch(93% 0.008 120);
+    --muted: oklch(96.5% 0.006 110);
+    --muted-foreground: oklch(48% 0.012 155);
+    --secondary: oklch(96.5% 0.006 110);
+    --accent: oklch(96.5% 0.006 110);
+
+    /* 纸张上文字整体压深一档：喷墨/激光与灰度打印都会损失浅色 */
+    --foreground: var(--paper-fg);
+    --foreground-strong: oklch(26% 0.014 160);
+    --foreground-subtle: oklch(40% 0.014 155);
+    --foreground-faint: oklch(52% 0.012 150);
+
+    --border: var(--paper-border);
+    --border-subtle: oklch(94.5% 0.004 110);
+    --border-strong: oklch(82% 0.01 130);
+    --input: var(--paper-border);
+  }
+}

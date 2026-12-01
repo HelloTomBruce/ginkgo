@@ -1,0 +1,246 @@
+/* ============================================================================
+ * Ginkgo 主题的 Tailwind 适配层
+ *
+ * 分工：
+ *   theme.css        —— 纯 CSS 契约（token 值、暗色、动效 keyframes）。零 Tailwind 依赖，
+ *                       任何宿主 / 文档站 / 非 React 页面都能直接 @import；
+ *   tailwind.css     —— 本文件。把契约里的自定义属性登记进 Tailwind 命名空间，
+ *                       让 `bg-brand-solid`、`duration-panel`、`shadow-glow-gold`
+ *                       这类类名可用。只有用 Tailwind 的宿主才需要引入本文件。
+ *
+ * 宿主用法（src/app/globals.css）：
+ *   @import "tailwindcss";
+ *   @import "@ginkgolab/components/styles/tailwind.css";
+ *   @custom-variant dark (@media (prefers-color-scheme: dark));
+ *
+ * 应用包/能力包无需引入任何东西 —— 颜色是运行期自定义属性，天然继承。
+ * ========================================================================== */
+
+@import "./theme.css";
+
+@theme inline {
+  /* ---- 字体与圆角 ---- */
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+  --font-heading: var(--font-sans);
+
+  /* ---- 中性表面与墨色 ---- */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-foreground-strong: var(--foreground-strong);
+  --color-foreground-subtle: var(--foreground-subtle);
+  --color-foreground-faint: var(--foreground-faint);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-surface-page: var(--surface-page);
+  --color-surface-sunken: var(--surface-sunken);
+  --color-surface-subtle: var(--surface-subtle);
+  --color-surface-raised: var(--surface-raised);
+  --color-surface-inverse: var(--surface-inverse);
+  --color-surface-inverse-foreground: var(--surface-inverse-foreground);
+  --color-surface-active: var(--surface-active);
+
+  /* ---- 主操作 / 语义基元 ---- */
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-hover: var(--primary-hover);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+
+  /* ---- 边框 / 焦点环 / 输入 ---- */
+  --color-border: var(--border);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-strong: var(--border-strong);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* ---- 侧栏 ---- */
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* ---- 品牌层 · 青玉（结构色） ---- */
+  --color-brand-soft: var(--brand-soft);
+  --color-brand-soft-hover: var(--brand-soft-hover);
+  --color-brand-soft-strong: var(--brand-soft-strong);
+  --color-brand-border: var(--brand-border);
+  --color-brand-border-strong: var(--brand-border-strong);
+  --color-brand-fg: var(--brand-fg);
+  --color-brand-fg-strong: var(--brand-fg-strong);
+  --color-brand-solid: var(--brand-solid);
+  --color-brand-solid-hover: var(--brand-solid-hover);
+  --color-brand-on-solid: var(--brand-on-solid);
+
+  /* ---- 签名层 · 秋金（情绪色，只做点缀） ---- */
+  --color-gold-soft: var(--gold-soft);
+  --color-gold-soft-hover: var(--gold-soft-hover);
+  --color-gold-soft-strong: var(--gold-soft-strong);
+  --color-gold-border: var(--gold-border);
+  --color-gold-border-strong: var(--gold-border-strong);
+  --color-gold-fg: var(--gold-fg);
+  --color-gold-fg-strong: var(--gold-fg-strong);
+  --color-gold-solid: var(--gold-solid);
+  --color-gold-solid-hover: var(--gold-solid-hover);
+  --color-gold-on-solid: var(--gold-on-solid);
+
+  /* ---- 应用别名声（扩展点：data-app-accent 可整体换指向） ---- */
+  --color-app-accent: var(--app-accent);
+  --color-app-accent-hover: var(--app-accent-hover);
+  --color-app-accent-fg: var(--app-accent-fg);
+  --color-app-accent-soft: var(--app-accent-soft);
+  --color-app-accent-soft-hover: var(--app-accent-soft-hover);
+  --color-app-accent-border: var(--app-accent-border);
+  --color-app-accent-text: var(--app-accent-text);
+
+  /* ---- 状态色 ---- */
+  --color-info-soft: var(--info-soft);
+  --color-info-soft-hover: var(--info-soft-hover);
+  --color-info-soft-strong: var(--info-soft-strong);
+  --color-info-border: var(--info-border);
+  --color-info-border-strong: var(--info-border-strong);
+  --color-info-fg: var(--info-fg);
+  --color-info-fg-strong: var(--info-fg-strong);
+  --color-info-solid: var(--info-solid);
+  --color-info-solid-hover: var(--info-solid-hover);
+  --color-info-on-solid: var(--info-on-solid);
+
+  --color-success-soft: var(--success-soft);
+  --color-success-soft-hover: var(--success-soft-hover);
+  --color-success-soft-strong: var(--success-soft-strong);
+  --color-success-border: var(--success-border);
+  --color-success-border-strong: var(--success-border-strong);
+  --color-success-fg: var(--success-fg);
+  --color-success-fg-strong: var(--success-fg-strong);
+  --color-success-solid: var(--success-solid);
+  --color-success-solid-hover: var(--success-solid-hover);
+  --color-success-on-solid: var(--success-on-solid);
+
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-soft-hover: var(--warning-soft-hover);
+  --color-warning-soft-strong: var(--warning-soft-strong);
+  --color-warning-border: var(--warning-border);
+  --color-warning-border-strong: var(--warning-border-strong);
+  --color-warning-fg: var(--warning-fg);
+  --color-warning-fg-strong: var(--warning-fg-strong);
+  --color-warning-solid: var(--warning-solid);
+  --color-warning-solid-hover: var(--warning-solid-hover);
+  --color-warning-on-solid: var(--warning-on-solid);
+
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-soft-hover: var(--danger-soft-hover);
+  --color-danger-soft-strong: var(--danger-soft-strong);
+  --color-danger-border: var(--danger-border);
+  --color-danger-border-strong: var(--danger-border-strong);
+  --color-danger-fg: var(--danger-fg);
+  --color-danger-fg-strong: var(--danger-fg-strong);
+  --color-danger-solid: var(--danger-solid);
+  --color-danger-solid-hover: var(--danger-solid-hover);
+  --color-danger-on-solid: var(--danger-on-solid);
+
+  --color-indigo-soft: var(--indigo-soft);
+  --color-indigo-soft-hover: var(--indigo-soft-hover);
+  --color-indigo-soft-strong: var(--indigo-soft-strong);
+  --color-indigo-border: var(--indigo-border);
+  --color-indigo-border-strong: var(--indigo-border-strong);
+  --color-indigo-fg: var(--indigo-fg);
+  --color-indigo-fg-strong: var(--indigo-fg-strong);
+
+  --color-sky-soft: var(--sky-soft);
+  --color-sky-soft-hover: var(--sky-soft-hover);
+  --color-sky-soft-strong: var(--sky-soft-strong);
+  --color-sky-border: var(--sky-border);
+  --color-sky-border-strong: var(--sky-border-strong);
+  --color-sky-fg: var(--sky-fg);
+  --color-sky-fg-strong: var(--sky-fg-strong);
+
+  --color-violet-soft: var(--violet-soft);
+  --color-violet-soft-hover: var(--violet-soft-hover);
+  --color-violet-soft-strong: var(--violet-soft-strong);
+  --color-violet-border: var(--violet-border);
+  --color-violet-border-strong: var(--violet-border-strong);
+  --color-violet-fg: var(--violet-fg);
+  --color-violet-fg-strong: var(--violet-fg-strong);
+
+  /* ---- 连续强度刻度 ---- */
+  --color-success-scale-1: var(--success-scale-1);
+  --color-success-scale-2: var(--success-scale-2);
+  --color-success-scale-3: var(--success-scale-3);
+  --color-success-scale-4: var(--success-scale-4);
+  --color-info-scale-1: var(--info-scale-1);
+  --color-info-scale-2: var(--info-scale-2);
+  --color-info-scale-3: var(--info-scale-3);
+  --color-info-scale-4: var(--info-scale-4);
+  --color-brand-scale-1: var(--brand-scale-1);
+  --color-brand-scale-2: var(--brand-scale-2);
+  --color-brand-scale-3: var(--brand-scale-3);
+  --color-brand-scale-4: var(--brand-scale-4);
+  --color-gold-scale-1: var(--gold-scale-1);
+  --color-gold-scale-2: var(--gold-scale-2);
+  --color-gold-scale-3: var(--gold-scale-3);
+  --color-gold-scale-4: var(--gold-scale-4);
+
+  /* ---- 竞技排行/梯队 ---- */
+  --color-rank-1-soft: var(--rank-1-soft);
+  --color-rank-1-border: var(--rank-1-border);
+  --color-rank-1-fg: var(--rank-1-fg);
+  --color-rank-1-solid: var(--rank-1-solid);
+  --color-rank-2-soft: var(--rank-2-soft);
+  --color-rank-2-border: var(--rank-2-border);
+  --color-rank-2-fg: var(--rank-2-fg);
+  --color-rank-2-solid: var(--rank-2-solid);
+  --color-rank-3-soft: var(--rank-3-soft);
+  --color-rank-3-border: var(--rank-3-border);
+  --color-rank-3-fg: var(--rank-3-fg);
+  --color-rank-3-solid: var(--rank-3-solid);
+
+  /* ---- 图表色板 ---- */
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
+
+  /* ==========================================================================
+   * 动效命名空间
+   *   --transition-duration-*  → duration-quick / base / panel / brand
+   *   --ease-*                 → ease-out-quint / inout
+   * 同时把「不带时长的 transition」默认值也校准到分级体系，
+   * 这样组件里写 `transition-colors` 就已经是 200ms + quintic，不必逐个补。
+   * ======================================================================== */
+  --default-transition-duration: var(--dur-2);
+  --default-transition-timing-function: var(--motion-ease-out-quint);
+
+  --transition-duration-quick: var(--dur-1);
+  --transition-duration-base: var(--dur-2);
+  --transition-duration-panel: var(--dur-3);
+  --transition-duration-brand: var(--dur-4);
+
+  --ease-out-quint: var(--motion-ease-out-quint);
+  --ease-inout: var(--motion-ease-inout);
+
+  /* ---- 微光阴影 → shadow-glow-brand / shadow-glow-gold ---- */
+  --shadow-glow-brand: var(--glow-brand);
+  --shadow-glow-gold: var(--glow-gold);
+
+  /* ---- 圆角阶梯（由单一 --radius 派生，改一处即全局收放） ---- */
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}

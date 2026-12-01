@@ -7,7 +7,17 @@
     "./server": "./src/server.ts",
     "./ui/button": "./src/ui/button.tsx",
     "./ui/copy-button": "./src/ui/copy-button.tsx",
-    "./ui/dialog": "./src/ui/dialog.tsx"
+    "./ui/dialog": "./src/ui/dialog.tsx",
+    "./styles/theme.css": {
+      "style": "./src/styles/theme.css",
+      "import": "./src/styles/theme.css",
+      "default": "./src/styles/theme.css"
+    },
+    "./styles/tailwind.css": {
+      "style": "./src/styles/tailwind.css",
+      "import": "./src/styles/tailwind.css",
+      "default": "./src/styles/tailwind.css"
+    }
   },
   "scripts": {
     "test": "vitest run",
@@ -40,6 +50,7 @@
   },
   "files": [
     "dist",
+    "src/styles",
     "README.md"
   ],
   "publishConfig": {
@@ -66,6 +77,16 @@
       "./ui/dialog": {
         "types": "./dist/ui/dialog.d.ts",
         "import": "./dist/ui/dialog.js"
+      },
+      "./styles/theme.css": {
+        "style": "./src/styles/theme.css",
+        "import": "./src/styles/theme.css",
+        "default": "./src/styles/theme.css"
+      },
+      "./styles/tailwind.css": {
+        "style": "./src/styles/tailwind.css",
+        "import": "./src/styles/tailwind.css",
+        "default": "./src/styles/tailwind.css"
       }
     }
   },
