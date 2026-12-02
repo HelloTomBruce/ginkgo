@@ -577,11 +577,17 @@ export default function ChatDashboard() {
     return /(?:分析思路|分析规划|请确认以下分析方案|澄清点说明)/.test(content);
   }, [messages, activeApp.client.messageExtensions?.planConfirm?.patterns]);
 
-  const nextModeBody = useCallback((): { mode?: "plan" | "execute" } => {
-    if (awaitingPlanConfirm) return { mode: "execute" };
-    if (planMode) return { mode: "plan" };
-    return {};
-  }, [awaitingPlanConfirm, planMode]);
+  // 方案确认状态机（全应用统一语义）：方案就绪（awaitingPlanConfirm）后，
+  // **键入回复一律保持 Plan**（agent 修订方案并重新请求确认——修订意见不是确认）；
+  // 唯一的升级路径是点击确认按钮（显式 planConfirm 动作 → Execute）
+  const nextModeBody = useCallback(
+    (opts?: { planConfirm?: boolean }): { mode?: "plan" | "execute" } => {
+      if (awaitingPlanConfirm && opts?.planConfirm) return { mode: "execute" };
+      if (planMode) return { mode: "plan" };
+      return {};
+    },
+    [awaitingPlanConfirm, planMode]
+  );
   // 页面刷新 / 会话挂载后无缝重连：
   // 若服务端当前会话仍有在途后台流式任务，自动发起 reload 重连，无缝续接输出
   // isLoadingRef：探测回调里复查最新流式状态。闭包捕获的 isLoading 可能已过期
@@ -655,11 +661,15 @@ export default function ChatDashboard() {
     [handleSubmit, currentSessionId, nextModeBody]
   );
   const handleRendererAction = useCallback(
-    (actionPrompt: string) => {
+    (actionPrompt: string, opts?: { planConfirm?: boolean }) => {
       streamingSessionIdRef.current = currentSessionId;
-      append({ role: "user", content: actionPrompt }, { body: nextModeBody() });
+      if (opts?.planConfirm) {
+        // 显式确认动作：翻转 UI 模式开关（与请求体 mode=execute 一致）
+        setPlanMode(false);
+      }
+      append({ role: "user", content: actionPrompt }, { body: nextModeBody(opts) });
     },
-    [append, currentSessionId, nextModeBody]
+    [append, currentSessionId, nextModeBody, setPlanMode]
   );
   // 模式提权主动审批处理（Plan -> Build 一键切换并无缝启动执行）
   const handleApproveEscalation = useCallback(

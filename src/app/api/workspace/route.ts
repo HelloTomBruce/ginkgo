@@ -235,13 +235,13 @@ export async function GET(req: Request) {
         if (!stat.isFile()) {
           return NextResponse.json({ error: "目标路径不是普通文件" }, { status: 400 });
         }
-        // 文件大小超过 2MB 时避免直接加载到内存
-        if (stat.size > 2 * 1024 * 1024) {
+        // 文件大小超过 20MB 时避免直接加载到内存（预览 headroom：本地部署下内联配图 deck 的宽裕上限）
+        if (stat.size > 20 * 1024 * 1024) {
           return NextResponse.json({
             path: filePath,
             size: stat.size,
             updatedAt: stat.mtimeMs,
-            content: `[文件过大 (${Math.round(stat.size / 1024)} KB)，超出工作台在线预览限制 (2MB)]`,
+            content: `[文件过大 (${Math.round(stat.size / 1024)} KB)，超出工作台在线预览限制 (20MB)]`,
             isBinary: false,
           });
         }

@@ -617,7 +617,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     });
   });
 
-  it("规划待确认（最后 assistant 含 PlanReviewCard）：答复按 execute 发送；预设场景始终直出", async () => {
+  it("规划待确认（最后 assistant 含 PlanReviewCard）：键入答复保持 Plan（修订意见不是确认，全应用统一）；预设场景始终直出", async () => {
     const handleSubmit = vi.fn((e?: { preventDefault?: () => void }) =>
       e?.preventDefault?.()
     );
@@ -645,13 +645,13 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
 
     render(<ChatDashboard />);
 
-    // 打字答复规划（提交）→ execute
+    // 打字答复规划（提交）→ 保持 Plan（修订意见不是确认；升级仅经确认按钮）
     const form = (
       await screen.findByRole("button", { name: /发送/ })
     ).closest("form") as HTMLFormElement;
     fireEvent.submit(form);
     expect(handleSubmit).toHaveBeenLastCalledWith(expect.anything(), {
-      body: { mode: "execute" },
+      body: { mode: "plan" },
     });
 
     // 预设场景：只填入输入框不直接发送（提交时与手输一致走常规判定）
@@ -667,7 +667,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     expect(append).not.toHaveBeenCalled();
   });
 
-  it("纯文本规划回复（模型漏出 PlanReviewCard 代码块）：提交答复仍按 execute 发送，防止死循环", async () => {
+  it("纯文本规划回复（模型漏出 PlanReviewCard 代码块）：键入答复同样保持 Plan（确认按钮是唯一升级路径，防止误升级提前写入）", async () => {
     const handleSubmit = vi.fn((e?: { preventDefault?: () => void }) =>
       e?.preventDefault?.()
     );
@@ -696,7 +696,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     ).closest("form") as HTMLFormElement;
     fireEvent.submit(form);
     expect(handleSubmit).toHaveBeenLastCalledWith(expect.anything(), {
-      body: { mode: "execute" },
+      body: { mode: "plan" },
     });
   });
 

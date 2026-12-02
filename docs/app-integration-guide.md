@@ -83,7 +83,7 @@ packages/apps/app-<id>/
 | `settingsSections` | | 设置中心应用分区：宿主在平台 tab（模型/数据源/…）之后按声明追加，仅渲染当前应用的分区；Props 为 `AppSettingsSectionProps`（`appId` + 宿主签发的带鉴权 `request`），内容与持久化应用自治（即时保存语义，不经宿主底部「保存配置」）。平台级、跨应用共享的配置（模型/数据源/MCP）归宿主与能力包，不在此声明 |
 | `dashboardToolbar` | | 消息内看板区块工具条能力声明（`title`/`pin`/`favorite`/`exportPdf`）；未声明的应用不渲染操作按钮 |
 | `clientEntry` | | **npm 分发应用专用**：客户端组件入口（包内相对路径，如 `dist/client-runtime.global.js`）——宿主经 `GET /api/apps/[appId]/client-entry` 下发该 IIFE，浏览器加载后取回插槽组件。构建约定：IIFE + globalName `__GINKGO_PLUGIN__`，`react`/`react/jsx-runtime` 走 `window.__GINKGO_RUNTIME__`（宿主注入的同一实例），其余依赖内联；未声明则工作台回落宿主通用文件产物视图 |
-| `messageExtensions` | | 消息区扩展声明：`planConfirm`（patterns 子串匹配 → 确认按钮）/ `completion`（finish_task 后无看板代码的总结卡）/ `toolSettledHint`（工具完成过渡文案）；未声明的应用全部中性渲染 |
+| `messageExtensions` | | 消息区扩展声明：`planConfirm`（patterns 子串匹配 → 确认按钮；全应用统一语义——方案就绪后**键入回复保持 Plan**（修订意见不是确认），确认按钮是唯一升级 Execute 的路径） / `completion`（finish_task 后无看板代码的总结卡）/ `toolSettledHint`（工具完成过渡文案）；未声明的应用全部中性渲染 |
 | `hasWorkspace` / `hasInputAccessory` | | 标志位（快速判定，避免取组件判空） |
 
 **语义声明化红线**：宿主区分应用的判断只能消费上表的声明数据（布尔/枚举/子串

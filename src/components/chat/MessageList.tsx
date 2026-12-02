@@ -79,7 +79,7 @@ interface MessageItemProps {
   isStreaming: boolean;
   /** 当前会话启用源（工具调用归因展示）；memo 靠引用稳定，由父层 useMemo 供给 */
   activeSources?: { id: string; name: string }[];
-  onRendererAction: (actionPrompt: string) => void;
+  onRendererAction: (actionPrompt: string, opts?: { planConfirm?: boolean }) => void;
   /** 打印导出：目标消息标记与触发回调（见 MessageList 打印状态机） */
   isPrintTarget?: boolean;
   onPrintDashboard?: (id: string) => void;
@@ -519,11 +519,11 @@ const MessageItem = React.memo(function MessageItem({
                 messageExtensions.planConfirm.patterns.some((p) => rawContent.includes(p)) && (
                 <div className="no-print mt-3 pt-3 border-t border-border flex items-center justify-between">
                   <span className="text-xs text-foreground-subtle">
-                    规划已就绪，点击开始执行分析：
+                    规划已就绪，点击确认开始执行：
                   </span>
                   <button
                     type="button"
-                    onClick={() => onRendererAction(messageExtensions.planConfirm!.actionPrompt)}
+                    onClick={() => onRendererAction(messageExtensions.planConfirm!.actionPrompt, { planConfirm: true })}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-foreground text-background hover:bg-foreground-strong transition-colors shadow-2xs cursor-pointer select-none"
                   >
                     <Play className="w-3.5 h-3.5 fill-current" />
@@ -763,7 +763,7 @@ interface MessageListProps {
   error: Error | undefined;
   /** 当前会话启用的数据源（加载提示与工具归因），由父层 useMemo 供给 */
   activeSources?: { id: string; name: string }[];
-  onRendererAction: (actionPrompt: string) => void;
+  onRendererAction: (actionPrompt: string, opts?: { planConfirm?: boolean }) => void;
   onReload: () => void;
   /** 看板收藏：已收藏消息 id 集合（按收藏记录 origin.messageId 判定） */
   favoritedMessageIds?: Set<string>;

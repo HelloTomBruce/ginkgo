@@ -950,7 +950,8 @@ describe("消息内容与工具执行按顺序交错渲染", () => {
     expect(btn).toBeInTheDocument();
     fireEvent.click(btn);
     expect(onRendererAction).toHaveBeenCalledWith(
-      "请按上述已确认的分析思路开始执行，产出完整的分析报告与看板。"
+      "请按上述已确认的分析思路开始执行，产出完整的分析报告与看板。",
+      { planConfirm: true }
     );
   });
 
