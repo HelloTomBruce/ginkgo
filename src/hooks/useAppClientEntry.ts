@@ -8,14 +8,18 @@ import "@/lib/apps/clientRuntimeBridge";
 import type { AppWorkspaceProps } from "@ginkgolab/app-sdk";
 
 /**
- * 第三方应用客户端组件加载器（领域中立）。
+ * 第三方应用客户端入口加载器（领域中立）。
  *
  * 机制：应用在 manifest 声明 `clientEntry` → 宿主经
  * `GET /api/apps/[appId]/client-entry` 下发 IIFE 产物 → 本 hook 注入 script，
- * 从约定全局 `__GINKGO_PLUGIN__` 取回组件并登记到模块级缓存。
+ * 从约定全局 `__GINKGO_PLUGIN__` 取回**客户端插槽**并登记到模块级缓存。
+ *
+ * 当前支持的插槽：WorkspaceComponent（工作台组件）、dashboardLibrary
+ * （UiSpec 组件库实例）。二者都是运行时对象，无法经 `/api/apps` 的 JSON
+ * 投影下发，只能随客户端 bundle 送达。
  *
  * 设计要点：
- * - **宿主不感知应用领域**：这里只搬组件，不知道 PPT/画布/任何业务语义；
+ * - **宿主不感知应用领域**：这里只搬插槽，不理解其内容（组件库亦是未知对象）；
  * - 组件与宿主共用同一 React 实例（`window.__GINKGO_RUNTIME__` 桥）；
  * - 加载失败不抛错：调用方据此回落宿主通用文件产物视图（体验不倒退）；
  * - 模块级缓存 + 并发去重：同一应用多次挂载只加载一次脚本。
@@ -25,6 +29,12 @@ export type ClientEntryState = "idle" | "loading" | "ready" | "error";
 
 interface CachedClientModule {
   WorkspaceComponent?: ComponentType<AppWorkspaceProps>;
+  /**
+   * 应用自持的 UiSpec 组件库实例（不透明交由底座渲染引擎消费）。
+   * 运行时对象（含函数）无法经 /api/apps 的 JSON 投影下发，只能随客户端
+   * bundle 送达——宿主只搬运、不解释其内容（零应用领域语义）。
+   */
+  dashboardLibrary?: unknown;
 }
 
 const moduleCache = new Map<string, CachedClientModule>();
@@ -110,11 +120,12 @@ async function loadClientModule(appId: string): Promise<CachedClientModule | nul
  * @param appId 应用 ID
  * @param clientEntry 应用 manifest 声明的客户端入口（无声明则不加载）
  */
-export function useAppClientWorkspace(
+export function useAppClientEntry(
   appId: string | undefined,
   clientEntry: string | undefined
 ): {
   WorkspaceComponent: ComponentType<AppWorkspaceProps> | null;
+  dashboardLibrary: unknown;
   state: ClientEntryState;
 } {
   const enabled = Boolean(appId && clientEntry);
@@ -123,6 +134,7 @@ export function useAppClientWorkspace(
   const [component, setComponent] = useState<ComponentType<AppWorkspaceProps> | null>(
     () => cached?.WorkspaceComponent ?? null
   );
+  const [library, setLibrary] = useState<unknown>(() => cached?.dashboardLibrary);
   const [state, setState] = useState<ClientEntryState>(
     enabled ? (cached ? "ready" : "loading") : "idle"
   );
@@ -134,17 +146,20 @@ export function useAppClientWorkspace(
       if (cancelled) return;
       if (!appId || !clientEntry) {
         setComponent(null);
+        setLibrary(undefined);
         setState("idle");
         return;
       }
       const mod = await loadClientModule(appId);
       if (cancelled) return;
+      setLibrary(mod?.dashboardLibrary);
       if (mod?.WorkspaceComponent) {
         setComponent(() => mod.WorkspaceComponent!);
         setState("ready");
       } else {
         setComponent(null);
-        setState("error");
+        // 仅组件库（无工作台插槽）也是有效加载：预览类应用即此形态
+        setState(mod?.dashboardLibrary ? "ready" : "error");
       }
     })();
     return () => {
@@ -152,7 +167,7 @@ export function useAppClientWorkspace(
     };
   }, [appId, clientEntry]);
 
-  return { WorkspaceComponent: component, state };
+  return { WorkspaceComponent: component, dashboardLibrary: library, state };
 }
 
 /** 测试专用：清空模块缓存 */

@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
 import {
-  useAppClientWorkspace,
+  useAppClientEntry,
   resetAppClientModuleCacheForTesting,
-} from "./useAppClientWorkspace";
+} from "./useAppClientEntry";
 
 /** 桩掉 script 注入：jsdom 不会执行外部脚本，手动模拟 onload 与全局赋值 */
 function stubScriptInjection(behavior: {
@@ -32,7 +32,7 @@ function stubScriptInjection(behavior: {
   return { appended, restore: () => spy.mockRestore() };
 }
 
-describe("useAppClientWorkspace 第三方客户端组件加载器", () => {
+describe("useAppClientEntry 第三方客户端组件加载器", () => {
   beforeEach(() => {
     resetAppClientModuleCacheForTesting();
   });
@@ -44,7 +44,7 @@ describe("useAppClientWorkspace 第三方客户端组件加载器", () => {
 
   it("未声明 clientEntry 时不加载（idle，无脚本注入）", () => {
     const { appended, restore } = stubScriptInjection({});
-    const { result } = renderHook(() => useAppClientWorkspace("ppt", undefined));
+    const { result } = renderHook(() => useAppClientEntry("ppt", undefined));
     expect(result.current.state).toBe("idle");
     expect(result.current.WorkspaceComponent).toBeNull();
     expect(appended).toHaveLength(0);
@@ -61,7 +61,7 @@ describe("useAppClientWorkspace 第三方客户端组件加载器", () => {
       },
     });
 
-    const { result } = renderHook(() => useAppClientWorkspace("ppt", "dist/client.js"));
+    const { result } = renderHook(() => useAppClientEntry("ppt", "dist/client.js"));
 
     await waitFor(() => expect(result.current.state).toBe("ready"));
     expect(result.current.WorkspaceComponent).toBe(Dummy);
@@ -75,7 +75,7 @@ describe("useAppClientWorkspace 第三方客户端组件加载器", () => {
 
   it("脚本加载失败 → error 态且组件为 null（调用方回落通用视图）", async () => {
     const { restore } = stubScriptInjection({ fail: true });
-    const { result } = renderHook(() => useAppClientWorkspace("ppt", "dist/client.js"));
+    const { result } = renderHook(() => useAppClientEntry("ppt", "dist/client.js"));
     await waitFor(() => expect(result.current.state).toBe("error"));
     expect(result.current.WorkspaceComponent).toBeNull();
     restore();
@@ -90,13 +90,13 @@ describe("useAppClientWorkspace 第三方客户端组件加载器", () => {
         };
       },
     });
-    const hook1 = renderHook(() => useAppClientWorkspace("ppt", "dist/client.js"));
+    const hook1 = renderHook(() => useAppClientEntry("ppt", "dist/client.js"));
     await waitFor(() => expect(hook1.result.current.state).toBe("ready"));
     expect(first.appended).toHaveLength(1);
     first.restore();
 
     const second = stubScriptInjection({});
-    const hook2 = renderHook(() => useAppClientWorkspace("ppt", "dist/client.js"));
+    const hook2 = renderHook(() => useAppClientEntry("ppt", "dist/client.js"));
     await waitFor(() => expect(hook2.result.current.state).toBe("ready"));
     expect(second.appended).toHaveLength(0);
     second.restore();

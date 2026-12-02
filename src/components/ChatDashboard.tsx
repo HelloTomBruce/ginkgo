@@ -32,7 +32,7 @@ import { appRegistry, DEFAULT_APP_ID } from "@/lib/apps/registry";
 import { getInitialAppId, saveActiveAppId } from "@/lib/activeAppStorage";
 import { useEnabledApps } from "@/hooks/useEnabledApps";
 import { useClientAppCatalog } from "@/hooks/useClientAppCatalog";
-import { useAppClientWorkspace } from "@/hooks/useAppClientWorkspace";
+import { useAppClientEntry } from "@/hooks/useAppClientEntry";
 import {
   type ChatRequestMetadata,
   buildStreamErrorMessage,
@@ -194,8 +194,9 @@ export default function ChatDashboard() {
   // 由宿主下发 IIFE 并取回组件（平台机制，零应用领域语义）
   const {
     WorkspaceComponent: pluginWorkspace,
+    dashboardLibrary: pluginDashboardLibrary,
     state: pluginClientState,
-  } = useAppClientWorkspace(activeApp.manifest.id, activeApp.manifest.clientEntry);
+  } = useAppClientEntry(activeApp.manifest.id, activeApp.manifest.clientEntry);
   const WorkspaceComponent = activeApp.client.WorkspaceComponent ?? pluginWorkspace;
   // 有客户端入口但仍在加载：先占位，避免闪一下通用文件视图
   const pluginClientLoading =
@@ -1256,7 +1257,9 @@ export default function ChatDashboard() {
                   toolRenderers={activeApp.client.toolRenderers}
                   approvalRules={activeApp.client.approvalRules}
                   dashboardTitle={activeApp.client.dashboardToolbar?.title ?? "动态看板"}
-                  dashboardLibrary={activeApp.client.dashboardLibrary}
+                  dashboardLibrary={
+                    activeApp.client.dashboardLibrary ?? pluginDashboardLibrary
+                  }
                   dashboardExportEnabled={
                     activeApp.client.dashboardToolbar?.exportPdf ?? false
                   }

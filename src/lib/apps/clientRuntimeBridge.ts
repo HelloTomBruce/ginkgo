@@ -10,10 +10,19 @@
  */
 import * as React from "react";
 import * as jsxRuntime from "react/jsx-runtime";
+import { createLibrary, defineComponent } from "@openuidev/react-lang";
 
 export interface GinkgoClientRuntime {
   React: typeof React;
   jsxRuntime: typeof jsxRuntime;
+  /**
+   * UiSpec 组件库构造器（底座能力）：应用自持组件库时经此创建实例，
+   * 与宿主渲染引擎共用**同一份**运行时实现——避免插件重复内联
+   * @openuidev/react-lang（体积与实现双份）。
+   */
+  createLibrary: typeof createLibrary;
+  /** 组件定义构造器（应用自持组件的 Def 创建） */
+  defineComponent: typeof defineComponent;
 }
 
 /** 插件 IIFE 的约定全局名（tsup globalName） */
@@ -27,5 +36,5 @@ declare global {
 }
 
 if (typeof window !== "undefined") {
-  window.__GINKGO_RUNTIME__ = { React, jsxRuntime };
+  window.__GINKGO_RUNTIME__ = { React, jsxRuntime, createLibrary, defineComponent };
 }
