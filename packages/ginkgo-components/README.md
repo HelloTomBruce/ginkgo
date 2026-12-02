@@ -47,6 +47,11 @@ UiSpec 规范展示组件库：聚合展示组件、分析布局模板、图表�
 - **UiSpec 定义（`defineComponent`）**：定义组件元数据、描述文本、对 LLM 容错的 Props Schema，以及负责将不可预期的模型输出安全转换为强类型 React Props 的收敛函数；
 - **聚合出口**：按分类归集全部组件定义，生成用于解析 UiSpec DSL 的渲染库实例与组件目录。
 
+**props 的单一事实来源**：每个组件的 props / description 抽在 `src/props/<域>.ts`
+（React 面与 Schema 面共用同一份定义，引用相等而非同构复制）。改字段只需改一处，
+Prompt 组件文档、AST 校验与浏览器渲染同时跟随；`src/props/consistency.test.ts`
+用引用相等断言守护，防止再次漂移（历史上 `DataTable.pageSize` 只在 React 面存在过）。
+
 ### 2. 细粒度单组件故障隔离（ErrorBoundary）
 每个组件定义统一由安全外层包裹。当单一组件因非法数据结构或解析异常触发错误时，就地降级为告警占位卡，绝不击穿整个看板。结合内容签名变化触发自动复位，流式输出过程中因中间半成品语法错误导致的异常，会在完整 Token 到达时自愈。
 
@@ -63,6 +68,44 @@ UiSpec 规范展示组件库：聚合展示组件、分析布局模板、图表�
 `src/ui/button.tsx`、`src/ui/dialog.tsx`（经包导出 `@ginkgolab/components/ui/button`、`/ui/dialog`）：
 平台级 shadcn 风格基础原语（原宿主 `src/components/ui/*` 下沉至此），宿主与应用包
 统一从此消费——应用包禁止 import 宿主 `@/components/ui/*`。
+
+## 领域中立渲染原语（primitives/）
+
+> UiSpec 渲染的完整架构与设计规范见
+> [docs/ui-spec-rendering-spec.md](../../docs/ui-spec-rendering-spec.md)。
+
+`src/primitives/` 放**不属于任何应用组件库**的通用渲染原语。它们不进
+`CATALOG_GROUPS`（不构成 analyticsLibrary 的一部分），而是供具体应用 import 后
+注册进**自持**的组件库——目录语义即声明：这里是原语，不是开箱组件。
+
+| 原语 | 用途 | 消费方 |
+| --- | --- | --- |
+| `SlideThumbnails` | 把「画布尺寸 + 设计 token（字阶表/调色板）+ 绝对定位元素数组」渲成一排缩略画布 | app-ppt（版式预览） |
+
+原语按**双面**组织（`slideThumbnailsProps.ts` 共享 props，React 面与 Schema 面各取所需）：
+
+| 文件 | 依赖 | 用途 |
+| --- | --- | --- |
+| `primitives/slideThumbnailsProps.ts` | 仅 zod | props / 名称 / 描述的**单一事实来源** |
+| `primitives/SlideThumbnails.tsx` | react-lang + JSX | React 面（浏览器渲染） |
+| `primitives/slideThumbnailsServer.ts` | lang-core（无 React） | Schema 面（Prompt 文档 / AST 校验） |
+
+Schema 面经 `@ginkgolab/components/server` 导出（连同 `createServerLibrary` /
+`serverRoot` 等），应用组装自己的 `xxxServerLibrary` 即可获得自动跟随的
+Prompt 组件文档。
+
+设计约束（新增原语时请遵守）：
+
+- **零领域语义**：原语只做 token 查表渲染，不能内置任何应用 schema 概念；
+- **token 由调用方注入**：`typeScale` / `palette` 是 props，不是内置常量——应用的
+  设计语言差异留在应用侧（如 app-ppt 从 `STYLE_PROFILES` 动态生成参数表）；
+- **必须有兜底**：应用注入不全时不能产出非法样式（`SlideThumbnails` 用
+  `FALLBACK_PALETTE` + `colorOf()` 保证任何缺 key 都能落到合法色值）；
+- **复杂 props 自行容错解析**：`parseArrayProp` 只收对象数组，嵌套数组（如
+  `slides: Element[][]`）需要 `filter(Array.isArray)` 单独处理。
+
+原语经子路径导出（如 `@ginkgolab/components/primitives/SlideThumbnails`），
+应用在自己的 `createLibrary()` 里注册。
 
 ## 核心功能
 

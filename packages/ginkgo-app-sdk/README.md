@@ -59,9 +59,14 @@ export const myAppPackage = defineApp({
 | `sidebarTabs` | 扩展 Tab（`Component` 自治渲染，或按 key 借宿主内置面板 dashboards/presets） |
 | `sidebarQuickActions` | 快捷操作：`onClick` 自治 / `Component` 弹层插槽（宿主统一管理 open） |
 | `settingsSections` | 设置中心应用分区（`AppSettingsSectionProps`：appId + 宿主签发的带鉴权 request），即时保存语义；平台级配置归宿主，不在此声明 |
-| `dashboardToolbar` | 消息内看板工具条能力（title/pin/favorite/exportPdf，未声明不渲染操作按钮） |
+| `dashboardToolbar` | 消息内看板工具条能力（title/pin/favorite/exportPdf，未声明不渲染操作按钮）；也是 ` ```ginkgo ` 渲染区块的标题来源 |
+| `dashboardLibrary` | UiSpec 组件库实例（`createLibrary()` 产物）——声明后宿主开启 ` ```ginkgo ` 围栏提取与渲染；未声明则代码块按 Markdown 正文显示。**仅内置应用可在此声明**：运行时对象含函数、无法经 `GET /api/apps` 的 JSON 投影下发，npm 分发应用须由 `clientEntry` 的 IIFE 导出同名 `dashboardLibrary` |
+| `clientEntry` | npm 分发应用的客户端入口（包内相对路径）——IIFE + globalName `__GINKGO_PLUGIN__`，可导出 `WorkspaceComponent` 与 `dashboardLibrary`；`react`/`react/jsx-runtime`/`@openuidev/react-lang` 走 `window.__GINKGO_RUNTIME__` 的宿主实例 |
 | `messageExtensions` | 消息区扩展：`planConfirm`（patterns 子串匹配确认按钮）/ `completion`（finish_task 总结卡）/ `toolSettledHint`（工具完成过渡文案） |
 | `hasWorkspace` / `hasInputAccessory` / `workspaceTitle` | 标志位与文案 |
+
+> `dashboardLibrary` / `clientEntry` 的完整用法（组件库双面构造、npm 分发的两条必做、
+> DSL 语法约束）见 [docs/ui-spec-rendering-spec.md](../../docs/ui-spec-rendering-spec.md)。
 
 ### 服务端接缝（`AppServerContract`）
 

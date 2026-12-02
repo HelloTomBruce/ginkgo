@@ -82,6 +82,7 @@ packages/apps/app-<id>/
 | `sidebarQuickActions` | | 侧栏底部快捷操作：`onClick` 应用自治；**`Component` 弹层插槽**（`{ open, onClose }`，宿主统一管理 open 状态——方法论查看器等）；内置能力 key `component-catalog` 保持宿主解析 |
 | `settingsSections` | | 设置中心应用分区：宿主在平台 tab（模型/数据源/…）之后按声明追加，仅渲染当前应用的分区；Props 为 `AppSettingsSectionProps`（`appId` + 宿主签发的带鉴权 `request`），内容与持久化应用自治（即时保存语义，不经宿主底部「保存配置」）。平台级、跨应用共享的配置（模型/数据源/MCP）归宿主与能力包，不在此声明 |
 | `dashboardToolbar` | | 消息内看板区块工具条能力声明（`title`/`pin`/`favorite`/`exportPdf`）；未声明的应用不渲染操作按钮 |
+| `dashboardLibrary` | | **UiSpec 组件库实例**（`createLibrary()` 产物）——声明后宿主对该应用开启 ` ```ginkgo ` 围栏的提取与渲染，并用该库解析组件。未声明则所有代码块按 Markdown 正文显示。npm 分发应用请**不要**在这里声明（运行时对象无法经 JSON 投影下发），改由 `clientEntry` 的 IIFE 导出，见 §3.1 |
 | `clientEntry` | | **npm 分发应用专用**：客户端组件入口（包内相对路径，如 `dist/client-runtime.global.js`）——宿主经 `GET /api/apps/[appId]/client-entry` 下发该 IIFE，浏览器加载后取回插槽组件。构建约定：IIFE + globalName `__GINKGO_PLUGIN__`，`react`/`react/jsx-runtime` 走 `window.__GINKGO_RUNTIME__`（宿主注入的同一实例），其余依赖内联；未声明则工作台回落宿主通用文件产物视图 |
 | `messageExtensions` | | 消息区扩展声明：`planConfirm`（patterns 子串匹配 → 确认按钮；全应用统一语义——方案就绪后**键入回复保持 Plan**（修订意见不是确认），确认按钮是唯一升级 Execute 的路径） / `completion`（finish_task 后无看板代码的总结卡）/ `toolSettledHint`（工具完成过渡文案）；未声明的应用全部中性渲染 |
 | `hasWorkspace` / `hasInputAccessory` | | 标志位（快速判定，避免取组件判空） |
@@ -94,6 +95,34 @@ pattern），禁止在宿主组件里写 appId 比较、话术正则或硬编码
 画布钉选载荷类型为协议层 `AppCanvasData`。渲染基建（`UiSpecRenderer`、
 `DashboardScopeProvider`、`filterBus`、组件 Def）统一从 `@ginkgolab/components`
 取——客户端本地工具经宿主挂载的 `<UiSpecToolProvider>` 自动生效，无需逐层透传。
+
+### 3.1 对话内渲染 UiSpec 组件（` ```ginkgo ` 围栏）
+
+模型输出的 ` ```ginkgo ` 围栏 DSL 由宿主提取、交 `UiSpecRenderer` 渲染为真实 React 组件，
+适用于分析类看板与生成类预览。**分工：平台给渲染引擎，组件库归应用自持。**
+
+> 📘 完整架构、容错规范与全部约束见 **[ui-spec-rendering-spec.md](./ui-spec-rendering-spec.md)**。
+> 本节只保留接入必须知道的最小集。
+
+**声明方式（按分发形态二选一）**
+
+| 形态 | 组件库来源 | 声明位置 |
+| --- | --- | --- |
+| 内置（registry 注册） | 应用包内 `createLibrary()` 实例（须含 `Root`） | `manifest.client.dashboardLibrary` |
+| npm 分发 | 客户端 IIFE 导出 | `clientRuntime` 导出同名 `dashboardLibrary` |
+
+npm 分发应用不能在此声明：`dashboardLibrary` 是含函数的运行时对象，`GET /api/apps`
+投影时会丢弃，只能随 `clientEntry` 的 bundle 送达。另需把 `@openuidev/react-lang`
+shim 到 `window.__GINKGO_RUNTIME__`（详见规范文档 §6.1 的两条必做及原因）。
+
+**接入时最容易犯的三个错**
+
+1. 围栏写成 `json` / 裸围栏 → 按普通代码文本显示；
+2. **用对象字面量作调用参数** → 静默解析为空 props（不报错）：
+   `Comp(a1, a2, a3)` ✅ / `Comp({ a: 1 })` ❌；
+3. 组件库未含 `Root` → 解析不出根节点。
+
+其余（双面 schema 构造、容错三防线、原语归属、检查清单）见规范文档。
 
 ## 4. 服务端契约（AppServerContract）
 
@@ -377,6 +406,9 @@ server: {
 - [ ] registry 注册 + （深度应用）runtimeServers 装配
 - [ ] 外部依赖（CLI/服务）→ `server.healthCheck` 自治探测（不要指望平台知道你的命令名）
 - [ ] 需要数据/沙箱/命令能力 → `manifest.permissions` + `server.toolPermissions` 成对声明
+- [ ] 需要在对话内渲染 UiSpec 组件 → 自持 `createLibrary()` 组件库（须含 Root）；
+      内置应用声明 `client.dashboardLibrary`，npm 分发应用改由 `clientRuntime` 导出
+      `dashboardLibrary` 并 shim `@openuidev/react-lang`（详见 §3.1）
 - [ ] `pnpm verify` 全绿（lint + typecheck + test + build）；prompt 变更跑一次 `pnpm eval:tier-b`
 
 ### 4.11 发布出口（npm 分发时的入口约定）

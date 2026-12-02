@@ -72,6 +72,15 @@ factory 级测试 + 接入规范增量章节。
 > 组件经 `manifest.clientEntry` 机制由宿主下发加载（见接入规范 §4.11 例外节），证明
 > "工具装配随定义自带"的第三方形态可行，且**无需** runtimeServers 分支；工厂装配的
 > 配置驱动收敛（本段剩余事项）仍待更多纯配置应用出现后统一处理。
+>
+> 同期补齐了第三方应用**自持 UiSpec 组件库**的通道：`dashboardLibrary` 是运行时对象
+> （含函数），无法经 `GET /api/apps` 的 JSON 投影下发，故改为随 `clientEntry` 的 IIFE
+> 导出、宿主经 `useAppClientEntry` 取回（宿主只搬运、不解释，零领域语义）。为避免插件
+> 重复内联 UI 运行时，`@openuidev/react-lang` 的 `createLibrary`/`defineComponent` 也经
+> `window.__GINKGO_RUNTIME__` 由宿主提供——顺带保证了解析器与渲染器同源（两份实现会
+> 导致 schema 校验行为漂移）。至此"内置应用声明 `client.dashboardLibrary` / 第三方应用
+> 随 bundle 导出"两条路径闭环，规范见 [ui-spec-rendering-spec.md](./ui-spec-rendering-spec.md)，
+> 接入摘要见 [app-integration-guide.md](./app-integration-guide.md) §3.1。
 
 - `config/apps.json`：`{apps: [{package: "@ginkgolab/app-devops", enabled: true, runtime?: {...}}]}`
   ——符合仓库「配置零硬编码」原则；
