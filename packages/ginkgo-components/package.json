@@ -17,7 +17,9 @@
       "style": "./src/styles/tailwind.css",
       "import": "./src/styles/tailwind.css",
       "default": "./src/styles/tailwind.css"
-    }
+    },
+    "./layout/Root": "./src/layout/Root.tsx",
+    "./primitives/SlideThumbnails": "./src/primitives/SlideThumbnails.tsx"
   },
   "scripts": {
     "test": "vitest run",
