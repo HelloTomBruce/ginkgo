@@ -62,3 +62,6 @@ docs/.vitepress/cache/
 dist/
 *.tsbuildinfo
 packages/ginkgo-cli/runtime/
+
+# 应用包内误执行的 npm install 产物（plugins 目录只应存在于仓库根）
+packages/apps/*/plugins/
