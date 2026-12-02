@@ -29,7 +29,16 @@ describe("getPptTools 沙箱与编译工具装配", () => {
     expect(tools.compile_deck).toBeUndefined();
   });
 
-  it("execute 模式装配全量沙箱工具与 compile_deck", () => {
+  it("plan 模式工具集完备性：精确等于只读三件套（任何新增写入面都会被拦下）", () => {
+    const tools = getPptTools(ctxOf("plan")) as Record<string, unknown>;
+    expect(Object.keys(tools).sort()).toEqual([
+      "list_dir",
+      "read_file",
+      "request_build_permission",
+    ]);
+  });
+
+  it("execute 模式装配全量沙箱工具与 compile_deck / generate_image", () => {
     const tools = getPptTools(ctxOf("execute")) as Record<string, unknown>;
 
     expect(tools.read_file).toBeDefined();
@@ -38,6 +47,7 @@ describe("getPptTools 沙箱与编译工具装配", () => {
     expect(tools.run_command).toBeDefined();
     expect(tools.list_dir).toBeDefined();
     expect(tools.compile_deck).toBeDefined();
+    expect(tools.generate_image).toBeDefined();
   });
 
   it("direct 模式与 execute 同档（全量）", () => {

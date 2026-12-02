@@ -143,6 +143,117 @@ describe("compileDeck 确定性编译器", () => {
     }
   });
 
+  it("配图：spec.image 引用沙箱图片 → HTML 内联 dataURI + PPTX media 嵌入", async () => {
+    // 1x1 红色 PNG（最小合法位图）
+    const tinyPng = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+      "base64"
+    );
+    const sandbox2 = await fs.mkdtemp(path.join(os.tmpdir(), "ginkgo-ppt-img-"));
+    try {
+      await fs.mkdir(path.join(sandbox2, "assets"), { recursive: true });
+      await fs.mkdir(path.join(sandbox2, "decks"), { recursive: true });
+      await fs.writeFile(path.join(sandbox2, "assets", "cover.png"), tinyPng);
+      const imgSpec: SlideSpec = {
+        ...fullSpec,
+        deckId: "img-deck",
+        pages: [
+          {
+            layout: "image",
+            title: "配图页",
+            image: { src: "assets/cover.png", caption: "封面图", position: "right" },
+            notes: "图示",
+          },
+          { layout: "title", title: "完", notes: "收" },
+        ],
+      };
+      await fs.writeFile(
+        path.join(sandbox2, "decks", "deck.spec.json"),
+        JSON.stringify(imgSpec),
+        "utf-8"
+      );
+      const result = await compileDeckInSandbox(sandbox2, "decks/deck.spec.json");
+      expect(result.success).toBe(true);
+
+      const html = await fs.readFile(path.join(sandbox2, result.htmlPath), "utf-8");
+      expect(html).toContain("data:image/png;base64,");
+      expect(html).toMatch(/layout-image/);
+
+      const pptx = await fs.readFile(path.join(sandbox2, result.pptxPath));
+      const zip = await JSZip.loadAsync(pptx);
+      const media = Object.keys(zip.files).filter((n) => n.startsWith("ppt/media/"));
+      expect(media.length).toBeGreaterThan(0);
+    } finally {
+      await fs.rm(sandbox2, { recursive: true, force: true });
+    }
+  });
+
+  it("同一图片跨页复用 → HTML 只内联一次（配图去重）", async () => {
+    const tinyPng = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+      "base64"
+    );
+    const sandbox4 = await fs.mkdtemp(path.join(os.tmpdir(), "ginkgo-ppt-dedup-"));
+    try {
+      await fs.mkdir(path.join(sandbox4, "assets"), { recursive: true });
+      await fs.mkdir(path.join(sandbox4, "decks"), { recursive: true });
+      await fs.writeFile(path.join(sandbox4, "assets", "bg.png"), tinyPng);
+      // 同一张图被 6 个页面引用（如背景图场景）
+      const pages = Array.from({ length: 6 }, (_, i) => ({
+        layout: "image" as const,
+        title: `页 ${i + 1}`,
+        image: { src: "assets/bg.png", position: "full" as const },
+        notes: "n",
+      }));
+      await fs.writeFile(
+        path.join(sandbox4, "decks", "deck.spec.json"),
+        JSON.stringify({ ...fullSpec, deckId: "dedup", pages }),
+        "utf-8"
+      );
+      const result = await compileDeckInSandbox(sandbox4, "decks/deck.spec.json");
+      const html = await fs.readFile(path.join(sandbox4, result.htmlPath), "utf-8");
+      // dataURI 只出现一次（不再逐页复制）
+      const count = html.split("data:image/png;base64,").length - 1;
+      expect(count).toBe(1);
+      // 页面用 deckimg class 引用
+      expect(html).toMatch(/deckimg-0/);
+    } finally {
+      await fs.rm(sandbox4, { recursive: true, force: true });
+    }
+  });
+
+  it("配图缺失/越界给出可自修的错误提示", async () => {
+    const sandbox3 = await fs.mkdtemp(path.join(os.tmpdir(), "ginkgo-ppt-imgmiss-"));
+    try {
+      await fs.mkdir(path.join(sandbox3, "decks"), { recursive: true });
+      await fs.writeFile(
+        path.join(sandbox3, "decks", "deck.spec.json"),
+        JSON.stringify({
+          ...fullSpec,
+          deckId: "miss",
+          pages: [
+            {
+              layout: "image",
+              title: "缺图页",
+              image: { src: "assets/ghost.png", caption: "x" },
+              notes: "n",
+            },
+          ],
+        }),
+        "utf-8"
+      );
+      await expect(
+        compileDeckInSandbox(sandbox3, "decks/deck.spec.json")
+      ).rejects.toThrow(/配图不存在.*run_command/);
+
+      await expect(
+        compileDeckInSandbox(sandbox3, "../escape.json")
+      ).rejects.toThrow();
+    } finally {
+      await fs.rm(sandbox3, { recursive: true, force: true });
+    }
+  });
+
   it("元素入场动画：timing 树生成 + spid 语义映射 + bldLst", async () => {
     const specWithAnim: SlideSpec = {
       ...fullSpec,

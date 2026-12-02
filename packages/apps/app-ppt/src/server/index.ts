@@ -8,6 +8,7 @@ import {
 } from "@ginkgolab/app-sdk";
 import { createSandboxTools } from "@ginkgolab/sandbox";
 import { compileDeckInSandbox } from "./compileDeck";
+import { buildGenerateImageTool } from "./imageGen";
 import { dispatchPptAction } from "./dispatchAction";
 import { pptDeliverable } from "../deliverable";
 import { DEFAULT_SPEC_PATH } from "../pptSpec";
@@ -89,9 +90,11 @@ export function getPptTools(ctx: AppServerContext) {
   });
 
   const tools: Record<string, unknown> = { ...sandboxTools };
-  // 与 prompt 工具说明段同源：只有 full 档装配 compile_deck（plan 只读，不宣称不装配）
+  // 与 prompt 工具说明段同源：只有 full 档装配写面工具（plan 只读，不宣称不装配）
   if (permission === "full") {
     tools.compile_deck = buildCompileDeckTool(sandboxDir);
+    // 配图创建：SVG 矢量描述 → PNG（零外部环境依赖，不依赖用户 Python）
+    tools.generate_image = buildGenerateImageTool(sandboxDir);
   }
   return tools;
 }

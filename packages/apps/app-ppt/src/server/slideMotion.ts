@@ -1,4 +1,5 @@
 import JSZip from "jszip";
+import { STYLE_PROFILES, type StyleMotion } from "./deckStyles";
 import type {
   SlideAnimation,
   SlideAnimationEffect,
@@ -32,16 +33,24 @@ const PPTX_TRANSITION_XML: Record<Exclude<SlideTransitionKind, "none">, string> 
  */
 export async function applySlideTransitions(
   pptxBuffer: Buffer,
-  transition: SlideTransitionKind
+  transitions: SlideTransitionKind | SlideTransitionKind[]
 ): Promise<Buffer> {
-  if (transition === "none") return pptxBuffer;
-  const transitionXml = `<p:transition spd="med">${PPTX_TRANSITION_XML[transition]}</p:transition>`;
+  // 归一化为按页数组（页级 transition 覆盖 deck 级）
+  const list = Array.isArray(transitions) ? transitions : [transitions];
 
   const zip = await JSZip.loadAsync(pptxBuffer);
-  const slideFiles = Object.keys(zip.files).filter((name) =>
-    /^ppt\/slides\/slide\d+\.xml$/.test(name)
-  );
-  for (const name of slideFiles) {
+  const slideFiles = Object.keys(zip.files)
+    .filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name))
+    .sort((a, b) => {
+      const na = Number(a.match(/slide(\d+)/)![1]);
+      const nb = Number(b.match(/slide(\d+)/)![1]);
+      return na - nb;
+    });
+  for (let i = 0; i < slideFiles.length; i++) {
+    const name = slideFiles[i];
+    const transition = list[Math.min(i, list.length - 1)] ?? "none";
+    if (transition === "none") continue;
+    const transitionXml = `<p:transition spd="med">${PPTX_TRANSITION_XML[transition]}</p:transition>`;
     const xml = await zip.file(name)!.async("string");
     if (xml.includes("<p:transition")) continue; // 幂等：已注入不重复
     // 在 </p:sld> 前插入（clrMapOvr 之后，符合 schema 顺序）
@@ -63,6 +72,15 @@ function semanticShapeNames(page: SlidePage): string[] {
   switch (page.layout) {
     case "title":
       return ["title", ...(page.subtitle ? ["subtitle"] : [])];
+    case "section":
+      return ["kicker", "title", ...(page.subtitle ? ["subtitle"] : [])];
+    case "compose":
+      return [];
+    case "template":
+      // template 页经 expandTemplates 展开为 compose 元素——此处不参与动效编排
+      return [];
+    case "image":
+      return ["title", "image", ...(page.image?.caption ? ["caption"] : [])];
     case "bullets":
       return ["title", "content"];
     case "two-col":
@@ -71,8 +89,12 @@ function semanticShapeNames(page: SlidePage): string[] {
       return ["quote", ...(page.attribution ? ["attribution"] : [])];
     case "big-number":
       return ["number", ...(page.caption ? ["caption"] : [])];
+    case "stat-grid":
+      return ["title", ...(page.title ? [] : []), "stats"].filter(Boolean);
     case "chart":
       return ["title", "chart", ...(page.chart?.caption ? ["caption"] : [])];
+    case "closing":
+      return ["title", ...(page.subtitle ? ["subtitle"] : []), ...(page.cta?.length ? ["cta"] : [])];
   }
 }
 
@@ -113,6 +135,81 @@ const EFFECT_PRESETS: Record<SlideAnimationEffect, EffectPreset> = {
 function extractShapeSpids(slideXml: string): string[] {
   const all = [...slideXml.matchAll(/<p:cNvPr id="(\d+)"/g)].map((m) => m[1]);
   return all.slice(1); // 首个是 spTree 的画布组节点
+}
+
+/**
+ * 布局感知的缺省入场编排（页未声明 animations 时使用——每页因布局而异）。
+ * 风格档对当前布局声明了覆盖编排（styleMotion.layoutDefaults）时优先；
+ * 未覆盖的布局回落 classic 基线编排（动效基线档）。
+ */
+function defaultAnimationsFor(
+  page: SlidePage,
+  styleMotion?: StyleMotion
+): SlideAnimation[] {
+  const override = styleMotion?.layoutDefaults?.[page.layout];
+  if (override && override.length > 0) return override;
+  switch (page.layout) {
+    case "title":
+      return [
+        { target: "title", effect: "fade", trigger: "afterPrevious", durationMs: 420 },
+        { target: "subtitle", effect: "fade", trigger: "afterPrevious", delayMs: 160, durationMs: 420 },
+      ];
+    case "section":
+      return [
+        { target: "kicker", effect: "fade", trigger: "afterPrevious" },
+        { target: "title", effect: "flyUp", trigger: "afterPrevious", delayMs: 120 },
+        { target: "subtitle", effect: "fade", trigger: "withPrevious", delayMs: 220 },
+      ];
+    case "compose":
+      // compose 页无固定语义位——不做元素级缺省编排（可用 page.animations 显式编排或整页淡入）
+      return [];
+    case "template":
+      return [];
+    case "image":
+      return [
+        { target: "title", effect: "fade", trigger: "afterPrevious" },
+        { target: "image", effect: "wipeRight", trigger: "afterPrevious", delayMs: 140 },
+        { target: "caption", effect: "appear", trigger: "afterPrevious", delayMs: 400 },
+      ];
+    case "bullets":
+      return [
+        { target: "title", effect: "fade", trigger: "afterPrevious" },
+        { target: "content", effect: "wipeUp", trigger: "afterPrevious", delayMs: 140 },
+      ];
+    case "two-col":
+      return [
+        { target: "title", effect: "fade", trigger: "afterPrevious" },
+        { target: "columnLeft", effect: "flyLeft", trigger: "afterPrevious" },
+        { target: "columnRight", effect: "flyRight", trigger: "withPrevious", delayMs: 140 },
+      ];
+    case "quote":
+      return [
+        { target: "quote", effect: "fade", trigger: "afterPrevious", durationMs: 700 },
+        { target: "attribution", effect: "fade", trigger: "afterPrevious", delayMs: 220 },
+      ];
+    case "big-number":
+      return [
+        { target: "number", effect: "flyUp", trigger: "afterPrevious", durationMs: 600 },
+        { target: "caption", effect: "fade", trigger: "afterPrevious", delayMs: 160 },
+      ];
+    case "stat-grid":
+      return [
+        { target: "title", effect: "fade", trigger: "afterPrevious" },
+        { target: "stats", effect: "wipeRight", trigger: "afterPrevious", delayMs: 140 },
+      ];
+    case "chart":
+      return [
+        { target: "title", effect: "fade", trigger: "afterPrevious" },
+        { target: "chart", effect: "wipeRight", trigger: "afterPrevious", delayMs: 140 },
+        { target: "caption", effect: "appear", trigger: "afterPrevious", delayMs: 600 },
+      ];
+    case "closing":
+      return [
+        { target: "title", effect: "fade", trigger: "afterPrevious" },
+        { target: "subtitle", effect: "fade", trigger: "withPrevious", delayMs: 150 },
+        { target: "cta", effect: "wipeRight", trigger: "afterPrevious", delayMs: 220 },
+      ];
+  }
 }
 
 /** 单个入场效果的行为树（par 节点）——结构参照 PowerPoint 原生导出 */
@@ -261,16 +358,18 @@ export async function applySlideAnimations(
     if (!file) continue;
     const xml = await file.async("string");
     const spids = extractShapeSpids(xml);
-    const semanticOrder = semanticShapeNames(page);
 
-    // 缺省自动编排：按语义位顺序全要素淡入、自动续播
+    // 缺省自动编排：按布局生成（每页动效因布局而异），
+    // 并按风格档性格覆盖（styleMotion.layoutDefaults）——风格一致性；
+    // 自动缺省过滤到实际存在的语义位（可选内容如 caption 未提供时不动画它）
+    const profile = STYLE_PROFILES[spec.style ?? "classic"];
+    const semanticOrder = semanticShapeNames(page);
     const list: SlideAnimation[] =
-      page.animations ??
-      (semanticShapeNames(page).map((target) => ({
-        target: target as SlideAnimation["target"],
-        effect: "fade" as const,
-        trigger: "afterPrevious" as const,
-      })) as SlideAnimation[]);
+      page.animations === undefined
+        ? defaultAnimationsFor(page, profile.motion).filter((a) =>
+            semanticOrder.includes(a.target)
+          )
+        : page.animations;
 
     // 目标存在性校验：语义位必须在当前页的形状顺序里（如 subtitle 未提供则不可动画）
     for (const anim of list) {

@@ -38,7 +38,7 @@ describe("app-ppt 交付物与协作契约", () => {
     expect(hitByPrompt).toBe(true);
     expect(hitByModelOutput).toBe(true);
     expect(pptClient.messageExtensions!.planConfirm!.label).toContain("确认大纲");
-    expect(pptClient.messageExtensions!.planConfirm!.actionPrompt).toContain("compile_deck");
+    expect(pptClient.messageExtensions!.planConfirm!.actionPrompt).toContain("版式");
   });
 
   it("方法卡与 plan 流程自洽：宣称交付物含 pptx（manifest 宣称一致性复查）", () => {

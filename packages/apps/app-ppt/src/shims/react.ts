@@ -30,6 +30,12 @@ export const useReducer = R.useReducer as (...args: never[]) => unknown;
 export const useId = R.useId as (...args: never[]) => unknown;
 export const useTransition = R.useTransition as (...args: never[]) => unknown;
 export const useSyncExternalStore = R.useSyncExternalStore as (...args: never[]) => unknown;
+// React 18+ API：@openuidev/react-lang 等 UI 运行时依赖（宿主 React 实例提供）
+export const useInsertionEffect = R.useInsertionEffect as (...args: never[]) => unknown;
+export const useDeferredValue = R.useDeferredValue as (...args: never[]) => unknown;
+export const useDebugValue = R.useDebugValue as (...args: never[]) => unknown;
+export const useImperativeHandle = R.useImperativeHandle as (...args: never[]) => unknown;
+export const useOptimistic = R.useOptimistic as (...args: never[]) => unknown;
 export const Children = R.Children as unknown;
 export const cloneElement = R.cloneElement as (...args: never[]) => unknown;
 export const isValidElement = R.isValidElement as (...args: never[]) => unknown;

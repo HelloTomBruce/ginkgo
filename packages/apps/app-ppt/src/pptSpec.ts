@@ -14,11 +14,17 @@ export const DEFAULT_SPEC_PATH = `${DECKS_DIR}/deck.spec.json`;
 
 export const SLIDE_LAYOUTS = [
   "title",
+  "section",
+  "compose",
+  "template",
+  "image",
   "bullets",
   "two-col",
   "quote",
   "big-number",
+  "stat-grid",
   "chart",
+  "closing",
 ] as const;
 
 export type SlideLayout = (typeof SLIDE_LAYOUTS)[number];
@@ -41,6 +47,34 @@ export interface SlidePage {
   layout: SlideLayout;
   title?: string;
   subtitle?: string;
+  /** section 布局的章节眉标（如 "01 / 市场"） */
+  kicker?: string;
+  /** stat-grid 布局的指标组（2-4 项） */
+  stats?: SlideStat[];
+  /**
+   * 配图（image 布局必填）：src 为沙箱内相对路径（如 "assets/cover.png"）。
+   * 图片由 agent 自行创建（bash + Python PIL/matplotlib 等）后经 compile_deck
+   * 内联进产物——创建自治，使用一等公民。
+   */  /** 页面背景（独立层，与内容解耦；背景诉求一律用此字段，禁止挪用 image 版式） */
+  background?: SlideBackground;
+  /**
+   * compose 构图层（layout: "compose" 时必填）：每页自由构图，
+   * 字号/颜色只能引用风格档字阶表与调色板 token——空间自由、语言受限。
+   */
+  compose?: ComposeElement[];
+  /** 版式引用（layout: "template" 时必填）：指向 deck.layouts 中的版式 id */
+  template?: string;
+  /** 槽位参数：键 = 版式内元素的 slot 标记，值替换对应 text/src 字段 */
+  params?: Record<string, string>;
+
+  image?: {
+    src: string;
+    caption?: string;
+    /** right = 文左图右（缺省）；full = 全幅大图（标题/说明叠底栏） */
+    position?: "right" | "full";
+  };
+  /** closing 布局的 CTA 行（联系方式 / 行动号召，逐行渲染） */
+  cta?: string[];
   /** bullets 布局的条目（每页建议 ≤5 条，信息密度纪律见 prompt） */
   bullets?: string[];
   /** two-col 布局的双栏 */
@@ -57,9 +91,21 @@ export interface SlidePage {
   notes?: string;
   /** 元素入场动效（可选，每页 ≤ MAX_PAGE_ANIMATIONS 条；PPTX timing 树 + HTML 交错入场） */
   animations?: SlideAnimation[];
+  /** 页级风格档覆盖（缺省跟随 deck 的 style） */
+  style?: SlideStyle;
+  /** 内容对齐：start（左对齐，缺省）/ center（居中） */
+  align?: SlideAlign;
+  /** 页眉装饰样式：tick（缺省短金条）/ bar（通栏细线）/ none */
+  decor?: SlideDecor;
+  /** 该页主导强调色：brand（青玉，缺省）/ gold（秋金） */
+  accent?: SlideAccent;
+  /** 页级切页动效覆盖（缺省跟随 deck 的 transition） */
+  transition?: SlideTransitionKind;
 }
 
 export interface SlideSpec {
+  /** 版式库（deck 级，3-5 个版式模板；页经 layout:"template" 引用） */
+  layouts?: DeckLayoutTemplate[];
   /** 结构版本（当前固定为 1；编译器按版本演进做兼容读取） */
   version: 1;
   /** deck 标识（作为产物文件名 slug；缺省取 meta.title slug） */
@@ -71,6 +117,8 @@ export interface SlideSpec {
   };
   /** 主题档：auto 跟随系统亮暗（HTML），pptx 固定取 light 底稿 */
   theme?: "auto" | "light" | "dark";
+  /** 设计语言风格档（缺省 classic；页级可用 page.style 覆盖） */
+  style?: SlideStyle;
   /**
    * 切页动效（PPTX 注入 OOXML transition；HTML 切页淡入始终存在）。
    * 缺省 "fade"（与 HTML 切页体验对齐）；"none" 生成静态翻页 deck。
@@ -82,6 +130,152 @@ export interface SlideSpec {
 export const SLIDE_TRANSITIONS = ["fade", "push", "wipe", "none"] as const;
 export type SlideTransitionKind = (typeof SLIDE_TRANSITIONS)[number];
 
+/** 设计语言风格档（deck 级声明，页级可覆盖；编译器双端一致渲染） */
+export const SLIDE_STYLES = ["classic", "swiss", "editorial", "dark-tech"] as const;
+export type SlideStyle = (typeof SLIDE_STYLES)[number];
+
+export const SLIDE_ALIGN = ["start", "center"] as const;
+export type SlideAlign = (typeof SLIDE_ALIGN)[number];
+
+export const SLIDE_DECOR = ["tick", "bar", "none"] as const;
+export type SlideDecor = (typeof SLIDE_DECOR)[number];
+
+export const SLIDE_ACCENT = ["brand", "gold"] as const;
+export type SlideAccent = (typeof SLIDE_ACCENT)[number];
+
+export interface SlideStat {
+  /** 大字数值（如 "128%" / "3.2x"） */
+  value: string;
+  /** 数值注释 */
+  label: string;
+}
+
+/**
+ * 页面背景（与内容解耦的独立层——禁止用 image 版式凑背景）：
+ * - src：沙箱图片路径，编译时预裁剪为 16:9 cover 铺满（宽高永远正确）；
+ * - scrim：遮罩不透明度 0-1（缺省 0.45 黑），保证图上文字可读；≥0.3 时该页文字自动切白；
+ * - color：纯色背景（与 src 二选一，src 优先）。
+ */
+export interface SlideBackground {
+  src?: string;
+  color?: string;
+  scrim?: number;
+}
+
+// ---------------------------------------------------------------------------
+// compose 构图层：每页自由构图（空间决策归还 agent，设计系统强制一致性）
+// 坐标系 1280×720 px（与 HTML 画布 1:1；PPTX ÷96 英寸，LAYOUT_WIDE @96dpi 整除）
+// ---------------------------------------------------------------------------
+
+/** 字阶键（唯一合法字号来源；数值在 deckStyles 各风格 TypeScale 中定义） */
+export const COMPOSE_SCALES = [
+  "hero",
+  "display",
+  "title",
+  "heading",
+  "body",
+  "small",
+  "tiny",
+] as const;
+export type ComposeScale = (typeof COMPOSE_SCALES)[number];
+
+/** 色彩 token 键（唯一合法颜色来源 = 调色板；强制风格一致性） */
+export const COMPOSE_COLORS = [
+  "fg",
+  "subtle",
+  "brand",
+  "gold",
+  "border",
+  "muted",
+  "card",
+  "brandSoft",
+] as const;
+export type ComposeColor = (typeof COMPOSE_COLORS)[number];
+
+interface ComposeBase {
+  x: number;
+  y: number;
+}
+
+export interface ComposeText extends ComposeBase {
+  /** 模板槽位标记（deck.layouts 模板中声明，页 params 按槽位注入内容） */
+  slot?: string;
+  type: "text";
+  w: number;
+  /** 文本框高度（缺省按字数×字号估算行数） */
+  h?: number;
+  text: string;
+  scale: ComposeScale;
+  color: ComposeColor;
+  align?: "left" | "center" | "right";
+  weight?: "normal" | "bold";
+  lineHeight?: number;
+  /** 字间距（px） */
+  letterSpacing?: number;
+}
+
+export interface ComposeDivider extends ComposeBase {
+  type: "divider";
+  w: number;
+  color?: ComposeColor;
+  /** 厚度 px（缺省 1） */
+  thickness?: number;
+}
+
+export interface ComposeImage extends ComposeBase {
+  /** 模板槽位标记（deck.layouts 模板中声明，页 params 按槽位注入内容） */
+  slot?: string;
+  type: "image";
+  src: string;
+  w: number;
+  h: number;
+  fit?: "cover" | "contain";
+  caption?: string;
+}
+
+export interface ComposeChip extends ComposeBase {
+  /** 模板槽位标记（deck.layouts 模板中声明，页 params 按槽位注入内容） */
+  slot?: string;
+  type: "chip";
+  w: number;
+  /** 缺省 56px */
+  h?: number;
+  text: string;
+  color?: ComposeColor;
+}
+
+export type ComposeElement =
+  | ComposeText
+  | ComposeDivider
+  | ComposeImage
+  | ComposeChip;
+
+/** compose 画布常量（双端统一坐标基准） */
+export const COMPOSE_CANVAS = { width: 1280, height: 720 } as const;
+
+/**
+ * 版式模板（deck 级版式库）：3-5 个 compose 构图 + 槽位标记，
+ * 页以 layout:"template" + params 引用——设计一次、全 deck 复用。
+ */
+export interface DeckLayoutTemplate {
+  /** 版式 id（页 template 引用键，deck 内唯一） */
+  id: string;
+  /** 展示名（如 "封面" / "图文分栏"） */
+  name: string;
+  compose: ComposeElement[];
+}
+
+/** 校验用基线字号（溢出估算；各风格实际字号在 deckStyles TypeScale） */
+const TYPE_SCALE_CHECK: Record<ComposeScale, number> = {
+  hero: 104,
+  display: 46,
+  title: 28,
+  heading: 22,
+  body: 18,
+  small: 14,
+  tiny: 12,
+};
+
 // ---------------------------------------------------------------------------
 // 元素级入场动画（PPTX <p:timing>；参照 PPT Master 的声明式动效模式）
 // ---------------------------------------------------------------------------
@@ -90,6 +284,7 @@ export type SlideTransitionKind = (typeof SLIDE_TRANSITIONS)[number];
 export const SLIDE_ANIMATION_TARGETS = [
   "title",
   "subtitle",
+  "kicker",
   "content",
   "columnLeft",
   "columnRight",
@@ -98,6 +293,9 @@ export const SLIDE_ANIMATION_TARGETS = [
   "number",
   "caption",
   "chart",
+  "stats",
+  "cta",
+  "image",
 ] as const;
 export type SlideAnimationTarget = (typeof SLIDE_ANIMATION_TARGETS)[number];
 
@@ -139,23 +337,101 @@ export interface SlideAnimation {
 /** 各布局允许的动画目标（布局感知校验用） */
 export const LAYOUT_ANIMATION_TARGETS: Record<SlideLayout, readonly SlideAnimationTarget[]> = {
   title: ["title", "subtitle"],
+  section: ["kicker", "title", "subtitle"],
+  compose: [],
+  template: [],
+  image: ["title", "image", "caption"],
   bullets: ["title", "content"],
   "two-col": ["title", "columnLeft", "columnRight"],
   quote: ["quote", "attribution"],
   "big-number": ["number", "caption"],
+  "stat-grid": ["title", "stats"],
   chart: ["title", "chart", "caption"],
+  closing: ["title", "subtitle", "cta"],
 };
 
 /** 每页动效条数上限（防过度编排） */
 export const MAX_PAGE_ANIMATIONS = 6;
 
 export type SlideSpecValidation =
-  | { ok: true; spec: SlideSpec }
+  | { ok: true; warnings?: string[]; spec: SlideSpec }
   | { ok: false; errors: string[] };
+
+/**
+ * compose 元素级护栏（边界/字阶/色彩/格式 + 溢出/边距/重叠警告）。
+ * compose 页与 deck.layouts 版式声明共用同一判定。
+ */
+function validateComposeElementList(
+  els: Array<Record<string, unknown>>,
+  prefix: string,
+  errors: string[],
+  warnings: string[]
+): void {
+  const seen: Array<{ x: number; y: number; w: number; h: number }> = [];
+  for (const [ei, el] of els.entries()) {
+    const et = `${prefix}[${ei}]`;
+    const type = el.type as string;
+    const x = Number(el.x), y = Number(el.y), w = Number(el.w);
+    if (!["text", "divider", "image", "chip"].includes(type)) {
+      errors.push(`${et}.type 仅支持 text / divider / image / chip`);
+      continue;
+    }
+    if (![x, y, w].every((n) => Number.isFinite(n) && n >= 0)) {
+      errors.push(`${et} 坐标必须为非负数字`);
+      continue;
+    }
+    if (type === "image" && !Number.isFinite(Number(el.h))) {
+      errors.push(`${et}（image）必须提供 h`);
+    }
+    // 边界：画布 1280×720
+    const h = Number(el.h ?? 0);
+    if (x + w > 1280 || (Number.isFinite(h) && h > 0 && y + h > 720) || y > 720) {
+      errors.push(`${et} 越界（画布 1280×720，当前 x+w=${x + w}, y+h=${Number.isFinite(h) ? y + h : y}）`);
+    }
+    if (type === "text") {
+      if (!COMPOSE_SCALES.includes(el.scale as ComposeScale)) {
+        errors.push(`${et}.scale 仅支持：${COMPOSE_SCALES.join(" / ")}`);
+      }
+      if (!COMPOSE_COLORS.includes(el.color as ComposeColor)) {
+        errors.push(`${et}.color 仅支持调色板键：${COMPOSE_COLORS.join(" / ")}`);
+      }
+      if (typeof el.text !== "string" || !el.text.trim()) {
+        errors.push(`${et}.text 不能为空`);
+      }
+    }
+    if ((type === "divider" || type === "chip") && el.color !== undefined && !COMPOSE_COLORS.includes(el.color as ComposeColor)) {
+      errors.push(`${et}.color 仅支持调色板键：${COMPOSE_COLORS.join(" / ")}`);
+    }
+    if (type === "image" && typeof el.src === "string" && !/\.(png|jpe?g|webp)$/i.test(el.src)) {
+      errors.push(`${et}.src 必须为沙箱内 png/jpg/webp 相对路径`);
+    }
+    // ---- warnings（不阻断）----
+    if (type === "text" && COMPOSE_SCALES.includes(el.scale as ComposeScale) && typeof el.text === "string") {
+      const fs = TYPE_SCALE_CHECK[el.scale as ComposeScale];
+      if (x < 48 || y < 32) warnings.push(`${et} 距画布边缘过近（建议边距 ≥48px / 顶部 ≥32px）`);
+      const est = el.h
+        ? Math.floor(Number(el.h) / (fs * Number(el.lineHeight ?? 1.4))) * Math.floor(w / fs)
+        : Math.floor(w / fs);
+      if (el.text.length > est) {
+        warnings.push(`${et} 文本可能溢出（${el.text.length} 字 > 估算容量 ${est} 字，字阶 ${el.scale}=${fs}px 宽 ${w}px）`);
+      }
+      seen.push({ x, y, w, h: Number(el.h ?? fs * 1.4) });
+    }
+  }
+  // text 重叠检测
+  for (let i = 0; i < seen.length; i++) {
+    for (let j = i + 1; j < seen.length; j++) {
+      const a = seen[i], b = seen[j];
+      const overlap = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+      if (overlap) warnings.push(`${prefix}.compose 文本元素 [${i}] 与 [${j}] 存在重叠`);
+    }
+  }
+}
 
 /** 确定性校验：编译器与工具层共用同一份判定，prompt 规范与实现永不漂移 */
 export function validateSlideSpec(value: unknown): SlideSpecValidation {
   const errors: string[] = [];
+  const warnings: string[] = [];
   if (typeof value !== "object" || value === null) {
     return { ok: false, errors: ["spec 必须是 JSON 对象"] };
   }
@@ -175,6 +451,48 @@ export function validateSlideSpec(value: unknown): SlideSpecValidation {
   if (theme !== undefined && theme !== "auto" && theme !== "light" && theme !== "dark") {
     errors.push('theme 仅支持 "auto" | "light" | "dark"');
   }
+
+  const style = spec.style;
+  if (style !== undefined && !SLIDE_STYLES.includes(style as SlideStyle)) {
+    errors.push(`style 仅支持：${SLIDE_STYLES.join(" / ")}`);
+  }
+
+  // 版式库护栏：id 唯一 + 元素级校验（与 compose 页共用判定）
+  const layouts = spec.layouts as Array<Record<string, unknown>> | undefined;
+  if (layouts !== undefined) {
+    if (!Array.isArray(layouts) || layouts.length === 0) {
+      errors.push("layouts 声明时需为非空数组");
+    } else {
+      const ids = layouts.map((t) => (t as Record<string, unknown>).id);
+      for (const [ti, t] of layouts.entries()) {
+        const tt = `layouts[${ti}]`;
+        const rec = t as Record<string, unknown>;
+        if (typeof rec !== "object" || rec === null) {
+          errors.push(`${tt} 必须为对象`);
+          continue;
+        }
+        if (typeof rec.id !== "string" || !rec.id.trim()) {
+          errors.push(`${tt}.id 不能为空`);
+        }
+        if (typeof rec.name !== "string" || !rec.name.trim()) {
+          errors.push(`${tt}.name 不能为空`);
+        }
+        const els = rec.compose as Array<Record<string, unknown>> | undefined;
+        if (!Array.isArray(els) || els.length === 0) {
+          errors.push(`${tt}（${String(rec.id ?? "?")}）需非空 compose 元素数组`);
+        } else {
+          validateComposeElementList(els, `${tt}.compose`, errors, warnings);
+        }
+      }
+      const dupIds = ids.filter((id, i) => ids.indexOf(id) !== i);
+      if (dupIds.length > 0) {
+        errors.push(`layouts.id 重复：${[...new Set(dupIds)].join(" / ")}`);
+      }
+    }
+  }
+
+  const pagesAnim = spec.pages;
+  void pagesAnim;
 
   const transition = spec.transition;
   if (
@@ -273,7 +591,112 @@ export function validateSlideSpec(value: unknown): SlideSpecValidation {
       return;
     }
     const layout = p.layout as SlideLayout;
-    const needTitle = layout !== "quote" && layout !== "big-number";
+    const needTitle = !["quote", "big-number", "compose", "template"].includes(layout);
+    if (layout === "stat-grid") {
+      const stats = p.stats as Array<Record<string, unknown>> | undefined;
+      const okStats =
+        Array.isArray(stats) &&
+        stats.length >= 2 &&
+        stats.length <= 4 &&
+        stats.every(
+          (it) =>
+            typeof it === "object" &&
+            it !== null &&
+            typeof (it as unknown as SlideStat).value === "string" &&
+            !!(it as unknown as SlideStat).value.trim() &&
+            typeof (it as unknown as SlideStat).label === "string" &&
+            !!(it as unknown as SlideStat).label.trim()
+        );
+      if (!okStats) errors.push(`${at}（stat-grid）需 2-4 项 { value, label } 指标`);
+    }
+    if (layout === "closing" && !Array.isArray(p.cta)) {
+      errors.push(`${at}（closing）建议提供 cta 行数组（联系/行动号召）`);
+    }
+    // compose 构图层护栏
+    if (layout === "compose") {
+      const els = p.compose as Array<Record<string, unknown>> | undefined;
+      if (!Array.isArray(els) || els.length === 0) {
+        errors.push(`${at}（compose）需提供非空 compose 元素数组`);
+      } else {
+        validateComposeElementList(els, `${at}.compose`, errors, warnings);
+      }
+    }
+
+    // 版式页护栏：模板引用存在 + 槽位完整（元素级校验在 layouts[] 声明处已做）
+    if (layout === "template") {
+      const layouts = spec.layouts as Array<Record<string, unknown>> | undefined;
+      const tplId = p.template as string;
+      if (typeof tplId !== "string" || !tplId.trim()) {
+        errors.push(`${at}（template）缺 template 引用`);
+      } else if (!Array.isArray(layouts) || layouts.length === 0) {
+        errors.push(`${at}（template）deck 未声明 layouts 版式库`);
+      } else {
+        const tpl = layouts.find((t) => (t as Record<string, unknown>).id === tplId) as
+          | Record<string, unknown>
+          | undefined;
+        if (!tpl) {
+          const avail = layouts.map((t) => (t as Record<string, unknown>).id).join(" / ");
+          errors.push(`${at}（template）引用的版式 "${tplId}" 不存在；可用：${avail}`);
+        } else {
+          const params = (p.params ?? {}) as Record<string, string>;
+          const slots = ((tpl.compose as Array<Record<string, unknown>>) ?? [])
+            .map((e) => e.slot as string)
+            .filter(Boolean);
+          const missing = slots.filter((sl) => !(sl in params));
+          if (missing.length > 0) {
+            errors.push(`${at}（template "${tplId}"）缺槽位参数：${missing.join(" / ")}`);
+          }
+        }
+      }
+    }
+    const bg = p.background as Record<string, unknown> | undefined;
+    if (bg !== undefined) {
+      if (typeof bg !== "object" || bg === null) {
+        errors.push(`${at}.background 必须为对象`);
+      } else {
+        const hasSrc = typeof bg.src === "string" && !!bg.src.trim();
+        const hasColor = typeof bg.color === "string" && !!bg.color.trim();
+        if (!hasSrc && !hasColor) {
+          errors.push(`${at}.background 需提供 src（图片）或 color（纯色）`);
+        }
+        if (hasSrc && !/\.(png|jpe?g|webp)$/i.test(String(bg.src))) {
+          errors.push(`${at}.background.src 必须为沙箱内 png/jpg/webp 相对路径`);
+        }
+        if (hasColor && !/^#[0-9a-fA-F]{3,8}$/.test(String(bg.color))) {
+          errors.push(`${at}.background.color 必须为 hex 颜色（如 #0f1613）`);
+        }
+        if (bg.scrim !== undefined) {
+          const n = Number(bg.scrim);
+          if (Number.isNaN(n) || n < 0 || n > 1) {
+            errors.push(`${at}.background.scrim 取值 0-1（遮罩不透明度）`);
+          }
+          if (!hasSrc) {
+            errors.push(`${at}.background.scrim 仅在 src 背景下生效`);
+          }
+        }
+      }
+    }
+    const img = p.image as Record<string, unknown> | undefined;
+    if (img !== undefined) {
+      if (typeof img !== "object" || img === null) {
+        errors.push(`${at}.image 必须为对象`);
+      } else if (
+        typeof img.src !== "string" ||
+        !/\.(png|jpe?g|webp)$/i.test(img.src)
+      ) {
+        errors.push(
+          `${at}.image.src 必须为沙箱内 png/jpg/webp 相对路径（如 assets/cover.png）`
+        );
+      } else if (
+        img.position !== undefined &&
+        img.position !== "right" &&
+        img.position !== "full"
+      ) {
+        errors.push(`${at}.image.position 仅支持 "right" | "full"`);
+      } else if (layout === "image" && !img.src.trim()) {
+        errors.push(`${at}（image 布局）缺 image.src`);
+      }
+    }
     if (needTitle && (typeof p.title !== "string" || !p.title.trim())) {
       errors.push(`${at}（${layout}）缺 title`);
     }
@@ -327,7 +750,38 @@ export function validateSlideSpec(value: unknown): SlideSpecValidation {
   });
 
   if (errors.length > 0) return { ok: false, errors };
-  return { ok: true, spec: value as unknown as SlideSpec };
+  return { ok: true, warnings, spec: value as unknown as SlideSpec };
+}
+
+/**
+ * 版式页展开：layout:"template" + params → compose 页（编译器与渲染器只消费展开态）。
+ * 纯函数：不校验（引用/槽位完整性由 validateSlideSpec 保证）、不修改入参。
+ * 槽位替换规则：元素 slot 命中 params 键 → text/chip 替换 text 字段、image 替换 src 字段。
+ */
+export function expandTemplates(spec: SlideSpec): SlideSpec {
+  if (!spec.layouts?.length) return spec;
+  const byId = new Map(spec.layouts.map((t) => [t.id, t]));
+  const pages = spec.pages.map((page): SlidePage => {
+    if (page.layout !== "template" || !page.template) return page;
+    const tpl = byId.get(page.template);
+    if (!tpl) return page; // 引用完整性由 validateSlideSpec 保证，此处兜底原样返回
+    const params = page.params ?? {};
+    const compose = tpl.compose.map((el) => {
+      // divider 无 slot 字段（装饰件），此判断同时完成类型收窄
+      if (el.type === "divider") return el;
+      if (!el.slot || !(el.slot in params)) return el;
+      const value = params[el.slot];
+      if (el.type === "text" || el.type === "chip") return { ...el, text: value };
+      if (el.type === "image") return { ...el, src: value };
+      return el;
+    });
+    // 派生页：抹掉 template/params，改为等价的自包含 compose 页
+    const derived = { ...page };
+    delete derived.template;
+    delete derived.params;
+    return { ...derived, layout: "compose", compose } as SlidePage;
+  });
+  return { ...spec, pages };
 }
 
 /** deckId/title → 产物文件名 slug（保留 CJK，剥离路径分隔与控制字符） */

@@ -5,7 +5,7 @@ import { defineConfig } from "tsup";
  * 发布构建（路线 B）：`@ginkgolab/*` 依赖链已发布，统一 external——不再内联。
  * pptxgenjs（编译器运行时依赖）保持 external，由消费方安装。
  */
-const external = [/^@ginkgo\//, "react", "react-dom", "lucide-react", "zod", "pptxgenjs"];
+const external = [/^@ginkgo\//, "react", "react-dom", "lucide-react", "zod", "pptxgenjs", "sharp"];
 
 /**
  * 插件运行时 shim：把 react / react/jsx-runtime 改写到读取
@@ -26,6 +26,10 @@ const runtimeShimPlugin = {
     }));
     build.onResolve({ filter: /^react\/jsx-runtime$/ }, () => ({
       path: path.join(shims, "jsxRuntime.ts"),
+    }));
+    // UI 运行时同理由宿主提供（createLibrary 经 window.__GINKGO_RUNTIME__）
+    build.onResolve({ filter: /^@openuidev\/react-lang$/ }, () => ({
+      path: path.join(shims, "reactLang.ts"),
     }));
   },
 };

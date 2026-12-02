@@ -3,14 +3,17 @@ import fs from "node:fs/promises";
 import type { Dirent } from "node:fs";
 import { toolFailure, type AppActionContext } from "@ginkgolab/app-sdk";
 import { assertSafePath } from "@ginkgolab/sandbox";
+import { STYLE_PROFILES, type DeckPalette } from "./deckStyles";
 import { DECKS_DIR } from "../pptSpec";
 
 /**
  * 演示工坊自治动作分发（承接宿主统一网关 POST /api/apps/ppt/action）。
  *
  * 工作台的文件内容读取走宿主通用 `/api/workspace` 只读端点（与 app-general
- * 同款投影通道）；本网关只承载应用特有的聚合语义——deck_status 返回三件套
- * 分组与「spec 已修改未编译」标记，供工作台投影编译状态。
+ * 同款投影通道）；本网关承载应用特有的聚合语义：
+ * - deck_status：三件套分组与「spec 已修改未编译」标记；
+ * - style_list：风格档只读投影（单一事实来源 = deckStyles.STYLE_PROFILES，
+ *   零文件读取，供风格库视图与选型参考；风格维护为后续演进）。
  */
 
 export interface DeckArtifactFile {
@@ -31,6 +34,33 @@ export interface DeckStatusPayload {
   decksDir: string;
   decks: DeckStatusItem[];
   total: number;
+}
+
+/** 投影给客户端的色板子集（渲染迷你预览用） */
+export interface StyleColorSet {
+  bg: string;
+  card: string;
+  fg: string;
+  subtle: string;
+  brand: string;
+  brandSoft: string;
+  gold: string;
+  border: string;
+  muted: string;
+}
+
+function toColorSet(p: DeckPalette): StyleColorSet {
+  return {
+    bg: p.bg,
+    card: p.card,
+    fg: p.fg,
+    subtle: p.subtle,
+    brand: p.brand,
+    brandSoft: p.brandSoft,
+    gold: p.gold,
+    border: p.border,
+    muted: p.muted,
+  };
 }
 
 const DECK_EXTENSIONS = [".spec.json", ".html", ".pptx"] as const;
@@ -112,6 +142,33 @@ export async function dispatchPptAction(
   payload: Record<string, unknown>,
   ctx: AppActionContext
 ): Promise<unknown> {
+  if (action === "style_list") {
+    // 静态注册表投影，无文件读取、无失败面——直接返回
+    const styles = Object.values(STYLE_PROFILES).map((p) => ({
+      key: p.key,
+      label: p.label,
+      forceDark: Boolean(p.forceDark),
+      /** 页眉装饰缺省样式 */
+      decor: p.pptx.decor,
+      palettes: {
+        light: toColorSet(p.light),
+        dark: toColorSet(p.dark),
+      },
+      /** 动效性格（弹窗详情） */
+      motion: {
+        transition: p.motion.transition,
+        pacing: p.motion.pacing,
+        overrideLayouts: Object.keys(p.motion.layoutDefaults ?? {}),
+      },
+      /** 配图气质（弹窗详情） */
+      imagery: {
+        guidance: p.imagery.guidance,
+        colors: p.imagery.colors,
+      },
+    }));
+    return { styles, total: styles.length };
+  }
+
   if (action === "deck_status") {
     try {
       // payload.specPath 允许指定任意子路径读取（保留扩展点），缺省聚合 decks/

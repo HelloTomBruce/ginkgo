@@ -1,67 +1,131 @@
 import PptxGenJS from "pptxgenjs";
-import type { DeckPalette } from "./deckHtml";
+import type { DeckPalette, StyleProfile, TypeScale } from "./deckStyles";
+import { STYLE_PROFILES } from "./deckStyles";
 import { applySlideTransitions, applySlideAnimations } from "./slideMotion";
-import type { SlidePage, SlideSpec } from "../pptSpec";
+import type { ComposeColor, ComposeElement, SlidePage, SlideSpec } from "../pptSpec";
+import type { DeckAssetMap } from "./deckHtml";
 
 /**
  * PPTX 构建（pptxgenjs）：spec → 原生可编辑演示文稿。
+ * 风格档提供几何参数（边距/标题位/装饰）与同源调色板；
  * 切页/元素动效由 slideMotion 后处理注入（pptxgenjs 无动效 API）。
  */
 
-const PPTX_THEMES: Record<"light" | "dark", Record<keyof DeckPalette, string>> = {
-  light: {
-    bg: "F6F8F7",
-    card: "FFFFFF",
-    fg: "17231F",
-    subtle: "5C6B66",
-    brand: "0D9488",
-    brandSoft: "DCF2EE",
-    gold: "A16207",
-    border: "E3E9E7",
-    muted: "EEF2F1",
-  },
-  dark: {
-    bg: "0F1613",
-    card: "182420",
-    fg: "E8EFEC",
-    subtle: "9AABA5",
-    brand: "2DD4BF",
-    brandSoft: "1D3A34",
-    gold: "EAB308",
-    border: "25332E",
-    muted: "1C2A25",
-  },
-};
+type PptxTheme = Record<keyof DeckPalette, string>;
 
+const toPptxColor = (hex: string): string => hex.replace("#", "").toUpperCase();
+
+function paletteToTheme(p: DeckPalette): PptxTheme {
+  return {
+    bg: toPptxColor(p.bg),
+    card: toPptxColor(p.card),
+    fg: toPptxColor(p.fg),
+    subtle: toPptxColor(p.subtle),
+    brand: toPptxColor(p.brand),
+    brandSoft: toPptxColor(p.brandSoft),
+    gold: toPptxColor(p.gold),
+    border: toPptxColor(p.border),
+    muted: toPptxColor(p.muted),
+  };
+}
 
 async function addPptxSlide(
   pptx: PptxGenJS,
   page: SlidePage,
-  T: Record<keyof DeckPalette, string>,
-  titleText?: string
+  T: PptxTheme,
+  profile: StyleProfile,
+  assets: DeckAssetMap,
+  deckStyleKey: keyof typeof STYLE_PROFILES
 ): Promise<void> {
+  const ts: TypeScale = profile.typeScale;
   const slide = pptx.addSlide();
-  slide.background = { color: T.bg };
+  // 页级风格覆盖
+  const styleKey = page.style ?? deckStyleKey;
+  const styleProfile = STYLE_PROFILES[styleKey];
+  const geom = styleProfile.pptx;
+  const slideTheme = styleProfile.forceDark
+    ? paletteToTheme(styleProfile.dark)
+    : T;
+  const ST = slideTheme;
+  slide.background = { color: ST.bg };
+
+  // 页面背景（独立层）：src → 原生 slide.background（预裁剪 16:9 铺满不失真）
+  // + scrim 半透明遮罩；scrim ≥ 0.3 时该页文字自动切白（与 HTML on-image 同规则）
+  const bg = page.background;
+  let onImage = false;
+  if (bg?.src) {
+    const dataUri = assets[bg.src] ?? "";
+    if (dataUri) {
+      slide.background = { data: dataUri };
+      const scrim = typeof bg.scrim === "number" ? bg.scrim : 0.45;
+      if (scrim > 0) {
+        slide.addShape(pptx.ShapeType.rect, {
+          x: 0, y: 0, w: 13.33, h: 7.5,
+          fill: { color: "000000", transparency: Math.round((1 - scrim) * 100) },
+        });
+      }
+      onImage = scrim >= 0.3;
+    }
+  } else if (bg?.color) {
+    slide.background = { color: toPptxColor(bg.color) };
+  }
+  const FG = onImage ? "FFFFFF" : ST.fg;
+  const SUB = onImage ? "D9D9D9" : ST.subtle;
+
+  const align = page.align === "center" ? "center" : "left";
+  const accentColor = page.accent === "gold" ? ST.gold : ST.brand;
+
   const addTitle = () => {
-    if (titleText) {
-      slide.addText(titleText, {
-        x: 0.6, y: 0.45, w: 12.1, h: 0.9, fontSize: 26, bold: true, color: T.fg,
+    if (!page.title) return;
+    // 页眉装饰（风格档决定形状；页级 decor 可覆盖）
+    const decor = page.decor ?? geom.decor;
+    if (decor === "tick") {
+      slide.addShape(pptx.ShapeType.rect, {
+        x: geom.padX, y: geom.titleY - 0.08, w: 0.5, h: 0.07,
+        fill: { color: accentColor },
+      });
+    } else if (decor === "bar") {
+      slide.addShape(pptx.ShapeType.rect, {
+        x: 0, y: 0, w: 13.33, h: 0.05,
+        fill: { color: ST.fg },
       });
     }
+    slide.addText(page.title, {
+      x: geom.padX, y: geom.titleY, w: 13.33 - geom.padX * 2, h: 0.9,
+      fontSize: geom.titleSize, bold: true, color: FG, align,
+    });
   };
 
   switch (page.layout) {
     case "title":
       slide.addText(page.title ?? "", {
         x: 1.2, y: 2.5, w: 10.9, h: 1.6, fontSize: 44, bold: true,
-        color: T.fg, align: "center",
+        color: FG, align: "center",
       });
       if (page.subtitle) {
         slide.addText(page.subtitle, {
-          x: 1.2, y: 4.2, w: 10.9, h: 0.8, fontSize: 20, color: T.subtle, align: "center",
+          x: 1.2, y: 4.2, w: 10.9, h: 0.8, fontSize: 20, color: SUB, align: "center",
         });
       }
       break;
+    case "section": {
+      if (page.kicker) {
+        slide.addText(page.kicker, {
+          x: 1.2, y: 2.0, w: 10.9, h: 0.5, fontSize: 14,
+          color: ST.subtle, align: "center", charSpacing: 12,
+        });
+      }
+      slide.addText(page.title ?? "", {
+        x: 1.2, y: 2.6, w: 10.9, h: 1.5, fontSize: 40, bold: true,
+        color: FG, align: "center",
+      });
+      if (page.subtitle) {
+        slide.addText(page.subtitle, {
+          x: 1.2, y: 4.2, w: 10.9, h: 0.8, fontSize: 18, color: SUB, align: "center",
+        });
+      }
+      break;
+    }
     case "bullets":
       addTitle();
       slide.addText(
@@ -70,45 +134,91 @@ async function addPptxSlide(
           options: { bullet: { characterCode: "25AA", indent: 14 }, breakLine: true },
         })),
         {
-          x: 0.9, y: 1.7, w: 11.5, h: 5.0, fontSize: 18, color: T.fg,
-          lineSpacingMultiple: 1.4,
+          x: geom.padX + 0.3, y: geom.bodyTop, w: 13.33 - (geom.padX + 0.3) * 2, h: 5.0,
+          fontSize: 18, color: FG, lineSpacingMultiple: 1.4, align,
         }
       );
       break;
     case "two-col": {
       addTitle();
       const [left, right] = page.columns ?? [{}, {}];
-      const colOpts = (x: number) => ({ x, y: 1.7, w: 6.0, h: 5.0, fontSize: 16, color: T.fg });
+      const colW = (13.33 - geom.padX * 2 - 0.4) / 2;
       const renderCol = (c: { heading?: string; bullets?: string[] }) =>
         [
-          c.heading ? { text: c.heading, options: { fontSize: 20, bold: true, color: T.brand, breakLine: true } } : null,
+          c.heading ? { text: c.heading, options: { fontSize: 20, bold: true, color: ST.brand, breakLine: true } } : null,
           ...(c.bullets ?? []).map((b) => ({ text: b, options: { bullet: { characterCode: "25A0" }, breakLine: true } })),
         ].filter(Boolean);
-      slide.addText(renderCol(left) as never, colOpts(0.6));
-      slide.addText(renderCol(right) as never, colOpts(6.9));
+      slide.addText(renderCol(left) as never, {
+        x: geom.padX, y: geom.bodyTop, w: colW, h: 5.0, fontSize: 16, color: FG,
+      });
+      slide.addText(renderCol(right) as never, {
+        x: geom.padX + colW + 0.4, y: geom.bodyTop, w: colW, h: 5.0, fontSize: 16, color: FG,
+      });
       break;
     }
     case "quote":
       slide.addText(page.quote ?? "", {
-        x: 1.0, y: 2.2, w: 11.3, h: 2.6, fontSize: 30, italic: true, color: T.fg,
+        x: 1.0, y: 2.2, w: 11.3, h: 2.6, fontSize: 30, italic: true, color: FG, align,
       });
       if (page.attribution) {
         slide.addText(`—— ${page.attribution}`, {
-          x: 6.0, y: 5.3, w: 6.3, h: 0.6, fontSize: 16, color: T.subtle, align: "right",
+          x: 6.0, y: 5.3, w: 6.3, h: 0.6, fontSize: 16, color: SUB, align: "right",
         });
       }
       break;
     case "big-number":
       slide.addText(page.number ?? "", {
         x: 1.2, y: 2.0, w: 10.9, h: 2.4, fontSize: 96, bold: true,
-        color: T.brand, align: "center",
+        color: accentColor, align: "center",
       });
       if (page.caption) {
         slide.addText(page.caption, {
-          x: 1.2, y: 4.6, w: 10.9, h: 0.8, fontSize: 20, color: T.subtle, align: "center",
+          x: 1.2, y: 4.6, w: 10.9, h: 0.8, fontSize: 20, color: SUB, align: "center",
         });
       }
       break;
+    case "stat-grid": {
+      addTitle();
+      const stats = page.stats ?? [];
+      const cols = stats.length <= 2 ? stats.length || 1 : 2;
+      const rows = Math.ceil(stats.length / cols) || 1;
+      const cellW = (13.33 - geom.padX * 2 - 0.4 * (cols - 1)) / cols;
+      const cellH = Math.min((7.5 - geom.bodyTop - 0.5) / rows, 2.6);
+      stats.forEach((s, i) => {
+        const cx = geom.padX + (i % cols) * (cellW + 0.4);
+        const cy = geom.bodyTop + Math.floor(i / cols) * (cellH + 0.3);
+        slide.addText(
+          [
+            { text: s.value, options: { fontSize: 44, bold: true, color: ST.brand, breakLine: true } },
+            { text: s.label, options: { fontSize: 15, color: SUB } },
+          ],
+          { x: cx, y: cy, w: cellW, h: cellH, align: "center", valign: "middle" }
+        );
+      });
+      break;
+    }
+    case "image": {
+      addTitle();
+      const src = page.image ? (assets[page.image.src] ?? "") : "";
+      if (!src) break;
+      const full = page.image?.position === "full";
+      const imgOpts = full
+        ? { x: 0.6, y: 1.3, w: 12.1, h: 5.3 }
+        : { x: 6.3, y: geom.bodyTop, w: 6.4, h: 4.8 };
+      // sizing cover/contain：按比例填充/适配，杜绝强行拉伸失真
+      slide.addImage({
+        data: src,
+        ...imgOpts,
+        sizing: { type: full ? "cover" : "contain", w: imgOpts.w, h: imgOpts.h },
+      });
+      if (page.image?.caption) {
+        slide.addText(page.image.caption, {
+          x: imgOpts.x, y: full ? 6.7 : 6.35, w: imgOpts.w, h: 0.4,
+          fontSize: 13, color: SUB, align: "center",
+        });
+      }
+      break;
+    }
     case "chart": {
       addTitle();
       const chart = page.chart!;
@@ -121,44 +231,157 @@ async function addPptxSlide(
         typeMap[chart.type],
         [{ name: page.title ?? "series", labels: chart.labels, values: chart.values }],
         {
-          x: 0.9, y: 1.7, w: 11.5, h: 4.6,
-          chartColors: [T.brand, T.gold, T.subtle, T.brandSoft],
+          x: geom.padX + 0.3, y: geom.bodyTop, w: 13.33 - (geom.padX + 0.3) * 2, h: 4.6,
+          chartColors: [ST.brand, ST.gold, ST.subtle, ST.brandSoft],
           showLegend: chart.type === "pie",
           legendPos: "b",
-          catAxisLabelColor: T.subtle,
-          valAxisLabelColor: T.subtle,
-          dataLabelColor: T.fg,
+          catAxisLabelColor: ST.subtle,
+          valAxisLabelColor: ST.subtle,
+          dataLabelColor: ST.fg,
         }
       );
       if (chart.caption) {
         slide.addText(chart.caption, {
-          x: 0.9, y: 6.4, w: 11.5, h: 0.5, fontSize: 13, color: T.subtle,
+          x: geom.padX + 0.3, y: 6.4, w: 13.33 - (geom.padX + 0.3) * 2, h: 0.5,
+          fontSize: 13, color: SUB,
         });
       }
       break;
     }
+    case "closing":
+      slide.addText(page.title ?? "", {
+        x: 1.2, y: 2.3, w: 10.9, h: 1.4, fontSize: 44, bold: true,
+        color: FG, align: "center",
+      });
+      if (page.subtitle) {
+        slide.addText(page.subtitle, {
+          x: 1.2, y: 3.9, w: 10.9, h: 0.8, fontSize: 20, color: SUB, align: "center",
+        });
+      }
+      if (page.cta?.length) {
+        slide.addText(
+          page.cta.map((c) => ({ text: c, options: { breakLine: true } })),
+          {
+            x: 3.0, y: 4.9, w: 7.33, h: 1.6, fontSize: 16, color: FG,
+            align: "center", lineSpacingMultiple: 1.5,
+          }
+        );
+      }
+      break;
+  }
+
+  if (page.layout === "compose" && page.compose?.length) {
+    renderComposePptx(pptx, slide, page.compose, ts, ST, onImage, assets);
   }
 
   if (page.notes?.trim()) slide.addNotes(page.notes);
 }
 
 
-export async function specToPptxBuffer(spec: SlideSpec): Promise<Buffer> {
-  const themeKey = spec.theme === "dark" ? "dark" : "light";
-  const T = PPTX_THEMES[themeKey];
+/** compose 坐标/尺寸：px → inch（÷96，LAYOUT_WIDE @96dpi 与 HTML 画布 1:1） */
+const px2in = (px: number): number => Math.round((px / 96) * 10000) / 10000;
+/** compose 字号：px → pt（×0.75） */
+const px2pt = (px: number): number => Math.round(px * 0.75 * 10) / 10;
+
+function renderComposePptx(
+  pptx: PptxGenJS,
+  slide: PptxGenJS.Slide,
+  els: ComposeElement[],
+  ts: TypeScale,
+  ST: PptxTheme,
+  onImage: boolean,
+  assets: DeckAssetMap
+): void {
+  // on-image 时正文/次要色切换白系（与 HTML on-image token 同规则）
+  const C = (color: ComposeColor | undefined, fallback: keyof PptxTheme): string => {
+    const key = (color ?? fallback) as keyof PptxTheme;
+    if (onImage && key === "fg") return "FFFFFF";
+    if (onImage && key === "subtle") return "D9D9D9";
+    return ST[key];
+  };
+  for (const el of els) {
+    switch (el.type) {
+      case "text": {
+        const fs = ts[el.scale];
+        const lh = el.lineHeight ?? 1.4;
+        const h = el.h ?? (fs * lh * Math.max(Math.ceil(el.text.length / Math.max(Math.floor(el.w / fs), 1)), 1));
+        slide.addText(el.text, {
+          x: px2in(el.x), y: px2in(el.y), w: px2in(el.w), h: px2in(h),
+          fontSize: px2pt(fs),
+          bold: el.weight === "bold",
+          color: C(el.color, "fg"),
+          align: el.align ?? "left",
+          valign: "top",
+          lineSpacingMultiple: lh,
+          ...(el.letterSpacing ? { charSpacing: el.letterSpacing * 0.75 } : {}),
+        });
+        break;
+      }
+      case "divider": {
+        slide.addShape(pptx.ShapeType.rect, {
+          x: px2in(el.x), y: px2in(el.y), w: px2in(el.w),
+          h: px2in(el.thickness ?? 1),
+          fill: { color: C(el.color, "border") },
+        });
+        break;
+      }
+      case "image": {
+        const dataUri = assets[el.src] ?? "";
+        if (!dataUri) break;
+        slide.addImage({
+          data: dataUri,
+          x: px2in(el.x), y: px2in(el.y), w: px2in(el.w), h: px2in(el.h),
+          sizing: { type: el.fit ?? "cover", w: px2in(el.w), h: px2in(el.h) },
+        });
+        break;
+      }
+      case "chip": {
+        const h = el.h ?? 56;
+        slide.addText(el.text, {
+          shape: pptx.ShapeType.roundRect,
+          x: px2in(el.x), y: px2in(el.y), w: px2in(el.w), h: px2in(h),
+          fill: { color: ST.card },
+          line: { color: C(el.color, "brand"), width: 1 },
+          fontSize: px2pt(20),
+          color: C(el.color, "fg"),
+          align: "center",
+          valign: "middle",
+          charSpacing: 1,
+          rectRadius: 0.08,
+        });
+        break;
+      }
+    }
+  }
+}
+
+/** spec → PPTX Buffer（风格档几何 + 同源调色板；auto 主题取 light 底稿保证确定性） */
+export async function specToPptxBuffer(
+  spec: SlideSpec,
+  opts?: { sandboxDir?: string; assets?: DeckAssetMap }
+): Promise<Buffer> {
+  const assets = opts?.assets ?? {};
+  const styleKey = spec.style ?? "classic";
+  const profile = STYLE_PROFILES[styleKey];
+  // auto 主题取 light 底稿（确定性输出）；deck 声明 dark 或风格恒暗时用暗底稿
+  const darkMode = spec.theme === "dark" || profile.forceDark;
+  const T = paletteToTheme(darkMode ? profile.dark : profile.light);
   const pptx = new PptxGenJS();
   pptx.layout = "LAYOUT_WIDE"; // 13.33" x 7.5"（16:9，与 HTML 画布同比例）
   pptx.author = spec.meta.author || "Ginkgo 演示工坊";
   pptx.title = spec.meta.title;
   for (const page of spec.pages) {
-    await addPptxSlide(pptx, page, T, page.title);
+    await addPptxSlide(pptx, page, T, profile, assets, styleKey);
   }
   const out = (await pptx.write({ outputType: "nodebuffer" })) as Uint8Array;
   let buffer: Buffer = Buffer.from(out);
-  // 切页动效（pptxgenjs 不支持，后处理注入；缺省 fade 对齐 HTML 切页体验）
-  buffer = (await applySlideTransitions(buffer, spec.transition ?? "fade")) as Buffer;
+  // 切页动效（pptxgenjs 不支持，后处理注入；页级 transition 覆盖 deck 级）
+  // 页级 transition > deck 级 > 风格档动效性格（切页缺省随风格）
+  const pageTransitions = spec.pages.map(
+    (p) => p.transition ?? spec.transition ?? profile.motion.transition
+  );
+  buffer = (await applySlideTransitions(buffer, pageTransitions)) as Buffer;
   // 元素级入场动画（<p:timing> 树，按 spec.animations 声明）
   buffer = (await applySlideAnimations(buffer, spec)) as Buffer;
   return buffer;
 }
-

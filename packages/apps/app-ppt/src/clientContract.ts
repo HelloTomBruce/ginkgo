@@ -16,6 +16,7 @@ export const pptClientData: Pick<
   | "workspaceTitle"
   | "hasInputAccessory"
   | "sidebarTabs"
+  | "dashboardToolbar"
   | "messageExtensions"
 > = {
   welcomeMessage:
@@ -53,13 +54,15 @@ export const pptClientData: Pick<
       description: "演示场景与方法卡",
     },
   ],
+  // UiSpec 区块标题（agent 输出的版式预览 DSL 在对话内渲染为组件；组件库见 manifest.dashboardLibrary）
+  dashboardToolbar: { title: "版式预览" },
   // 消息流扩展：Plan 轮产出叙事大纲后的快捷确认（patterns 与 prompt plan 段收尾话术同源）
   messageExtensions: {
     planConfirm: {
       patterns: ["请确认大纲", "若认可上述叙事结构", "大纲已就绪，请确认"],
       label: "确认大纲并开始逐页设计",
       actionPrompt:
-        "大纲已确认。请严格按照上述叙事结构逐页落地 slide-spec（decks/deck.spec.json，含每页演讲者备注），完成后调用 compile_deck 编译出 .pptx 与网页版产物。",
+        "大纲已确认。请先设计版式系统：在 deck.spec.json 声明 layouts（3-5 个版式模板，元素内容字段带 slot 标记），并生成版式预览 spec（每版式一页 layout:template）编译出预览产物，在工作台打开请我确认版式；我确认版式后再逐页填充并编译终稿。",
     },
   },
 };
