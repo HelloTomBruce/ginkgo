@@ -2,8 +2,12 @@
 
 import React from "react";
 import { defineComponent } from "@openuidev/react-lang";
-import { z } from "zod";
 import { ComponentSafeWrapper } from "../internal/ComponentSafeWrapper";
+import {
+  SLIDE_THUMBNAILS_COMPONENT_NAME,
+  SLIDE_THUMBNAILS_DESCRIPTION,
+  slideThumbnailsProps,
+} from "./slideThumbnailsProps";
 
 /**
  * SlideThumbnails：缩略画布渲染原语（领域中立）。
@@ -226,17 +230,10 @@ export const SlideThumbnails: React.FC<SlideThumbnailsProps> = ({
 
 // ===== UiSpec 组件库定义（数组参数形态，与 PlanReviewCard 一致）=====
 export const SlideThumbnailsDef = defineComponent({
-  name: "SlideThumbnails",
-  description:
-    "缩略画布渲染原语（领域中立）：给定画布尺寸、设计 token（typeScale 字阶表 / palette 调色板）与绝对定位布局元素（text/divider/image/chip），渲染一排缩略幻灯片画布。用于版式/构图设计的对话内预览确认——元素坐标 px 相对画布，scale 键查 typeScale、color 键查 palette。",
-  props: z.object({
-    canvas: z.any().describe("画布尺寸 { width, height }（px）"),
-    typeScale: z.any().describe("字阶表 { 键: px }，如 { hero: 116, display: 48, body: 20 }"),
-    palette: z.any().describe("调色板 { 键: hex }，如 { fg: '#111', brand: '#d93a2b', bg: '#f4f4f2' }"),
-    slides: z.any().describe("版式元素数组的数组：[[{ type, x, y, w, h?, text?, scale?, color?, ... }], ...]"),
-    titles: z.any().optional().describe("可选版式名数组（与 slides 等长）"),
-    scale: z.any().optional().describe("渲染缩放（缺省 0.4）"),
-  }),
+  name: SLIDE_THUMBNAILS_COMPONENT_NAME,
+  description: SLIDE_THUMBNAILS_DESCRIPTION,
+  // props 与 Schema 面（slideThumbnailsServer.ts）共用同一份定义——改一处两边同步
+  props: slideThumbnailsProps,
   component: ({ props }: { props: Record<string, unknown> }) => (
     <ComponentSafeWrapper name="SlideThumbnails">
       <SlideThumbnails

@@ -32,7 +32,21 @@ export {
   serverReactiveSimulator,
   serverPlanReviewCard,
 } from "./serverLibrary";
-export { createParser, jsonToOpenUI as jsonToUiSpec } from "@openuidev/lang-core";
+// 通用原语的 Schema 面（与 React 面共用 props 定义，供新应用的 Prompt 组件文档使用）
+export { serverSlideThumbnails } from "./primitives/slideThumbnailsServer";
+export {
+  slideThumbnailsProps,
+  SLIDE_THUMBNAILS_COMPONENT_NAME,
+  SLIDE_THUMBNAILS_DESCRIPTION,
+} from "./primitives/slideThumbnailsProps";
+// UiSpec 库构造器与解析器（isomorphic）：应用构建自己的 Schema 面时无需直依赖 lang-core。
+// 注：不导出 defineComponent——目前所有 Schema 面组件都由本包提供（见 serverRoot /
+// serverSlideThumbnails）；应用若确需自定义，再从 lang-core 引入，避免预置空转 API。
+export {
+  createParser,
+  createLibrary as createServerLibrary,
+  jsonToOpenUI as jsonToUiSpec,
+} from "@openuidev/lang-core";
 export {
   renderComponentKitDocumentation,
   extractPropsSignature,

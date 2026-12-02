@@ -19,7 +19,9 @@
       "default": "./src/styles/tailwind.css"
     },
     "./layout/Root": "./src/layout/Root.tsx",
-    "./primitives/SlideThumbnails": "./src/primitives/SlideThumbnails.tsx"
+    "./primitives/SlideThumbnails": "./src/primitives/SlideThumbnails.tsx",
+    "./primitives/slideThumbnailsProps": "./src/primitives/slideThumbnailsProps.ts",
+    "./primitives/slideThumbnailsServer": "./src/primitives/slideThumbnailsServer.ts"
   },
   "scripts": {
     "test": "vitest run",

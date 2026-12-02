@@ -1,6 +1,8 @@
 import type { AppServerContext } from "@ginkgolab/app-sdk";
 // 子入口 import：主入口 re-export 了含 Node 内置模块的 server 实现，会污染客户端 bundle
 import { sandboxToolsPromptSection } from "@ginkgolab/sandbox/prompt";
+import { renderComponentKitDocumentation } from "@ginkgolab/components/server";
+import { pptServerLibrary } from "./server/pptServerLibrary";
 import { DEFAULT_SPEC_PATH, SLIDE_LAYOUTS } from "./pptSpec";
 import { STYLE_PROFILES } from "./server/deckStyles";
 
@@ -26,6 +28,13 @@ const IMAGERY_COLOR_TABLE = Object.values(STYLE_PROFILES)
     return `- ${p.key}（${p.imagery.guidance.slice(0, 12)}…）：${colors}`;
   })
   .join("\n");
+
+/**
+ * UiSpec 组件文档（组件名 / 位置参数签名 / 用途）：
+ * 由 Schema 面 `pptServerLibrary` 自动生成——改组件 props 时本节自动跟随，
+ * 不再手写组件名与参数说明（与 analytics 的 renderComponentKitDocumentation 同款机制）。
+ */
+const UI_SPEC_KIT_DOC = renderComponentKitDocumentation(pptServerLibrary);
 
 /** 版式预览 DSL 参数表（SlideThumbnails 的 typeScale/palette 按当前 style 取值；同源动态生成） */
 const PREVIEW_PARAMS_TABLE = Object.values(STYLE_PROFILES)
@@ -102,7 +111,11 @@ spec 结构（version 固定为 1）：
 **版式库（两阶段工作流——先设计版式经用户确认，再批量填充）**：
 deck 级声明 \`"layouts": [{ "id": "cover", "name": "封面", "compose": [ 元素，内容字段带 "slot": "hero" 标记 ] }, …]\`（3-5 个版式，坐标纪律同上）；页引用：\`{ "layout": "template", "template": "cover", "params": { "hero": "演示工坊" } }\`——params 按槽位注入 text/src，其余元素原样保留（装饰件复用）。版式推断依据：经典五类归并（封面 / 章节幕 / 正文要点 / 图文或数据 / 收尾）。
 
-**版式对话内预览确认（设计完成后必做）**：版式设计完成后，在回复中输出 ginkgo DSL 渲染版式缩略让用户确认：
+**版式对话内预览确认（设计完成后必做）**：版式设计完成后，在回复中输出 ginkgo DSL 渲染版式缩略让用户确认。
+
+${UI_SPEC_KIT_DOC}
+
+**调用形态（按位置传参，顺序与上面签名一致）**：
 \`\`\`ginkgo
 root = Root([SlideThumbnails({ width: 1280, height: 720 }, { 按当前 style 从下方参数表取 typeScale }, { 按当前 style 从下方参数表取 palette }, [ 各版式的 compose 元素数组（槽位用代表性示例内容填充） ], ["封面", "章节幕", …], 0.4)])
 \`\`\`
