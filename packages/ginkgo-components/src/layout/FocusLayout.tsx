@@ -3,8 +3,8 @@
 import React from "react";
 import { Crosshair } from "lucide-react";
 import { defineComponent } from "@openuidev/react-lang";
-import { z } from "zod";
 import { renderSafeLayout } from "../internal/layoutZone";
+import { focusLayoutProps, focusLayoutDescription } from "../props/layout";
 
 /**
  * 深钻归因布局模板：页头 + 主区（2/3 宽）+ 侧栏（1/3 窄列洞察）+ 底部明细。
@@ -90,16 +90,8 @@ export const FocusLayout: React.FC<FocusLayoutProps> = ({
 // ===== UiSpec 组件库定义 =====
 export const FocusLayoutDef = defineComponent({
   name: "FocusLayout",
-  description:
-    "深钻归因布局模板：主图区（2/3 宽）+ 侧栏洞察（1/3 窄列）+ 底部明细。适用于单一主题的根因分析与归因（为什么 X 上升/下降）；多主题综合复盘用 ReportLayout",
-  props: z.object({
-    title: z.any().optional().describe("深钻主题标题，如：为什么 Q3 CAC 上升"),
-    subtitle: z.any().optional().describe("聚焦对象或范围说明"),
-    main: z.any().optional().describe("主分析区：核心趋势/对比图表数组"),
-    side: z.any().optional().describe("侧栏洞察（1/3 窄列，仅紧凑结论件）：InsightBox/GaugeProgress/单个 MetricCard 或 MetricGrid 数组；ActionPlanCard/ActivityTimeline/DataTable 等内容密集组件须放 detail"),
-    detail: z.any().optional().describe("底部全宽明细区：DataTable/ActionPlanCard/ActivityTimeline 数组"),
-    controls: z.any().optional().describe("全局控制区：AnalyticsFilterBar 等筛选组件"),
-  }),
+  description: focusLayoutDescription,
+  props: focusLayoutProps,
   component: ({
     props,
     renderNode,

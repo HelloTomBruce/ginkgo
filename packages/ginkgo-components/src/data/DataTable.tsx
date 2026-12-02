@@ -5,9 +5,9 @@ import { Search, ArrowUpDown, Download, ChevronLeft, ChevronRight } from "lucide
 import { toCsvContent, downloadCsv } from "../internal/csv";
 import { parseArrayProp } from "../internal/parseProp";
 import { defineComponent } from "@openuidev/react-lang";
-import { z } from "zod";
 import { ComponentSafeWrapper } from "../internal/ComponentSafeWrapper";
 import { onFilterChange, useDashboardScope, getFilterState } from "../charts/filterBus";
+import { dataTableProps, dataTableDescription } from "../props/data";
 
 
 export interface ColumnConfig {
@@ -289,15 +289,8 @@ export const DataTable: React.FC<DataTableProps> = ({
 // ===== UiSpec 组件库定义 =====
 export const DataTableDef = defineComponent({
   name: "DataTable",
-  description: "交互式明细数据表格，支持前端搜索、列排序和一键导出CSV",
-  props: z.object({
-    title: z.any().optional().describe("表格标题"),
-    columns: z.any().optional().describe("表头定义或数据数组"),
-    data: z.any().optional().describe("行数据数组"),
-    searchable: z.any().optional().describe("是否启用搜索框"),
-    queryId: z.any().optional().describe("可选的绑定查询 ID"),
-    pageSize: z.any().optional().describe("每页条数（默认20，0关闭分页）"),
-  }),
+  description: dataTableDescription,
+  props: dataTableProps,
   component: ({ props }: { props: Record<string, unknown> }) => {
     const title = props?.title ? String(props.title) : undefined;
     let columns = props?.columns;

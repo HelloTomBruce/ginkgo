@@ -3,8 +3,8 @@
 import React from "react";
 import { useTriggerAction, defineComponent } from "@openuidev/react-lang";
 import { Play, Download, Copy, ExternalLink, Zap } from "lucide-react";
-import { z } from "zod";
 import { ComponentSafeWrapper } from "../internal/ComponentSafeWrapper";
+import { actionButtonProps, actionButtonDescription } from "../props/interaction";
 
 export interface ActionButtonProps {
   label: string;
@@ -72,14 +72,8 @@ export const ActionButton: React.FC<ActionButtonProps> = ({
 // ===== UiSpec 组件库定义 =====
 export const ActionButtonDef = defineComponent({
   name: "ActionButton",
-  description: "交互动作按钮，支持触发客户端本地工具执行 (Run)、修改状态 (Set) 或向 Agent 发送提示词 (ToAssistant)",
-  props: z.object({
-    label: z.any().optional().describe("按钮文案"),
-    variant: z.any().optional().describe("按钮样式主题"),
-    icon: z.any().optional().describe("图标类型"),
-    prompt: z.any().optional().describe("点击后向 AI 发送的分析提问"),
-    action: z.any().optional().describe("UiSpec 结构化动作流配置"),
-  }),
+  description: actionButtonDescription,
+  props: actionButtonProps,
   component: ({ props }: { props: Record<string, unknown> }) => {
     return (
       <ComponentSafeWrapper name="ActionButton">

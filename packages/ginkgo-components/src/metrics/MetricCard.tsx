@@ -1,9 +1,9 @@
 import React, { useId } from "react";
 import { TrendingUp, TrendingDown, Minus } from "lucide-react";
 import { defineComponent } from "@openuidev/react-lang";
-import { z } from "zod";
 import { parseArrayProp } from "../internal/parseProp";
 import { ComponentSafeWrapper } from "../internal/ComponentSafeWrapper";
+import { metricCardProps, metricCardDescription } from "../props/metrics";
 
 export interface MetricCardProps {
   title: string;
@@ -154,15 +154,8 @@ export const MetricCard: React.FC<MetricCardProps> = ({
 // ===== UiSpec 组件库定义 =====
 export const MetricCardDef = defineComponent({
   name: "MetricCard",
-  description: "展示单个核心数据指标（KPI）、变化幅度及趋势徽章，支持可选 sparkline 迷你走势图",
-  props: z.object({
-    title: z.any().optional().describe("指标卡片标题"),
-    value: z.any().optional().describe("指标核心数值"),
-    change: z.any().optional().describe("环比或同比变化率"),
-    trend: z.any().optional().describe("趋势方向"),
-    subtext: z.any().optional().describe("补充说明文本"),
-    sparkline: z.any().optional().describe("迷你走势图数值数组，如 [10, 15, 12, 20]"),
-  }),
+  description: metricCardDescription,
+  props: metricCardProps,
   component: ({ props }: { props: Record<string, unknown> }) => {
     const title = String(props?.title ?? "核心指标");
     const value = props?.value !== undefined ? (props.value as string | number) : "-";

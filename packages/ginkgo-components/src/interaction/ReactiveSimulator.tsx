@@ -3,9 +3,9 @@
 import React, { useState } from "react";
 import { useTriggerAction, useSetFieldValue, defineComponent } from "@openuidev/react-lang";
 import { Calculator, Sparkles, Download, AlertTriangle } from "lucide-react";
-import { z } from "zod";
 import { toCsvContent, downloadCsv } from "../internal/csv";
 import { ComponentSafeWrapper } from "../internal/ComponentSafeWrapper";
+import { reactiveSimulatorProps, reactiveSimulatorDescription } from "../props/interaction";
 
 export interface ReactiveSimulatorProps {
   title?: string;
@@ -227,14 +227,8 @@ export const ReactiveSimulator: React.FC<ReactiveSimulatorProps> = ({
 // ===== UiSpec 组件库定义 =====
 export const ReactiveSimulatorDef = defineComponent({
   name: "ReactiveSimulator",
-  description: "响应式预算模拟与本地实时试算器，集成响应式状态绑定、表单约束校验与客户端一键导出",
-  props: z.object({
-    title: z.any().optional().describe("试算器标题"),
-    defaultBudget: z.any().optional().describe("默认模拟预算金额"),
-    channelName: z.any().optional().describe("聚焦分析渠道"),
-    currentCac: z.any().optional().describe("基准获客成本 CAC"),
-    cvrRate: z.any().optional().describe("预估转化率"),
-  }),
+  description: reactiveSimulatorDescription,
+  props: reactiveSimulatorProps,
   component: ({ props }: { props: Record<string, unknown> }) => {
     return (
       <ComponentSafeWrapper name="ReactiveSimulator">

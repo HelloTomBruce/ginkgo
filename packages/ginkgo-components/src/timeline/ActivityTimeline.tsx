@@ -3,8 +3,8 @@
 import { GitCommit, CheckCircle2, AlertTriangle, XCircle, Clock } from "lucide-react";
 import { parseArrayProp } from "../internal/parseProp";
 import { defineComponent } from "@openuidev/react-lang";
-import { z } from "zod";
 import { ComponentSafeWrapper } from "../internal/ComponentSafeWrapper";
+import { activityTimelineProps, activityTimelineDescription } from "../props/insight";
 
 
 export interface TimelineItem {
@@ -119,12 +119,8 @@ export const ActivityTimeline: React.FC<ActivityTimelineProps> = ({
 // ===== UiSpec 组件库定义 =====
 export const ActivityTimelineDef = defineComponent({
   name: "ActivityTimeline",
-  description: "垂直事件时间线，用于展示 GitLab Merge Request 合并历史、版本发版里程碑或业务事件流",
-  props: z.object({
-    title: z.any().optional().describe("时间线标题"),
-    description: z.any().optional().describe("说明描述"),
-    items: z.any().optional().describe("时间线事件列表"),
-  }),
+  description: activityTimelineDescription,
+  props: activityTimelineProps,
   component: ({ props }: { props: Record<string, unknown> }) => {
     return (
       <ComponentSafeWrapper name="ActivityTimeline">

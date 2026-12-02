@@ -1,8 +1,8 @@
 import React from "react";
 import { Lightbulb, Info, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { defineComponent } from "@openuidev/react-lang";
-import { z } from "zod";
 import { ComponentSafeWrapper } from "../internal/ComponentSafeWrapper";
+import { insightBoxProps, insightBoxDescription } from "../props/insight";
 
 
 export interface InsightBoxProps {
@@ -67,12 +67,8 @@ export const InsightBox: React.FC<InsightBoxProps> = ({
 // ===== UiSpec 组件库定义 =====
 export const InsightBoxDef = defineComponent({
   name: "InsightBox",
-  description: "高亮展示关键分析结论、行动建议或异常警报",
-  props: z.object({
-    type: z.any().optional().describe("提示框类型"),
-    title: z.any().optional().describe("提示标题"),
-    content: z.any().optional().describe("提示详细内容与分析洞察"),
-  }),
+  description: insightBoxDescription,
+  props: insightBoxProps,
   component: ({ props }: { props: Record<string, unknown> }) => {
     const type = (["tip", "info", "warning", "success"].includes(String(props?.type)) ? props.type : "info") as "tip" | "info" | "warning" | "success";
     let title = props?.title ? String(props.title) : undefined;

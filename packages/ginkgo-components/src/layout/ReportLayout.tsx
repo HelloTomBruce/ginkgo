@@ -3,8 +3,8 @@
 import React from "react";
 import { LayoutTemplate } from "lucide-react";
 import { defineComponent } from "@openuidev/react-lang";
-import { z } from "zod";
 import { renderSafeLayout } from "../internal/layoutZone";
+import { reportLayoutProps, reportLayoutDescription } from "../props/layout";
 
 /**
  * BI 报表布局模板：页头 + KPI 横排区 + 双列图表区 + 全宽明细区 + 结论区。
@@ -88,17 +88,8 @@ export const ReportLayout: React.FC<ReportLayoutProps> = ({
 // ===== UiSpec 组件库定义 =====
 export const ReportLayoutDef = defineComponent({
   name: "ReportLayout",
-  description:
-    "BI 报表布局模板：页头 + KPI 横排区 + 双列图表区 + 全宽明细区 + 结论区，适用于周期性经营/获客/迭代综合复盘；单一主题直接用 Root 平铺",
-  props: z.object({
-    title: z.any().optional().describe("报表标题"),
-    subtitle: z.any().optional().describe("周期或范围说明，如：2026 Q3 · 全渠道"),
-    kpis: z.any().optional().describe("KPI 横排区：直接传 MetricCard 数组，勿嵌 MetricGrid"),
-    charts: z.any().optional().describe("双列图表区：AnalyticsChart/FunnelChart/RadarChart 等数组"),
-    detail: z.any().optional().describe("全宽明细区：DataTable 数组"),
-    insights: z.any().optional().describe("结论区：InsightBox/ActionPlanCard 数组"),
-    controls: z.any().optional().describe("全局控制区：AnalyticsFilterBar 等筛选组件"),
-  }),
+  description: reportLayoutDescription,
+  props: reportLayoutProps,
   component: ({
     props,
     renderNode,

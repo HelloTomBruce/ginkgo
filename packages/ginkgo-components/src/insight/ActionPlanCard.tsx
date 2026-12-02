@@ -5,8 +5,8 @@ import { useTriggerAction } from "@openuidev/react-lang";
 import { ArrowRight, Zap } from "lucide-react";
 import { parseArrayProp } from "../internal/parseProp";
 import { defineComponent } from "@openuidev/react-lang";
-import { z } from "zod";
 import { ComponentSafeWrapper } from "../internal/ComponentSafeWrapper";
+import { actionPlanCardProps, actionPlanCardDescription } from "../props/insight";
 
 
 export interface ActionItem {
@@ -130,12 +130,8 @@ export const ActionPlanCard: React.FC<ActionPlanCardProps> = ({
 // ===== UiSpec 组件库定义 =====
 export const ActionPlanCardDef = defineComponent({
   name: "ActionPlanCard",
-  description: "大模型归因后给出的具体落地措施与优化行动清单，支持交互式点击触发进一步深度拆解",
-  props: z.object({
-    title: z.any().optional().describe("行动建议清单标题"),
-    description: z.any().optional().describe("行动清单背景说明"),
-    actions: z.any().optional().describe("行动建议项列表"),
-  }),
+  description: actionPlanCardDescription,
+  props: actionPlanCardProps,
   component: ({ props }: { props: Record<string, unknown> }) => {
     return (
       <ComponentSafeWrapper name="ActionPlanCard">

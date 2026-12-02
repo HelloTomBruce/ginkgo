@@ -3,8 +3,8 @@
 import React from "react";
 import { ShieldAlert, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { defineComponent } from "@openuidev/react-lang";
-import { z } from "zod";
 import { renderSafeLayout } from "../internal/layoutZone";
+import { monitoringLayoutProps, monitoringLayoutDescription } from "../props/layout";
 
 /**
  * 监控巡检与告警排查模板：
@@ -112,21 +112,8 @@ export const MonitoringLayout: React.FC<MonitoringLayoutProps> = ({
 // ===== UiSpec 组件库定义 =====
 export const MonitoringLayoutDef = defineComponent({
   name: "MonitoringLayout",
-  description:
-    "监控巡检与告警排查模板：包含健康状态指示、异动指标网格、异常日志/事件明细及应急处置建议，适用于系统稳定性复盘、流量异动告警排查",
-  props: z.object({
-    title: z.any().optional().describe("巡检/告警主题标题"),
-    subtitle: z.any().optional().describe("检测范围或周期说明"),
-    status: z
-      .any()
-      .optional()
-      .describe("整体健康状态：normal(正常)、warning(关注/轻微异常)、critical(严重告警)"),
-    statusBanner: z.any().optional().describe("顶部状态横幅或核心警报摘要"),
-    controls: z.any().optional().describe("控制筛选区：AnalyticsFilterBar 等"),
-    anomalies: z.any().optional().describe("异动指标网格：MetricCard 数组"),
-    details: z.any().optional().describe("异常明细区：DataTable 或 ActivityTimeline"),
-    actions: z.any().optional().describe("应急预案与处置建议：ActionPlanCard 或 ActionButton 数组"),
-  }),
+  description: monitoringLayoutDescription,
+  props: monitoringLayoutProps,
   component: ({
     props,
     renderNode,

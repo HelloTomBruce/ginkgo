@@ -3,8 +3,8 @@
 import React from "react";
 import { Scale } from "lucide-react";
 import { defineComponent } from "@openuidev/react-lang";
-import { z } from "zod";
 import { renderSafeLayout } from "../internal/layoutZone";
+import { comparisonLayoutProps, comparisonLayoutDescription } from "../props/layout";
 
 /**
  * 左右对比布局模板：页头 + 带标签的左右双栏面板 + 底部结论区。
@@ -98,18 +98,8 @@ export const ComparisonLayout: React.FC<ComparisonLayoutProps> = ({
 // ===== UiSpec 组件库定义 =====
 export const ComparisonLayoutDef = defineComponent({
   name: "ComparisonLayout",
-  description:
-    "左右对比布局模板：带对比对象标签的双栏面板 + 底部结论区。适用于 A/B 测试、两个渠道/仓库/成员/版本间的横向对比；多主题综合复盘用 ReportLayout",
-  props: z.object({
-    title: z.any().optional().describe("对比主题标题"),
-    subtitle: z.any().optional().describe("对比范围或口径说明"),
-    leftLabel: z.any().optional().describe("左栏对比对象名，如：TikTok Ads"),
-    left: z.any().optional().describe("左栏内容数组：MetricCard/AnalyticsChart 等"),
-    rightLabel: z.any().optional().describe("右栏对比对象名，如：Google Ads"),
-    right: z.any().optional().describe("右栏内容数组"),
-    verdict: z.any().optional().describe("底部结论区：InsightBox 数组"),
-    controls: z.any().optional().describe("全局控制区：AnalyticsFilterBar 等筛选组件"),
-  }),
+  description: comparisonLayoutDescription,
+  props: comparisonLayoutProps,
   component: ({
     props,
     renderNode,

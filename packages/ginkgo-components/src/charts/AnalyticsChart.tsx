@@ -21,11 +21,11 @@ import {
 import { parseArrayProp } from "../internal/parseProp";
 import { resolveSeries, CHART_COLORS, type SeriesConfig } from "./chartShared";
 import { defineComponent } from "@openuidev/react-lang";
-import { z } from "zod";
 import { ComponentSafeWrapper } from "../internal/ComponentSafeWrapper";
 import { onFilterChange, useDashboardScope } from "./filterBus";
 import { SpecChart } from "./SpecChart";
 import type { ChartSpec } from "@ginkgolab/chart-spec";
+import { analyticsChartProps, analyticsChartDescription } from "../props/charts";
 
 // SeriesConfig 类型由 chartShared 统一导出（保持既有 import 路径兼容）
 export type { SeriesConfig };
@@ -247,19 +247,8 @@ export const AnalyticsChart: React.FC<AnalyticsChartProps> = (props) => {
 // ===== UiSpec 组件库定义 =====
 export const AnalyticsChartDef = defineComponent({
   name: "AnalyticsChart",
-  description: "多维数据可视化图表，支持折线图(line)、柱状图(bar)、面积图(area)和饼图(pie)",
-  props: z.object({
-    type: z.any().optional().describe("图表类型"),
-    title: z.any().optional().describe("图表标题"),
-    description: z.any().optional().describe("图表副标题或说明"),
-    xAxisKey: z.any().optional().describe("X轴对应的数据键名"),
-    data: z.any().optional().describe("结构化图表数据数组"),
-    series: z.any().optional().describe("数据序列配置"),
-    height: z.any().optional().describe("图表容器高度（像素）"),
-    queryId: z.any().optional().describe("可选的绑定查询 ID"),
-    spec: z.any().optional().describe("可选的声明式 ChartSpec 规范"),
-    table: z.any().optional().describe("可选的数据表名"),
-  }),
+  description: analyticsChartDescription,
+  props: analyticsChartProps,
   component: ({ props }: { props: Record<string, unknown> }) => {
     const type = (["line", "bar", "area", "pie"].includes(String(props?.type)) ? props.type : "bar") as "line" | "bar" | "area" | "pie";
     const title = props?.title ? String(props.title) : undefined;

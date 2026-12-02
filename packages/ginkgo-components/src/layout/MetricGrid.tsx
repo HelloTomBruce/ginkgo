@@ -1,7 +1,7 @@
 import React from "react";
 import { defineComponent } from "@openuidev/react-lang";
-import { z } from "zod";
 import { ComponentSafeWrapper } from "../internal/ComponentSafeWrapper";
+import { metricGridProps, metricGridDescription } from "../props/layout";
 
 
 export interface MetricGridProps {
@@ -35,11 +35,8 @@ export const MetricGrid: React.FC<MetricGridProps> = ({
 // ===== UiSpec 组件库定义 =====
 export const MetricGridDef = defineComponent({
   name: "MetricGrid",
-  description: "并排布局多个 MetricCard 指标卡的栅格容器",
-  props: z.object({
-    columns: z.any().optional().describe("网格列数或子组件列表"),
-    children: z.any().optional().describe("子组件列表"),
-  }),
+  description: metricGridDescription,
+  props: metricGridProps,
   component: ({ props, renderNode }: { props: { columns?: unknown; children?: unknown }; renderNode?: (node?: unknown) => React.ReactNode }) => {
     let colNum: 2 | 3 | 4 = 3;
     let rawChildren = props?.children;

@@ -2,8 +2,8 @@ import React from "react";
 import { useSetFieldValue, useTriggerAction, defineComponent } from "@openuidev/react-lang";
 import { Filter, Play } from "lucide-react";
 import { emitFilterChange, onFilterChange, useDashboardScope, getFilterState } from "../charts/filterBus";
-import { z } from "zod";
 import { ComponentSafeWrapper } from "../internal/ComponentSafeWrapper";
+import { analyticsFilterBarProps, analyticsFilterBarDescription } from "../props/interaction";
 
 export interface FilterOption {
   label: string;
@@ -289,14 +289,8 @@ const DemoFilterBar: React.FC<Omit<AnalyticsFilterBarProps, "filterField" | "fil
 // ===== UiSpec 组件库定义 =====
 export const AnalyticsFilterBarDef = defineComponent({
   name: "AnalyticsFilterBar",
-  description: "供用户二次过滤渠道、切换指标维度、调整模拟预算并触发 AI 重新计算的交互式表单控件",
-  props: z.object({
-    title: z.any().optional().describe("表单标题"),
-    defaultChannel: z.any().optional().describe("默认选中的渠道（演示模式）"),
-    defaultMetric: z.any().optional().describe("默认选中的指标维度（演示模式）"),
-    filterField: z.any().optional().describe("声明模式：{sourceId, field, table, label?}，选项经 distinct 端点拉取"),
-    filterName: z.any().optional().describe("$filter.<name> 写入键名（缺省 = filterField.field）"),
-  }),
+  description: analyticsFilterBarDescription,
+  props: analyticsFilterBarProps,
   component: ({ props }: { props: Record<string, unknown> }) => {
     return (
       <ComponentSafeWrapper name="AnalyticsFilterBar">

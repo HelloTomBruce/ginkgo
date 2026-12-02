@@ -15,10 +15,10 @@ import {
 import { parseArrayProp } from "../internal/parseProp";
 import { CHART_COLORS } from "./chartShared";
 import { defineComponent } from "@openuidev/react-lang";
-import { z } from "zod";
 import { ComponentSafeWrapper } from "../internal/ComponentSafeWrapper";
 import { calculateDualNiceScales } from "../internal/niceScale";
 import { onFilterChange, useDashboardScope } from "./filterBus";
+import { comboChartProps, comboChartDescription } from "../props/charts";
 
 export interface ComboSeriesConfig {
   key: string;
@@ -250,22 +250,8 @@ export const ComboChart: React.FC<ComboChartProps> = ({
 // ===== UiSpec 组件库定义 =====
 export const ComboChartDef = defineComponent({
   name: "ComboChart",
-  description:
-    "双轴量率复合图：支持柱状图（绝对量，归属左Y轴）与折线图（比率/均值，归属右Y轴）同屏展示，适用于既要看总量又要看转化率或同比的复合场景",
-  props: z.object({
-    title: z.any().optional().describe("图表标题"),
-    description: z.any().optional().describe("图表副标题或口径说明"),
-    xAxisKey: z.any().optional().describe("X 轴对应的数据键名，缺省为 name"),
-    data: z.any().describe("结构化图表数据数组"),
-    series: z
-      .any()
-      .describe(
-        "系列配置数组，每项指定 key, label, type ('bar'|'line'), yAxis ('left'|'right'), 可选 unit"
-      ),
-    height: z.any().optional().describe("图表高度，缺省 300"),
-    leftAxisUnit: z.any().optional().describe("左 Y 轴单位，如 '万' 或 '元'"),
-    rightAxisUnit: z.any().optional().describe("右 Y 轴单位，如 '%'"),
-  }),
+  description: comboChartDescription,
+  props: comboChartProps,
   component: ({ props }: { props: Record<string, unknown> }) => {
     const title = props?.title ? String(props.title) : undefined;
     const description = props?.description ? String(props.description) : undefined;

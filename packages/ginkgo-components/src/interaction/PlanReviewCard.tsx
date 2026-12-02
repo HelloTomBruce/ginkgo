@@ -3,9 +3,9 @@
 import React from "react";
 import { useTriggerAction, defineComponent } from "@openuidev/react-lang";
 import { ClipboardList, Database, HelpCircle, ListChecks, Play } from "lucide-react";
-import { z } from "zod";
 import { parseArrayProp } from "../internal/parseProp";
 import { ComponentSafeWrapper } from "../internal/ComponentSafeWrapper";
+import { planReviewCardProps, planReviewCardDescription } from "../props/interaction";
 
 export interface PlanStep {
   title: string;
@@ -253,17 +253,8 @@ export const PlanReviewCard: React.FC<PlanReviewCardProps> = ({
 // ===== UiSpec 组件库定义 =====
 export const PlanReviewCardDef = defineComponent({
   name: "PlanReviewCard",
-  description:
-    "分析规划确认卡（Plan-first 规划阶段专用）：问题复述 + 数据基础 + 分步思路（含图表选型）+ 澄清问题选项，一键确认触发执行；仅用于规划轮次",
-  props: z.object({
-    title: z.any().optional().describe("规划标题"),
-    question: z.any().optional().describe("用户原始问题复述"),
-    sources: z.any().optional().describe("数据基础徽标数组：源/表/字段"),
-    steps: z.any().describe("有序分析步骤 [{title, detail?, chart?}]"),
-    clarifications: z.any().optional().describe("澄清问题 [{question, options?, default?}]，每题须带 options 或 default"),
-    confirmLabel: z.any().optional().describe("确认按钮文案，默认「按此思路开始分析」"),
-    methods: z.any().optional().describe("本规划采用的方法卡 id 列表（机器可读，服务端消费；渲染侧不展示）"),
-  }),
+  description: planReviewCardDescription,
+  props: planReviewCardProps,
   component: ({ props }: { props: Record<string, unknown> }) => (
     <ComponentSafeWrapper name="PlanReviewCard">
       <PlanReviewCard

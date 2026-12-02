@@ -3,8 +3,8 @@
 import React from "react";
 import { Users2 } from "lucide-react";
 import { defineComponent } from "@openuidev/react-lang";
-import { z } from "zod";
 import { renderSafeLayout } from "../internal/layoutZone";
+import { cohortRetentionLayoutProps, cohortRetentionLayoutDescription } from "../props/layout";
 
 /**
  * 留存与队列流转分析模板：
@@ -97,17 +97,8 @@ export const CohortRetentionLayout: React.FC<CohortRetentionLayoutProps> = ({
 // ===== UiSpec 组件库定义 =====
 export const CohortRetentionLayoutDef = defineComponent({
   name: "CohortRetentionLayout",
-  description:
-    "留存与队列流转分析模板：包含核心留存指标（次留/7日留存）、队列矩阵、衰减曲线及归因结论，适用于用户增长、版本次日/长周期留存复盘",
-  props: z.object({
-    title: z.any().optional().describe("模板标题，如：2026年Q3用户全周期留存追踪"),
-    subtitle: z.any().optional().describe("口径说明或周期"),
-    controls: z.any().optional().describe("控制筛选区：AnalyticsFilterBar 等"),
-    kpis: z.any().optional().describe("留存核心指标：次留/7留/30留 MetricCard 数组"),
-    heatmapMatrix: z.any().optional().describe("队列留存矩阵：DataTable 等组件"),
-    decayTrend: z.any().optional().describe("留存衰减趋势走势图：AnalyticsChart 或 ComboChart"),
-    verdict: z.any().optional().describe("归因结论区：InsightBox 数组"),
-  }),
+  description: cohortRetentionLayoutDescription,
+  props: cohortRetentionLayoutProps,
   component: ({
     props,
     renderNode,

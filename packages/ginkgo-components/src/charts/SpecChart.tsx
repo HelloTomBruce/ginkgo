@@ -3,13 +3,13 @@
 import React from "react";
 import { BarChart3 } from "lucide-react";
 import { defineComponent } from "@openuidev/react-lang";
-import { z } from "zod";
 import { parseChartSpec, type ChartSpec } from "@ginkgolab/chart-spec";
 import { parseArrayProp } from "../internal/parseProp";
 import { ComponentSafeWrapper } from "../internal/ComponentSafeWrapper";
 import { onFilterChange, useDashboardScope } from "./filterBus";
 import { getChartRenderer } from "./registry";
 import { tryRepairTruncatedJson, normalizeLooseSpec } from "./specTolerance";
+import { specChartProps, specChartDescription } from "../props/charts";
 
 /**
  * SpecChart —— 语义声明图表：LLM 输出「维度×指标×过滤」的 ChartSpec 而非渲染数据，
@@ -236,15 +236,8 @@ export const SpecChart: React.FC<SpecChartProps> = ({
 // ===== UiSpec 组件库定义 =====
 export const SpecChartDef = defineComponent({
   name: "SpecChart",
-  description:
-    "语义声明图表：声明维度/指标/过滤/图形类型（ChartSpec），数据由系统物化回填；支持换图不换数据（改 spec.chartType）",
-  props: z.object({
-    title: z.any().optional().describe("图表标题（缺省用 spec.title）"),
-    spec: z.any().describe("ChartSpec 对象：dims/meas/chartType 必填，filters/sort/limit/style/sourceId 可选"),
-    table: z.any().optional().describe("数据表名（刷新物化用）"),
-    data: z.any().optional().describe("物化行数组（生成期快照或刷新回填）"),
-    height: z.any().optional().describe("图表高度（像素）"),
-  }),
+  description: specChartDescription,
+  props: specChartProps,
   component: ({ props }: { props: Record<string, unknown> }) => {
     const title = props?.title ? String(props.title) : undefined;
     const spec = props?.spec as SpecChartProps["spec"];

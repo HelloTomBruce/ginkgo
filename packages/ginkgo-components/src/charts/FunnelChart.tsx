@@ -4,8 +4,8 @@ import React from "react";
 import { Filter, ArrowDown } from "lucide-react";
 import { parseArrayProp } from "../internal/parseProp";
 import { defineComponent } from "@openuidev/react-lang";
-import { z } from "zod";
 import { ComponentSafeWrapper } from "../internal/ComponentSafeWrapper";
+import { funnelChartProps, funnelChartDescription } from "../props/charts";
 
 
 export interface FunnelStage {
@@ -143,13 +143,8 @@ export const FunnelChart: React.FC<FunnelChartProps> = ({
 // ===== UiSpec 组件库定义 =====
 export const FunnelChartDef = defineComponent({
   name: "FunnelChart",
-  description: "业务转化旅程与流失漏斗图，用于获客流程、商机跟进与留存各阶段流失率分析",
-  props: z.object({
-    title: z.any().optional().describe("漏斗图标题"),
-    description: z.any().optional().describe("说明描述"),
-    stages: z.any().optional().describe("漏斗阶段序列"),
-    unit: z.any().optional().describe("数值单位，如：人、单、美元"),
-  }),
+  description: funnelChartDescription,
+  props: funnelChartProps,
   component: ({ props }: { props: Record<string, unknown> }) => {
     return (
       <ComponentSafeWrapper name="FunnelChart">

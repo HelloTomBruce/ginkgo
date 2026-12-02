@@ -4,8 +4,8 @@ import React, { useMemo, useState } from "react";
 import { Trophy, ChevronDown, ChevronUp } from "lucide-react";
 import { parseArrayProp } from "../internal/parseProp";
 import { defineComponent } from "@openuidev/react-lang";
-import { z } from "zod";
 import { ComponentSafeWrapper } from "../internal/ComponentSafeWrapper";
+import { rankingListProps, rankingListDescription } from "../props/data";
 
 export interface RankingItem {
   label: string;
@@ -186,14 +186,8 @@ export const RankingList: React.FC<RankingListProps> = ({
 // ===== UiSpec 组件库定义 =====
 export const RankingListDef = defineComponent({
   name: "RankingList",
-  description: "高密排行榜组件，用于展示 Top N 核心实体、名次徽章及占比微进度条",
-  props: z.object({
-    title: z.any().optional().describe("排行榜标题"),
-    subtitle: z.any().optional().describe("副标题或统计周期"),
-    items: z.any().describe("排名项数组，每项包含 label, value, 可选 secondary 及 ratio"),
-    maxDisplay: z.any().optional().describe("默认展示行数，默认 5"),
-    valueFormat: z.any().optional().describe("数值格式化类型：number, currency, percent, duration, text"),
-  }),
+  description: rankingListDescription,
+  props: rankingListProps,
   component: ({ props }: { props: Record<string, unknown> }) => {
     const title = props?.title ? String(props.title) : undefined;
     const subtitle = props?.subtitle ? String(props.subtitle) : undefined;
