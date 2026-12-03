@@ -27,17 +27,29 @@ import {
   ChevronDown,
   ChevronRight,
   PanelLeftClose,
+  Pin,
 } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
 import type { SessionSummary } from "@/lib/sessionStore";
 import type { AppDefinition } from "@/types/app";
 import type { WorkspaceRecord } from "@/lib/workspaceStore";
+import { comparePinnedRecords, sortPinnedFirst } from "@/lib/pinnedOrder";
+import { authHeaders } from "@/lib/auth";
 import { toast } from "@/lib/toast";
 // 仅取类型（编译期擦除）
 import type { DashboardSummary } from "@ginkgolab/app-analytics/server";
 import { SessionListItem, formatSessionTime } from "./SessionListItem";
 import { AppSwitcher } from "./AppSwitcher";
 import { GinkgoLogo } from "@/components/GinkgoLogo";
-import { appRegistry, DEFAULT_APP_ID } from "@/lib/apps/registry";
+import { DEFAULT_APP_ID } from "@/lib/apps/registry";
 
 /** 侧栏推荐项视图模型：由宿主按应用声明（resolvePresetQueries / presetQueries）组装 */
 interface PresetQuery {
@@ -46,9 +58,27 @@ interface PresetQuery {
   query: string;
 }
 
+/** 工作区未加载/为空时的兜底默认工作区（id 与服务端 DEFAULT_WORKSPACE_ID 对齐） */
+function fallbackDefaultWorkspace(appId: string): WorkspaceRecord {
+  return {
+    id: "ws_default",
+    name: "默认工作区",
+    appId,
+    createdAt: 0,
+    updatedAt: 0,
+  };
+}
+
 interface ChatSidebarProps {
   /** 当前应用 ID（缺省取平台默认应用） */
   activeAppId?: string;
+  /**
+   * 当前应用定义（必填，宿主组合根解析：服务端目录投影优先、registry 兜底）。
+   * 侧栏禁止自行经 appRegistry 解析——非内置应用不在打包期 registry，
+   * 本地解析必然错误回落默认应用（曾致演示工坊渲染出 analytics 的
+   * 方法论/组件入口与看板 Tab）。
+   */
+  currentApp: AppDefinition;
   /** 切换应用回调 */
   onSwitchApp?: (appId: string) => void;
   sessions: SessionSummary[];
@@ -75,6 +105,9 @@ interface ChatSidebarProps {
   onStartRename: (e: React.MouseEvent, session: SessionSummary) => void;
   onSaveRename: (sessionId: string) => void;
   onDeleteSession: (e: React.MouseEvent, sessionId: string) => void;
+  onTogglePinSession?: (e: React.MouseEvent, sessionId: string) => void;
+  /** 正在输出（流式生成）中的会话 ID 集合 */
+  streamingSessionIds?: ReadonlySet<string>;
   onEditTitleChange: (text: string) => void;
   onCancelEdit: () => void;
   onPresetSelect: (preset: string) => void;
@@ -94,6 +127,7 @@ interface ChatSidebarProps {
 
 export function ChatSidebar({
   activeAppId = DEFAULT_APP_ID,
+  currentApp,
   onSwitchApp,
   onOpenAppStore,
   apps,
@@ -115,6 +149,8 @@ export function ChatSidebar({
   onStartRename,
   onSaveRename,
   onDeleteSession,
+  onTogglePinSession,
+  streamingSessionIds,
   onEditTitleChange,
   onCancelEdit,
   onPresetSelect,
@@ -123,10 +159,7 @@ export function ChatSidebar({
   isCollapsed = false,
   onToggleCollapse,
 }: ChatSidebarProps) {
-  const currentApp = useMemo(
-    () => appRegistry.getOrDefault(activeAppId),
-    [activeAppId]
-  );
+  // 当前应用由宿主组合根解析后传入（见 currentApp 注释）——本组件零应用解析语义
   const appTabs = useMemo(
     () => currentApp.client.sidebarTabs ?? [],
     [currentApp.client.sidebarTabs]
@@ -145,6 +178,8 @@ export function ChatSidebar({
   // presetQueries），本组件零应用语义、纯渲染
 
   const [sessionSearch, setSessionSearch] = useState("");
+  // 待二次确认删除的会话
+  const [pendingDeleteSession, setPendingDeleteSession] = useState<SessionSummary | null>(null);
   // 快照导入：隐藏 file input（选择后清空 value，允许重复导入同一文件）
   const importFileRef = useRef<HTMLInputElement>(null);
 
@@ -156,11 +191,13 @@ export function ChatSidebar({
 
   const fetchWorkspaces = React.useCallback(async () => {
     try {
-      const res = await fetch(`/api/workspaces?appId=${encodeURIComponent(activeAppId)}`);
+      const res = await fetch(`/api/workspaces?appId=${encodeURIComponent(activeAppId)}`, {
+        headers: { ...authHeaders() },
+      });
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data.workspaces)) {
-          setWorkspaces(data.workspaces);
+          setWorkspaces(sortPinnedFirst(data.workspaces));
         }
       }
     } catch (err) {
@@ -181,6 +218,40 @@ export function ChatSidebar({
       isCancelled = true;
     };
   }, [fetchWorkspaces]);
+
+  // 置顶 / 取消置顶工作区
+  const handleTogglePinWorkspace = async (e: React.MouseEvent, ws: WorkspaceRecord) => {
+    e.stopPropagation();
+    const nextPinned = !ws.pinnedAt;
+    const prevWorkspaces = workspaces;
+    setWorkspaces((prev) => {
+      const base =
+        prev.length > 0 ? prev : [fallbackDefaultWorkspace(activeAppId)];
+      const updated = base.map((item) => {
+        if (item.id !== ws.id) return item;
+        const copy = { ...item };
+        if (nextPinned) copy.pinnedAt = Date.now();
+        else delete copy.pinnedAt;
+        return copy;
+      });
+      return sortPinnedFirst(updated);
+    });
+    try {
+      const res = await fetch("/api/workspaces", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify({ id: ws.id, pinned: nextPinned }),
+      });
+      if (!res.ok) {
+        setWorkspaces(prevWorkspaces);
+        const data = await res.json().catch(() => ({}));
+        toast(data.error || "置顶工作区失败", "error");
+      }
+    } catch {
+      setWorkspaces(prevWorkspaces);
+      toast("置顶工作区请求失败", "error");
+    }
+  };
 
   // 删除自定义工作区
   const handleDeleteWorkspace = async (e: React.MouseEvent, ws: WorkspaceRecord) => {
@@ -249,17 +320,25 @@ export function ChatSidebar({
     return sessions.filter((s) => s.title.toLowerCase().includes(q));
   }, [sessions, sessionSearch]);
 
+  const orderedWorkspaces = useMemo(() => {
+    const base =
+      workspaces.length > 0
+        ? workspaces
+        : [fallbackDefaultWorkspace(activeAppId)];
+    return sortPinnedFirst(base);
+  }, [workspaces, activeAppId]);
+
   // 会话按工作区归类分组（若会话绑定的工作区已被删除，自动安全归入默认工作区，防止历史孤儿不可见）
   const sessionsByWorkspace = useMemo(() => {
     const map = new Map<string, SessionSummary[]>();
-    for (const ws of workspaces) {
+    for (const ws of orderedWorkspaces) {
       map.set(ws.id, []);
     }
     // 确保默认工作区键存在
     if (!map.has("ws_default")) {
       map.set("ws_default", []);
     }
-    const validWsIds = new Set(workspaces.map((w) => w.id));
+    const validWsIds = new Set(orderedWorkspaces.map((w) => w.id));
     for (const s of filteredSessions) {
       const wsId = s.workspaceId && validWsIds.has(s.workspaceId) ? s.workspaceId : "ws_default";
       if (!map.has(wsId)) {
@@ -267,8 +346,11 @@ export function ChatSidebar({
       }
       map.get(wsId)!.push(s);
     }
+    for (const list of map.values()) {
+      list.sort(comparePinnedRecords);
+    }
     return map;
-  }, [workspaces, filteredSessions]);
+  }, [orderedWorkspaces, filteredSessions]);
 
   // 当前活跃会话所属的工作区 ID，供顶部「新建会话」时自然继承
   const currentSessionWorkspaceId = useMemo(() => {
@@ -408,22 +490,23 @@ export function ChatSidebar({
                 无匹配的会话记录
               </div>
             ) : (
-              (workspaces.length > 0
-                ? workspaces
-                : [{ id: "ws_default", name: "默认工作区", appId: activeAppId, createdAt: 0, updatedAt: 0 }]
-              ).map((ws) => {
+              orderedWorkspaces.map((ws) => {
                 const groupSessions = sessionsByWorkspace.get(ws.id) ?? [];
                 // 如果搜索中且该工作区无匹配会话，跳过展示
                 if (sessionSearch.trim() && groupSessions.length === 0) return null;
 
                 const isCollapsed = Boolean(collapsedWorkspaces[ws.id]);
                 const isExpanded = Boolean(expandedWorkspaces[ws.id]);
+                const isPinnedWs = Boolean(ws.pinnedAt);
+                const hasStreamingSession = groupSessions.some((s) =>
+                  streamingSessionIds?.has(s.id)
+                );
                 const visibleSessions = isExpanded
                   ? groupSessions
                   : groupSessions.slice(0, 5);
 
                 return (
-                  <div key={ws.id} className="space-y-0.5">
+                  <div key={ws.id} className="space-y-0.5" data-pinned={isPinnedWs ? "true" : undefined}>
                     {/* 工作区分组头：点击整行可折叠展开 */}
                     <div
                       onClick={() =>
@@ -432,7 +515,11 @@ export function ChatSidebar({
                           [ws.id]: !prev[ws.id],
                         }))
                       }
-                      className="flex items-center justify-between px-1.5 py-1 text-xs text-foreground-subtle group rounded-md hover:bg-muted/60 cursor-pointer select-none transition-colors"
+                      className={`flex items-center justify-between px-1.5 py-1 text-xs text-foreground-subtle group rounded-md cursor-pointer select-none transition-colors ${
+                        isPinnedWs
+                          ? "bg-brand-soft/50 hover:bg-brand-soft/80"
+                          : "hover:bg-muted/60"
+                      }`}
                     >
                       <div
                         className="flex items-center gap-1.5 min-w-0 flex-1 truncate"
@@ -454,12 +541,40 @@ export function ChatSidebar({
                         <span className="text-[11px] text-foreground-faint shrink-0">
                           ({groupSessions.length})
                         </span>
+                        {hasStreamingSession && (
+                          <span
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-gold-soft-strong text-gold-fg-strong border border-gold-border shrink-0 leading-none"
+                            title="该工作区有会话正在输出"
+                          >
+                            <span className="relative flex h-1.5 w-1.5">
+                              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-gold-solid opacity-75" />
+                              <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-gold-solid" />
+                            </span>
+                            <span>输出中</span>
+                          </span>
+                        )}
                       </div>
 
                       <div
                         className="flex items-center gap-0.5 shrink-0"
                         onClick={(e) => e.stopPropagation()}
                       >
+                        <Hint label={isPinnedWs ? "取消置顶工作区" : "置顶工作区"}>
+                          <button
+                            type="button"
+                            onClick={(e) => handleTogglePinWorkspace(e, ws)}
+                            aria-label={isPinnedWs ? `取消置顶工作区 ${ws.name}` : `置顶工作区 ${ws.name}`}
+                            aria-pressed={isPinnedWs}
+                            className={`p-1 rounded transition-all ${
+                              isPinnedWs
+                                ? "opacity-90 group-hover:opacity-100 text-brand-fg hover:bg-brand-soft-hover"
+                                : "opacity-0 group-hover:opacity-100 text-foreground-faint hover:text-foreground hover:bg-muted"
+                            }`}
+                          >
+                            <Pin className={`w-3 h-3 ${isPinnedWs ? "fill-current" : ""}`} />
+                          </button>
+                        </Hint>
+
                         <button
                           type="button"
                           onClick={() => onCreateNewChat({ workspaceId: ws.id })}
@@ -495,12 +610,17 @@ export function ChatSidebar({
                               key={session.id}
                               session={session}
                               isActive={session.id === currentSessionId}
+                              isStreaming={Boolean(streamingSessionIds?.has(session.id))}
                               isEditing={editingSessionId === session.id}
                               editingTitleText={editingTitleText}
                               onSelect={onSelectSession}
                               onStartRename={onStartRename}
                               onSaveRename={onSaveRename}
-                              onDelete={onDeleteSession}
+                              onDelete={() => {
+                                // 行内按钮已在 SessionListItem 内 stopPropagation
+                                setPendingDeleteSession(session);
+                              }}
+                              onTogglePin={onTogglePinSession}
                               onEditTitleChange={onEditTitleChange}
                               onCancelEdit={onCancelEdit}
                             />
@@ -663,6 +783,49 @@ export function ChatSidebar({
           );
         })}
       </div>
+      {/* 删除会话二次确认弹窗 */}
+      <Dialog
+        open={Boolean(pendingDeleteSession)}
+        onOpenChange={(open) => {
+          if (!open) setPendingDeleteSession(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>确认删除会话</DialogTitle>
+            <DialogDescription>
+              确定删除会话「{pendingDeleteSession?.title}」吗？删除后聊天记录将无法恢复。
+              {pendingDeleteSession && streamingSessionIds?.has(pendingDeleteSession.id) && (
+                <span className="block mt-1.5 text-danger-fg font-medium">
+                  该会话正在输出中，删除将终止当前生成并丢失未保存内容。
+                </span>
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setPendingDeleteSession(null)}
+            >
+              取消
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              className="bg-danger-solid text-danger-on-solid hover:bg-danger-solid-hover"
+              onClick={(e) => {
+                if (!pendingDeleteSession) return;
+                const targetId = pendingDeleteSession.id;
+                setPendingDeleteSession(null);
+                onDeleteSession(e, targetId);
+              }}
+            >
+              确认删除
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </aside>
   );
 }

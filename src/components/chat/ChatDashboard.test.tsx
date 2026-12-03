@@ -530,7 +530,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
-  it("删除当前会话：清空 StreamData 且不影响其他会话（同族串显防御）", async () => {
+  it("删除当前会话：需二次确认，确认后清空 StreamData 且不影响其他会话（同族串显防御）", async () => {
     const sessionA = makeSessionRecord({
       title: "会话甲",
       messages: [DEFAULT_WELCOME_MESSAGE],
@@ -551,12 +551,56 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     );
 
     render(<ChatDashboard />);
-    // 列表按 updatedAt 降序，首位即当前会话甲；删除它须清除其 context_usage
+    // 列表按 pinnedAt/updatedAt 降序，首位即当前会话甲；首次点击只弹出二次确认框，不直接删除
     const deleteBtns = await screen.findAllByRole("button", {
       name: "删除会话",
     });
     fireEvent.click(deleteBtns[0]);
+    expect(screen.getByText("确认删除会话")).toBeInTheDocument();
+    expect(setData).not.toHaveBeenCalled();
+
+    // 点击确认删除后触发真实删除与 StreamData 清空
+    fireEvent.click(screen.getByRole("button", { name: "确认删除" }));
     expect(setData).toHaveBeenCalledWith(undefined);
+  });
+
+  it("正在输出的会话：顶部标题栏和侧栏均展示明显输出中状态，切走后后台会话仍保留输出中标识", async () => {
+    const sessionA = makeSessionRecord({
+      title: "会话甲",
+      messages: [DEFAULT_WELCOME_MESSAGE],
+      createdAt: 2000,
+      updatedAt: 2000,
+    });
+    const sessionB = makeSessionRecord({
+      title: "会话乙",
+      messages: [DEFAULT_WELCOME_MESSAGE],
+      createdAt: 1000,
+      updatedAt: 1000,
+    });
+    server.seed([sessionA, sessionB], sessionA.id);
+
+    vi.mocked(useChat).mockImplementation(
+      () =>
+        ({
+          ...defaultUseChatResult(),
+          isLoading: true,
+        }) as never
+    );
+
+    render(<ChatDashboard />);
+    await screen.findByText("会话乙");
+
+    expect(screen.getByTestId("header-streaming-badge")).toHaveTextContent("输出中");
+    expect(screen.getByTestId(`session-streaming-badge-${sessionA.id}`)).toHaveTextContent("输出中");
+
+    // 提交一次以记录流式会话，再切到会话乙：会话甲脱钩进入后台续跑，侧栏仍保留"输出中"
+    const form = document.querySelector("form") as HTMLFormElement;
+    fireEvent.submit(form);
+    fireEvent.click(screen.getByText("会话乙"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId(`session-streaming-badge-${sessionA.id}`)).toHaveTextContent("输出中");
+    });
   });
 
   it("useChat 配置：流式渲染合批 experimental_throttle=100（防增量风暴卡死主线程）", () => {
@@ -894,6 +938,18 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
 
     // 侧栏 AppSwitcher 应渲染体验设计工坊
     expect(await screen.findByText("体验设计工坊")).toBeInTheDocument();
+  });
+
+  it("乐观恢复的未注册应用（刷新前的非内置选择）在服务端启用态就绪后回落默认应用并修正持久化", async () => {
+    // 模拟「此前切到非内置应用（ppt，客户端 registry 尚未注册）后刷新」：
+    // 首屏乐观保留（不丢弃），服务端启用态（mock：仅 3 个内置应用启用）
+    // 就绪后判定 ppt 已不在集合内 → 切回 analytics 并修正陈旧持久化
+    localStorage.setItem("ginkgo_active_app_id", "ppt");
+    render(<ChatDashboard />);
+
+    await waitFor(() => {
+      expect(localStorage.getItem("ginkgo_active_app_id")).toBe("analytics");
+    });
   });
 
   it("useChat 配置增强型 fetch 与 onError 会话流故障诊断", async () => {

@@ -1,9 +1,13 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { ChatSidebar } from "./ChatSidebar";
+import { getApp } from "@/lib/apps/registry";
+import type { AppDefinition } from "@/types/app";
 import type { DashboardSummary } from "@ginkgolab/app-analytics/server";
 
 const baseProps = {
+  // 当前应用由宿主组合根解析后传入（非内置应用不在客户端打包期 registry）
+  currentApp: getApp("analytics")!,
   sessions: [],
   currentSessionId: "s1",
   editingSessionId: null,
@@ -211,8 +215,12 @@ describe("ChatSidebar 底部功能栏", () => {
     expect(props.onOpenAction).toHaveBeenCalledWith("methodology");
   });
 
-  it("当 activeAppId 为通用助手 general 时，隐藏数据分析特有的看板 Tab 与方法论入口", () => {
-    const props = { ...baseProps, activeAppId: "general" };
+  it("当宿主传入通用助手的声明时，隐藏数据分析特有的看板 Tab 与方法论入口", () => {
+    const props = {
+      ...baseProps,
+      activeAppId: "general",
+      currentApp: getApp("general")!,
+    };
     render(<ChatSidebar {...props} />);
 
     expect(screen.queryByText(/看板 \(/)).toBeNull();
@@ -220,10 +228,34 @@ describe("ChatSidebar 底部功能栏", () => {
     expect(screen.getByText("通用智能助手")).toBeDefined();
   });
 
+  it("非内置应用（演示工坊投影声明）不回落 analytics：无方法论/可视化组件入口，仅渲染自己声明的 Tab", () => {
+    // 非内置应用不在客户端打包期 registry：侧栏只渲染宿主传入的声明，
+    // 锁定「不得自行经 appRegistry 解析回落默认应用」的契约
+    const pptProjection = {
+      manifest: { id: "ppt", name: "演示工坊" },
+      client: {
+        sidebarTabs: [{ key: "presets", label: "推荐", icon: "Compass" }],
+      },
+      server: {},
+    } as unknown as AppDefinition;
+    const props = {
+      ...baseProps,
+      activeAppId: "ppt",
+      currentApp: pptProjection,
+    };
+    render(<ChatSidebar {...props} />);
+
+    expect(screen.queryByText("分析方法论")).toBeNull();
+    expect(screen.queryByText("可视化组件")).toBeNull();
+    expect(screen.queryByText(/看板 \(/)).toBeNull();
+    expect(screen.getByRole("button", { name: /推荐/ })).toBeInTheDocument();
+  });
+
   it("通用智能助手展示自治的推荐预设指令与描述（推荐列表由宿主组装后传入）", () => {
     const props = {
       ...baseProps,
       activeAppId: "general",
+      currentApp: getApp("general")!,
       // 宿主已按 general 声明的 presetQueries 组装（本组件零应用语义）
       presetQueries: [
         { id: "preset-0", title: "代码工程", query: "帮我审查并重构一段代码，提升可维护性" },
@@ -268,5 +300,154 @@ describe("ChatSidebar 底部功能栏", () => {
     fireEvent.click(storeBtn);
 
     expect(onOpenAppStore).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ChatSidebar 会话二次确认、输出态与置顶", () => {
+  const S1 = {
+    id: "sess_11111111",
+    appId: "analytics",
+    title: "第一条会话",
+    createdAt: 1000,
+    updatedAt: 2000,
+    messageCount: 2,
+  };
+  const S2 = {
+    id: "sess_22222222",
+    appId: "analytics",
+    title: "第二条会话",
+    createdAt: 1000,
+    updatedAt: 1500,
+    messageCount: 1,
+  };
+
+  it("删除会话弹出二次确认框：取消不删除，确认后才触发 onDeleteSession", () => {
+    const onDeleteSession = vi.fn();
+    const onSelectSession = vi.fn();
+    render(
+      <ChatSidebar
+        {...baseProps}
+        sessions={[S1, S2]}
+        currentSessionId={S1.id}
+        onDeleteSession={onDeleteSession}
+        onSelectSession={onSelectSession}
+      />
+    );
+
+    const deleteBtns = screen.getAllByRole("button", { name: "删除会话" });
+    fireEvent.click(deleteBtns[0]);
+
+    // 点击删除不触发选择与直接删除
+    expect(onSelectSession).not.toHaveBeenCalled();
+    expect(onDeleteSession).not.toHaveBeenCalled();
+    expect(screen.getByText("确认删除会话")).toBeInTheDocument();
+    expect(screen.getByText(/确定删除会话「第一条会话」吗/)).toBeInTheDocument();
+
+    // 点击取消关闭确认框且不删除
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    expect(screen.queryByText("确认删除会话")).not.toBeInTheDocument();
+    expect(onDeleteSession).not.toHaveBeenCalled();
+
+    // 再次点击删除 → 点击确认删除
+    fireEvent.click(screen.getAllByRole("button", { name: "删除会话" })[0]);
+    fireEvent.click(screen.getByRole("button", { name: "确认删除" }));
+    expect(onDeleteSession).toHaveBeenCalledTimes(1);
+    expect(onDeleteSession).toHaveBeenCalledWith(expect.anything(), S1.id);
+  });
+
+  it("正在输出的会话渲染明显输出中标识与动画样式", () => {
+    render(
+      <ChatSidebar
+        {...baseProps}
+        sessions={[S1, S2]}
+        currentSessionId={S1.id}
+        streamingSessionIds={new Set([S2.id])}
+      />
+    );
+
+    const badge = screen.getByTestId(`session-streaming-badge-${S2.id}`);
+    expect(badge).toHaveTextContent("输出中");
+    expect(screen.getByText("正在生成回复…")).toBeInTheDocument();
+    const row = badge.closest("[data-streaming='true']");
+    expect(row).not.toBeNull();
+  });
+
+  it("支持会话置顶排序与点击置顶按钮回调", () => {
+    const onTogglePinSession = vi.fn();
+    render(
+      <ChatSidebar
+        {...baseProps}
+        sessions={[S1, { ...S2, pinnedAt: 5000 }]}
+        currentSessionId={S1.id}
+        onTogglePinSession={onTogglePinSession}
+      />
+    );
+
+    // S2 虽然 updatedAt 更小但 pinnedAt 存在，应排在第一
+    const titles = screen
+      .getAllByText(/第一条会话|第二条会话/)
+      .map((el) => el.textContent);
+    expect(titles).toEqual(["第二条会话", "第一条会话"]);
+
+    fireEvent.click(screen.getByRole("button", { name: "取消置顶会话" }));
+    expect(onTogglePinSession).toHaveBeenCalledWith(expect.anything(), S2.id);
+
+    fireEvent.click(screen.getByRole("button", { name: "置顶会话" }));
+    expect(onTogglePinSession).toHaveBeenCalledWith(expect.anything(), S1.id);
+  });
+
+  it("支持工作区置顶操作并重排工作区顺序", async () => {
+    const mockWorkspaces = [
+      { id: "ws_default", appId: "analytics", name: "默认工作区", createdAt: 100, updatedAt: 100 },
+      { id: "ws_proj_a", appId: "analytics", name: "项目甲", path: "/tmp/a", createdAt: 200, updatedAt: 200 },
+    ];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith("/api/workspaces") && (!init?.method || init.method === "GET")) {
+        return new Response(JSON.stringify({ workspaces: mockWorkspaces }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url === "/api/workspaces" && init?.method === "PATCH") {
+        const body = JSON.parse(String(init.body));
+        const target = mockWorkspaces.find((w) => w.id === body.id);
+        if (target) {
+          (target as { pinnedAt?: number }).pinnedAt = body.pinned ? Date.now() : undefined;
+        }
+        return new Response(JSON.stringify({ workspace: target }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response("not found", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      render(<ChatSidebar {...baseProps} sessions={[S1]} currentSessionId={S1.id} />);
+
+      const projHeader = await screen.findByText("项目甲");
+      expect(projHeader).toBeInTheDocument();
+
+      const pinProjBtn = screen.getByRole("button", { name: "置顶工作区 项目甲" });
+      fireEvent.click(pinProjBtn);
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/workspaces",
+        expect.objectContaining({
+          method: "PATCH",
+          body: JSON.stringify({ id: "ws_proj_a", pinned: true }),
+        })
+      );
+
+      // 置顶后「项目甲」应排在「默认工作区」前面
+      const wsLabels = screen
+        .getAllByText(/默认工作区|项目甲/)
+        .map((el) => el.textContent);
+      expect(wsLabels).toEqual(["项目甲", "默认工作区"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
