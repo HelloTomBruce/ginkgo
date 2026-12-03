@@ -120,6 +120,17 @@ export interface SlideSpec {
   /** 设计语言风格档（缺省 classic；页级可用 page.style 覆盖） */
   style?: SlideStyle;
   /**
+   * deck 级调色板覆盖（在风格档 palette 之上合并；键 = COMPOSE_COLORS + bg）。
+   * 版式预览经用户确认的自定义设计经此固化进 spec——编译器双端消费，
+   * 保证「预览看到的 = 产物拿到的」。hex 色值（#rgb ~ #rrggbbaa）。
+   */
+  palette?: Partial<Record<ComposeColor | "bg", string>>;
+  /**
+   * deck 级字阶覆盖（在风格档 typeScale 之上合并；键 = COMPOSE_SCALES，值 = px）。
+   * 与 palette 同语义：自定义版式的字号系统固化进 spec。
+   */
+  typeScale?: Partial<Record<ComposeScale, number>>;
+  /**
    * 切页动效（PPTX 注入 OOXML transition；HTML 切页淡入始终存在）。
    * 缺省 "fade"（与 HTML 切页体验对齐）；"none" 生成静态翻页 deck。
    */
@@ -244,11 +255,37 @@ export interface ComposeChip extends ComposeBase {
   color?: ComposeColor;
 }
 
+/**
+ * 玻璃卡片（compose 的容器原语）：圆角半透明矩形，作为文字/图块的背景层。
+ * 玻璃拟态配方 = 背景光斑图 + card（低不透明度 fill）+ 其上叠文字；
+ * card 在 compose 数组中必须置于所依附的文字元素**之前**（DOM 顺序即 z 序）。
+ * HTML 端为 CSS 圆角 + rgba；PPTX 端为 roundRect + 透明度（可编辑矢量）。
+ * 无 slot 字段：卡片是纯几何背景件（无内容可注入），声明 slot 会强迫模板页
+ * 传无用参数——模板内直接写几何即可。
+ */
+export interface ComposeCard extends ComposeBase {
+  type: "card";
+  w: number;
+  /** 必填：卡片高度（与 image 同为实心形状） */
+  h: number;
+  /** 圆角半径 px（缺省 16） */
+  radius?: number;
+  /** 填充色键（缺省 card；玻璃感 = 低 opacity 的 card/白系键） */
+  fill?: ComposeColor;
+  /** 填充不透明度 0-1（缺省 1；玻璃拟态典型 0.55-0.75） */
+  opacity?: number;
+  /** 是否描边（缺省 false；玻璃卡建议 true + border 键） */
+  border?: boolean;
+  /** 描边色键（缺省 border） */
+  borderColor?: ComposeColor;
+}
+
 export type ComposeElement =
   | ComposeText
   | ComposeDivider
   | ComposeImage
-  | ComposeChip;
+  | ComposeChip
+  | ComposeCard;
 
 /** compose 画布常量（双端统一坐标基准） */
 export const COMPOSE_CANVAS = { width: 1280, height: 720 } as const;
@@ -367,21 +404,28 @@ function validateComposeElementList(
   errors: string[],
   warnings: string[]
 ): void {
-  const seen: Array<{ x: number; y: number; w: number; h: number }> = [];
+  const seen: Array<{ x: number; y: number; w: number; h: number; label: string; ei: number }> = [];
   for (const [ei, el] of els.entries()) {
     const et = `${prefix}[${ei}]`;
     const type = el.type as string;
     const x = Number(el.x), y = Number(el.y), w = Number(el.w);
-    if (!["text", "divider", "image", "chip"].includes(type)) {
-      errors.push(`${et}.type 仅支持 text / divider / image / chip`);
+    if (!["text", "divider", "image", "chip", "card"].includes(type)) {
+      errors.push(`${et}.type 仅支持 text / divider / image / chip / card`);
       continue;
     }
     if (![x, y, w].every((n) => Number.isFinite(n) && n >= 0)) {
       errors.push(`${et} 坐标必须为非负数字`);
       continue;
     }
-    if (type === "image" && !Number.isFinite(Number(el.h))) {
-      errors.push(`${et}（image）必须提供 h`);
+    if ((type === "image" || type === "card") && !Number.isFinite(Number(el.h))) {
+      errors.push(`${et}（${type}）必须提供 h`);
+    }
+    // 提供了 h 的元素必须为正数：h:0/-10 会让越界检查失效并产出非法 CSS 高度
+    if (el.h !== undefined) {
+      const hv = Number(el.h);
+      if (Number.isFinite(hv) && hv <= 0) {
+        errors.push(`${et}.h 必须为正数（当前 ${el.h}）`);
+      }
     }
     // 边界：画布 1280×720
     const h = Number(el.h ?? 0);
@@ -405,25 +449,60 @@ function validateComposeElementList(
     if (type === "image" && typeof el.src === "string" && !/\.(png|jpe?g|webp)$/i.test(el.src)) {
       errors.push(`${et}.src 必须为沙箱内 png/jpg/webp 相对路径`);
     }
+    if (type === "card") {
+      if (el.fill !== undefined && !COMPOSE_COLORS.includes(el.fill as ComposeColor)) {
+        errors.push(`${et}.fill 仅支持调色板键：${COMPOSE_COLORS.join(" / ")}`);
+      }
+      if (el.opacity !== undefined) {
+        const o = Number(el.opacity);
+        if (!Number.isFinite(o) || o < 0 || o > 1) {
+          errors.push(`${et}.opacity 取值 0-1（填充不透明度）`);
+        }
+      }
+      if (el.radius !== undefined) {
+        const r = Number(el.radius);
+        if (!Number.isFinite(r) || r < 0 || r > 200) {
+          errors.push(`${et}.radius 取值 0-200（px）`);
+        }
+      }
+      if (el.borderColor !== undefined && !COMPOSE_COLORS.includes(el.borderColor as ComposeColor)) {
+        errors.push(`${et}.borderColor 仅支持调色板键：${COMPOSE_COLORS.join(" / ")}`);
+      }
+    }
     // ---- warnings（不阻断）----
     if (type === "text" && COMPOSE_SCALES.includes(el.scale as ComposeScale) && typeof el.text === "string") {
       const fs = TYPE_SCALE_CHECK[el.scale as ComposeScale];
       if (x < 48 || y < 32) warnings.push(`${et} 距画布边缘过近（建议边距 ≥48px / 顶部 ≥32px）`);
+      // 行数下限保护：旧公式在显式 h<单行高时容量估成 0 字，警告失真；lineHeight 非正数回落缺省
+      const lhRaw = Number(el.lineHeight ?? 1.4);
+      const lh = Number.isFinite(lhRaw) && lhRaw > 0 ? lhRaw : 1.4;
       const est = el.h
-        ? Math.floor(Number(el.h) / (fs * Number(el.lineHeight ?? 1.4))) * Math.floor(w / fs)
-        : Math.floor(w / fs);
-      if (el.text.length > est) {
-        warnings.push(`${et} 文本可能溢出（${el.text.length} 字 > 估算容量 ${est} 字，字阶 ${el.scale}=${fs}px 宽 ${w}px）`);
+        ? Math.max(Math.floor(Number(el.h) / (fs * lh)), 1) * Math.max(Math.floor(w / fs), 1)
+        : Math.max(Math.floor(w / fs), 1);
+      if (el.h !== undefined && Number(el.h) < fs * lh) {
+        warnings.push(
+          `${et} 盒高 ${el.h}px < 单行高 ${Math.round(fs * lh)}px（字阶 ${el.scale}=${fs}px），文本将被裁剪——放大 h 或降低字阶`
+        );
       }
-      seen.push({ x, y, w, h: Number(el.h ?? fs * 1.4) });
+      if (el.text.length > est) {
+        warnings.push(
+          `${et} 文本可能溢出（${el.text.length} 字 > 估算容量 ${est} 字，字阶 ${el.scale}=${fs}px 宽 ${w}px）——精简文案 / 缩小字号 / 增大盒子`
+        );
+      }
+      seen.push({ x, y, w, h: Number(el.h ?? fs * 1.4), label: el.text.slice(0, 10), ei });
     }
   }
-  // text 重叠检测
+  // text 重叠检测：警告携带 compose 原始下标 + 双方盒矩形与文本摘要（可行动——按坐标改即可）
   for (let i = 0; i < seen.length; i++) {
     for (let j = i + 1; j < seen.length; j++) {
       const a = seen[i], b = seen[j];
-      const overlap = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-      if (overlap) warnings.push(`${prefix}.compose 文本元素 [${i}] 与 [${j}] 存在重叠`);
+      const overlapW = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+      const overlapH = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+      if (overlapW > 0 && overlapH > 0) {
+        warnings.push(
+          `${prefix}.compose 文本元素 #${a.ei}"${a.label}"(x${a.x},y${a.y},w${a.w},h${a.h}) 与 #${b.ei}"${b.label}"(x${b.x},y${b.y},w${b.w},h${b.h}) 重叠 ${Math.round(overlapW)}×${Math.round(overlapH)}px——挪开其一 / 缩小盒宽 / 降字阶`
+        );
+      }
     }
   }
 }
@@ -455,6 +534,36 @@ export function validateSlideSpec(value: unknown): SlideSpecValidation {
   const style = spec.style;
   if (style !== undefined && !SLIDE_STYLES.includes(style as SlideStyle)) {
     errors.push(`style 仅支持：${SLIDE_STYLES.join(" / ")}`);
+  }
+
+  // 设计 token 覆盖护栏：palette 键 ∈ 调色板键 + bg、值为 hex；typeScale 键 ∈ 字阶键、值为正数
+  const palette = spec.palette as Record<string, unknown> | undefined;
+  if (palette !== undefined) {
+    if (typeof palette !== "object" || palette === null || Array.isArray(palette)) {
+      errors.push("palette 必须为对象（键=调色板键，值=hex 色值）");
+    } else {
+      for (const [k, v] of Object.entries(palette)) {
+        if (![...COMPOSE_COLORS, "bg"].includes(k as ComposeColor | "bg")) {
+          errors.push(`palette 含非法键 "${k}"（仅支持：${[...COMPOSE_COLORS, "bg"].join(" / ")}）`);
+        } else if (typeof v !== "string" || !/^#[0-9a-fA-F]{3,8}$/.test(v)) {
+          errors.push(`palette.${k} 必须为 hex 色值（如 #22d3ee）`);
+        }
+      }
+    }
+  }
+  const typeScaleOverride = spec.typeScale as Record<string, unknown> | undefined;
+  if (typeScaleOverride !== undefined) {
+    if (typeof typeScaleOverride !== "object" || typeScaleOverride === null || Array.isArray(typeScaleOverride)) {
+      errors.push("typeScale 必须为对象（键=字阶键，值=正数 px）");
+    } else {
+      for (const [k, v] of Object.entries(typeScaleOverride)) {
+        if (!COMPOSE_SCALES.includes(k as ComposeScale)) {
+          errors.push(`typeScale 含非法键 "${k}"（仅支持：${COMPOSE_SCALES.join(" / ")}）`);
+        } else if (typeof v !== "number" || !Number.isFinite(v) || v <= 0 || v > 400) {
+          errors.push(`typeScale.${k} 必须为 0-400 的正数（px）`);
+        }
+      }
+    }
   }
 
   // 版式库护栏：id 唯一 + 元素级校验（与 compose 页共用判定）
@@ -767,8 +876,8 @@ export function expandTemplates(spec: SlideSpec): SlideSpec {
     if (!tpl) return page; // 引用完整性由 validateSlideSpec 保证，此处兜底原样返回
     const params = page.params ?? {};
     const compose = tpl.compose.map((el) => {
-      // divider 无 slot 字段（装饰件），此判断同时完成类型收窄
-      if (el.type === "divider") return el;
+      // divider / card 无 slot 字段（装饰件与纯几何背景件），此判断同时完成类型收窄
+      if (el.type === "divider" || el.type === "card") return el;
       if (!el.slot || !(el.slot in params)) return el;
       const value = params[el.slot];
       if (el.type === "text" || el.type === "chip") return { ...el, text: value };

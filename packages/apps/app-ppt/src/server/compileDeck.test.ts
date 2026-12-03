@@ -69,6 +69,12 @@ describe("compileDeck 确定性编译器", () => {
     const pptx = await fs.readFile(path.join(sandboxDir, result.pptxPath));
     expect(html.length).toBeGreaterThan(1000);
     expect(pptx.length).toBeGreaterThan(1000);
+    // 工作流阶段投影随编译结果返回：无 layouts 的单稿编译后产物新鲜 → deliverable（闭环可达）
+    expect(result.workflow).toBeDefined();
+    expect(result.workflow.stage).toBe("deliverable");
+    expect(result.workflow.artifacts.html).toBe(true);
+    expect(result.workflow.artifacts.fresh).toBe(true);
+    expect(result.workflow.nextAction.length).toBeGreaterThan(0);
   });
 
   it("HTML 产物为自包含横向翻页 deck（六布局渲染、翻页脚本、无外链）", async () => {
@@ -93,11 +99,19 @@ describe("compileDeck 确定性编译器", () => {
   });
 
   it("HTML 产物取色走主题变量表（调色板收敛于 THEMES，禁止散点硬编码）", () => {
-    const html = renderDeckHtml({ ...fullSpec, theme: "dark" });
-    // 主题值只出现在 :root 变量声明区（light + dark media query），不散落在布局规则里
-    const style = html.slice(html.indexOf("<style>"), html.indexOf("</style>"));
-    expect(style).toContain("--deck-brand: #0d9488");
-    expect(style).toContain("--deck-brand: #2dd4bf");
+    // theme:dark：仅暗色根变量（与 PPTX/previewDsl 同规则），不散落亮色或媒体查询
+    const darkHtml = renderDeckHtml({ ...fullSpec, theme: "dark" });
+    const darkStyle = darkHtml.slice(darkHtml.indexOf("<style>"), darkHtml.indexOf("</style>"));
+    expect(darkStyle).toContain("--deck-brand: #2dd4bf");
+    expect(darkStyle).not.toContain("#0d9488");
+    expect(darkHtml).not.toContain("prefers-color-scheme");
+
+    // theme:auto：亮色根变量 + 暗色媒体查询双套
+    const autoHtml = renderDeckHtml({ ...fullSpec, theme: "auto" });
+    const autoStyle = autoHtml.slice(autoHtml.indexOf("<style>"), autoHtml.indexOf("</style>"));
+    expect(autoStyle).toContain("--deck-brand: #0d9488");
+    expect(autoStyle).toContain("--deck-brand: #2dd4bf");
+    expect(autoHtml).toContain("prefers-color-scheme");
   });
 
   it("PPTX 产物为合法 zip（[Content_Types].xml + slides + notesSlides）", async () => {

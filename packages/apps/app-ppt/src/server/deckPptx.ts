@@ -1,6 +1,6 @@
 import PptxGenJS from "pptxgenjs";
-import type { DeckPalette, StyleProfile, TypeScale } from "./deckStyles";
-import { STYLE_PROFILES } from "./deckStyles";
+import type { DeckPalette, TypeScale } from "./deckStyles";
+import { applyDeckOverrides, STYLE_PROFILES } from "./deckStyles";
 import { applySlideTransitions, applySlideAnimations } from "./slideMotion";
 import type { ComposeColor, ComposeElement, SlidePage, SlideSpec } from "../pptSpec";
 import type { DeckAssetMap } from "./deckHtml";
@@ -33,15 +33,18 @@ async function addPptxSlide(
   pptx: PptxGenJS,
   page: SlidePage,
   T: PptxTheme,
-  profile: StyleProfile,
   assets: DeckAssetMap,
-  deckStyleKey: keyof typeof STYLE_PROFILES
+  deckStyleKey: keyof typeof STYLE_PROFILES,
+  deckSpec?: SlideSpec
 ): Promise<void> {
-  const ts: TypeScale = profile.typeScale;
   const slide = pptx.addSlide();
-  // 页级风格覆盖
+  // 页级风格覆盖（deck 级 token 覆盖在页级档之上仍生效）
   const styleKey = page.style ?? deckStyleKey;
-  const styleProfile = STYLE_PROFILES[styleKey];
+  const styleProfile = deckSpec
+    ? applyDeckOverrides(STYLE_PROFILES[styleKey], deckSpec)
+    : STYLE_PROFILES[styleKey];
+  // compose 字阶与 HTML 端对齐：吃页级 style 覆盖合并后的字阶表（非仅 deck 级）
+  const ts: TypeScale = styleProfile.typeScale;
   const geom = styleProfile.pptx;
   const slideTheme = styleProfile.forceDark
     ? paletteToTheme(styleProfile.dark)
@@ -351,6 +354,21 @@ function renderComposePptx(
         });
         break;
       }
+      case "card": {
+        // 玻璃卡片：roundRect 矢量 + 填充透明度（与 HTML opacity 对应；可编辑、不锁分辨率）
+        // 缺省与内核同源：radius 16、opacity 1、NaN 回落缺省（Number(x)||0 会把 NaN 变 0，双端不一致）
+        const oRaw = el.opacity === undefined ? 1 : Number(el.opacity);
+        const opacity = Number.isFinite(oRaw) ? Math.min(Math.max(oRaw, 0), 1) : 1;
+        const rRaw = el.radius === undefined ? 16 : Number(el.radius);
+        const radius = Math.min(Math.max(Number.isFinite(rRaw) ? rRaw : 16, 0), 200);
+        slide.addShape(pptx.ShapeType.roundRect, {
+          x: px2in(el.x), y: px2in(el.y), w: px2in(el.w), h: px2in(el.h),
+          fill: { color: C(el.fill, "card"), transparency: Math.round((1 - opacity) * 100) },
+          ...(el.border ? { line: { color: C(el.borderColor, "border"), width: 1 } } : {}),
+          rectRadius: Math.min(px2in(radius), 0.5),
+        });
+        break;
+      }
     }
   }
 }
@@ -362,7 +380,8 @@ export async function specToPptxBuffer(
 ): Promise<Buffer> {
   const assets = opts?.assets ?? {};
   const styleKey = spec.style ?? "classic";
-  const profile = STYLE_PROFILES[styleKey];
+  // deck 级 palette/typeScale 覆盖合并进风格档（与 HTML 端同源消费）
+  const profile = applyDeckOverrides(STYLE_PROFILES[styleKey], spec);
   // auto 主题取 light 底稿（确定性输出）；deck 声明 dark 或风格恒暗时用暗底稿
   const darkMode = spec.theme === "dark" || profile.forceDark;
   const T = paletteToTheme(darkMode ? profile.dark : profile.light);
@@ -371,7 +390,7 @@ export async function specToPptxBuffer(
   pptx.author = spec.meta.author || "Ginkgo 演示工坊";
   pptx.title = spec.meta.title;
   for (const page of spec.pages) {
-    await addPptxSlide(pptx, page, T, profile, assets, styleKey);
+    await addPptxSlide(pptx, page, T, assets, styleKey, spec);
   }
   const out = (await pptx.write({ outputType: "nodebuffer" })) as Uint8Array;
   let buffer: Buffer = Buffer.from(out);

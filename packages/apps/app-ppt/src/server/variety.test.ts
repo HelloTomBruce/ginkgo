@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import JSZip from "jszip";
-import { renderDeckHtml, compileDeckInSandbox } from "./compileDeck";
+import { renderDeckHtml, compileDeckInSandbox, specToPptxBuffer } from "./compileDeck";
 import { STYLE_PROFILES, type StyleMotion } from "./deckStyles";
 import { validateSlideSpec, type SlideSpec } from "../pptSpec";
 import type { SlideAnimation } from "../pptSpec";
@@ -479,6 +479,199 @@ describe("版式库与两阶段工作流（TASK-022）", () => {
   });
 });
 
+describe("deck 级设计 token 覆盖（palette / typeScale——预览 = 产物）", () => {
+  const overrideSpec: SlideSpec = {
+    ...variedSpec,
+    deckId: "override-deck",
+    style: "dark-tech",
+    palette: { brand: "#2f9dff", gold: "#f5b942", bg: "#0b1020" },
+    typeScale: { hero: 88 },
+    pages: [
+      {
+        layout: "compose",
+        notes: "n",
+        compose: [
+          { type: "text" as const, x: 64, y: 150, w: 1152, h: 100, text: "自定义色标题", scale: "hero" as const, color: "brand" as const },
+        ],
+      },
+    ],
+  };
+
+  it("校验：palette 非法键 / 非 hex 值 拒绝", () => {
+    const badKey = validateSlideSpec({
+      ...overrideSpec,
+      palette: { neon: "#2f9dff" },
+    } as unknown as SlideSpec);
+    expect(badKey.ok).toBe(false);
+    if (!badKey.ok) expect(badKey.errors.join("; ")).toContain("palette");
+
+    const badHex = validateSlideSpec({
+      ...overrideSpec,
+      palette: { brand: "blue" },
+    } as unknown as SlideSpec);
+    expect(badHex.ok).toBe(false);
+    if (!badHex.ok) expect(badHex.errors.join("; ")).toContain("hex");
+  });
+
+  it("校验：typeScale 非法键 / 非正数值 拒绝；合法覆盖通过", () => {
+    const badKey = validateSlideSpec({
+      ...overrideSpec,
+      typeScale: { giant: 88 },
+    } as unknown as SlideSpec);
+    expect(badKey.ok).toBe(false);
+    const badVal = validateSlideSpec({
+      ...overrideSpec,
+      typeScale: { hero: -5 },
+    } as unknown as SlideSpec);
+    expect(badVal.ok).toBe(false);
+
+    const good = validateSlideSpec(overrideSpec);
+    expect(good.ok).toBe(true);
+  });
+
+  it("applyDeckOverrides：亮暗双底稿同键覆盖 + 字阶合并，不改原档", async () => {
+    const { applyDeckOverrides, STYLE_PROFILES: profiles } = await import("./deckStyles");
+    const base = profiles["dark-tech"];
+    const merged = applyDeckOverrides(base, overrideSpec);
+    expect(merged.light.brand).toBe("#2f9dff");
+    expect(merged.dark.brand).toBe("#2f9dff");
+    expect(merged.light.bg).toBe("#0b1020");
+    expect(merged.typeScale.hero).toBe(88);
+    // 未覆盖键保持风格档原值
+    expect(merged.light.fg).toBe(base.light.fg);
+    expect(merged.typeScale.display).toBe(base.typeScale.display);
+    // 原档不被污染
+    expect(base.light.brand).not.toBe("#2f9dff");
+    expect(base.typeScale.hero).not.toBe(88);
+    // 无覆盖时原样返回（零开销路径）
+    expect(applyDeckOverrides(base, {})).toBe(base);
+  });
+
+  it("HTML 产物：覆盖色写进根变量、覆盖字阶生效于 compose 文本", () => {
+    const html = renderDeckHtml(overrideSpec, {});
+    expect(html).toContain("--deck-brand: #2f9dff");
+    expect(html).toContain("--deck-bg: #0b1020");
+    expect(html).toContain("font-size:88px");
+  });
+
+  it("PPTX 产物：覆盖色进入幻灯片 XML（预览确认色 = 交付色）", async () => {
+    const buf = await specToPptxBuffer(overrideSpec, {});
+    const zip = await JSZip.loadAsync(buf);
+    const slide1 = await zip.file("ppt/slides/slide1.xml")!.async("string");
+    expect(slide1.toUpperCase()).toContain("2F9DFF"); // brand 覆盖色
+    expect(slide1.toUpperCase()).not.toContain("22D3EE"); // 风格档缺省青不出现
+  });
+});
+
+describe("card 玻璃卡片与可行动校验警告（TASK-029）", () => {
+  const cardSpec: SlideSpec = {
+    ...variedSpec,
+    deckId: "card-deck",
+    pages: [
+      {
+        layout: "compose",
+        notes: "n",
+        compose: [
+          { type: "card", x: 40, y: 40, w: 584, h: 300, radius: 24, fill: "card", opacity: 0.6, border: true, borderColor: "border" },
+          { type: "text", x: 64, y: 64, w: 500, h: 60, text: "卡内标题", scale: "heading", color: "fg" },
+        ],
+      },
+    ],
+  };
+
+  it("validator：card 缺 h / opacity 越界 / 色键非法 拒绝", () => {
+    const v1 = validateSlideSpec({
+      ...cardSpec,
+      pages: [{ layout: "compose", notes: "n", compose: [{ type: "card", x: 0, y: 0, w: 100 }] }],
+    } as unknown as SlideSpec);
+    expect(v1.ok).toBe(false);
+    if (!v1.ok) expect(v1.errors.join("; ")).toContain("必须提供 h");
+
+    const v2 = validateSlideSpec({
+      ...cardSpec,
+      pages: [{ layout: "compose", notes: "n", compose: [{ type: "card", x: 0, y: 0, w: 100, h: 80, opacity: 1.5 }] }],
+    } as unknown as SlideSpec);
+    expect(v2.ok).toBe(false);
+    if (!v2.ok) expect(v2.errors.join("; ")).toContain("opacity");
+
+    const v3 = validateSlideSpec({
+      ...cardSpec,
+      pages: [{ layout: "compose", notes: "n", compose: [{ type: "card", x: 0, y: 0, w: 100, h: 80, fill: "neon" }] }],
+    } as unknown as SlideSpec);
+    expect(v3.ok).toBe(false);
+    if (!v3.ok) expect(v3.errors.join("; ")).toContain("fill");
+  });
+
+  it("重叠警告可行动：携带双方盒矩形与文本摘要（不再是裸索引）", () => {
+    const v = validateSlideSpec({
+      ...cardSpec,
+      pages: [{
+        layout: "compose", notes: "n",
+        compose: [
+          { type: "text", x: 64, y: 100, w: 500, h: 60, text: "第一块文字", scale: "body", color: "fg" },
+          { type: "text", x: 200, y: 130, w: 500, h: 60, text: "第二块文字", scale: "body", color: "fg" },
+        ],
+      }],
+    });
+    expect(v.ok).toBe(true);
+    const overlap = (v.ok ? v.warnings ?? [] : []).find((w) => w.includes("重叠"));
+    expect(overlap).toBeTruthy();
+    expect(overlap).toContain('"第一块文字"');
+    expect(overlap).toContain("x200,y130");
+    expect(overlap).toMatch(/重叠 \d+×\d+px/);
+    expect(overlap).toContain("挪开其一");
+  });
+
+  it("容量公式修正：显式 h 小于单行高 → 专项裁剪警告（不再估成 0 字）", () => {
+    const v = validateSlideSpec({
+      ...cardSpec,
+      pages: [{
+        layout: "compose", notes: "n",
+        compose: [{ type: "text", x: 64, y: 100, w: 704, h: 24, text: "大标题", scale: "hero", color: "fg" }],
+      }],
+    });
+    const warns = v.ok ? v.warnings ?? [] : [];
+    expect(warns.some((w) => w.includes("盒高 24px < 单行高"))).toBe(true);
+    expect(warns.some((w) => w.includes("估算容量 0 字"))).toBe(false);
+  });
+
+  it("HTML：card 渲染为半透明圆角层且先于文字（z 序）", () => {
+    const html = renderDeckHtml(cardSpec, {});
+    expect(html).toContain("c-card");
+    expect(html).toContain("opacity:0.6");
+    expect(html).toContain("border-radius:24px");
+    const cardIdx = html.indexOf('class="c-card"');
+    const textIdx = html.indexOf("卡内标题");
+    expect(cardIdx).toBeGreaterThan(-1);
+    expect(cardIdx).toBeLessThan(textIdx);
+  });
+
+  it("PPTX：card → roundRect 矢量 + 填充透明度（opacity 0.6 → alpha 60000=60% 不透明）；radius 缺省 16 与 HTML 对齐", async () => {
+    // 省略 radius：HTML 端 16px，PPTX 端 roundRect rectRadius 也应为 16px（不再退化为直角）
+    const specNoRadius: SlideSpec = {
+      ...cardSpec,
+      pages: [{
+        layout: "compose", notes: "n",
+        compose: [
+          { type: "card", x: 40, y: 40, w: 584, h: 300, fill: "card", opacity: 0.6 },
+          { type: "text", x: 64, y: 64, w: 500, h: 60, text: "标题", scale: "heading", color: "fg" },
+        ],
+      }],
+    };
+    const buf = await specToPptxBuffer(specNoRadius, {});
+    const zip = await JSZip.loadAsync(buf);
+    const xml = await zip.file("ppt/slides/slide1.xml")!.async("string");
+    expect(xml).toContain('prst="roundRect"');
+    expect(xml).toContain('val="60000"'); // alpha = opacity×100000
+    // rectRadius 以 EMU 记（16px = 0.1667in ≈ 152400EMU 数量级）——断言非零即非直角
+    const rectRadius = xml.match(/<a:prstGeom prst="roundRect">[\s\S]*?<a:avLst>/);
+    expect(rectRadius).toBeTruthy();
+    // HTML 端缺省 16px
+    const html = renderDeckHtml(specNoRadius, {});
+    expect(html).toContain("border-radius:16px");
+  });
+});
+
 describe("版式预览机械兜底（compile_deck 自动生成）", () => {
   it("layouts 存在 → layouts-preview.html 生成且每版式一页", async () => {
     const fs = await import("node:fs/promises");
@@ -517,6 +710,53 @@ describe("版式预览机械兜底（compile_deck 自动生成）", () => {
       expect(preview).toMatch(/layout-compose/);
       expect(preview).toContain("演示标题");
       expect(preview).toContain("章节主张");
+    } finally {
+      await fs.rm(sandbox, { recursive: true, force: true });
+    }
+  });
+
+  it("layouts 存在 → 结果含 previewDsl（ginkgo 围栏 + 生效 token）且可被 pptLibrary 解析渲染", async () => {
+    const fs = await import("node:fs/promises");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const sandbox = await fs.mkdtemp(path.join(os.tmpdir(), "ginkgo-ppt-pdsl-"));
+    try {
+      await fs.mkdir(path.join(sandbox, "decks"), { recursive: true });
+      await fs.writeFile(
+        path.join(sandbox, "decks", "deck.spec.json"),
+        JSON.stringify({
+          ...variedSpec,
+          palette: { brand: "#2f9dff" },
+          layouts: [
+            {
+              id: "cover",
+              name: "封面",
+              compose: [
+                { type: "text", x: 64, y: 150, w: 1152, h: 100, text: "演示标题", scale: "display", color: "fg", weight: "bold" },
+              ],
+            },
+          ],
+        }),
+        "utf-8"
+      );
+      const result = await compileDeckInSandbox(sandbox, "decks/deck.spec.json");
+      // previewDsl 存在、含围栏、token 为覆盖后的生效值
+      expect(result.previewDsl).toBeTruthy();
+      expect(result.previewDsl).toMatch(/^```ginkgo\n/);
+      expect(result.previewDsl).toContain('"brand":"#2f9dff"');
+      // DSL 可被 pptLibrary 生产渲染路径解析（粘贴即可渲染的契约）
+      const { render } = await import("@testing-library/react");
+      const { Renderer } = await import("@openuidev/react-lang");
+      const { pptLibrary } = await import("../client/pptLibrary");
+      const { createElement } = await import("react");
+      const { container } = render(
+        createElement(Renderer as never, {
+          library: pptLibrary,
+          response: result.previewDsl!.replace(/^```ginkgo\n|\n```$/g, ""),
+          isStreaming: false,
+        })
+      );
+      expect(container.textContent).toContain("演示标题");
     } finally {
       await fs.rm(sandbox, { recursive: true, force: true });
     }

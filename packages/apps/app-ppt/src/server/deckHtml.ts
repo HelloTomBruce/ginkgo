@@ -7,28 +7,29 @@ import type {
 /** 配图资产表：spec 声明的 src → base64 dataURI（编译器解析沙箱图片后注入） */
 export type DeckAssetMap = Record<string, string>;
 import {
+  applyDeckOverrides,
   resolveStyleProfile,
   STYLE_PROFILES,
   type DeckPalette,
   type TypeScale,
 } from "./deckStyles";
-import type { ComposeColor, ComposeElement } from "../pptSpec";
+import {
+  COMPOSE_IMAGE_CSS,
+  COMPOSE_LAYOUT_CSS,
+  escapeHtml,
+  paletteToCssVars,
+  renderComposeHtml,
+} from "../compose/renderHtml";
 
 /**
  * 幻灯片 HTML 渲染器：spec → 单文件横向翻页 HTML。
  * 确定性输出（固定画布 / 风格档变量 / 亮暗双主题），供工作台 iframe 预览
  * 与新窗口放映；产物为离线自包含文件，设计语言收敛于 deckStyles.ts 的
  * STYLE_PROFILES 一张表（4 档：classic / swiss / editorial / dark-tech）。
+ *
+ * compose 渲染经同构内核（../compose/renderHtml）——与客户端版式预览
+ * 组件共用同一实现（预览 = 产物结构保障），本文件只注入资产解析。
  */
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
 
 // ---------------------------------------------------------------------------
 // HTML 编译
@@ -97,14 +98,21 @@ function renderChartSvg(chart: SlideChartSpec, T: DeckPalette): string {
 }
 
 /** 页级设计参数 → section 开标签属性（风格覆盖 / 强调色 / 对齐 / 切页动效） */
-function slideAttrs(page: SlidePage): string {
+function slideAttrs(
+  page: SlidePage,
+  mergedProfile?: import("./deckStyles").StyleProfile,
+  deckThemeDark?: boolean
+): string {
   let out = "";
   const styleVars: string[] = [];
   if (page.style) {
-    const p = STYLE_PROFILES[page.style];
-    const v = p.forceDark ? p.dark : p.light;
+    // 优先吃已合并 deck 级 token 覆盖的 profile（调用方传入）；缺省回退风格档原表
+    const p = mergedProfile ?? STYLE_PROFILES[page.style];
+    // 主题判定与 deck 根变量同规则：页级恒暗档或 deck 声明 dark → 页内变量取暗底稿
+    const v = (p.forceDark ?? false) || deckThemeDark ? p.dark : p.light;
+    // 经共享映射产出 kebab 变量名（--deck-brand-soft），与内核引用侧同源
     styleVars.push(
-      ...Object.entries(v).map(([k, c]) => `--deck-${k}:${c}`)
+      ...Object.entries(paletteToCssVars(v)).map(([name, c]) => `${name}:${c}`)
     );
   }
   // 纯色背景并入 --deck-bg（与风格覆盖共存时后者被背景色覆盖——背景优先级更高）
@@ -148,74 +156,17 @@ function withBackgroundLayers(
   return replaced.slice(0, gt + 1) + layers + replaced.slice(gt + 1);
 }
 
-/** compose 色键 → CSS（on-image 由 slide 级 token 切换自动生效，无需特判） */
-function composeColorVar(color: ComposeColor | undefined, fallback: string): string {
-  return `var(--deck-${color ?? fallback})`;
-}
-
-/** compose 文本缺省高度估算（px） */
-function composeTextHeight(text: string, w: number, fontSize: number, lineHeight: number): number {
-  const perLine = Math.max(Math.floor(w / fontSize), 1);
-  const lines = Math.max(Math.ceil(text.length / perLine), 1);
-  return lines * fontSize * lineHeight;
-}
-
-function renderComposeElement(
-  el: ComposeElement,
-  ts: TypeScale,
-  imgClassBySrc: Record<string, string>
-): string {
-  switch (el.type) {
-    case "text": {
-      const fs = ts[el.scale];
-      const lh = el.lineHeight ?? 1.4;
-      const h = el.h ?? composeTextHeight(el.text, el.w, fs, lh);
-      const style = [
-        `left:${el.x}px`, `top:${el.y}px`, `width:${el.w}px`, `height:${h}px`,
-        `font-size:${fs}px`, `color:${composeColorVar(el.color, "fg")}`,
-        `line-height:${lh}`,
-        el.weight ? `font-weight:${el.weight === "bold" ? 700 : 400}` : "",
-        el.letterSpacing ? `letter-spacing:${el.letterSpacing}px` : "",
-        el.align ? `text-align:${el.align}` : "",
-      ].filter(Boolean).join(";");
-      return `<div class="c-text" style="${style}">${escapeHtml(el.text)}</div>`;
-    }
-    case "divider": {
-      const style = [
-        `left:${el.x}px`, `top:${el.y}px`, `width:${el.w}px`,
-        `height:${el.thickness ?? 1}px`,
-        `background:${composeColorVar(el.color, "border")}`,
-      ].join(";");
-      return `<div class="c-divider" style="${style}"></div>`;
-    }
-    case "image": {
-      const cls = imgClassBySrc[el.src] ?? "";
-      const style = [
-        `left:${el.x}px`, `top:${el.y}px`, `width:${el.w}px`, `height:${el.h}px`,
-        `background-size:${el.fit ?? "cover"}`,
-      ].join(";");
-      return `<div class="deckimg ${cls}" style="${style}" role="img" aria-label="${escapeHtml(el.caption ?? "配图")}"></div>`;
-    }
-    case "chip": {
-      const h = el.h ?? 56;
-      const style = [
-        `left:${el.x}px`, `top:${el.y}px`, `width:${el.w}px`, `height:${h}px`,
-        `border-color:${composeColorVar(el.color, "brand")}`,
-        `color:${composeColorVar(el.color, "fg")}`,
-      ].join(";");
-      return `<div class="c-chip" style="${style}">${escapeHtml(el.text)}</div>`;
-    }
-    default:
-      return "";
-  }
-}
+// compose 渲染内核已同构化（../compose/renderHtml）——服务端产物与客户端预览
+// 共用同一份实现；本文件只注入图片资产表（imgClassBySrc → class 查表）。
 
 function renderPage(
   page: SlidePage,
   T: DeckPalette,
   assets: DeckAssetMap,
   imgClassBySrc: Record<string, string>,
-  ts: TypeScale
+  ts: TypeScale,
+  mergedProfile?: import("./deckStyles").StyleProfile,
+  deckThemeDark?: boolean
 ): string {
   const notes = escapeHtml(page.notes ?? "");
   const notesAttr = `data-notes="${notes}"`;
@@ -224,7 +175,7 @@ function renderPage(
     page.animations === undefined || page.animations.length > 0
       ? ' data-anim="1"'
       : "";
-  const pageAttrs = slideAttrs(page);
+  const pageAttrs = slideAttrs(page, mergedProfile, deckThemeDark);
   const header = page.title
     ? `<header class="decor-${page.decor ?? "tick"}"><i class="tick"></i><h2>${escapeHtml(page.title)}</h2>${page.subtitle ? `<p class="subtitle">${escapeHtml(page.subtitle)}</p>` : ""}</header>`
     : "";
@@ -235,10 +186,8 @@ function renderPage(
     case "section":
       return `<section class="slide layout-section" ${notesAttr}${animAttr}${pageAttrs}><div class="title-wrap">${page.kicker ? `<p class="kicker">${escapeHtml(page.kicker)}</p>` : ""}<h1>${escapeHtml(page.title ?? "")}</h1>${page.subtitle ? `<p class="subtitle">${escapeHtml(page.subtitle)}</p>` : ""}</div></section>`;
     case "compose": {
-      // 构图层：元素绝对定位自管画布，页面无默认内边距
-      const els = (page.compose ?? [])
-        .map((el) => renderComposeElement(el, ts, imgClassBySrc))
-        .join("");
+      // 构图层：元素绝对定位自管画布，页面无默认内边距（渲染走同构内核）
+      const els = renderComposeHtml(page.compose, ts, (src) => imgClassBySrc[src] ?? "");
       return `<section class="slide layout-compose" ${notesAttr}${pageAttrs}>${els}</section>`;
     }
     case "image": {
@@ -286,20 +235,27 @@ function renderSlide(
   T: DeckPalette,
   assets: DeckAssetMap,
   imgClassBySrc: Record<string, string>,
-  ts: TypeScale
+  ts: TypeScale,
+  mergedProfile?: import("./deckStyles").StyleProfile,
+  deckThemeDark?: boolean
 ): string {
   return withBackgroundLayers(
     page,
     imgClassBySrc,
-    renderPage(page, T, assets, imgClassBySrc, ts)
+    renderPage(page, T, assets, imgClassBySrc, ts, mergedProfile, deckThemeDark)
   );
 }
 
 /** spec → 单文件横向翻页 HTML（自包含：配图内联为 dataURI、无外链、风格档化） */
 export function renderDeckHtml(spec: SlideSpec, assets: DeckAssetMap = {}): string {
   const deckStyleKey = spec.style ?? "classic";
-  const profile = STYLE_PROFILES[deckStyleKey];
-  const dark = profile.forceDark ?? false;
+  // deck 级 palette/typeScale 覆盖合并进风格档（预览确认的设计 token 固化处）
+  const profile = applyDeckOverrides(STYLE_PROFILES[deckStyleKey], spec);
+  // 主题判定与 PPTX/previewDsl 同规则：恒暗档或 deck 声明 dark → 强制暗色根变量；
+  // theme: light 不输出暗色媒体查询（仅 auto 且非暗色才跟随系统）——三面（HTML/PPTX/预览）一致
+  const theme = spec.theme ?? "auto";
+  const dark = (profile.forceDark ?? false) || theme === "dark";
+  const darkMq = !dark && theme === "auto";
   const T = profile.light;
   const TD = profile.dark;
   // 配图去重：每张唯一图片只内联一次（CSS class 挂 dataURI，跨页复用零重复）
@@ -312,9 +268,9 @@ export function renderDeckHtml(spec: SlideSpec, assets: DeckAssetMap = {}): stri
   }
   const pages = spec.pages
     .map((p) => {
-      // 页级风格覆盖：该页调色板（含恒暗档切 dark）
-      const pp = resolveStyleProfile(deckStyleKey, p.style);
-      return renderSlide(p, pp.forceDark ? pp.dark : pp.light, assets, imgClassBySrc, pp.typeScale);
+      // 页级风格覆盖：该页调色板（含恒暗档切 dark）；deck 级 token 覆盖在页级档之上仍生效
+      const pp = applyDeckOverrides(resolveStyleProfile(deckStyleKey, p.style), spec);
+      return renderSlide(p, pp.forceDark ? pp.dark : pp.light, assets, imgClassBySrc, pp.typeScale, pp, dark);
     })
     .join("\n");
   const pieVars = [T.brand, T.gold, T.subtle, T.brandSoft, T.border, T.muted]
@@ -328,9 +284,13 @@ export function renderDeckHtml(spec: SlideSpec, assets: DeckAssetMap = {}): stri
   const fonts = profile.fonts
     ? `${profile.fonts}`
     : `"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif`;
-  // 恒暗风格：根变量直接取暗色，无亮色定义与媒体查询
-  const rootLight = dark
-    ? ""
+  // 恒暗风格：根变量直接取暗底稿（无亮色定义与媒体查询）；否则亮底稿 + 暗色媒体查询
+  const rootMain = dark
+    ? `:root {
+  --deck-bg: ${TD.bg}; --deck-card: ${TD.card}; --deck-fg: ${TD.fg}; --deck-subtle: ${TD.subtle};
+  --deck-brand: ${TD.brand}; --deck-brand-soft: ${TD.brandSoft}; --deck-gold: ${TD.gold};
+  --deck-border: ${TD.border}; --deck-muted: ${TD.muted}; ${pieVarsDark}
+}`
     : `:root {
   --deck-bg: ${T.bg}; --deck-card: ${T.card}; --deck-fg: ${T.fg}; --deck-subtle: ${T.subtle};
   --deck-brand: ${T.brand}; --deck-brand-soft: ${T.brandSoft}; --deck-gold: ${T.gold};
@@ -343,7 +303,7 @@ export function renderDeckHtml(spec: SlideSpec, assets: DeckAssetMap = {}): stri
     --deck-border: ${TD.border}; --deck-muted: ${TD.muted}; ${pieVarsDark}
   }
 }`;
-  const styleBlocks = [rootLight, dark ? "" : rootDark].filter(Boolean).join("\n");
+  const styleBlocks = [rootMain, darkMq ? rootDark : ""].filter(Boolean).join("\n");
 
   return `<!doctype html>
 <html lang="zh-CN" data-style="${deckStyleKey}">
@@ -410,11 +370,8 @@ h2 { margin: 0; font-size: 36px; line-height: 1.25; }
 .layout-image .img-text ul li { padding-left: 22px; position: relative; }
 .layout-image .img-text ul li::before { content: ""; position: absolute; left: 0; top: .55em; width: 8px; height: 8px; border-radius: 2px; background: var(--deck-accent, var(--deck-brand)); }
 .layout-image .img-pane { flex: 1.3; display: flex; flex-direction: column; justify-content: center; min-width: 0; }
-/* compose 构图层 */
-.layout-compose { padding: 0; }
-.c-text { position: absolute; white-space: pre-wrap; }
-.c-divider { position: absolute; }
-.c-chip { position: absolute; display: flex; align-items: center; justify-content: center; border: 1px solid; border-radius: 8px; font-size: 20px; letter-spacing: 1px; }
+/* compose 构图层（CSS 与渲染内核同源，勿在此单独改） */
+${COMPOSE_LAYOUT_CSS}
 
 /* 页面背景层（z-0）与遮罩；内容层 z-1 —— 布局零干扰 */
 .slide-bg { background-size: cover; background-position: center; }
@@ -423,7 +380,7 @@ h2 { margin: 0; font-size: 36px; line-height: 1.25; }
 .slide.has-bg > .slide-scrim { background: #000; }
 .slide.has-bg.on-image > *:not(.slide-bg):not(.slide-scrim) { position: relative; z-index: 1; }
 .slide.on-image { --deck-fg: #ffffff; --deck-subtle: rgba(255, 255, 255, 0.75); --deck-card: rgba(255, 255, 255, 0.12); --deck-border: rgba(255, 255, 255, 0.25); --deck-muted: rgba(255, 255, 255, 0.08); }
-.deckimg { width: 100%; height: 100%; min-height: 320px; background-repeat: no-repeat; background-position: center; background-size: contain; border-radius: 10px; border: 1px solid var(--deck-border); background-color: var(--deck-card); }
+${COMPOSE_IMAGE_CSS}
 .layout-image .img-pane .deckimg { max-height: 560px; }
 .img-caption { margin: 10px 0 0; font-size: 15px; color: var(--deck-subtle); text-align: center; }
 .layout-image-full { padding: 56px 64px; }

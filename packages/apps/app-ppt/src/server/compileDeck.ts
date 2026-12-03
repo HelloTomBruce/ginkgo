@@ -11,6 +11,8 @@ import {
 } from "../pptSpec";
 import { renderDeckHtml, type DeckAssetMap } from "./deckHtml";
 import { specToPptxBuffer } from "./deckPptx";
+import { buildLayoutsPreviewDsl } from "./previewDsl";
+import { inspectDeckStage } from "./deckStage";
 
 export { renderDeckHtml } from "./deckHtml";
 export { applySlideTransitions, applySlideAnimations } from "./slideMotion";
@@ -32,7 +34,8 @@ const IMAGE_MIME: Record<string, string> = {
  */
 export async function resolveImageAssets(
   spec: SlideSpec,
-  sandboxDir: string
+  sandboxDir: string,
+  opts?: { tolerateMissing?: boolean }
 ): Promise<DeckAssetMap> {
   // 角色收集：背景（16:9 cover 裁剪）与内容图（降采样压缩）分开处理；
   // 同 src 双角色时按背景处理（铺满整页的裁剪版对内容窗格同样可用）
@@ -41,6 +44,10 @@ export async function resolveImageAssets(
   for (const page of spec.pages) {
     if (page.background?.src) bgSrcs.add(page.background.src);
     if (page.image?.src) contentSrcs.add(page.image.src);
+    // compose 构图层的图片元素（含 layouts 模板展开后的 image 槽位）同属内容图
+    for (const el of page.compose ?? []) {
+      if (el.type === "image" && el.src) contentSrcs.add(el.src);
+    }
   }
   const allSrcs = [...new Set([...bgSrcs, ...contentSrcs])];
 
@@ -57,6 +64,8 @@ export async function resolveImageAssets(
     try {
       stat = await fs.stat(safePath);
     } catch {
+      // 版式预览等容忍场景：占位图未生成时跳过（渲染层以占位框兜底），不阻断编译
+      if (opts?.tolerateMissing) continue;
       throw new Error(
         `配图不存在：${src}。请先用 generate_image 或 run_command 生成到沙箱该路径后重试`
       );
@@ -110,6 +119,13 @@ export interface CompileDeckResult {
   theme: string;
   /** 版式库预览页（deck.layouts 存在时生成；每版式一页缩略，工作台可打开） */
   layoutsPreviewPath?: string;
+  /**
+   * 版式对话内预览 DSL（deck.layouts 存在时机械生成；含 ginkgo 围栏）。
+   * 模型只许原样粘贴到回复——token 取编译生效值，预览 = 产物结构保障。
+   */
+  previewDsl?: string;
+  /** 编译后的工作流阶段投影（stage/nextAction 等）——下一步由确定性推导，不靠模型记忆 */
+  workflow: import("./deckStage").DeckStage;
 }
 
 /**
@@ -146,7 +162,10 @@ export async function compileDeckInSandbox(
   // 版式库预览（机械兜底）：layouts 存在时自动生成每版式一页的预览 HTML，
   // 不依赖模型在对话中正确输出 ginkgo 围栏——预览通道确定可用
   let layoutsPreviewPath: string | undefined;
+  let previewDsl: string | undefined;
   if (spec.layouts?.length) {
+    // 对话内预览 DSL 同源生成（token 取编译生效值）——模型只许原样粘贴
+    previewDsl = buildLayoutsPreviewDsl(spec);
     const previewSpec: SlideSpec = {
       ...spec,
       deckId: `${deckId}-layouts`,
@@ -160,7 +179,8 @@ export async function compileDeckInSandbox(
     const previewRel = `${DECKS_DIR}/${deckId}-layouts-preview.html`;
     await fs.writeFile(
       assertSafePath(sandboxDir, previewRel),
-      renderDeckHtml(previewSpec, await resolveImageAssets(previewSpec, sandboxDir)),
+      // 版式模板的 image 槽位在预览期常无实图——容忍缺失，渲染层以占位框呈现
+      renderDeckHtml(previewSpec, await resolveImageAssets(previewSpec, sandboxDir, { tolerateMissing: true })),
       "utf-8"
     );
     layoutsPreviewPath = previewRel;
@@ -183,5 +203,7 @@ export async function compileDeckInSandbox(
     pageCount: spec.pages.length,
     theme: spec.theme ?? "auto",
     ...(layoutsPreviewPath ? { layoutsPreviewPath } : {}),
+    ...(previewDsl ? { previewDsl } : {}),
+    workflow: await inspectDeckStage(sandboxDir, specRelPath, "full"),
   };
 }

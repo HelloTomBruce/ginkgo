@@ -29,13 +29,32 @@ describe("getPptTools 沙箱与编译工具装配", () => {
     expect(tools.compile_deck).toBeUndefined();
   });
 
-  it("plan 模式工具集完备性：精确等于只读三件套（任何新增写入面都会被拦下）", () => {
+  it("plan 模式工具集完备性：只读沙箱三件套 + 只读领域工具（任何新增写入面都会被拦下）", () => {
     const tools = getPptTools(ctxOf("plan")) as Record<string, unknown>;
     expect(Object.keys(tools).sort()).toEqual([
+      "deck_status",
       "list_dir",
       "read_file",
       "request_build_permission",
+      "validate_deck",
     ]);
+    // 流程工具在 plan 档可用：状态投影 + 草稿校验（均只读、确定性）
+    expect(tools.deck_status).toBeDefined();
+    expect(tools.validate_deck).toBeDefined();
+  });
+
+  it("deck_status 按请求模式取 nextAction 文案（plan 档不指引未装配的编译工具）", async () => {
+    const planTools = getPptTools(ctxOf("plan")) as Record<
+      string,
+      { execute: (args: { specPath?: string }) => Promise<Record<string, unknown>> }
+    >;
+    const result = (await planTools.deck_status.execute({ specPath: "decks/none.spec.json" })) as {
+      stage: string;
+      nextAction: string;
+    };
+    expect(result.stage).toBe("empty");
+    expect(result.nextAction).not.toContain("compile_deck");
+    expect(result.nextAction).not.toContain("previewDsl");
   });
 
   it("execute 模式装配全量沙箱工具与 compile_deck / generate_image", () => {
@@ -48,6 +67,9 @@ describe("getPptTools 沙箱与编译工具装配", () => {
     expect(tools.list_dir).toBeDefined();
     expect(tools.compile_deck).toBeDefined();
     expect(tools.generate_image).toBeDefined();
+    // 流程工具全模式装配（与 prompt 流程与校验工具段同源）
+    expect(tools.deck_status).toBeDefined();
+    expect(tools.validate_deck).toBeDefined();
   });
 
   it("direct 模式与 execute 同档（全量）", () => {

@@ -62,7 +62,7 @@ export const pptClientData: Pick<
       patterns: ["请确认大纲", "若认可上述叙事结构", "大纲已就绪，请确认"],
       label: "确认大纲并开始逐页设计",
       actionPrompt:
-        "大纲已确认。请先设计版式系统：在 deck.spec.json 声明 layouts（3-5 个版式模板，元素内容字段带 slot 标记），并生成版式预览 spec（每版式一页 layout:template）编译出预览产物，在工作台打开请我确认版式；我确认版式后再逐页填充并编译终稿。",
+        "大纲已确认。请按 spec-first 流程先写 spec 草稿：meta + style + 方案中拟定的 deck 级 palette/typeScale + layouts（3-5 个版式模板，元素内容字段带 slot 标记）+ 每版式一页 layout:template 占位页；随后调用 compile_deck，把返回的 previewDsl 原样粘贴到回复请我确认版式；我确认版式后再逐页填充并编译终稿。",
     },
   },
 };

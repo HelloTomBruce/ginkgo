@@ -10,6 +10,7 @@ import { createSandboxTools } from "@ginkgolab/sandbox";
 import { compileDeckInSandbox } from "./compileDeck";
 import { buildGenerateImageTool } from "./imageGen";
 import { dispatchPptAction } from "./dispatchAction";
+import { inspectDeckStage, validateDeckInSandbox } from "./deckStage";
 import { pptDeliverable } from "../deliverable";
 import { DEFAULT_SPEC_PATH } from "../pptSpec";
 
@@ -52,12 +53,65 @@ function resolveSandboxDir(ctx: AppServerContext | AppWorkspaceContext): string 
   );
 }
 
+function buildDeckStatusTool(sandboxDir: string, permission: "readonly" | "full") {
+  return zodTool({
+    description:
+      "查看演示工作流当前阶段与下一步建议。状态从沙箱事实推导（spec 内容 + 产物 freshness），" +
+      "不依赖对话记忆——不确定下一步、续接旧任务、或需要确认进度时调用。返回 stage/进度/产物状态/issues 清单/nextAction。",
+    parameters: z.object({
+      specPath: z
+        .string()
+        .optional()
+        .describe(`spec 文件在沙箱内的相对路径，缺省 ${DEFAULT_SPEC_PATH}`),
+    }),
+    execute: async ({ specPath }) => {
+      try {
+        // nextAction 按当前权限档取文案——只读模式不指引未装配的编译工具
+        return await inspectDeckStage(sandboxDir, specPath || DEFAULT_SPEC_PATH, permission);
+      } catch (err) {
+        if (err instanceof Error && err.name === "AbortError") throw err;
+        return toolFailure("deck_status", err instanceof Error ? err.message : String(err));
+      }
+    },
+  });
+}
+
+function buildValidateDeckTool(sandboxDir: string) {
+  return zodTool({
+    description:
+      "校验沙箱内 slide-spec 的结构合法性（确定性校验，零产物成本）：布局/模板槽位/图表数据/notes 等清单式返回；" +
+      "layouts 存在时返回刷新的 previewDsl（版式微调无需编译即可获得权威预览）。配图文件缺失不阻断（编译时才要求存在）。" +
+      "**填充阶段的每次编辑后调用本工具自修——编译（compile_deck）只在交付时执行一次**。",
+    parameters: z.object({
+      specPath: z
+        .string()
+        .optional()
+        .describe(`spec 文件在沙箱内的相对路径，缺省 ${DEFAULT_SPEC_PATH}`),
+    }),
+    execute: async ({ specPath }) => {
+      try {
+        return await validateDeckInSandbox(sandboxDir, specPath || DEFAULT_SPEC_PATH);
+      } catch (err) {
+        if (err instanceof Error && err.name === "AbortError") throw err;
+        return toolFailure(
+          "validate_deck",
+          err instanceof Error && err.message.includes("越出沙箱")
+            ? err.message
+            : `spec 读取失败：${err instanceof Error ? err.message : String(err)}`
+        );
+      }
+    },
+  });
+}
+
 function buildCompileDeckTool(sandboxDir: string) {
   return zodTool({
     description:
       "把沙箱内的幻灯片 slide-spec 编译为产物三件套：spec 保持不变，生成可在浏览器放映的 " +
-      ".html 与可在 PowerPoint/WPS 中打开继续编辑的 .pptx。spec 修改后必须调用本工具重新编译，" +
-      "编译成功返回产物路径与页数；spec 校验失败会返回错误清单，按清单修正后重试。",
+      ".html 与可在 PowerPoint/WPS 中打开继续编辑的 .pptx。**交付时调用**（页面全部完成、或用户明确要求导出/预览产物）——" +
+      "填充过程中的编辑用 validate_deck 校验即可，无需反复编译；交付前若 spec 有改动，本工具必须重跑一次（否则产物过期）。" +
+      "spec 含 layouts 版式库时，返回的 previewDsl 字段是版式预览的对话渲染代码——" +
+      "原样粘贴到回复即可请用户确认版式（禁止手写或改动参数，否则预览与产物不一致）。",
     parameters: z.object({
       specPath: z
         .string()
@@ -90,6 +144,9 @@ export function getPptTools(ctx: AppServerContext) {
   });
 
   const tools: Record<string, unknown> = { ...sandboxTools };
+  // 流程与校验工具：只读、确定性，任意模式装配（plan 档可查阶段/校验草稿）
+  tools.deck_status = buildDeckStatusTool(sandboxDir, permission);
+  tools.validate_deck = buildValidateDeckTool(sandboxDir);
   // 与 prompt 工具说明段同源：只有 full 档装配写面工具（plan 只读，不宣称不装配）
   if (permission === "full") {
     tools.compile_deck = buildCompileDeckTool(sandboxDir);

@@ -57,6 +57,23 @@ describe("buildPptSystemPrompt 演示工坊系统提示词", () => {
     for (const st of ["classic", "swiss", "editorial", "dark-tech"]) {
       expect(prompt).toContain(st);
     }
+    // 草稿预览通道全模式可见：只读阶段用户要求版式设计时，模型必须会输出 ginkgo DSL
+    // （纯消息内容，无需写权限；sess_60a22d7e 教训——删掉调用形态后模型只能手造 JSON 形态）
+    expect(prompt).toContain("调用形态");
+    expect(prompt).toContain("按位置传参");
+    expect(prompt).toContain("```ginkgo");
+    expect(prompt).toContain("参数表");
+    expect(prompt).toContain('"hero": 96');
+    // 工作流速查（阶段机生成）+ 流程工具（plan 档装配）：契约驱动而非散文记忆
+    expect(prompt).toContain("工作流速查");
+    expect(prompt).toContain("deck_status");
+    expect(prompt).toContain("validate_deck");
+    // deck 级 palette/typeScale 覆盖字段进 base 段（自定义 token 固化通道）
+    expect(prompt).toContain("palette");
+    expect(prompt).toContain("typeScale");
+    // spec-first 纪律：plan 档不宣称 compile 工具与 previewDsl（那是 execute 权威预览的概念）
+    expect(prompt).not.toContain("compile_deck");
+    expect(prompt).not.toContain("previewDsl");
     // 注意：配图色板表（hex 事实）只在 full 档工具段出现——plan 档不宣称不出现
   });
 
@@ -70,10 +87,17 @@ describe("buildPptSystemPrompt 演示工坊系统提示词", () => {
     // 配图色板表由 STYLE_PROFILES.imagery 动态生成（hex 事实同源，杜绝静态抄写漂移）
     expect(prompt).toContain("配图色板表");
     expect(prompt).toContain("#0d9488"); // classic brand hex（与 deckStyles 同源）
-    // 版式对话内预览：SlideThumbnails DSL 指引 + 动态参数表（typeScale/palette 同源）
+    // spec-first 确认工作流：previewDsl 机械生成 + 禁止手写 + 风格档参数表（同源动态生成）
     expect(prompt).toContain("SlideThumbnails");
-    expect(prompt).toContain("版式预览 DSL 参数表");
+    expect(prompt).toContain("previewDsl");
+    expect(prompt).toContain("原样粘贴");
+    expect(prompt).toContain("workflow.nextAction");
+    expect(prompt).toContain("参数表");
     expect(prompt).toContain('"hero": 96'); // classic typeScale（动态生成）
+    // 预览 = 产物铁律：自定义 token 必须写进 spec 的 deck 级覆盖字段
+    expect(prompt).toContain("预览与产物同源");
+    expect(prompt).toContain('"palette"');
+    expect(prompt).toContain('"typeScale"');
   });
 
   it("direct 模式：全功能交付语义", () => {

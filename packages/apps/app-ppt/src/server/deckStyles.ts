@@ -2,6 +2,7 @@ import type {
   ComposeScale,
   SlideAnimation,
   SlideLayout,
+  SlideSpec,
   SlideStyle,
   SlideTransitionKind,
 } from "../pptSpec";
@@ -289,4 +290,26 @@ export function resolveStyleProfile(
   pageStyle: SlideStyle | undefined
 ): StyleProfile {
   return STYLE_PROFILES[pageStyle ?? deckStyle ?? "classic"];
+}
+
+/**
+ * deck 级设计 token 覆盖（spec.palette / spec.typeScale）合并进风格档：
+ * 返回合并后的新 profile（不改原档），亮暗双底稿同键覆盖——
+ * 覆盖值是用户已在版式预览中确认的设计意图，亮暗两个渲染面都必须吃到。
+ * 纯函数：编译器双端（HTML/PPTX）经此同源消费，预览 = 产物。
+ */
+export function applyDeckOverrides(
+  profile: StyleProfile,
+  spec: Pick<SlideSpec, "palette" | "typeScale">
+): StyleProfile {
+  if (!spec.palette && !spec.typeScale) return profile;
+  const pal = spec.palette as Partial<DeckPalette> | undefined;
+  return {
+    ...profile,
+    light: pal ? { ...profile.light, ...pal } : profile.light,
+    dark: pal ? { ...profile.dark, ...pal } : profile.dark,
+    typeScale: spec.typeScale
+      ? { ...profile.typeScale, ...spec.typeScale }
+      : profile.typeScale,
+  };
 }
