@@ -133,6 +133,12 @@ pnpm --filter @ginkgolab/app-design    publish --access public --no-git-checks
    manifest/运行时能力时请用 `./manifest` / `./server`，不要 import `./definition`。
 5. **版本必须整体推进**：12 个包共享同一版本号，`release-version.mjs` 会强制校验；
    将来接 changesets 后可改为独立版本，但需同步调整该脚本与流水线。
+6. **插件形态的产物须自包含关键运行时依赖**：tsup 会把 package.json `dependencies`
+   **自动 external**（仅改 `external` 数组删条目无效，必须显式 `noExternal`）。
+   npm 安装形态的应用（如 app-ppt）对 schema 构造类依赖（zod）与 UI 运行时一律内联——
+   消费方 plugins 目录的依赖树可能与清单漂移（如装有 zod@3），external 会在运行时
+   解析到旧版并炸掉模块顶层注册（openui 的 assertV4Schema 拒载）。判定口诀：
+   **跨 bundle 的数据按鸭子类型消费 → 内联；宿主明确注入的运行时（react 等）→ external + shim**。
 
 ## 6. 许可证：MIT（已落地）
 

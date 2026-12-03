@@ -21,15 +21,17 @@ slide-spec（JSON）    结构化模型 —— agent 的唯一写作面，页级
 ```
 
 - **agent 只写 spec，不直接产 HTML/PPTX**——布局一致性、主题映射、字号层级由确定性编译器保证，不靠模型每次手搓的随机性；
-- **修订纪律**：改某一页用 `edit_file` 页级替换，禁全档重写；spec 变更后必须重调 `compile_deck`；
+- **修订纪律（编译分层）**：改某一页用 `edit_file` 页级替换，禁全档重写；spec 变更后调 `validate_deck` 自修（确定性、零产物成本），**编译只在交付时执行一次**（页面全部完成、或用户明确要求导出/预览产物）——忘编译由阶段机 fresh 判定兜底（产物早于 spec → 阶段回 `filling` → nextAction 提示）；
 - spec 是可 diff 的语义模型：「第 3 页拆成两页」这类修订在这层天然成立。
 
 ### 1.2 模块结构
 
 ```
 src/
-├── pptSpec.ts            slide-spec 模型：类型 / 12 布局 / 版式库 / 展开与校验
-├── prompt.ts             系统提示词：方法论 + spec 规范 + 模式段（装配同源拼接）
+├── pptSpec.ts            slide-spec 模型：类型 / 12 布局 / 版式库 / card / 设计 token 覆盖 / 展开与校验
+├── prompt.ts             系统提示词：sections-as-data（12 段带 id，模式矩阵断言）+ 工作流速查由阶段机生成
+├── compose/
+│   └── renderHtml.ts     compose 渲染同构内核（纯 TS 零 Node/React）：产物与预览共用，预览 = 产物
 ├── manifest.ts           完整客户端契约（工作台插槽 + UiSpec 组件库 + 工具渲染器）
 ├── manifestMeta.ts       纯元数据（服务端安全出口）
 ├── clientContract.ts     纯数据客户端契约（npm 安装形态消费）
@@ -40,18 +42,22 @@ src/
 ├── shims/                插件运行时 shim（react / jsxRuntime / reactLang → 宿主实例）
 ├── client/
 │   ├── pptLibrary.ts     UiSpec 组件库 React 面（Root + SlideThumbnails，应用自持）
+│   ├── SlideThumbnails.tsx 版式预览组件（同签名自持实现，注入同构内核产物）
 │   ├── PptWorkspace.tsx  工作台薄壳：工具栏 + 视图切换 + 组合
 │   ├── DeckArtifactsPanel.tsx  产物清单 + iframe 放映（纯展示）
 │   ├── StyleLibraryPanel.tsx   风格库网格 + 详情弹窗（纯展示）
 │   ├── usePptWorkspaceData.ts  数据层：deck_status / style_list / HTML 读取
 │   └── styleLibrary.ts   风格投影类型 + 归一化 + 标签表（零 React）
 └── server/
-    ├── index.ts          工具装配：sandbox(explorer) + compile_deck + generate_image
-    ├── compileDeck.ts    门面：沙箱落盘编译 + 配图资产解析 + 版式预览兜底
+    ├── index.ts          工具装配：sandbox(explorer) + compile_deck + generate_image + deck_status + validate_deck
+    ├── compileDeck.ts    门面：沙箱落盘编译 + 配图资产解析（含 compose 元素）+ 版式预览兜底 + previewDsl + workflow 投影
+    ├── previewDsl.ts     版式预览 DSL 机械生成器（token 取编译生效值——预览永远是 spec 的投影）
+    ├── deckWorkflow.ts   阶段机词汇层（六态 / 双权限档 nextAction / 速查表生成——零 fs）
+    ├── deckStage.ts      状态投影：从沙箱事实（spec + 产物 freshness）推导阶段 + 编辑期校验
     ├── pptServerLibrary.ts UiSpec 组件库 Schema 面（Prompt 组件文档自动生成，无 React）
     ├── deckStyles.ts     风格档单一事实来源（四档：调色板/字阶/motion/imagery）
-    ├── deckHtml.ts       HTML 渲染器（风格档 CSS 变量、横向翻页、演讲备注）
-    ├── deckPptx.ts       PPTX 构建（pptxgenjs，风格几何参数化）
+    ├── deckHtml.ts       HTML 渲染器（消费同构内核；风格档 CSS 变量、横向翻页、演讲备注）
+    ├── deckPptx.ts       PPTX 构建（pptxgenjs，风格几何参数化；card → roundRect 矢量）
     ├── slideMotion.ts    动效后处理（切页 transition + 元素 timing 树注入）
     ├── imageGen.ts       generate_image：SVG 矢量描述 → sharp 栅格化 PNG
     └── dispatchAction.ts 动作网关：deck_status 三件套状态 + style_list 风格投影
@@ -62,7 +68,10 @@ src/
 | 原则 | 含义 |
 | --- | --- |
 | **确定性编译** | agent 出语义，编译器出视图——布局/主题/动效一致性不依赖模型随机性 |
-| **同源纪律** | 工具装配与 prompt 宣称由同一 `mode`/`permission` 参数派生：plan 档不装配的工具，prompt 零宣称（测试锁定） |
+| **预览 = 产物（结构保证）** | compose 渲染只有一份实现（`compose/renderHtml.ts` 同构内核）：HTML 产物与对话内预览共用，色值走同一组 `var(--deck-*)` 变量（定义侧 `paletteToCssVars` 同源）；golden 测试逐字节钉死，改渲染语义只有内核一处可改 |
+| **确认即固化（spec-first）** | 版式预览由编译器从 spec 机械生成（`previewDsl`，token 取编译生效值），模型只许原样粘贴、禁止手写——用户确认的对象是磁盘上的 spec，转录漂移结构性消除 |
+| **状态投影而非对话记忆** | 工作流阶段从沙箱事实推导（`inspectDeckStage`：spec 存在性/校验/模板页启发式/产物 freshness）——上下文压缩、会话分叉、隔天续聊零损耗；只声称磁盘能证明的事（HITL 确认刻意不机械化，歧义交还模型） |
+| **同源纪律（双腿）** | prompt 侧：工作流速查由阶段机生成，readonly 文案零执行工具名（生成层保证）；工具结果侧：`deck_status` 的 nextAction 按请求权限档取文案——两条腿都有测试锚定 |
 | **能力裁剪而非话术约束** | Plan 档写工具物理不存在（readonly 装配），安全不靠提示词 |
 | **创建自治 / 使用一等公民** | 配图由 agent 自由创建（SVG 栅格化或 Python 高级路线），spec 只声明引用；编译器统一内联 |
 | **执行路径唯一入口** | 服务端执行一律 `getEnabled(id)`（停用即不可达）；浏览器侧第三方定义经 `registerProjection`（无服务端运行时） |
@@ -75,7 +84,7 @@ src/
 
 | 布局 | 用途 | 关键字段 |
 | --- | --- | --- |
-| `compose` | **自由构图**（设计质量核心杠杆） | compose[]（text/divider/image/chip，坐标 1280×720 px，字号引用风格字阶表、颜色引用调色板 token） |
+| `compose` | **自由构图**（设计质量核心杠杆） | compose[]（card 玻璃卡片 / text / divider / image / chip，坐标 1280×720 px，字号引用风格字阶表、颜色引用调色板 token；card 为容器原语——圆角/半透明填充/描边，HTML 渲染 rgba、PPTX 渲染 roundRect 可编辑矢量，玻璃拟态一等公民） |
 | `title` | 封面 | title / subtitle |
 | `section` | 章节隔页（叙事呼吸点） | kicker（章节眉标）/ title / subtitle |
 | `bullets` | 要点页（≤5 条） | title / bullets |
@@ -129,47 +138,56 @@ src/
 **流程分流**：≥8 页 deck 走两阶段（设计版式 → 预览确认 → 逐页填充）；<8 页直接一步
 到位——两段流对轻量需求是流程税。
 
-### 2.1.2 对话内版式预览
+### 2.1.2 版式对话内预览（双通道：草稿 + 权威）
 
-版式设计完成后，agent 在回复中输出 ` ```ginkgo ` 围栏的 DSL，对话内**直接渲染**成
-一排缩略画布——用户看着效果确认或提修改意见，不必先编译再开工作台。
+**草稿通道（任意模式可用，含只读规划阶段）**：agent 在回复中输出 ` ```ginkgo ` 围栏的
+DSL，对话内**直接渲染**成缩略画布——版式讨论不等写盘权限。渲染组件是 **ppt 自持实现**
+（与 L2 原语同名同签名，DSL 调用形态零变化），但内部不再走 React 元素树，而是注入
+`compose/renderHtml.ts` 同构内核的产物——**对话内预览与编译产物消费同一份渲染代码**，
+组件 SSR 输出与 deckHtml compose 段逐字节一致（golden 测试钉死）。
 
-组件库是应用自持的，且按**双面**组织——React 面给渲染，Schema 面给 Prompt 文档生成：
+**权威通道（execute 档）**：`compile_deck` 从磁盘 spec 机械生成 `previewDsl`（含 ginkgo
+围栏，typeScale/palette 取 `applyDeckOverrides` 合并后的编译生效值）——模型只许**原样
+粘贴**、禁止手写改动。用户确认的对象是磁盘上的 spec；`validate_deck` 响应也附刷新的
+previewDsl（版式微调零产物成本）。
+
+组件库双面组织——React 面给渲染，Schema 面给 Prompt 文档生成：
 
 | 面 | 文件 | 依赖 | 用途 |
 | --- | --- | --- | --- |
-| React | `client/pptLibrary.ts` | react-lang | 浏览器渲染 |
+| React | `client/pptLibrary.ts` + `client/SlideThumbnails.tsx` | react-lang | 浏览器渲染（自持实现，内核渲染） |
 | Schema | `server/pptServerLibrary.ts` | lang-core（无 React） | `renderComponentKitDocumentation()` 生成 Prompt 里的组件签名与说明 |
 
-两面的 `SlideThumbnails` 共用 `@ginkgolab/components/primitives/slideThumbnailsProps` 同一份
-props 定义，且 `pptServerLibrary.test.ts` 断言两面组件名/字段/顺序一致——**改 props，Prompt
-文档自动跟随**，不存在手抄漂移。
-
-组件库是应用自持的（不是平台内置）：
-
-```ts
-// src/client/pptLibrary.ts
-export const pptLibrary = createLibrary({
-  components: [RootComponent, SlideThumbnailsDef],
-  root: "Root",
-});
-// manifest.ts → client.dashboardLibrary = pptLibrary
-// clientRuntime.ts（npm 分发形态）→ export { pptLibrary as dashboardLibrary }
-```
+两面共用 L2 的 `@ginkgolab/components/primitives/slideThumbnailsProps` 同一份 props 定义
+（改 props，Prompt 文档自动跟随）；渲染实现归应用自持——L2 保留领域中立原语，应用按需
+提供同名同签名实现（渲染同源优先于组件复用）。
 
 > 架构与规范：[docs/ui-spec-rendering-spec.md](../../../docs/ui-spec-rendering-spec.md)
-
-`SlideThumbnails` 是 L2 的**领域中立原语**（`@ginkgolab/components/primitives/`）：
-props 为画布尺寸、字阶表、调色板、元素数组，组件只做 token 查表渲染，不含 ppt 语义。
-ppt 的领域知识在 prompt 的动态参数表里（`typeScale`/`palette` 按当前 style 生成）。
 
 **双通道兜底**：`compile_deck` 检测到 `deck.layouts` 时还会自动产出
 `decks/<deckId>-layouts-preview.html`（结果带 `layoutsPreviewPath`）——即使模型没输出
 合规的 ginkgo 围栏，工作台预览通道也确定可用。
 
 > **DSL 语法约束**：对象字面量不能作为调用参数。必须 `SlideThumbnails(canvas, typeScale,
-> palette, slides, titles, scale)` 按位置传参；写成 `SlideThumbnails({...})` 会静默解析为
-> 空 props（表现为"区块已就绪但无内容"）。该约束由 `pptLibrary.test.ts` 固化。
+> palette, slides, titles, scale)` 按位置传参；写成 `SlideThumbnails({...})` 或
+> `{"type": "SlideThumbnails"}` JSON 形态都不会被渲染（后者显示为普通代码文本）。该约束
+> 由 `pptLibrary.test.ts` 固化，prompt 亦明示。
+
+### 2.1.3 设计 token 覆盖（预览 = 产物的数据通道）
+
+风格档提供缺省设计语言，**自定义设计（如品牌色）经 spec 的 deck 级覆盖字段固化**：
+
+```jsonc
+{
+  "style": "dark-tech",
+  "palette":   { "brand": "#2f9dff", "gold": "#f5b942", "bg": "#0b1020" },  // 键白名单 + hex 校验
+  "typeScale": { "hero": 88 }                                               // px 数值校验
+}
+```
+
+`applyDeckOverrides` 是唯一合并函数：亮暗双底稿同键覆盖、不污染原档，HTML/PPTX/
+previewDsl/prompt 参数表四面同源消费。**不写进 spec 的自定义在产物中不存在**——草稿
+预览里用过的每个自定义 token 值，执行阶段必须原值落盘。
 
 ### 2.2 风格档（4 种设计语言，deck 级声明 + 页级覆盖）
 
@@ -231,10 +249,10 @@ ppt 的领域知识在 prompt 的动态参数表里（`typeScale`/`palette` 按�
 
 | 维度 | Plan 档 | Execute/Direct 档 |
 | --- | --- | --- |
-| 沙箱工具 | read_file / list_dir / request_build_permission（**精确三件套，测试锁定**） | + write_file / edit_file / run_command |
-| 领域工具 | **不装配** compile_deck / generate_image | 装配 |
-| prompt 宣称 | 零工具宣称（不存在的工具绝不许诺） | 工具说明段完整 |
-| 产出 | 叙事大纲文本 | spec 落盘 → 编译 → 收尾 |
+| 沙箱工具 | read_file / list_dir / request_build_permission | + write_file / edit_file / run_command |
+| 领域工具 | **只读两只**：`deck_status`（阶段投影）/ `validate_deck`（草稿校验） | + compile_deck / generate_image（写面与编译） |
+| prompt 宣称 | 工作流速查由阶段机生成（readonly 文案零执行工具名——生成层保证）；不存在的工具绝不许诺 | 工具说明段完整；nextAction 按档位指引 |
+| 产出 | 叙事大纲文本（可附草稿版式预览） | spec 落盘 → 版式确认 → 逐页填充 → 交付编译 |
 
 ### 3.3 人机协同的三条路径
 
@@ -244,7 +262,18 @@ ppt 的领域知识在 prompt 的动态参数表里（`typeScale`/`palette` 按�
 
 ### 3.4 修订流（剧本 B）
 
-对已生成 deck 说「第 3 页拆成两页」→ agent `edit_file` 页级替换 spec（diff 卡可见）→ 重调 `compile_deck` → 工作台预览即时更新。
+对已生成 deck 说「第 3 页拆成两页」→ agent `edit_file` 页级替换 spec（diff 卡可见）→ `validate_deck` 自修 → 交付时重调 `compile_deck` → 工作台预览即时更新。
+
+### 3.5 工作流阶段机（状态在磁盘，不在对话）
+
+`deck_status` 从沙箱事实推导六态（empty / invalid / drafting / preview_ready / filling /
+deliverable）——判定只用机械事实：spec 存在性与校验结果、layouts 与模板页启发式、
+产物 freshness（html+pptx mtime ≥ spec mtime）。阶段判定不依赖对话记忆：上下文压缩、
+会话分叉、隔天续聊都零损耗，`nextAction` 就是确定性下一步。
+
+**单轮时长与看门狗**：单任务 wall-clock 受 `LLM_TASK_TIMEOUT_MS`（平台缺省 10 分钟）
+约束，填充阶段按批推进（每批 4-6 页后结束回复简报进度）；已填内容随时落盘在 spec，
+用户说「继续」后模型调 `deck_status` 接续——中途被看门狗中止也零丢失。
 
 ---
 
@@ -255,8 +284,11 @@ ppt 的领域知识在 prompt 的动态参数表里（`typeScale`/`palette` 按�
   "version": 1,
   "deckId": "launch-2026",
   "meta": { "title": "…", "author": "…", "audience": "…" },
-  "theme": "auto",              // auto | light | dark
+  "theme": "auto",              // auto | light | dark（三面同规则：dark 强制暗色根变量）
   "style": "swiss",             // classic（缺省）| swiss | editorial | dark-tech
+  "palette":   { "brand": "#2f9dff" },   // deck 级调色板覆盖（键白名单 + hex；预览确认色固化处）
+  "typeScale": { "hero": 88 },           // deck 级字阶覆盖（px）
+  "layouts": [ … ],             // 版式库（3-5 个，见 §2.1.1）
   "transition": "fade",         // fade（缺省）| push | wipe | none
   "pages": [
     { "layout": "title", "title": "…", "subtitle": "…", "notes": "…" },
@@ -265,9 +297,17 @@ ppt 的领域知识在 prompt 的动态参数表里（`typeScale`/`palette` 按�
         { "target": "title", "effect": "fade", "trigger": "onClick" },
         { "target": "content", "effect": "wipeUp", "trigger": "afterPrevious", "delayMs": 150 }
       ] },
+    { "layout": "compose", "notes": "…",     // 自由构图：card 玻璃卡片 + text/divider/chip/image
+      "compose": [
+        { "type": "card", "x": 40, "y": 40, "w": 584, "h": 300,
+          "radius": 24, "fill": "card", "opacity": 0.6, "border": true, "borderColor": "border" },
+        { "type": "text", "x": 64, "y": 64, "w": 500, "h": 60,
+          "text": "…", "scale": "heading", "color": "fg" }
+      ] },
+    { "layout": "template", "template": "cover", "params": { "hero": "…" }, "notes": "…" },
     { "layout": "image", "title": "…", "notes": "…",
       "image": { "src": "assets/arch.png", "caption": "架构", "position": "right" } }
-    // … 全部 10 布局见 pptSpec.ts；每页 notes 必配
+    // … 全部布局见 pptSpec.ts；每页 notes 必配
   ]
 }
 ```
@@ -282,9 +322,11 @@ ppt 的领域知识在 prompt 的动态参数表里（`typeScale`/`palette` 按�
 | --- | :-: | :-: | --- |
 | `read_file` / `list_dir` | ✓ | ✓ | 沙箱只读（ginkgo-sandbox readonly 档） |
 | `request_build_permission` | ✓ | — | 只读→全量的提权申请 |
+| `deck_status` | ✓ | ✓ | 工作流阶段投影（stage/产物 freshness/issues/nextAction）——状态在磁盘，不依赖对话记忆 |
+| `validate_deck` | ✓ | ✓ | spec 结构校验（确定性、零产物）+ 刷新 previewDsl——编辑期自修，无需编译 |
 | `write_file` / `edit_file` | — | ✓ | spec 写作与页级修订 |
 | `run_command` | — | ✓ | 生成配图（Python 等）等高级操作 |
-| `compile_deck` | — | ✓ | spec → html + pptx 确定性编译 |
+| `compile_deck` | — | ✓ | spec → html + pptx 确定性编译（**交付时一次性**；返回 previewDsl + workflow 投影） |
 | `generate_image` | — | ✓ | SVG 矢量描述 → PNG（零外部环境依赖） |
 
 ---
@@ -321,33 +363,6 @@ ppt 的领域知识在 prompt 的动态参数表里（`typeScale`/`palette` 按�
 
 ---
 
-## 八、目录结构
-
-```
-src/
-├── pptSpec.ts            slide-spec 模型：类型 / 10 布局 / 清单式校验
-├── prompt.ts             系统提示词：方法论 + spec 规范 + 风格节奏指引（装配同源拼接）
-├── manifest.ts           完整客户端契约（工作台插槽 + 工具渲染器 + planConfirm）
-├── manifestMeta.ts       纯元数据（服务端安全出口）
-├── clientContract.ts     纯数据客户端契约（npm 安装形态消费）
-├── deliverable.ts        交付物契约（finish_task 终态语义 + 证据标记）
-├── clientRuntime.ts      插件 IIFE 入口（clientEntry 声明的浏览器入口）
-├── install.ts            npm 安装根出口（服务端安全定义，工具随定义自带）
-├── index.ts              内置形态静态定义（defineApp）
-├── client/PptWorkspace   工作台：deck 列表 + 多 deck 切换 + HTML 放映 + pptx 下载
-├── shims/                react / jsx-runtime 运行时桥（与宿主共用同一 React 实例）
-└── server/
-    ├── index.ts          工具装配（同源判定的 readonly/full 双档）
-    ├── compileDeck.ts    门面：沙箱落盘编译 + 配图资产解析
-    ├── deckHtml.ts       HTML 渲染器（风格档 CSS 变量、横向翻页、演讲备注）
-    ├── deckPptx.ts       PPTX 构建（pptxgenjs，风格几何参数化）
-    ├── slideMotion.ts    动效后处理（切页 transition + 元素 timing 树注入）
-    ├── imageGen.ts       generate_image：SVG 矢量描述 → sharp 栅格化 PNG
-    └── dispatchAction.ts 动作网关：deck_status 三件套状态投影
-```
-
----
-
-## 九、许可
+## 八、许可
 
 MIT

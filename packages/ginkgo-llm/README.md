@@ -46,6 +46,12 @@ enabledSources / activeSources（MCP 源摘要）/ sessions（会话上下文通
   可达）——错误详情 + 目标工具 JSON Schema 以 tool result 反馈给模型自我纠正，
   **单次手误不终结会话流**；每次重定向发 `TOOL_CALL_REPAIRED` 遥测（含原始 args 与
   校验原因）。其他错误返回 null 走原生抛错路径。
+- **入站历史净化（悬空工具调用自愈）**：上轮任务中止（看门狗超时/服务重启/手动
+  停止）会在持久化历史里留下 `state:"call"` 的悬空工具调用——客户端每轮重发完整
+  历史，AI SDK 转换层直接抛错，**一条悬空调用锁死整条会话**。请求入口
+  （`sanitizeUiMessages`）统一净化：悬空调用（顶层 `toolInvocations` 与 `parts`
+  双挂载）合成「已中止」失败结果，模型获明确语义可重试或绕行；幂等、引用保守、
+  非 assistant 消息零扰动（`toolHistorySanitize.ts`）。
 - **流中继（StreamHub）**：后台续跑 + 多端重放续接 + 看门狗 + 终态 30s 保留窗
   （`reconnect=true` / `action=stop`）。
 - **三维熔断**：并发准入（`LLM_MAX_CONCURRENT_TASKS`，429）→ 租户配额（WS-11）→
