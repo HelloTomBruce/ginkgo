@@ -125,9 +125,10 @@ export function diagnoseChatStreamError(
         "💡 [排查提示] 请求在长达 " +
           elapsedStr +
           " 后发生 network error。通常原因为：\n" +
-          "1. 大模型推理/工具链多步执行耗时较长，触发了浏览器、反向代理（如 Nginx）或 Node.js 的 Socket 默认空闲连接超时；\n" +
-          "2. 本地 Node/Next.js 开发服务器在超长任务运行期间发生 GC 或连接重置；\n" +
-          "建议：检查服务端后台控制台输出查看是否有 task_finish，或缩减单次复杂任务的步数。"
+          "1. 任务看门狗超时：单任务 wall-clock 超过 LLM_TASK_TIMEOUT_MS（缺省 10 分钟）会被服务端中止（日志可见 abort reason=timeout）——可调大该环境变量，或让应用分批执行（应用状态在沙箱磁盘上，继续即接续）；\n" +
+          "2. 大模型推理/工具链多步执行耗时较长，触发了浏览器、反向代理（如 Nginx）或 Node.js 的 Socket 默认空闲连接超时；\n" +
+          "3. 本地 Node/Next.js 开发服务器在超长任务运行期间发生 GC 或连接重置；\n" +
+          "建议：检查服务端后台控制台输出查看是否有 task_finish 或 abort reason=timeout，或缩减单次复杂任务的步数。"
       );
     } else {
       console.warn(
