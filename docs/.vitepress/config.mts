@@ -30,6 +30,7 @@ export default defineConfig({
         text: "深度文档",
         items: [
           { text: "应用接入规范", link: "/app-integration-guide" },
+          { text: "应用设计模式", link: "/app-design-patterns" },
           { text: "UiSpec 渲染规范", link: "/ui-spec-rendering-spec" },
           { text: "平台生态路线图", link: "/platform-ecosystem-roadmap" },
           { text: "包发布手册", link: "/package-publishing" },
@@ -62,6 +63,7 @@ export default defineConfig({
         text: "生态与集成",
         items: [
           { text: "应用接入规范", link: "/app-integration-guide" },
+          { text: "应用设计模式", link: "/app-design-patterns" },
           { text: "UiSpec 渲染规范", link: "/ui-spec-rendering-spec" },
           { text: "平台生态路线图", link: "/platform-ecosystem-roadmap" },
         ],
