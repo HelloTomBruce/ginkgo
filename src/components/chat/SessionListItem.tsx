@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { MessageSquare, Edit3, Trash2, Check } from "lucide-react";
+import { MessageSquare, Edit3, Trash2, Check, Pin, Loader2 } from "lucide-react";
 import { Hint } from "@/components/ui/hint";
 import type { SessionSummary } from "@/lib/sessionStore";
 
@@ -24,12 +24,14 @@ export function formatSessionTime(timestamp: number): string {
 interface SessionListItemProps {
   session: SessionSummary;
   isActive: boolean;
+  isStreaming?: boolean;
   isEditing: boolean;
   editingTitleText: string;
   onSelect: (sessionId: string) => void;
   onStartRename: (e: React.MouseEvent, session: SessionSummary) => void;
   onSaveRename: (sessionId: string) => void;
   onDelete: (e: React.MouseEvent, sessionId: string) => void;
+  onTogglePin?: (e: React.MouseEvent, sessionId: string) => void;
   onEditTitleChange: (text: string) => void;
   onCancelEdit: () => void;
 }
@@ -37,30 +39,50 @@ interface SessionListItemProps {
 export function SessionListItem({
   session,
   isActive,
+  isStreaming = false,
   isEditing,
   editingTitleText,
   onSelect,
   onStartRename,
   onSaveRename,
   onDelete,
+  onTogglePin,
   onEditTitleChange,
   onCancelEdit,
 }: SessionListItemProps) {
+  const isPinned = Boolean(session.pinnedAt);
+
+  const containerStateClass = isStreaming
+    ? isActive
+      ? "animate-sheen bg-brand-soft border-brand-border-strong text-brand-fg-strong font-medium shadow-glow-brand before:absolute before:left-0 before:top-1/2 before:-translate-y-1/2 before:h-4 before:w-[3px] before:rounded-full before:bg-gold-solid"
+      : "animate-sheen bg-gold-soft/75 border-gold-border text-foreground-strong font-medium shadow-2xs before:absolute before:left-0 before:top-1/2 before:-translate-y-1/2 before:h-4 before:w-[3px] before:rounded-full before:bg-gold-solid"
+    : isActive
+      ? "bg-brand-soft/90 border-brand-border text-brand-fg-strong font-medium before:absolute before:left-0 before:top-1/2 before:-translate-y-1/2 before:h-3.5 before:w-[2.5px] before:rounded-full before:bg-gold-solid"
+      : "border-transparent hover:bg-muted/80 hover:shadow-xs text-foreground-subtle";
+
   return (
     <div
       onClick={() => onSelect(session.id)}
-      className={`group relative flex items-center justify-between py-1.5 px-2 rounded-lg text-xs cursor-pointer border transition-[background-color,border-color,color,box-shadow] duration-base ease-out-quint ${
-        isActive
-          ? "bg-brand-soft/90 border-brand-border text-brand-fg-strong font-medium before:absolute before:left-0 before:top-1/2 before:-translate-y-1/2 before:h-3.5 before:w-[2.5px] before:rounded-full before:bg-gold-solid"
-          : "border-transparent hover:bg-muted/80 hover:shadow-xs text-foreground-subtle"
-      }`}
+      data-streaming={isStreaming ? "true" : undefined}
+      data-pinned={isPinned ? "true" : undefined}
+      className={`group relative flex items-center justify-between py-1.5 px-2 rounded-lg text-xs cursor-pointer border transition-[background-color,border-color,color,box-shadow] duration-base ease-out-quint ${containerStateClass}`}
     >
       <div className="flex items-center gap-1.5 min-w-0 flex-1 pr-1">
-        <MessageSquare
-          className={`w-3.5 h-3.5 shrink-0 ${
-            isActive ? "text-brand-fg" : "text-foreground-faint"
-          }`}
-        />
+        {isStreaming ? (
+          <span
+            className="relative flex h-3.5 w-3.5 items-center justify-center shrink-0"
+            aria-hidden="true"
+          >
+            <span className="animate-ping absolute inline-flex h-2.5 w-2.5 rounded-full bg-gold-solid opacity-75" />
+            <span className="relative inline-flex rounded-full h-2 w-2 bg-gold-solid" />
+          </span>
+        ) : (
+          <MessageSquare
+            className={`w-3.5 h-3.5 shrink-0 ${
+              isActive ? "text-brand-fg" : "text-foreground-faint"
+            }`}
+          />
+        )}
         {isEditing ? (
           <input
             type="text"
@@ -76,11 +98,28 @@ export function SessionListItem({
           />
         ) : (
           <div className="min-w-0 flex-1">
-            <div className="truncate text-xs leading-snug">{session.title}</div>
+            <div className="flex items-center gap-1 min-w-0">
+              <div className="truncate text-xs leading-snug">{session.title}</div>
+              {isStreaming && (
+                <span
+                  data-testid={`session-streaming-badge-${session.id}`}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-gold-soft-strong text-gold-fg-strong border border-gold-border shrink-0 leading-none"
+                >
+                  <Loader2 className="w-2.5 h-2.5 animate-spin text-gold-fg-strong" />
+                  <span>输出中</span>
+                </span>
+              )}
+            </div>
             <div className="text-[10px] text-foreground-faint leading-none mt-0.5 flex items-center gap-1">
-              <span>{formatSessionTime(session.updatedAt)}</span>
-              <span>·</span>
-              <span>{session.messageCount ?? 1} 条消息</span>
+              {isStreaming ? (
+                <span className="text-gold-fg-strong font-medium">正在生成回复…</span>
+              ) : (
+                <>
+                  <span>{formatSessionTime(session.updatedAt)}</span>
+                  <span>·</span>
+                  <span>{session.messageCount ?? 1} 条消息</span>
+                </>
+              )}
             </div>
           </div>
         )}
@@ -103,6 +142,23 @@ export function SessionListItem({
           </Hint>
         ) : (
           <>
+            {onTogglePin && (
+              <Hint label={isPinned ? "取消置顶" : "置顶会话"}>
+                <button
+                  type="button"
+                  onClick={(e) => onTogglePin(e, session.id)}
+                  aria-label={isPinned ? "取消置顶会话" : "置顶会话"}
+                  aria-pressed={isPinned}
+                  className={`p-0.5 rounded transition-opacity ${
+                    isPinned
+                      ? "opacity-90 group-hover:opacity-100 text-brand-fg hover:bg-brand-soft-hover"
+                      : "opacity-0 group-hover:opacity-100 text-foreground-faint hover:text-foreground-subtle hover:bg-surface-raised"
+                  }`}
+                >
+                  <Pin className={`w-3 h-3 ${isPinned ? "fill-current" : ""}`} />
+                </button>
+              </Hint>
+            )}
             <Hint label="重命名">
               <button
                 onClick={(e) => onStartRename(e, session)}
@@ -114,7 +170,10 @@ export function SessionListItem({
             </Hint>
             <Hint label="删除会话">
               <button
-                onClick={(e) => onDelete(e, session.id)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDelete(e, session.id);
+                }}
                 aria-label="删除会话"
                 className="p-0.5 opacity-0 group-hover:opacity-100 hover:bg-danger-soft rounded text-foreground-faint hover:text-danger-fg transition-opacity"
               >

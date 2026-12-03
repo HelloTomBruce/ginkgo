@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { DEFAULT_APP_ID } from "@/lib/apps/registry";
+import { comparePinnedRecords } from "@/lib/pinnedOrder";
 import { getSessionStorageDir } from "@/lib/storagePaths";
 
 /**
@@ -79,6 +80,8 @@ export interface SessionRecord {
   planMode?: boolean;
   /** 所属工作区 ID；未指定时归入默认工作区 */
   workspaceId?: string;
+  /** 置顶时间戳（正整数，存在即置顶，按置顶时间降序排列） */
+  pinnedAt?: number;
 }
 
 /** 列表摘要：不含 messages 全文 */
@@ -101,6 +104,7 @@ export function toSummary(record: SessionRecord): SessionSummary {
       : {}),
     ...(record.planMode !== undefined ? { planMode: record.planMode } : {}),
     ...(record.context !== undefined ? { context: record.context } : {}),
+    ...(record.pinnedAt !== undefined ? { pinnedAt: record.pinnedAt } : {}),
     messageCount: record.messages.length,
   };
 }
@@ -116,6 +120,8 @@ export interface SessionWriteInput {
   context?: unknown;
   /** boolean = 设置；null = 恢复默认（开）；undefined = 不改动 */
   planMode?: unknown;
+  /** 正整数时间戳 = 置顶；null = 取消置顶；undefined = 不改动 */
+  pinnedAt?: unknown;
   /** 仅 create 生效：迁移旧数据时保留原始时间戳 */
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -131,6 +137,8 @@ interface ValidFields {
   context?: SessionContextMeta | null;
   /** undefined = 未提供；null = 恢复默认；boolean = 设置 */
   planMode?: boolean | null;
+  /** undefined = 未提供；null = 取消置顶；number = 置顶时间戳 */
+  pinnedAt?: number | null;
   createdAt?: number;
   updatedAt?: number;
 }
@@ -341,6 +349,17 @@ export function validateSessionFields(
     }
   }
 
+  let pinnedAt: number | null | undefined;
+  if (body.pinnedAt === null) {
+    pinnedAt = null;
+  } else if (body.pinnedAt !== undefined) {
+    if (!isPositiveInt(body.pinnedAt)) {
+      errors.push("pinnedAt 必须是正整数时间戳或 null");
+    } else {
+      pinnedAt = body.pinnedAt;
+    }
+  }
+
   let createdAt: number | undefined;
   if (body.createdAt !== undefined && body.createdAt !== null) {
     if (!isPositiveInt(body.createdAt)) {
@@ -369,6 +388,7 @@ export function validateSessionFields(
       ...(enabledSources !== undefined ? { enabledSources } : {}),
       ...(context !== undefined ? { context } : {}),
       ...(planMode !== undefined ? { planMode } : {}),
+      ...(pinnedAt !== undefined ? { pinnedAt } : {}),
       ...(createdAt !== undefined ? { createdAt } : {}),
       ...(updatedAt !== undefined ? { updatedAt } : {}),
     },
@@ -508,6 +528,10 @@ export function createSessionStore(opts: { dir: string }): SessionStore {
       if (fields.planMode === null) delete record.planMode;
       else record.planMode = fields.planMode;
     }
+    if (fields.pinnedAt !== undefined) {
+      if (fields.pinnedAt === null) delete record.pinnedAt;
+      else record.pinnedAt = fields.pinnedAt;
+    }
     return record;
   }
 
@@ -541,9 +565,7 @@ export function createSessionStore(opts: { dir: string }): SessionStore {
           (r) => (r.appId ?? DEFAULT_APP_ID) === options.appId
         );
       }
-      filtered.sort(
-        (a, b) => b.updatedAt - a.updatedAt || b.createdAt - a.createdAt
-      );
+      filtered.sort(comparePinnedRecords);
       return filtered.map(toSummary);
     },
 
@@ -587,17 +609,30 @@ export function createSessionStore(opts: { dir: string }): SessionStore {
         const fields = verdict.value;
         if (
           fields.appId === undefined &&
+          fields.workspaceId === undefined &&
           fields.title === undefined &&
           fields.messages === undefined &&
           fields.enabledSources === undefined &&
           fields.context === undefined &&
-          fields.planMode === undefined
+          fields.planMode === undefined &&
+          fields.pinnedAt === undefined
         ) {
           return { ok: false, status: 400, errors: ["无可更新字段"] };
         }
 
+        // 仅切换置顶状态时不改写 updatedAt，避免取消置顶后旧会话伪造"刚刚"更新
+        const onlyPinChange =
+          fields.pinnedAt !== undefined &&
+          fields.appId === undefined &&
+          fields.workspaceId === undefined &&
+          fields.title === undefined &&
+          fields.messages === undefined &&
+          fields.enabledSources === undefined &&
+          fields.context === undefined &&
+          fields.planMode === undefined;
+
         const record = applyOptionalFields(
-          { ...existing, updatedAt: Date.now() },
+          { ...existing, updatedAt: onlyPinChange ? existing.updatedAt : Date.now() },
           fields
         );
         await writeRecord(record);

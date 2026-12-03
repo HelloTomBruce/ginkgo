@@ -28,6 +28,27 @@ export async function POST(req: Request) {
   }
 }
 
+export async function PATCH(req: Request) {
+  try {
+    const body = await req.json().catch(() => null);
+    const id = body && typeof body.id === "string" ? body.id : "";
+    const pinned = body && typeof body.pinned === "boolean" ? body.pinned : undefined;
+    if (!id || pinned === undefined) {
+      return NextResponse.json({ error: "缺少 id 或 pinned 参数" }, { status: 400 });
+    }
+    const updated = await workspaceStore.setPinned(id, pinned);
+    if (!updated) {
+      return NextResponse.json({ error: "工作区不存在" }, { status: 404 });
+    }
+    return NextResponse.json({ workspace: updated });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "更新工作区失败" },
+      { status: 500 }
+    );
+  }
+}
+
 export async function DELETE(req: Request) {
   try {
     const { searchParams } = new URL(req.url);

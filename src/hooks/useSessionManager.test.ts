@@ -599,4 +599,29 @@ describe("会话切换与消息快照", () => {
     // 活跃会话必须安全对齐到 analytics 会话，而非 designSession.id
     expect(result.current.currentSessionId).toBe(analyticsSession.id);
   });
+
+  it("置顶与取消置顶会话：置顶后排在最前并持久化，取消后恢复时间顺序", async () => {
+    const older = makeSessionRecord({ title: "较早会话", updatedAt: 1000, createdAt: 1000 });
+    const newer = makeSessionRecord({ title: "最新会话", updatedAt: 3000, createdAt: 3000 });
+    server.seed([older, newer], newer.id);
+
+    const { result } = await renderLoaded();
+    expect(result.current.sessions.map((s) => s.title)).toEqual(["最新会话", "较早会话"]);
+
+    // 置顶较早会话 → 立刻排到第一位
+    act(() => result.current.handleTogglePinSession(fakeEvent, older.id));
+    expect(result.current.sessions.map((s) => s.title)).toEqual(["较早会话", "最新会话"]);
+    expect(result.current.sessions[0].pinnedAt).toBeTypeOf("number");
+    await waitFor(() => {
+      expect(server.records.get(older.id)?.pinnedAt).toBeTypeOf("number");
+    });
+
+    // 取消置顶 → 恢复原时间排序（不篡改 updatedAt）
+    act(() => result.current.handleTogglePinSession(fakeEvent, older.id));
+    expect(result.current.sessions.map((s) => s.title)).toEqual(["最新会话", "较早会话"]);
+    expect(result.current.sessions.find((s) => s.id === older.id)?.pinnedAt).toBeUndefined();
+    await waitFor(() => {
+      expect(server.records.get(older.id)?.pinnedAt).toBeUndefined();
+    });
+  });
 });

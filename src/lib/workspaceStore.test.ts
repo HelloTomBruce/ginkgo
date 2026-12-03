@@ -58,4 +58,23 @@ describe("WorkspaceStore", () => {
     const res = await store.remove(DEFAULT_WORKSPACE_ID);
     expect(res).toBe(false);
   });
+
+  it("支持工作区置顶与取消置顶，置顶项排在最前", async () => {
+    const wsA = await store.create({ name: "proj-a", path: "/a", appId: "general" });
+    const wsB = await store.create({ name: "proj-b", path: "/b", appId: "general" });
+
+    const pinned = await store.setPinned(wsB.id, true);
+    expect(pinned?.pinnedAt).toBeTypeOf("number");
+
+    const list1 = await store.list("general");
+    expect(list1.map((w) => w.id)).toEqual([wsB.id, DEFAULT_WORKSPACE_ID, wsA.id]);
+
+    const unpinned = await store.setPinned(wsB.id, false);
+    expect(unpinned?.pinnedAt).toBeUndefined();
+
+    const list2 = await store.list("general");
+    expect(list2.map((w) => w.id)).toEqual([DEFAULT_WORKSPACE_ID, wsA.id, wsB.id]);
+
+    expect(await store.setPinned("ws_not_exist", true)).toBeNull();
+  });
 });

@@ -1,5 +1,6 @@
 import { vi } from "vitest";
 import type { SessionRecord, SessionSummary } from "@/lib/sessionStore";
+import { comparePinnedRecords } from "@/lib/pinnedOrder";
 
 /**
  * 测试用内存版 /api/sessions 服务端：以 fetch mock 形式实现真实路由语义
@@ -31,6 +32,7 @@ function toSummary(record: SessionRecord): SessionSummary {
       : {}),
     ...(record.planMode !== undefined ? { planMode: record.planMode } : {}),
     ...(record.context !== undefined ? { context: record.context } : {}),
+    ...(record.pinnedAt !== undefined ? { pinnedAt: record.pinnedAt } : {}),
     messageCount: record.messages.length,
   };
 }
@@ -147,7 +149,7 @@ export function installSessionServer(
             list = list.filter((r) => (r.appId ?? "analytics") === appIdQuery);
           }
           const sessions = list
-            .sort((a, b) => b.updatedAt - a.updatedAt || b.createdAt - a.createdAt)
+            .sort(comparePinnedRecords)
             .map(toSummary);
           return jsonResponse({ sessions, activeId: server.activeId });
         }
@@ -165,6 +167,9 @@ export function installSessionServer(
               : {}),
             ...(typeof body?.planMode === "boolean"
               ? { planMode: body.planMode }
+              : {}),
+            ...(typeof body?.pinnedAt === "number"
+              ? { pinnedAt: body.pinnedAt }
               : {}),
           };
           records.set(record.id, record);
@@ -189,11 +194,20 @@ export function installSessionServer(
       }
       if (id && method === "PUT") {
         if (!existing) return jsonResponse({ errors: ["会话不存在"] }, 404);
+        const onlyPinChange =
+          body &&
+          "pinnedAt" in body &&
+          !("appId" in body) &&
+          !("workspaceId" in body) &&
+          body.title === undefined &&
+          body.messages === undefined &&
+          !("enabledSources" in body) &&
+          !("planMode" in body);
         const next: SessionRecord = {
           ...existing,
           ...(body?.title !== undefined ? { title: body.title } : {}),
           ...(body?.messages !== undefined ? { messages: body.messages } : {}),
-          updatedAt: Date.now(),
+          updatedAt: onlyPinChange ? existing.updatedAt : Date.now(),
         };
         if (body && "enabledSources" in body) {
           if (body.enabledSources === null) delete next.enabledSources;
@@ -202,6 +216,10 @@ export function installSessionServer(
         if (body && "planMode" in body) {
           if (body.planMode === null) delete next.planMode;
           else next.planMode = body.planMode;
+        }
+        if (body && "pinnedAt" in body) {
+          if (body.pinnedAt === null) delete next.pinnedAt;
+          else next.pinnedAt = body.pinnedAt;
         }
         records.set(id, next);
         return jsonResponse({ session: toSummary(next) });

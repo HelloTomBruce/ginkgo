@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
+import { sortPinnedFirst } from "@/lib/pinnedOrder";
 import { getWorkspaceStorageFile, writeJsonAtomic } from "@/lib/storagePaths";
 
 export interface WorkspaceRecord {
@@ -8,6 +9,8 @@ export interface WorkspaceRecord {
   name: string;
   /** 本地绝对物理路径；若未提供则为默认隔离沙箱 */
   path?: string;
+  /** 置顶时间戳（存在表示置顶，按置顶时间倒序排在前面） */
+  pinnedAt?: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -62,8 +65,10 @@ export class WorkspaceStore {
 
   async list(appId?: string): Promise<WorkspaceRecord[]> {
     const all = await this.load();
-    if (!appId) return all;
-    return all.filter((w) => w.appId === appId || w.id === DEFAULT_WORKSPACE_ID);
+    const filtered = appId
+      ? all.filter((w) => w.appId === appId || w.id === DEFAULT_WORKSPACE_ID)
+      : all;
+    return sortPinnedFirst(filtered);
   }
 
   async get(id: string): Promise<WorkspaceRecord | null> {
@@ -95,6 +100,19 @@ export class WorkspaceStore {
     all.push(newRecord);
     await this.persist();
     return newRecord;
+  }
+
+  async setPinned(id: string, pinned: boolean): Promise<WorkspaceRecord | null> {
+    const all = await this.load();
+    const target = all.find((w) => w.id === id);
+    if (!target) return null;
+    if (pinned) {
+      target.pinnedAt = Date.now();
+    } else {
+      delete target.pinnedAt;
+    }
+    await this.persist();
+    return { ...target };
   }
 
   async remove(id: string): Promise<boolean> {

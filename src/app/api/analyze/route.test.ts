@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { POST, GET } from "./route";
+import { POST, GET, collectRunningIds } from "./route";
 
 /** 薄壳冒烟：接线正确性（包 handler + 应用数据源单例）经真实路由导出验证 */
 describe("POST /api/analyze 薄壳", () => {
@@ -41,6 +41,25 @@ describe("POST /api/analyze 薄壳", () => {
     const data = await res.json();
     // hasTask 覆盖「客户端脱钩期间任务已后台完成」的 30s 保留窗，供重放收尾
     expect(data).toEqual({ running: false, hasTask: false });
+  });
+
+  it("GET /api/analyze 支持 sessionIds 批量运行态查询", async () => {
+    const res = await GET(
+      new Request("http://localhost:3006/api/analyze?sessionIds=sess_1,sess_2")
+    );
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data).toEqual({ runningIds: [] });
+  });
+
+  it("collectRunningIds 批量过滤正路径：只保留运行中的会话且保持入参顺序", async () => {
+    const runningIds = await collectRunningIds(
+      ["sess_a", "sess_b", "sess_c", "sess_d"],
+      async (id) => id !== "sess_b" && id !== "sess_d"
+    );
+    expect(runningIds).toEqual(["sess_a", "sess_c"]);
+    // 空入参安全
+    expect(await collectRunningIds([], async () => true)).toEqual([]);
   });
 
   it("POST /api/analyze 支持 action: stop 显式中止任务", async () => {

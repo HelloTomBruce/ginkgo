@@ -70,11 +70,14 @@ export async function fetchSession(id: string): Promise<SessionRecord | null> {
 
 export interface CreateSessionInput {
   appId?: string;
+  workspaceId?: string;
   title?: string;
   messages?: SessionRecord["messages"];
   enabledSources?: string[];
   /** 先出思路开关；缺省 = 默认开 */
   planMode?: boolean;
+  /** 置顶时间戳（正整数） */
+  pinnedAt?: number;
   /** 迁移场景保留原时间戳 */
   createdAt?: number;
   updatedAt?: number;
@@ -108,6 +111,8 @@ export interface UpdateSessionInput {
   context?: SessionContextMeta | null;
   /** boolean = 设置；null = 恢复默认（开） */
   planMode?: boolean | null;
+  /** 正整数时间戳 = 置顶；null = 取消置顶 */
+  pinnedAt?: number | null;
 }
 
 /** 局部更新会话；失败返回 null（成功返回最新摘要） */

@@ -157,3 +157,4 @@ export function createNewSession(customTitle?: string): ChatSession {
     messages: [DEFAULT_WELCOME_MESSAGE],
   };
 }
+

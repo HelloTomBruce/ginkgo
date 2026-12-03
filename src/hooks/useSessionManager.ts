@@ -17,6 +17,7 @@ import {
   forkSessionApi,
   ensureSessionsReady,
 } from "@/lib/sessionApi";
+import { comparePinnedRecords } from "@/lib/pinnedOrder";
 import {
   buildWelcomeMessage,
   generateSessionTitle,
@@ -87,14 +88,13 @@ function toSummaryLocal(record: SessionRecord): SessionSummary {
       : {}),
     ...(record.planMode !== undefined ? { planMode: record.planMode } : {}),
     ...(record.context !== undefined ? { context: record.context } : {}),
+    ...(record.pinnedAt !== undefined ? { pinnedAt: record.pinnedAt } : {}),
     messageCount: record.messages.length,
   };
 }
 
 function sortSummaries(list: SessionSummary[]): SessionSummary[] {
-  return [...list].sort(
-    (a, b) => b.updatedAt - a.updatedAt || b.createdAt - a.createdAt
-  );
+  return [...list].sort(comparePinnedRecords);
 }
 
 /**
@@ -644,6 +644,46 @@ export function useSessionManager(options?: UseSessionManagerOptions) {
     []
   );
 
+  // 置顶 / 取消置顶会话（乐观更新并同步服务端）
+  const handleTogglePinSession = useCallback(
+    (e: React.MouseEvent, sessionId: string) => {
+      e.stopPropagation();
+      const target = sessionsRef.current.find((s) => s.id === sessionId);
+      if (!target) return;
+      const prevPinnedAt = target.pinnedAt;
+      const nextPinnedAt = prevPinnedAt ? undefined : Date.now();
+      setSessions((prev) => {
+        const next = prev.map((s) => {
+          if (s.id !== sessionId) return s;
+          const copy = { ...s };
+          if (nextPinnedAt === undefined) delete copy.pinnedAt;
+          else copy.pinnedAt = nextPinnedAt;
+          return copy;
+        });
+        return sortSummaries(next);
+      });
+      void updateSessionApi(sessionId, {
+        pinnedAt: nextPinnedAt ?? null,
+      }).then((res) => {
+        if (!res) {
+          // 服务端失败时回滚本地置顶态并提示
+          setSessions((prev) => {
+            const reverted = prev.map((s) => {
+              if (s.id !== sessionId) return s;
+              const copy = { ...s };
+              if (prevPinnedAt === undefined) delete copy.pinnedAt;
+              else copy.pinnedAt = prevPinnedAt;
+              return copy;
+            });
+            return sortSummaries(reverted);
+          });
+          toast("置顶状态保存失败", "error");
+        }
+      });
+    },
+    []
+  );
+
   return {
     sessions,
     currentSessionId,
@@ -663,6 +703,7 @@ export function useSessionManager(options?: UseSessionManagerOptions) {
     handleDeleteSession,
     handleStartRename,
     handleSaveRename,
+    handleTogglePinSession,
     handleClearAllSessions,
     forkSession,
     rewindSession,

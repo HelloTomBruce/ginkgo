@@ -140,8 +140,34 @@ export const POST = createAnalyzeHandler({
   telemetry: compositeSink(createConsoleSink(), metrics.sink),
 });
 
+/**
+ * 批量收集运行中的会话 ID（保持入参顺序）。
+ * 抽成纯函数便于单测覆盖过滤正路径（真实 running 态需驱动完整编排，测试基建不经济）。
+ */
+export async function collectRunningIds(
+  ids: readonly string[],
+  isRunning: (id: string) => Promise<boolean>
+): Promise<string[]> {
+  const states = await Promise.all(
+    ids.map(async (id) => ({ id, running: await isRunning(id) }))
+  );
+  return states.filter((s) => s.running).map((s) => s.id);
+}
+
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
+  const sessionIdsParam = searchParams.get("sessionIds");
+  if (sessionIdsParam !== null) {
+    const ids = sessionIdsParam
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 50);
+    const runningIds = await collectRunningIds(ids, (id) =>
+      POST.isSessionRunning(id)
+    );
+    return Response.json({ runningIds });
+  }
   const sessionId = searchParams.get("sessionId");
   if (!sessionId) {
     return Response.json({ running: false });

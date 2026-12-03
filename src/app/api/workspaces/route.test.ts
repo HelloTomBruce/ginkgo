@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { GET, POST, DELETE } from "./route";
+import { GET, POST, PATCH, DELETE } from "./route";
 
 let mockWorkspaces: Array<{
   id: string;
   appId: string;
   name: string;
   path?: string;
+  pinnedAt?: number;
   createdAt: number;
   updatedAt: number;
 }> = [];
@@ -35,6 +36,13 @@ vi.mock("@/lib/workspaceStore", () => ({
       if (idx === -1) return false;
       mockWorkspaces.splice(idx, 1);
       return true;
+    }),
+    setPinned: vi.fn().mockImplementation(async (id: string, pinned: boolean) => {
+      const target = mockWorkspaces.find((w) => w.id === id);
+      if (!target) return null;
+      if (pinned) target.pinnedAt = Date.now();
+      else delete target.pinnedAt;
+      return { ...target };
     }),
   },
 }));
@@ -106,5 +114,36 @@ describe("Workspaces API", () => {
     expect(deleteRes.status).toBe(200);
     const data = await deleteRes.json();
     expect(data.success).toBe(true);
+  });
+
+  it("PATCH 支持工作区置顶/取消置顶，校验缺参 400 与不存在 404", async () => {
+    const badRes = await PATCH(
+      new Request("http://localhost/api/workspaces", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: "ws_default" }),
+      })
+    );
+    expect(badRes.status).toBe(400);
+
+    const missingRes = await PATCH(
+      new Request("http://localhost/api/workspaces", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: "ws_none", pinned: true }),
+      })
+    );
+    expect(missingRes.status).toBe(404);
+
+    const okRes = await PATCH(
+      new Request("http://localhost/api/workspaces", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: "ws_default", pinned: true }),
+      })
+    );
+    expect(okRes.status).toBe(200);
+    const okData = await okRes.json();
+    expect(okData.workspace.pinnedAt).toBeTypeOf("number");
   });
 });

@@ -393,3 +393,34 @@ describe("appId 应用归属与隔离", () => {
   });
 });
 
+describe("pinnedAt 置顶字段", () => {
+  it("支持置顶与取消置顶，置顶会话按 pinnedAt 降序排在最前且仅改置顶时不刷新 updatedAt", async () => {
+    const a = await store.create({ title: "A", createdAt: 1000, updatedAt: 1000 });
+    const b = await store.create({ title: "B", createdAt: 2000, updatedAt: 2000 });
+    const c = await store.create({ title: "C", createdAt: 3000, updatedAt: 3000 });
+    if (!a.ok || !b.ok || !c.ok) throw new Error("seed failed");
+
+    // 置顶 A（pinnedAt=5000）与 B（pinnedAt=6000）→ B, A, C
+    const pinA = await store.update(a.record.id, { pinnedAt: 5000 });
+    expect(pinA.ok && pinA.record.updatedAt).toBe(1000);
+    await store.update(b.record.id, { pinnedAt: 6000 });
+
+    const list1 = await store.list();
+    expect(list1.map((s) => s.title)).toEqual(["B", "A", "C"]);
+    expect(list1[0].pinnedAt).toBe(6000);
+
+    // 取消置顶 B → 恢复原 updatedAt=2000，排在 A 之后、C 之后：A, C, B
+    const unpinB = await store.update(b.record.id, { pinnedAt: null });
+    expect(unpinB.ok && unpinB.record.updatedAt).toBe(2000);
+    expect(unpinB.ok && "pinnedAt" in unpinB.record).toBe(false);
+
+    const list2 = await store.list();
+    expect(list2.map((s) => s.title)).toEqual(["A", "C", "B"]);
+  });
+
+  it("pinnedAt 非法类型/非正整数 → 400", () => {
+    expect(validateSessionFields({ pinnedAt: -1 }).ok).toBe(false);
+    expect(validateSessionFields({ pinnedAt: "yes" }).ok).toBe(false);
+    expect(validateSessionFields({ pinnedAt: null }).ok).toBe(true);
+  });
+});
