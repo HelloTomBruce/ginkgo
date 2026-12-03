@@ -47,8 +47,8 @@ const features = [
   },
   {
     icon: "📊",
-    title: "声明式看板 DSL",
-    desc: "LLM 流式生成 DashboardSpec 2.0 状态树，24 种组件渐进渲染，RFC 6902 Patch 增量更新。",
+    title: "对话内生成式 UI",
+    desc: "LLM 生成 ginkgo DSL 即时渲染为真实 React 组件：内置 24 种看板组件，应用亦可自持组件库扩展，双面同源使 Prompt 文档与实现同步。",
   },
   {
     icon: "🛡️",

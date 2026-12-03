@@ -59,7 +59,7 @@ Ginkgo 是**智能体应用平台**（不是单一定制产品）。分层与依
 
 应用**声明**客户端插槽（宿主按声明渲染）、**实现**服务端接缝（宿主调用）、**消费**能力包工厂。完整契约见 [应用接入规范](/app-integration-guide)，摘要：
 
-**客户端插槽**（`AppClientContract`）：`welcomeMessage`、`presetQueries` + `resolvePresetQueries`、`WorkspaceComponent` / `InputAccessoryComponent`、`sidebarTabs` / `sidebarQuickActions`、`dashboardToolbar`、`messageExtensions`、`workspaceView` / `workspaceMount`。
+**客户端插槽**（`AppClientContract`）：`welcomeMessage`、`presetQueries` + `resolvePresetQueries`、`WorkspaceComponent` / `InputAccessoryComponent`、`sidebarTabs` / `sidebarQuickActions`、`dashboardToolbar`、`dashboardLibrary`（UiSpec 组件库）、`messageExtensions`、`workspaceView` / `workspaceMount`。
 
 **服务端接缝**（`AppServerContract`）：`buildSystemPrompt` / `getTools` / `needsWorkspace` / `requiresDataTools` / `listArtifacts` / `refreshArtifact`；`ctx.mode`（direct/plan/execute）贯穿 prompt 与工具装配——plan 模式沙箱自动收敛为只读档。
 
@@ -67,4 +67,20 @@ Ginkgo 是**智能体应用平台**（不是单一定制产品）。分层与依
 
 ## 渲染管线
 
-模型输出 ` ```ginkgo ` 代码块 → `parseDashboardSpec` 校验（zod-only）→ `UiSpecRenderer` 流式渐进渲染 → FilterBus 跨组件联动 → RFC 6902 JSON Patch 增量更新。
+对话内 UI 由模型输出的 ` ```ginkgo ` 围栏 DSL 驱动，分四段：
+
+```
+提取  extractUiSpec()      仅认 ```ginkgo；取最后一个块；从正文剥离；识别围栏是否闭合
+门控  Boolean(dashboardLibrary)  应用未声明组件库 → 整条链路关闭，代码块按正文渲染
+渲染  UiSpecRenderer       流式节流（~8fps）+ ErrorBoundary(resetKey=content) 自愈
+组件库 应用自持 createLibrary() 实例（内置经 manifest 声明 / npm 分发经 clientEntry 导出）
+```
+
+组件库分**双面**：React 面（浏览器渲染）与 Schema 面（`component: () => null`，供 Prompt
+组件文档生成与 AST 校验），两面共用同一份 props 定义。宿主只搬运组件库、不解释其内容
+（`unknown`），保持零应用领域语义。
+
+看板侧的既有增强链路（`DashboardSpecRenderer` 场景）：解析校验 → FilterBus 跨组件联动
+→ RFC 6902 JSON Patch 增量更新。
+
+完整规范见 [UiSpec 渲染规范](/ui-spec-rendering-spec)。
