@@ -8,6 +8,7 @@ import {
   type CoreTool,
   type LanguageModel,
 } from "ai";
+import { sanitizeUiMessages } from "./toolHistorySanitize";
 import { z } from "zod";
 import {
   computeBudget,
@@ -778,7 +779,7 @@ export function createAnalyzeHandler(
       }
 
       const {
-        messages = [],
+        messages: rawMessages = [],
         apiKey: clientKey,
         baseURL: clientBaseURL,
         model: clientModel,
@@ -796,6 +797,10 @@ export function createAnalyzeHandler(
         budgetTokens: clientBudgetTokens,
         appId: rawClientAppId,
       } = rawBody;
+
+      // 韧性净化（provider 边界）：悬空工具调用（上轮任务中止遗留的 state:"call"）
+      // 合成已中止结果——否则 AI SDK 拒绝历史转换，整条会话被永久锁死
+      const messages = sanitizeUiMessages(rawMessages);
 
       const clientAppId =
         typeof rawClientAppId === "string" && rawClientAppId.trim()
