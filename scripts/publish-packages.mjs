@@ -12,19 +12,14 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import { promisify } from "node:util";
+import { PUBLISH_LAYERS } from "./published-packages.mjs";
 
 const execFileAsync = promisify(execFile);
 const DRY_RUN = process.argv.includes("--dry-run");
 const PROVENANCE = process.argv.includes("--provenance");
 
-/** 依赖 DAG 分层：上层依赖下层的全部包 */
-const LAYERS = [
-  ["packages/ginkgo-app-sdk", "packages/ginkgo-models", "packages/ginkgo-chart-spec", "packages/ginkgo-datasources"],
-  ["packages/ginkgo-components", "packages/ginkgo-harness-core"],
-  ["packages/ginkgo-sandbox", "packages/ginkgo-llm"],
-  ["packages/apps/app-analytics", "packages/apps/app-design", "packages/apps/app-ppt"],
-  ["packages/ginkgo-cli"],
-];
+/** 依赖 DAG 分层（清单唯一事实来源，见 published-packages.mjs） */
+const LAYERS = PUBLISH_LAYERS;
 
 const exists = async (name, version) => {
   try {

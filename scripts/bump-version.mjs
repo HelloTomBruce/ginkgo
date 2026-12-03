@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 统一推进 10 个待发布包的版本（防漏、防手改 JSON 出错）。
+ * 统一推进全部待发布包的版本（清单见 scripts/published-packages.mjs）。
  *
  * 为什么必须整体推进：内部依赖是 `workspace:*`，发布时被重写成**精确版本**，
  * 所以「只升 leaf 不升下游」会让下游 manifest 继续 pin 旧版本，消费者静默拿到旧包。
@@ -14,20 +14,7 @@
  */
 import fs from "node:fs/promises";
 
-const PACKAGES = [
-  "packages/ginkgo-app-sdk",
-  "packages/ginkgo-models",
-  "packages/ginkgo-chart-spec",
-  "packages/ginkgo-datasources",
-  "packages/ginkgo-components",
-  "packages/ginkgo-harness-core",
-  "packages/ginkgo-sandbox",
-  "packages/ginkgo-llm",
-  "packages/apps/app-analytics",
-  "packages/apps/app-design",
-  "packages/apps/app-ppt",
-  "packages/ginkgo-cli",
-];
+import { PUBLISHED_PACKAGES as PACKAGES } from "./published-packages.mjs";
 
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run");

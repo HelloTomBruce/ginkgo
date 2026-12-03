@@ -16,20 +16,7 @@ import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 
-const PACKAGES = [
-  "packages/ginkgo-app-sdk",
-  "packages/ginkgo-models",
-  "packages/ginkgo-chart-spec",
-  "packages/ginkgo-datasources",
-  "packages/ginkgo-components",
-  "packages/ginkgo-harness-core",
-  "packages/ginkgo-sandbox",
-  "packages/ginkgo-llm",
-  "packages/apps/app-analytics",
-  "packages/apps/app-design",
-  "packages/apps/app-ppt",
-  "packages/ginkgo-cli",
-];
+import { PUBLISHED_PACKAGES as PACKAGES } from "./published-packages.mjs";
 
 /** 刻意不发布根入口的包（根入口内联客户端插槽组件，只能作客户端件）。
  *  app-ppt 例外：其根出口是服务端安全的 install 定义（npm 安装器 resolve

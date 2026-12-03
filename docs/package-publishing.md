@@ -132,6 +132,9 @@ pnpm --filter @ginkgolab/app-design    publish --access public --no-git-checks
 4. **`./definition` 是客户端件**：它含插槽组件，带 `"use client"` banner。服务端只需要
    manifest/运行时能力时请用 `./manifest` / `./server`，不要 import `./definition`。
 5. **版本必须整体推进**：12 个包共享同一版本号，`release-version.mjs` 会强制校验；
+   清单唯一事实来源是 `scripts/published-packages.mjs`（bump / release 校验 / 打包校验 /
+   发布四处共用，扁平顺序由 DAG 分层派生）——**新增发布包只改这一个文件**。
+   曾因四个脚本各自硬编码清单而漏掉 app-ppt，导致 CI tag 门禁静默放行版本漂移。
    将来接 changesets 后可改为独立版本，但需同步调整该脚本与流水线。
 6. **插件形态的产物须自包含关键运行时依赖**：tsup 会把 package.json `dependencies`
    **自动 external**（仅改 `external` 数组删条目无效，必须显式 `noExternal`）。
@@ -162,7 +165,7 @@ pnpm --filter @ginkgolab/app-design    publish --access public --no-git-checks
 | `ERR_PNPM_OTP_NON_INTERACTIVE` / `EOTP` | 账号启用了 auth-and-writes 两步验证，CI 无法交互输入 OTP | 换成带 **Bypass 2FA** 的 Granular Access Token 作为 `NPM_TOKEN`（见下） |
 | `EOTP` 只在本地出现 | 同一次发布会话 OTP 超时 | 连续发布时可复用同一 OTP（约 30s 窗口）或改用 bypass token |
 | `EPUBLISHCONFLICT` / 版本已存在 | 重跑同一 tag | 脚本会跳过已存在版本，直接重跑即可 |
-| 发布后 `npm i` 报 `ETARGET`/`E404` | registry 传播延迟 | 已内置处理：`smoke-published.mjs` 以 **tarball 直链 HEAD 200** 为就绪信号轮询（默认最多 **300s**，可用 `SMOKE_WAIT_TIMEOUT_MS` 调整）等 11 个包可见再安装。不使用 `npm view` 判断——validating 期间它查不到，会误判成「没发上去」 |
+| 发布后 `npm i` 报 `ETARGET`/`E404` | registry 传播延迟 | 已内置处理：`smoke-published.mjs` 以 **tarball 直链 HEAD 200** 为就绪信号轮询（默认最多 **300s**，可用 `SMOKE_WAIT_TIMEOUT_MS` 调整）等全部待发布包可见再安装（清单见 `scripts/published-packages.mjs`）。不使用 `npm view` 判断——validating 期间它查不到，会误判成「没发上去」 |
 | 发布后冒烟超时，但 publish 步骤显示 ✅ | npm validating/传播未完成（实测：普通包约 4 分钟；`@ginkgolab/cli` 大包 v0.1.4 实测 **58 分钟**才可见；期间 packument 无新版本、`time.modified` 不动、unpkg/jsdelivr 同样 404，均属正常） | **不是发布失败**。等 tarball 直链 200 后：重跑同一 workflow（幂等，会跳过已发布版本），或本地补跑 `node scripts/smoke-published.mjs --version <ver>`。注意不要在 validating 期间重跑发布——`exists()` 查不到会再次 publish，制造假失败 |
 | `private: true` 拒绝发布 | 漏删 private 字段 | `pnpm pkg:verify` 会提前拦住 |
 

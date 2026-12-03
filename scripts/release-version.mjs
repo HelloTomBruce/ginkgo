@@ -7,19 +7,7 @@
  */
 import fs from "node:fs/promises";
 
-const PACKAGES = [
-  "packages/ginkgo-app-sdk",
-  "packages/ginkgo-models",
-  "packages/ginkgo-chart-spec",
-  "packages/ginkgo-datasources",
-  "packages/ginkgo-components",
-  "packages/ginkgo-harness-core",
-  "packages/ginkgo-sandbox",
-  "packages/ginkgo-llm",
-  "packages/apps/app-analytics",
-  "packages/apps/app-design",
-  "packages/ginkgo-cli",
-];
+import { PUBLISHED_PACKAGES as PACKAGES } from "./published-packages.mjs";
 
 const tag = (process.argv[2] ?? process.env.GITHUB_REF_NAME ?? "").trim();
 if (!/^v\d+\.\d+\.\d+/.test(tag)) {
