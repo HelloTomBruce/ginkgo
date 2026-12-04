@@ -63,7 +63,7 @@
 | `packages/apps/app-analytics` | `createAnalyticsServer` | 智能数据分析师应用（深度应用）：三模式 prompt、schema 摘要、方法卡、跨源映射、数据源工具、**看板产物域全自持**（isomorphic 变换/捕获/快照 + server 收藏存储/SQL 物化/活看板重放/模板重绑定） |
 | `packages/apps/app-design` | `getDesignTools`（server 入口） | 体验设计工坊应用：基于 claude-design / claude-design-system / claude-data CLI，多端响应式视觉画板 (iframe)、设计系统 Token 大盘与样式合规审计 |
 | `packages/apps/app-general` | `getGeneralTools`（server 入口） | 通用智能助手应用：沙箱原子工具（ginkgo-sandbox）+ 浏览器自动化工具（ginkgo-browser）、ArtifactViewer 多维工作台（文件/Git/终端/浏览器 Tab） |
-| `packages/apps/app-ppt` | `getPptTools`（server 入口）/ `install` 根出口 | **演示工坊**（首个 npm 安装第三方应用样本）：spec→确定性编译 PPTX+HTML（版式库/自由构图/玻璃卡片、compose 同构渲染内核——对话内预览与产物同一份实现）、spec-first 两阶段工作流（previewDsl 机械回出、阶段机状态投影、deck_status/validate_deck 只读工具）、元素级动效、幻灯片工作台投影、客户端入口（clientEntry）加载机制首用 |
+| `packages/apps/app-ppt` | `getPptTools`（server 入口）/ `install` 根出口 | **演示工坊**（首个 npm 安装第三方应用样本）：spec→确定性编译 PPTX+HTML（版式库/自由构图/玻璃卡片、compose 同构渲染内核——对话内预览与产物同一份实现）、12 套同构风格预设（左侧栏「风格模板」真排版预览 + 提示词一键追加/粘贴解析）、spec-first 两阶段工作流（previewDsl 机械回出、阶段机状态投影、deck_status/validate_deck 只读工具）、元素级动效、幻灯片产物工作台、客户端入口（clientEntry）全插槽加载 |
 | `packages/ginkgo-sandbox` | `createSandboxTools` | 沙箱工作区能力包：四原子工具（read/edit/write/bash）+ explorer 只读增强预设、full/readonly 权限档、run_command env 白名单、prompt 片段 |
 | `packages/ginkgo-browser` | `createBrowserTools` / `buildBrowserPromptSection` | 浏览器自动化能力包：dsh-browser-view（Playwright）→ AI SDK Tool 适配、full/readonly 权限档（装配层 allowlist 裁剪）、core/all 工具集、会话作用域隔离、prompt 同源派生 |
 | `packages/ginkgo-models` | `isReasoningModel` / `resolveContextWindow` / `findPreset` | **L2 契约与元数据**：零外部依赖同构模型包。统一 Provider 预设目录、模型参数归一化、深度思考/推理判定、动态 models.dev 目录合并与本地缓存、上下文容量规范 |
@@ -79,7 +79,7 @@
 
 应用**声明**客户端插槽（宿主按声明渲染）、**实现**服务端接缝（宿主调用）、**消费**能力包工厂。完整契约见 [docs/app-integration-guide.md](docs/app-integration-guide.md)，摘要：
 
-**客户端插槽**（`AppClientContract`）：`welcomeMessage`、`presetQueries` + `resolvePresetQueries`（运行时推荐解析）、`WorkspaceComponent` / `InputAccessoryComponent`、`sidebarTabs` / `sidebarQuickActions`（含 `Component` 弹层插槽）、`dashboardToolbar`（看板操作能力）、`messageExtensions`（消息区扩展：规划确认/终态总结/过渡文案）、`workspaceView` / `workspaceMount`。
+**客户端插槽**（`AppClientContract`）：`welcomeMessage`、`presetQueries` + `resolvePresetQueries`（运行时推荐解析）、`WorkspaceComponent` / `InputAccessoryComponent`、`sidebarTabs` / `sidebarQuickActions`（`AppQuickActionModalProps` 弹层插槽，支持 `onSelectPrompt` 与 `request` 透传）、`dashboardToolbar`（看板操作能力）、`messageExtensions`（消息区扩展：规划确认/终态总结/过渡文案）、`workspaceView` / `workspaceMount`。
 
 **服务端接缝**（`AppServerContract`）：`buildSystemPrompt` / `getTools` / `needsWorkspace`（会话沙箱注入）/ `requiresDataTools` / `listArtifacts` / `refreshArtifact` / `dispatchAction`（应用自治动作网关）/ `onSessionEnd`（会话终止钩子）；`requiredCapabilities` 按 `KNOWN_APP_CAPABILITIES` 词汇表在组合根校验（未知告警不拦截）；`ctx.mode`（direct/plan/execute）贯穿 prompt 与工具装配——如 plan 模式沙箱与浏览器自动收敛为只读档。
 

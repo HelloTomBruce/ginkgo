@@ -52,16 +52,16 @@ export const myAppPackage = defineApp({
 | --- | --- |
 | `welcomeMessage`（必填） | 应用自治欢迎语（宿主兜底文案领域中立，仅防 registry 异常形态） |
 | `presetQueries` / `resolvePresetQueries` | 静态推荐 / 运行时解析插槽（异步 resolver，宿主 effect 按应用条件调用） |
-| `WorkspaceComponent` | 右侧工作台插槽（`AppWorkspaceProps`：data/onClose/onAction/isExpanded/onToggleExpand） |
+| `WorkspaceComponent` | 右侧工作台插槽（`AppWorkspaceProps`：data/request/onClose/onAction/isExpanded/onToggleExpand） |
 | `workspaceView` | `"canvas"`（canvas-only 需先钉选看板）/ `"files"`（缺省） |
 | `workspaceMount` | 侧栏「选择文件夹」挂载按钮开关 |
 | `InputAccessoryComponent` | 输入栏挂件插槽 |
 | `sidebarTabs` | 扩展 Tab（`Component` 自治渲染，或按 key 借宿主内置面板 dashboards/presets） |
-| `sidebarQuickActions` | 快捷操作：`onClick` 自治 / `Component` 弹层插槽（宿主统一管理 open） |
+| `sidebarQuickActions` | 快捷操作：`onClick` 自治 / `Component` 弹层插槽（`AppQuickActionModalProps`：open/onClose/onSelectPrompt/request，图标可选 `AppSidebarQuickActionIcon`） |
 | `settingsSections` | 设置中心应用分区（`AppSettingsSectionProps`：appId + 宿主签发的带鉴权 request），即时保存语义；平台级配置归宿主，不在此声明 |
 | `dashboardToolbar` | 消息内看板工具条能力（title/pin/favorite/exportPdf，未声明不渲染操作按钮）；也是 ` ```ginkgo ` 渲染区块的标题来源 |
 | `dashboardLibrary` | UiSpec 组件库实例（`createLibrary()` 产物）——声明后宿主开启 ` ```ginkgo ` 围栏提取与渲染；未声明则代码块按 Markdown 正文显示。**仅内置应用可在此声明**：运行时对象含函数、无法经 `GET /api/apps` 的 JSON 投影下发，npm 分发应用须由 `clientEntry` 的 IIFE 导出同名 `dashboardLibrary` |
-| `clientEntry` | npm 分发应用的客户端入口（包内相对路径）——IIFE + globalName `__GINKGO_PLUGIN__`，可导出 `WorkspaceComponent` 与 `dashboardLibrary`；`react`/`react/jsx-runtime`/`@openuidev/react-lang` 走 `window.__GINKGO_RUNTIME__` 的宿主实例 |
+| `clientEntry` | npm 分发应用的客户端入口（包内相对路径）——IIFE + globalName `__GINKGO_PLUGIN__`，可导出 `AppClientRuntimeExports` 运行期插槽（`WorkspaceComponent`/`dashboardLibrary`/`sidebarQuickActions`/`settingsSections`/`toolRenderers`/`approvalRules` 等）；`react`/`react/jsx-runtime`/`@openuidev/react-lang` 走 `window.__GINKGO_RUNTIME__` 的宿主实例 |
 | `messageExtensions` | 消息区扩展：`planConfirm`（patterns 子串匹配确认按钮）/ `completion`（finish_task 总结卡）/ `toolSettledHint`（工具完成过渡文案） |
 | `hasWorkspace` / `hasInputAccessory` / `workspaceTitle` | 标志位与文案 |
 
@@ -87,7 +87,7 @@ export const myAppPackage = defineApp({
 - `AppCanvasData`：画布钉选载荷（宿主 → 工作台插槽）
 - `AppSessionContextMeta`：会话上下文元数据（lastPromptTokens 锚点 / summary 缓存 / pendingPlan 等）
 - `AppDeliverableContract`：finish_task 终态交付物契约（编排层消费）
-- `AppPresetQuery` / `AppMessageExtensions` / `AppSidebarTabSpec` / `AppSidebarQuickActionSpec`
+- `AppPresetQuery` / `AppMessageExtensions` / `AppSidebarTabSpec` / `AppSidebarQuickActionSpec` / `AppQuickActionModalProps` / `AppSidebarQuickActionIcon`
 
 ## 设计约束（底座原则 #1 契约先行）
 

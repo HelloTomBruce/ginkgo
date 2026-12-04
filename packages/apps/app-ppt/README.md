@@ -29,14 +29,15 @@ slide-spec（JSON）    结构化模型 —— agent 的唯一写作面，页级
 ```
 src/
 ├── pptSpec.ts            slide-spec 模型：类型 / 12 布局 / 版式库 / card / 设计 token 覆盖 / 展开与校验
-├── prompt.ts             系统提示词：sections-as-data（12 段带 id，模式矩阵断言）+ 工作流速查由阶段机生成
+├── prompt.ts             系统提示词：sections-as-data（模式矩阵断言 + 外部/粘贴风格提示词解析）+ 工作流速查由阶段机生成
 ├── compose/
-│   └── renderHtml.ts     compose 渲染同构内核（纯 TS 零 Node/React）：产物与预览共用，预览 = 产物
-├── manifest.ts           完整客户端契约（工作台插槽 + UiSpec 组件库 + 工具渲染器）
+│   ├── renderHtml.ts     compose 渲染同构内核（纯 TS 零 Node/React）：产物与预览共用，预览 = 产物
+│   └── stylePresets.ts   同构风格预设库（12 套主题预设：基底引擎 / 9 色调色板 / 卡片质感 / 提示词片段 / 预览样张）
+├── manifest.ts           完整客户端契约（工作台插槽 + 侧栏风格入口 + UiSpec 组件库 + 工具渲染器）
 ├── manifestMeta.ts       纯元数据（服务端安全出口）
 ├── clientContract.ts     纯数据客户端契约（npm 安装形态消费）
 ├── deliverable.ts        交付物契约（finish_task 终态语义 + 证据标记）
-├── clientRuntime.ts      插件 IIFE 入口（导出 WorkspaceComponent + dashboardLibrary）
+├── clientRuntime.ts      插件 IIFE 入口（导出 WorkspaceComponent + dashboardLibrary + sidebarQuickActions）
 ├── install.ts            npm 安装根出口（服务端安全定义，工具随定义自带）
 ├── index.ts              内置形态静态定义（defineApp）
 ├── shims/                插件运行时 shim（react / jsxRuntime / reactLang → 宿主实例）
@@ -46,7 +47,10 @@ src/
 │   ├── PptWorkspace.tsx  工作台薄壳：工具栏 + 产物面板
 │   ├── DeckArtifactsPanel.tsx  产物清单 + iframe 放映（纯展示）
 │   ├── StyleLibraryModal.tsx   左侧栏快捷入口：风格模板库弹窗
-│   ├── StyleCatalogView.tsx    真排版风格预览网格 + 详情 + 提示词复制/带入
+│   ├── StyleCatalogView.tsx    风格目录视图：分类筛选 + 关键词检索 + 卡片网格调度
+│   ├── StylePreviewCard.tsx    真排版微缩幻灯片卡片（同构内核 16:9 缩放）
+│   ├── StyleDetailDialog.tsx   风格详情弹层（亮暗切换 + 9 色板 + 提示词原文）
+│   ├── composeStyleDom.ts      客户端 compose CSS 一次性文档头注入
 │   ├── usePptWorkspaceData.ts  数据层：deck_status / HTML 读取 / pptx 下载
 │   └── styleLibrary.ts   风格展示标签与工具映射（零 React）
 └── server/
@@ -190,7 +194,9 @@ previewDsl（版式微调零产物成本）。
 previewDsl/prompt 参数表四面同源消费。**不写进 spec 的自定义在产物中不存在**——草稿
 预览里用过的每个自定义 token 值，执行阶段必须原值落盘。
 
-### 2.2 风格档（4 种设计语言，deck 级声明 + 页级覆盖）
+### 2.2 风格系统（4 个编译引擎 × 12 套主题预设）
+
+底层保留 **4 套结构编译引擎**（`STYLE_PROFILES`，负责 CSS 结构规则、`pptx` 几何参数、默认动效与字阶表）：
 
 | style | 设计语言 | 动效性格 | 配图气质 | 适合 |
 | --- | --- | --- | --- | --- |
@@ -199,7 +205,12 @@ previewDsl/prompt 参数表四面同源消费。**不写进 spec 的自定义在
 | `editorial` | 杂志编辑：暖纸衬线标题、圆点装饰 | 舒缓优雅（长淡入） | 暖纸手绘感（勃艮第+赭金） | 品牌 / 故事 |
 | `dark-tech` | 恒暗科技：青紫霓虹、等宽点缀（无视系统亮暗） | 渐显发光 | 深空霓虹（青紫线条） | 产品发布 |
 
-风格档还内建 **motion**（缺省切页动效 + 布局级入场编排覆盖——spec 未声明 animations 时编译器按风格性格生成）、**imagery**（配图气质描述 + 推荐色板——agent 画 SVG 用 deck 同源色保持一致性）与 **字阶表 typeScale**（compose 元素的唯一合法字号来源：hero/display/title/heading/body/small/tiny，四档各自数值）+ **栅格边距**（gridMargin）。全部同住 `deckStyles.ts` 单一事实来源。
+在此之上，同构模块 [stylePresets.ts](src/compose/stylePresets.ts) 扩展了 **12 套主题风格预设**（商务汇报 / 科技发布 / 品牌故事 / 极简学术四大场景各 3 套）：每套预设携带基底引擎 `baseStyle`、9 色调色板、卡片圆角/透明度倾向、配图气质、真排版缩略图样张及精炼 `promptSnippet`（【视觉风格：…】）。
+
+- **左侧栏入口联动**：点击「风格模板」可浏览与检索全量预设，支持「复制提示词」或一键「应用风格」（追加/就地替换到左侧输入框，保留已有业务主题）；
+- **粘贴提示词闭环**：无论源自预设带入还是用户外部粘贴的自然语言风格描述，[prompt.ts](src/prompt.ts) 的外部风格解析契约都会指导 agent 在 Plan 阶段显式固化为 `baseStyle + palette + typeScale + decor/卡片参数`，并在执行阶段原值写入 `deck.spec.json`。
+
+风格引擎还内建 **motion**（缺省切页动效 + 布局级入场编排覆盖——spec 未声明 animations 时编译器按风格性格生成）、**imagery**（配图气质描述 + 推荐色板——agent 画 SVG 用 deck 同源色保持一致性）与 **字阶表 typeScale**（compose 元素的唯一合法字号来源：hero/display/title/heading/body/small/tiny，四档各自数值）+ **栅格边距**（gridMargin），基础调色板与 `stylePresets.ts` 同源共享。
 
 **compose 设计护栏**（校验强制）：坐标画布 1280×720 越界即错；字阶/色彩白名单外即错；文本溢出估算/重叠/边距为警告（不阻断）。空间构图决策归还 agent，设计语言由系统强制——一致性与每页变化兼得。
 
