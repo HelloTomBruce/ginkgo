@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { ChatSidebar } from "./ChatSidebar";
 import { getApp } from "@/lib/apps/registry";
 import type { AppDefinition } from "@/types/app";
@@ -394,6 +394,67 @@ describe("ChatSidebar 会话二次确认、输出态与置顶", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "置顶会话" }));
     expect(onTogglePinSession).toHaveBeenCalledWith(expect.anything(), S1.id);
+  });
+
+  it("新建工作区先打开对话框（不直接唤起系统选择器），手输路径挂载后自动建会话", async () => {
+    const json = (body: unknown) =>
+      new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    const calls: string[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      calls.push(`${method} ${url}`);
+      if (url.startsWith("/api/workspaces") && method === "GET") {
+        return json({ workspaces: [] });
+      }
+      if (url === "/api/workspace/pick-folder" && method === "POST") {
+        return json({
+          success: true,
+          workspace: { id: "ws_new", name: "demo", path: "/tmp/demo" },
+        });
+      }
+      return new Response("not found", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const onCreateNewChat = vi.fn();
+
+    try {
+      // workspaceMount 是应用声明能力：general 声明了，analytics 未声明
+      render(
+        <ChatSidebar
+          {...baseProps}
+          currentApp={getApp("general")!}
+          onCreateNewChat={onCreateNewChat}
+        />
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: /新建工作区/ }));
+
+      // 打开对话框，且未在点击瞬间就唤起原生选择器（旧实现的「点了没反应」根因）
+      expect(await screen.findByText("目录绝对路径")).toBeInTheDocument();
+      expect(calls.filter((c) => c.includes("pick-folder"))).toHaveLength(0);
+
+      fireEvent.change(screen.getByLabelText("目录绝对路径"), {
+        target: { value: "/tmp/demo" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "挂载工作区" }));
+
+      await waitFor(() =>
+        expect(onCreateNewChat).toHaveBeenCalledWith({ workspaceId: "ws_new" })
+      );
+      const post = fetchMock.mock.calls.find(
+        ([url]) => String(url) === "/api/workspace/pick-folder"
+      );
+      expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({
+        path: "/tmp/demo",
+        appId: expect.any(String),
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("支持工作区置顶操作并重排工作区顺序", async () => {

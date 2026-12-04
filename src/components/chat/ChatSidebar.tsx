@@ -48,6 +48,7 @@ import { toast } from "@/lib/toast";
 import type { DashboardSummary } from "@ginkgolab/app-analytics/server";
 import { SessionListItem, formatSessionTime } from "./SessionListItem";
 import { AppSwitcher } from "./AppSwitcher";
+import { WorkspaceCreateDialog } from "./WorkspaceCreateDialog";
 import { GinkgoLogo } from "@/components/GinkgoLogo";
 import { DEFAULT_APP_ID } from "@/lib/apps/registry";
 
@@ -187,7 +188,7 @@ export function ChatSidebar({
   const [workspaces, setWorkspaces] = useState<WorkspaceRecord[]>([]);
   const [collapsedWorkspaces, setCollapsedWorkspaces] = useState<Record<string, boolean>>({});
   const [expandedWorkspaces, setExpandedWorkspaces] = useState<Record<string, boolean>>({});
-  const [isPickingFolder, setIsPickingFolder] = useState(false);
+  const [showCreateWorkspace, setShowCreateWorkspace] = useState(false);
 
   const fetchWorkspaces = React.useCallback(async () => {
     try {
@@ -285,32 +286,15 @@ export function ChatSidebar({
     }
   };
 
-  // 点击新建工作区：调用系统原生 Finder 文件夹选择对话框
-  const handlePickFolder = async () => {
-    try {
-      setIsPickingFolder(true);
-      const res = await fetch("/api/workspace/pick-folder", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ appId: activeAppId }),
-      });
-      const data = await res.json();
-      if (data.canceled) {
-        return;
-      }
-      if (data.success && data.workspace) {
-        toast(`已成功挂载工作区: ${data.workspace.name}`, "success");
-        await fetchWorkspaces();
-        // 自动在该新工程工作区下创建会话
-        onCreateNewChat({ workspaceId: data.workspace.id });
-      } else if (data.error) {
-        toast(data.error, "error");
-      }
-    } catch {
-      toast("唤起系统文件夹选择器失败", "error");
-    } finally {
-      setIsPickingFolder(false);
-    }
+  // 新建工作区：打开对话框（手输路径为主入口，系统选择器为便捷备选）。
+  // 旧实现点击即调原生选择器：后台运行的服务拿不到窗口焦点时，选择器会
+  // 未经用户操作直接返回取消，表现为「点了没反应」，故改为显式对话框。
+  const handleWorkspaceCreated = async (workspace: { id: string; name: string }) => {
+    setShowCreateWorkspace(false);
+    toast(`已成功挂载工作区: ${workspace.name}`, "success");
+    await fetchWorkspaces();
+    // 自动在该新工程工作区下创建会话
+    onCreateNewChat({ workspaceId: workspace.id });
   };
 
   // 过滤后的会话列表
@@ -405,12 +389,11 @@ export function ChatSidebar({
         </button>
         {currentApp.client.workspaceMount && (
           <button
-            onClick={handlePickFolder}
-            disabled={isPickingFolder}
+            onClick={() => setShowCreateWorkspace(true)}
             className="flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg border border-border text-foreground-subtle hover:text-foreground hover:bg-muted text-xs font-medium transition-all shrink-0"
-            title="选择系统本地文件夹挂载为工作区"
+            title="挂载本地文件夹为工作区（可手输路径或用系统选择器）"
           >
-            <FolderPlus className={`w-3.5 h-3.5 text-brand-fg ${isPickingFolder ? "animate-spin" : ""}`} />
+            <FolderPlus className="w-3.5 h-3.5 text-brand-fg" />
             <span>新建工作区</span>
           </button>
         )}
@@ -783,6 +766,12 @@ export function ChatSidebar({
           );
         })}
       </div>
+      <WorkspaceCreateDialog
+        open={showCreateWorkspace}
+        appId={activeAppId}
+        onOpenChange={setShowCreateWorkspace}
+        onCreated={handleWorkspaceCreated}
+      />
       {/* 删除会话二次确认弹窗 */}
       <Dialog
         open={Boolean(pendingDeleteSession)}
