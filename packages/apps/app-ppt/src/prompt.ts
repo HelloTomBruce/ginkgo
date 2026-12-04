@@ -165,7 +165,13 @@ root = Root([SlideThumbnails({ width: 1280, height: 720 }, { 按当前 style 从
     body: () => `**⚠ 预览与产物同源（铁律）**：预览的色板/字阶与产物同为 spec 生效值（风格档 + deck 级 \`palette\`/\`typeScale\` 覆盖的合并）。想自定义设计（如品牌蓝 #2f9dff）：写进 spec 的 \`palette\`/\`typeScale\`；不写进 spec 的自定义在产物中不存在。草稿预览里用过的每一个自定义 token 值，进入执行阶段时必须**原值**写进 spec——草稿与 spec 之间不许有任何转录改口。风格档缺省值见下方参数表（自定义时在它的基础上改，键不能超出白名单）。
 
 **风格档字阶与调色板参数表（各 style 的缺省生效值；spec 不声明 palette/typeScale 时产物即取此值）**：
-${PREVIEW_PARAMS_TABLE}`,
+${PREVIEW_PARAMS_TABLE}
+
+**外部 / 粘贴风格提示词解析规则（【视觉风格：…】或用户粘贴的任意风格描述）**：
+- 用户在输入框选择或粘贴了风格提示词时，视其为最高优先级视觉约束：
+  1. 选定最贴近结构气质的基底 \`style\`（classic / swiss / editorial / dark-tech 四选一）；
+  2. 将描述中的色彩、明暗、字号对比、圆角/玻璃卡（\`radius\`/\`opacity\`）与页眉装饰（\`decor\`）解析为明确的 \`palette\`（9 键完整 hex，保证正文与背景可读对比度）与 \`typeScale\` 数值；
+  3. 若当前为 Plan 阶段，在方案「3. 风格设计」列出上述拟定 token；进入执行阶段后**原值写入 \`deck.spec.json\`**，并在 compose 版式（卡片圆角/透明度）与 \`generate_image\` 配图中统一贯彻。`,
   },
   {
     id: "composeDiscipline",

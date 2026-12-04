@@ -43,11 +43,12 @@ src/
 ├── client/
 │   ├── pptLibrary.ts     UiSpec 组件库 React 面（Root + SlideThumbnails，应用自持）
 │   ├── SlideThumbnails.tsx 版式预览组件（同签名自持实现，注入同构内核产物）
-│   ├── PptWorkspace.tsx  工作台薄壳：工具栏 + 视图切换 + 组合
+│   ├── PptWorkspace.tsx  工作台薄壳：工具栏 + 产物面板
 │   ├── DeckArtifactsPanel.tsx  产物清单 + iframe 放映（纯展示）
-│   ├── StyleLibraryPanel.tsx   风格库网格 + 详情弹窗（纯展示）
-│   ├── usePptWorkspaceData.ts  数据层：deck_status / style_list / HTML 读取
-│   └── styleLibrary.ts   风格投影类型 + 归一化 + 标签表（零 React）
+│   ├── StyleLibraryModal.tsx   左侧栏快捷入口：风格模板库弹窗
+│   ├── StyleCatalogView.tsx    真排版风格预览网格 + 详情 + 提示词复制/带入
+│   ├── usePptWorkspaceData.ts  数据层：deck_status / HTML 读取 / pptx 下载
+│   └── styleLibrary.ts   风格展示标签与工具映射（零 React）
 └── server/
     ├── index.ts          工具装配：sandbox(explorer) + compile_deck + generate_image + deck_status + validate_deck
     ├── compileDeck.ts    门面：沙箱落盘编译 + 配图资产解析（含 compose 元素）+ 版式预览兜底 + previewDsl + workflow 投影
@@ -60,7 +61,7 @@ src/
     ├── deckPptx.ts       PPTX 构建（pptxgenjs，风格几何参数化；card → roundRect 矢量）
     ├── slideMotion.ts    动效后处理（切页 transition + 元素 timing 树注入）
     ├── imageGen.ts       generate_image：SVG 矢量描述 → sharp 栅格化 PNG
-    └── dispatchAction.ts 动作网关：deck_status 三件套状态 + style_list 风格投影
+    └── dispatchAction.ts 动作网关：deck_status 三件套状态聚合
 ```
 
 ### 1.3 关键设计原则
@@ -222,7 +223,7 @@ previewDsl/prompt 参数表四面同源消费。**不写进 spec 的自定义在
 
 三件套清单（html / pptx 徽标、「待重编译」标记）→ 多 deck 切换 → HTML iframe 放映（横向翻页、演讲备注）→ pptx 下载、新窗口放映。
 
-工作台顶部可切换**「风格库」视图**：4 个风格档以**卡片网格**展示（迷你幻灯片预览 + 风格名），**点击卡片弹出详情弹窗**——大预览、动效性格（缺省切页/节奏/定制编排布局）、配图气质与推荐色板、亮暗双调色板 9 键明细。风格数据来自服务端 STYLE_PROFILES 单一事实来源（`style_list` 动作投影）。风格设计维护（改调色板/自定义风格）为后续版本演进。
+左侧栏底部提供**「风格模板」**预览入口：12 套同构预设支持场景筛选、真实排版微缩预览、亮/暗细节查看，以及「复制提示词」和「应用风格」（保留既有主题追加带入输入框）。
 
 ---
 

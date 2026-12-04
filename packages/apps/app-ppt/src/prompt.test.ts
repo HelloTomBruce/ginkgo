@@ -104,10 +104,12 @@ describe("buildPptSystemPrompt 演示工坊系统提示词", () => {
     expect(prompt).toContain('"typeScale"');
   });
 
-  it("direct 模式：全功能交付语义", () => {
+  it("direct 模式：全功能交付语义，并包含外部/粘贴风格提示词解析规则", () => {
     const prompt = buildPptSystemPrompt(ctxOf("direct"));
 
     expect(prompt).toContain("Direct 交互模式");
     expect(prompt).toContain("compile_deck");
+    expect(prompt).toContain("粘贴风格提示词解析规则");
+    expect(prompt).toContain("【视觉风格：");
   });
 });

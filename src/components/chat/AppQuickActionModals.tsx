@@ -1,5 +1,6 @@
 "use client";
 
+import type { AppQuickActionModalProps } from "@ginkgolab/app-sdk";
 import type { AppDefinition } from "@/types/app";
 
 /**
@@ -10,10 +11,14 @@ export function AppQuickActionModals({
   app,
   openKey,
   onClose,
+  onSelectPrompt,
+  request,
 }: {
   app: AppDefinition;
   openKey: string | null;
   onClose: () => void;
+  onSelectPrompt?: AppQuickActionModalProps["onSelectPrompt"];
+  request?: AppQuickActionModalProps["request"];
 }) {
   return (
     <>
@@ -32,6 +37,8 @@ export function AppQuickActionModals({
               key={a.key}
               open={openKey === a.key}
               onClose={onClose}
+              onSelectPrompt={onSelectPrompt}
+              request={request}
             />
           );
         })}

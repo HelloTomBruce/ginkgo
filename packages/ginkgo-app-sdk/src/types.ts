@@ -219,18 +219,42 @@ export interface AppSidebarTabSpec {
   Component?: ComponentType<AppSidebarTabProps>;
 }
 
+/** 宿主注入给侧边栏快捷动作自治弹层组件的 Props */
+export interface AppQuickActionModalProps {
+  open: boolean;
+  onClose: () => void;
+  /**
+   * 向对话输入框填入文本（默认覆盖；append=true 时保留已有输入并追加，
+   * 指定 replacePrefix 时可就地替换同前缀段落而保留其余输入）。
+   */
+  onSelectPrompt?: (
+    prompt: string,
+    options?: { append?: boolean; replacePrefix?: string }
+  ) => void;
+  /** 宿主签发的带鉴权请求函数 */
+  request?: (path: string, init?: RequestInit) => Promise<Response>;
+}
+
+/** 宿主侧边栏快捷动作内置映射的 Lucide 图标名（其余自定义字符串运行期回落 Compass） */
+export type AppSidebarQuickActionIcon =
+  | "BookOpen"
+  | "LayoutGrid"
+  | "Sparkles"
+  | "Palette"
+  | "Compass";
+
 /** 侧边栏底部快捷操作声明 */
 export interface AppSidebarQuickActionSpec {
   key: string;
   label: string;
-  icon?: string;
+  icon?: AppSidebarQuickActionIcon | (string & {});
   /** 触发快捷操作的回调（与 Component 二选一：宿主内置能力 key 或应用自治弹层） */
   onClick?: () => void;
   /**
    * 应用自治弹层组件（可选）：提供时由宿主统一管理 open 状态并渲染，
    * 应用完全自治弹层内容（如方法论查看器）。
    */
-  Component?: ComponentType<{ open: boolean; onClose: () => void }>;
+  Component?: ComponentType<AppQuickActionModalProps>;
 }
 
 /** 宿主注入给设置中心应用分区的 Props */

@@ -6,12 +6,11 @@ import {
   slideThumbnailsProps,
 } from "@ginkgolab/components/primitives/slideThumbnailsProps";
 import {
-  COMPOSE_CSS,
-  COMPOSE_PREVIEW_STYLE_CSS,
   paletteToCssVars,
   renderComposeHtml,
   STYLE_PREVIEW_FONTS,
 } from "../compose/renderHtml";
+import { ensureComposeStyle } from "./composeStyleDom";
 import type { ComposeElement } from "../pptSpec";
 import type { ComposeScale } from "../pptSpec";
 
@@ -86,18 +85,6 @@ function normalizeSlides(raw: unknown): ComposeElement[][] {
         els.filter((e) => e != null && typeof e === "object")
       )
     : [];
-}
-
-let styleInjected = false;
-
-/** COMPOSE_CSS 一次性注入文档头（组件幂等；deck 同款文本，杜绝两份样式漂移） */
-function ensureComposeStyle(): void {
-  if (styleInjected || typeof document === "undefined") return;
-  const el = document.createElement("style");
-  el.setAttribute("data-ppt-compose", "");
-  el.textContent = `${COMPOSE_CSS}\n${COMPOSE_PREVIEW_STYLE_CSS}`;
-  document.head.appendChild(el);
-  styleInjected = true;
 }
 
 export const SlideThumbnails: React.FC<SlideThumbnailsProps> = ({

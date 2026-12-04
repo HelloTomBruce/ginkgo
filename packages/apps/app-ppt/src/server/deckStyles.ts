@@ -11,6 +11,7 @@ import {
   EDITORIAL_SERIF_FONT,
   STYLE_PREVIEW_FONTS,
 } from "../compose/renderHtml";
+import { BASE_PALETTES, type StyleColorSet } from "../compose/stylePresets";
 
 /**
  * 设计语言风格档（deck 级 spec.style 声明，页级可覆盖）。
@@ -22,17 +23,7 @@ import {
  * 调色板键沿用平台语义 token 词汇（brand=结构色 / gold=签名点缀色）。
  * 产物为离线自包含文件必须内嵌色值；改观感只动本文件。
  */
-export interface DeckPalette {
-  bg: string;
-  card: string;
-  fg: string;
-  subtle: string;
-  brand: string;
-  brandSoft: string;
-  gold: string;
-  border: string;
-  muted: string;
-}
+export type DeckPalette = StyleColorSet;
 
 /**
  * 动效性格（风格档内建的设计意见，编译器缺省消费 + prompt 指引消费）：
@@ -87,86 +78,13 @@ export interface StyleProfile {
   };
 }
 
-const classicLight: DeckPalette = {
-  bg: "#f6f8f7",
-  card: "#ffffff",
-  fg: "#17231f",
-  subtle: "#5c6b66",
-  brand: "#0d9488",
-  brandSoft: "#dcf2ee",
-  gold: "#a16207",
-  border: "#e3e9e7",
-  muted: "#eef2f1",
-};
-const classicDark: DeckPalette = {
-  bg: "#0f1613",
-  card: "#182420",
-  fg: "#e8efec",
-  subtle: "#9aaba5",
-  brand: "#2dd4bf",
-  brandSoft: "#1d3a34",
-  gold: "#eab308",
-  border: "#25332e",
-  muted: "#1c2a25",
-};
-
-const swissLight: DeckPalette = {
-  bg: "#f4f4f2",
-  card: "#ffffff",
-  fg: "#111111",
-  subtle: "#555555",
-  brand: "#d93a2b",
-  brandSoft: "#fbe9e7",
-  gold: "#111111",
-  border: "#d9d9d6",
-  muted: "#ebebe8",
-};
-const swissDark: DeckPalette = {
-  bg: "#141414",
-  card: "#1e1e1e",
-  fg: "#f2f2f0",
-  subtle: "#9e9e9a",
-  brand: "#ff5a47",
-  brandSoft: "#3a1f1c",
-  gold: "#f2f2f0",
-  border: "#333333",
-  muted: "#1a1a1a",
-};
-
-const editorialLight: DeckPalette = {
-  bg: "#faf6ee",
-  card: "#fffdf7",
-  fg: "#2a2118",
-  subtle: "#6b5d4f",
-  brand: "#8a3324",
-  brandSoft: "#f3e4d7",
-  gold: "#b45309",
-  border: "#e7dcc8",
-  muted: "#f0e9dc",
-};
-const editorialDark: DeckPalette = {
-  bg: "#191410",
-  card: "#241d16",
-  fg: "#f0e8dc",
-  subtle: "#a3937f",
-  brand: "#e8a87c",
-  brandSoft: "#3a2a1c",
-  gold: "#d99a3d",
-  border: "#3a2f22",
-  muted: "#2a2218",
-};
-
-const darkTechPalette: DeckPalette = {
-  bg: "#0a0f1e",
-  card: "#101a30",
-  fg: "#dbe7ff",
-  subtle: "#7d92b8",
-  brand: "#22d3ee",
-  brandSoft: "#0e2a4d",
-  gold: "#a78bfa",
-  border: "#1c2c4a",
-  muted: "#0d1526",
-};
+const classicLight = BASE_PALETTES.classic.light;
+const classicDark = BASE_PALETTES.classic.dark;
+const swissLight = BASE_PALETTES.swiss.light;
+const swissDark = BASE_PALETTES.swiss.dark;
+const editorialLight = BASE_PALETTES.editorial.light;
+const editorialDark = BASE_PALETTES.editorial.dark;
+const darkTechPalette = BASE_PALETTES["dark-tech"].dark;
 
 export const STYLE_PROFILES: Record<SlideStyle, StyleProfile> = {
   classic: {

@@ -28,6 +28,7 @@ import {
   ChevronRight,
   PanelLeftClose,
   Pin,
+  Palette,
 } from "lucide-react";
 import {
   Dialog,
@@ -38,6 +39,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import type { AppSidebarQuickActionIcon } from "@ginkgolab/app-sdk";
 import type { SessionSummary } from "@/lib/sessionStore";
 import type { AppDefinition } from "@/types/app";
 import type { WorkspaceRecord } from "@/lib/workspaceStore";
@@ -51,6 +53,26 @@ import { AppSwitcher } from "./AppSwitcher";
 import { WorkspaceCreateDialog } from "./WorkspaceCreateDialog";
 import { GinkgoLogo } from "@/components/GinkgoLogo";
 import { DEFAULT_APP_ID } from "@/lib/apps/registry";
+
+const QUICK_ACTION_ICONS: Record<
+  AppSidebarQuickActionIcon,
+  React.ComponentType<{ className?: string }>
+> = {
+  BookOpen,
+  LayoutGrid,
+  Sparkles,
+  Palette,
+  Compass,
+};
+
+function resolveQuickActionIcon(
+  icon?: string
+): React.ComponentType<{ className?: string }> {
+  if (icon && Object.hasOwn(QUICK_ACTION_ICONS, icon)) {
+    return QUICK_ACTION_ICONS[icon as AppSidebarQuickActionIcon];
+  }
+  return Compass;
+}
 
 /** 侧栏推荐项视图模型：由宿主按应用声明（resolvePresetQueries / presetQueries）组装 */
 interface PresetQuery {
@@ -746,14 +768,7 @@ export function ChatSidebar({
             action.onClick ??
             (action.Component ? () => onOpenAction(action.key) : undefined);
           if (!handler) return null;
-          const ActionIcon =
-            action.icon === "BookOpen"
-              ? BookOpen
-              : action.icon === "LayoutGrid"
-                ? LayoutGrid
-                : action.icon === "Sparkles"
-                  ? Sparkles
-                  : Compass;
+          const ActionIcon = resolveQuickActionIcon(action.icon);
           return (
             <button
               key={action.key}

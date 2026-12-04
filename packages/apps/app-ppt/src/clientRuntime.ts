@@ -11,5 +11,17 @@
  * 它是运行时对象（含函数），无法经 /api/apps 的 JSON 投影下发——第三方
  * 应用的自持组件库必须随客户端 bundle 一起送达（与 WorkspaceComponent 同通道）。
  */
+import type { AppSidebarQuickActionSpec } from "@ginkgolab/app-sdk";
+import { StyleLibraryModal } from "./client/StyleLibraryModal";
+
 export { PptWorkspace as WorkspaceComponent } from "./client/PptWorkspace";
 export { pptLibrary as dashboardLibrary } from "./client/pptLibrary";
+
+export const sidebarQuickActions: AppSidebarQuickActionSpec[] = [
+  {
+    key: "style-library",
+    label: "风格模板",
+    icon: "Palette",
+    Component: StyleLibraryModal,
+  },
+];

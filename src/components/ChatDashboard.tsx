@@ -15,8 +15,9 @@ import { AppStoreModal } from "@/components/chat/AppStoreModal";
 import { ModelSwitcher } from "@/components/chat/ModelSwitcher";
 import { ReasoningEffortSwitcher } from "@/components/chat/ReasoningEffortSwitcher";
 import { ContextUsageIndicator } from "@/components/chat/ContextUsageIndicator";
-import type { AppCanvasData } from "@ginkgolab/app-sdk";
+import type { AppCanvasData, AppQuickActionModalProps } from "@ginkgolab/app-sdk";
 import { extractUiSpec } from "@/lib/extractUiSpec";
+import { mergePromptIntoInput } from "@/lib/chat/promptInsertion";
 import { useActiveApp } from "@/hooks/useActiveApp";
 import { usePresetQueries } from "@/hooks/usePresetQueries";
 import { useAppClientEntry } from "@/hooks/useAppClientEntry";
@@ -256,6 +257,14 @@ export default function ChatDashboard() {
     appId: activeAppId,
     setInput,
   });
+  const handleQuickActionSelectPrompt: NonNullable<
+    AppQuickActionModalProps["onSelectPrompt"]
+  > = useCallback(
+    (prompt, options) => {
+      setInput(mergePromptIntoInput(input, prompt, options));
+    },
+    [input, setInput]
+  );
   // ===== 看板收藏库交互域（列表/预览/画布钉选/模板/重新分析/导入导出，封装见 hook）=====
   const {
     dashboardSummaries,
@@ -559,6 +568,8 @@ export default function ChatDashboard() {
         app={effectiveApp}
         openKey={openQuickActionKey}
         onClose={() => setOpenQuickActionKey(null)}
+        onSelectPrompt={handleQuickActionSelectPrompt}
+        request={authedFetch}
       />
       {showSettings && (
         <SettingsModal

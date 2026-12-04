@@ -9,7 +9,10 @@ import {
 } from "@/test/mockSessionApi";
 import { appRegistry } from "@/lib/apps/registry";
 import { resetAppClientModuleCacheForTesting } from "@/hooks/useAppClientEntry";
-import type { AppWorkspaceProps } from "@ginkgolab/app-sdk";
+import type {
+  AppQuickActionModalProps,
+  AppWorkspaceProps,
+} from "@ginkgolab/app-sdk";
 
 // useChat mock 构造器：vi.mock 工厂被提升到文件顶部，只能引用 vi.hoisted 产物与导入值（惰性求值）
 const buildUseChatResult = vi.hoisted(
@@ -1019,6 +1022,16 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     const pluginId = "plugin_demo";
     localStorage.setItem("ginkgo_active_app_id", pluginId);
 
+    const setInputSpy = vi.fn();
+    vi.mocked(useChat).mockReturnValue(buildUseChatResult([], []) as never);
+    // 确保通过自定义 setInputSpy 观测快捷弹层的 onSelectPrompt 注入
+    const mockChatState = {
+      ...buildUseChatResult([], []),
+      input: "已有主题内容",
+      setInput: setInputSpy,
+    };
+    vi.mocked(useChat).mockReturnValue(mockChatState as never);
+
     const PluginWorkspace = ({ workspace }: AppWorkspaceProps) => (
       <div data-testid="plugin-workspace">
         插件工作台:{workspace?.name ?? "pending"}:{workspace?.sandboxDir ?? ""}
@@ -1027,10 +1040,23 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     const PluginAccessory = () => (
       <div data-testid="plugin-input-accessory">插件输入挂件</div>
     );
-    const PluginModal = ({ open, onClose }: { open: boolean; onClose: () => void }) =>
+    const PluginModal = ({
+      open,
+      onClose,
+      onSelectPrompt,
+      request,
+    }: AppQuickActionModalProps) =>
       open ? (
         <div data-testid="plugin-quick-modal">
-          插件快捷弹层
+          插件快捷弹层:{typeof request === "function" ? "hasRequest" : "noRequest"}
+          <button
+            onClick={() => {
+              onSelectPrompt?.("追加片段", { append: true });
+              onClose();
+            }}
+          >
+            带入片段
+          </button>
           <button onClick={onClose}>关闭弹层</button>
         </div>
       ) : null;
@@ -1116,7 +1142,12 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
               WorkspaceComponent: PluginWorkspace,
               InputAccessoryComponent: PluginAccessory,
               sidebarQuickActions: [
-                { key: "plugin-help", label: "插件手册", Component: PluginModal },
+                {
+                  key: "plugin-help",
+                  label: "插件手册",
+                  icon: "Palette",
+                  Component: PluginModal,
+                },
               ],
               settingsSections: [
                 { key: "plugin-cfg", label: "插件偏好", Component: PluginSettings },
@@ -1135,11 +1166,14 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
       // 1. 输入栏辅助挂件注入渲染
       expect(await screen.findByTestId("plugin-input-accessory")).toBeInTheDocument();
 
-      // 2. 侧栏快捷动作弹层注入渲染
+      // 2. 侧栏快捷动作弹层注入渲染（验证 request 与 onSelectPrompt 追加注入）
       const quickBtn = await screen.findByRole("button", { name: "插件手册" });
       fireEvent.click(quickBtn);
-      expect(await screen.findByTestId("plugin-quick-modal")).toBeInTheDocument();
-      fireEvent.click(screen.getByRole("button", { name: "关闭弹层" }));
+      expect(await screen.findByTestId("plugin-quick-modal")).toHaveTextContent(
+        "hasRequest"
+      );
+      fireEvent.click(screen.getByRole("button", { name: "带入片段" }));
+      expect(setInputSpy).toHaveBeenCalledWith("已有主题内容\n\n追加片段");
 
       // 3. 设置中心应用分区注入渲染
       fireEvent.click(screen.getByRole("button", { name: "设置" }));

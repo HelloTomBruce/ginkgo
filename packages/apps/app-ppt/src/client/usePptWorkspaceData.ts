@@ -3,13 +3,11 @@
 /**
  * 演示工坊工作台数据层（与视图解耦）。
  *
- * 两个数据源都是**只读投影**：
- * - deck_status：应用动作网关聚合沙箱内三件套（spec/html/pptx）+ preview 状态；
- * - style_list：服务端 STYLE_PROFILES 的风格档投影。
- * 已编译 HTML 与 .pptx 下载均经宿主 `/api/workspace` 只读端点（通过宿主注入的带鉴权 `request`）。
+ * 只读投影沙箱内幻灯片三件套：
+ * - deck_status：应用动作网关聚合 spec/html/pptx + preview 状态；
+ * - 已编译 HTML 与 .pptx 下载均经宿主 `/api/workspace` 只读端点（通过宿主注入的带鉴权 `request`）。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { normalizeStyle, type StyleItem, type StyleItemRaw } from "./styleLibrary";
 
 export type WorkspaceRequestFn = (
   path: string,
@@ -61,16 +59,12 @@ export interface PptWorkspaceData {
   downloadPptx: () => Promise<void>;
   downloadingPptx: boolean;
   downloadError: string | null;
-  styles: StyleItem[];
-  refreshStyles: () => Promise<void>;
 }
 
 export function usePptWorkspaceData(
   appId: string,
   sessionId: string,
   isStreaming: boolean | undefined,
-  /** 需要风格库时才拉取（只有切到风格库视图才触发） */
-  needStyles: boolean,
   /** 宿主注入的带鉴权请求函数（缺省回落 globalThis.fetch） */
   request?: WorkspaceRequestFn
 ): PptWorkspaceData {
@@ -86,7 +80,6 @@ export function usePptWorkspaceData(
   const [htmlLoading, setHtmlLoading] = useState(false);
   const [downloadingPptx, setDownloadingPptx] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
-  const [styles, setStyles] = useState<StyleItem[]>([]);
 
   // 会话/应用切换边界守卫：确保慢请求回包不会污染新会话状态
   const sessionKey = `${appId}::${sessionId}`;
@@ -94,19 +87,6 @@ export function usePptWorkspaceData(
   useEffect(() => {
     sessionKeyRef.current = sessionKey;
   }, [sessionKey]);
-
-  const fetchStyles = useCallback(async () => {
-    const keyAtStart = sessionKey;
-    try {
-      const data = await callAppAction(fetcher, appId, "style_list", sessionId);
-      if (sessionKeyRef.current !== keyAtStart) return;
-      if (Array.isArray(data?.styles)) {
-        setStyles((data.styles as StyleItemRaw[]).map(normalizeStyle));
-      }
-    } catch (err) {
-      console.error("[PptWorkspace] 加载风格库失败:", err);
-    }
-  }, [fetcher, appId, sessionId, sessionKey]);
 
   const fetchDecks = useCallback(async () => {
     const keyAtStart = sessionKey;
@@ -158,17 +138,6 @@ export function usePptWorkspaceData(
       cancelled = true;
     };
   }, [fetchDecks]);
-
-  // 首次进入风格库视图时拉取风格档投影
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      if (!cancelled && needStyles && styles.length === 0) await fetchStyles();
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [needStyles, styles.length, fetchStyles]);
 
   // 流式结束瞬间（true → false）自动对账：agent 刚编译完产物
   const prevStreamingRef = useRef(Boolean(isStreaming));
@@ -225,7 +194,7 @@ export function usePptWorkspaceData(
           console.error("[PptWorkspace] 读取 deck HTML 失败:", err);
         }
       } finally {
-        if (!cancelled && sessionKeyRef.current === keyAtStart) {
+        if (sessionKeyRef.current === keyAtStart) {
           setHtmlLoading(false);
         }
       }
@@ -281,7 +250,5 @@ export function usePptWorkspaceData(
     downloadPptx,
     downloadingPptx,
     downloadError,
-    styles,
-    refreshStyles: fetchStyles,
   };
 }

@@ -3,6 +3,7 @@ import { PptWorkspace } from "./client/PptWorkspace";
 import { pptManifest } from "./manifestMeta";
 import { pptClientData } from "./clientContract";
 import { pptLibrary } from "./client/pptLibrary";
+import { StyleLibraryModal } from "./client/StyleLibraryModal";
 
 export { pptManifest };
 
@@ -18,4 +19,13 @@ export const pptClient: AppClientContract = {
   dashboardLibrary: pptLibrary,
   // 工作台插槽：三件套清单 + HTML 放映投影（写操作走对话 → agent）
   WorkspaceComponent: PptWorkspace,
+  // 侧边栏底部快捷入口：风格模板库预览与提示词一键带入
+  sidebarQuickActions: [
+    {
+      key: "style-library",
+      label: "风格模板",
+      icon: "Palette",
+      Component: StyleLibraryModal,
+    },
+  ],
 };
