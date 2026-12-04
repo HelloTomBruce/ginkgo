@@ -117,6 +117,21 @@ async function runScenario(tgz, { label, omitOptional, requireDuckDB }) {
   const cliBin = path.join(projectDir, "node_modules", ".bin", "ginkgo");
   await fs.access(cliBin);
 
+  // 环境变量文件：CLI 必须在 fork 前读入并注入（standalone server.js 不加载 .env）。
+  // 同时覆盖解析器边界：注释、export 前缀、引号值、行尾 # 保留、非法行告警。
+  await fs.writeFile(
+    path.join(homeDir, ".env"),
+    [
+      "# smoke: 验证环境变量文件加载",
+      "GINKGO_SMOKE_ENV_FLAG=1",
+      'export GINKGO_SMOKE_ENV_QUOTED="a b"',
+      "GINKGO_SMOKE_ENV_TOKEN=abc#def",
+      "this line is invalid",
+      "",
+    ].join("\n"),
+    "utf-8"
+  );
+
   const child = spawn(cliBin, ["start", "-p", String(testPort), "--no-open", "--home", homeDir], {
     stdio: "pipe",
     // detached: CLI 及其 fork 的 server 进程组独立，失败路径可整组击杀，
@@ -160,6 +175,18 @@ async function runScenario(tgz, { label, omitOptional, requireDuckDB }) {
         const data = await res.json();
         if (Array.isArray(data.apps) && data.apps.length > 0) {
           console.log(`   ✅ /api/apps 正常，应用数: ${data.apps.length}`);
+          // 环境变量文件加载：3 个合法项生效，非法行给出告警
+          if (!output.includes("环境变量文件") || !output.includes("（3 项）")) {
+            throw new Error(
+              `环境变量文件未被正确解析（期望「环境变量文件 …（3 项）」）。\n输出片段：\n${output.slice(-1200)}`
+            );
+          }
+          if (!output.includes("不是 KEY=VALUE 形式")) {
+            throw new Error(
+              `非法行未产生告警（解析器静默忽略了坏行）。\n输出片段：\n${output.slice(-1200)}`
+            );
+          }
+          console.log(`   ✅ 环境变量文件已加载并解析（3 项 + 非法行告警）`);
           ready = true;
           break;
         }

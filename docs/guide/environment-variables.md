@@ -108,6 +108,36 @@ GINKGO_HOME=~/.ginkgo pnpm storage:migrate             # 复制并校验
 
 `GINKGO_RESOLVED_HOME` 由平台在启动期自动注入（能力包与应用包据此对齐同一存储根），一般**不需要手动设置**。
 
+## 用环境变量文件维护（CLI 启动形态）
+
+`@ginkgolab/cli` 拉起的是 Next.js standalone 运行时，其 `server.js` **不会**加载 `.env`；
+启动器会在 fork 前自行读取并注入，因此配置文件放在**存储根**下即可长期生效：
+
+| 位置 | 说明 |
+| --- | --- |
+| `<存储根>/.env`（默认 `~/.ginkgo/.env`） | 默认加载的文件，随 `--home` / `GINKGO_HOME` 变化 |
+| `GINKGO_ENV_FILE` | 指定其他文件路径 |
+| `ginkgo start --env <path>` | 命令行显式指定（优先级最高） |
+
+```bash
+# 查看当前路径、已加载的变量名与可复制模板
+ginkgo config
+
+# 写入并长期生效（示例：开启应用安装）
+echo 'GINKGO_ALLOW_APP_INSTALL=1' >> ~/.ginkgo/.env
+ginkgo
+```
+
+语法为 dotenv 常用子集：`KEY=VALUE`、`export KEY=VALUE`、`#` 注释、单/双引号包裹的值；
+行尾 `#` **不**视为注释（令牌含 `#` 时不会被截断）。
+
+::: tip 优先级
+**shell 中显式设置的同名环境变量优先**，文件只补空缺（与 Next.js / dotenv 的约定一致）。
+因此临时覆盖可 `GINKGO_ALLOW_APP_INSTALL=0 ginkgo`，无需修改文件。
+:::
+
+修改文件后需**重启服务**才会生效（环境变量在进程启动时读取）。
+
 ## 应用安装（高危能力）
 
 应用安装会执行 `npm install` 并 `import()` 第三方代码——等同于在主机上执行任意代码，因此**默认关闭**。

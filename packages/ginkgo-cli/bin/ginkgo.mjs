@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import net from "node:net";
 import os from "node:os";
+import { readEnvFile, ENV_FILE_TEMPLATE } from "../lib/env-file.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PKG_ROOT = path.resolve(__dirname, "..");
@@ -45,6 +46,11 @@ function printHelp() {
   -H, --host <string>    服务监听地址 (默认: localhost, 环境变量: GINKGO_HOST; 局域网访问用 0.0.0.0)
       --home <path>      指定数据与配置存储根目录 (默认: ~/.ginkgo, 环境变量: GINKGO_HOME)
       --no-open          启动完成后不自动打开浏览器
+      --env <path>       指定环境变量文件 (默认: <存储根>/.env, 环境变量: GINKGO_ENV_FILE)
+
+环境变量文件:
+  <存储根>/.env 会在启动时自动加载（KEY=VALUE 每行一项，支持 # 注释）。
+  同名系统环境变量优先。运行 "ginkgo config" 查看路径与模板。
 `);
 }
 
@@ -130,6 +136,34 @@ async function ensureGinkgoHome(homeDir) {
   }
 }
 
+/** 环境变量文件路径：--env 参数 > GINKGO_ENV_FILE > <存储根>/.env */
+function resolveEnvFilePath(homeDir, explicitPath) {
+  const candidate = explicitPath || process.env.GINKGO_ENV_FILE;
+  if (candidate && String(candidate).trim()) {
+    return path.resolve(process.cwd(), String(candidate).trim());
+  }
+  return path.join(homeDir, ".env");
+}
+
+/** 加载环境变量文件（失败不阻断启动，只在 stderr 提示） */
+async function loadEnvFileSafe(filePath, { explicit = false } = {}) {
+  try {
+    const result = await readEnvFile(filePath);
+    if (!result.exists && explicit) {
+      // 用户显式指定了文件却不存在：静默忽略会让人误以为已生效
+      console.warn(`\x1b[33m[环境变量文件] 指定的文件不存在：${filePath}\x1b[0m`);
+    }
+    for (const warning of result.warnings) {
+      console.warn(`\x1b[33m[环境变量文件] ${filePath} ${warning}\x1b[0m`);
+    }
+    const values = Object.fromEntries(result.values);
+    return { loaded: result.exists && result.values.size > 0, count: result.values.size, values };
+  } catch (err) {
+    console.warn(`\x1b[33m[环境变量文件] 读取 ${filePath} 失败：${err?.message ?? err}\x1b[0m`);
+    return { loaded: false, count: 0, values: {} };
+  }
+}
+
 async function handleStart(args) {
   if (!fssync.existsSync(SERVER_ENTRY)) {
     console.error(`\x1b[31m[错误] 未找到 Ginkgo 独立运行时 (${SERVER_ENTRY})\x1b[0m`);
@@ -148,6 +182,7 @@ async function handleStart(args) {
     process.env.GINKGO_DATA_DIR ||
     path.join(os.homedir(), ".ginkgo");
   let autoOpen = true;
+  let envFileArg = null;
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
@@ -159,6 +194,8 @@ async function handleStart(args) {
       homeDir = path.resolve(process.cwd(), args[++i]);
     } else if (arg === "--no-open") {
       autoOpen = false;
+    } else if (arg === "--env") {
+      envFileArg = args[++i];
     }
   }
 
@@ -186,9 +223,18 @@ async function handleStart(args) {
   console.log(`\x1b[90m   存储主目录: ${homeDir}\x1b[0m`);
   console.log(`\x1b[90m   监听地址:   http://${host}:${port}\x1b[0m`);
 
+  // 环境变量文件：shell 显式设置优先（进程 env 覆盖文件值），文件只补空缺
+  const envFilePath = resolveEnvFilePath(homeDir, envFileArg);
+  const explicitEnvFile = Boolean(envFileArg || process.env.GINKGO_ENV_FILE);
+  const fileEnv = await loadEnvFileSafe(envFilePath, { explicit: explicitEnvFile });
+  if (fileEnv.loaded) {
+    console.log(`\x1b[90m   环境变量文件: ${envFilePath}（${fileEnv.count} 项）\x1b[0m`);
+  }
+
   const child = fork(SERVER_ENTRY, [], {
     cwd: RUNTIME_DIR,
     env: {
+      ...fileEnv.values,
       ...process.env,
       NODE_ENV: "production",
       PORT: String(port),
@@ -234,6 +280,13 @@ async function handleConfig() {
     process.env.GINKGO_DATA_DIR ||
     path.join(os.homedir(), ".ginkgo");
 
+  const envFilePath = resolveEnvFilePath(homeDir, null);
+  const envFile = await readEnvFile(envFilePath).catch(() => ({
+    exists: false,
+    values: new Map(),
+    warnings: [],
+  }));
+
   console.log(`
 🌱 Ginkgo 配置与存储状态:
   - CLI 版本:       v${pkgVersion}
@@ -241,7 +294,22 @@ async function handleConfig() {
   - 配置文件目录:   ${path.join(homeDir, "config")}
   - 会话数据目录:   ${path.join(homeDir, "data", "sessions")}
   - 插件扩展目录:   ${path.join(homeDir, "plugins")}
+  - 环境变量文件:   ${envFilePath} ${envFile.exists ? `（已加载 ${envFile.values.size} 项）` : "（未创建）"}
 `);
+
+  if (envFile.exists) {
+    if (envFile.values.size > 0) {
+      console.log(`已生效的变量（仅显示名称）: ${[...envFile.values.keys()].join(", ")}\n`);
+    }
+    for (const warning of envFile.warnings) {
+      console.warn(`[环境变量文件] ${warning}`);
+    }
+  } else {
+    console.log(`如需长期维护环境变量（如 GINKGO_ALLOW_APP_INSTALL），创建该文件即可：\n`);
+    console.log(envFilePath);
+    console.log(`\n可复制以下模板：\n`);
+    console.log(ENV_FILE_TEMPLATE);
+  }
 }
 
 async function main() {

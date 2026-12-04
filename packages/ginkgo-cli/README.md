@@ -22,6 +22,22 @@ ginkgo
 
 ---
 
+## 环境变量文件
+
+长期需要的环境变量（例如开启高危的应用安装能力）写到存储根的 `.env` 即可，
+启动器会在拉起服务前自动加载：
+
+```bash
+# 查看路径 / 已加载变量 / 模板
+ginkgo config
+
+echo 'GINKGO_ALLOW_APP_INSTALL=1' >> ~/.ginkgo/.env
+```
+
+- 默认路径 `<存储根>/.env`（随 `--home` / `GINKGO_HOME` 变化）
+- 自定义：`ginkgo start --env ./my.env` 或 `GINKGO_ENV_FILE=/abs/path ginkgo`
+- **shell 中显式设置的变量优先**，文件只补空缺
+
 ## 常用命令与选项
 
 ```bash

@@ -9,6 +9,7 @@
   },
   "files": [
     "bin",
+    "lib",
     "runtime",
     "seeds",
     "README.md",
