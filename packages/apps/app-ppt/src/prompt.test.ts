@@ -74,6 +74,10 @@ describe("buildPptSystemPrompt 演示工坊系统提示词", () => {
     // spec-first 纪律：plan 档不宣称 compile 工具与 previewDsl（那是 execute 权威预览的概念）
     expect(prompt).not.toContain("compile_deck");
     expect(prompt).not.toContain("previewDsl");
+    // Plan 档裁剪执行期细则，显著瘦身
+    expect(prompt).not.toContain("## 修订纪律");
+    expect(prompt).not.toContain("玻璃拟态配方");
+    expect(prompt.length).toBeLessThan(buildPptSystemPrompt(ctxOf("execute")).length);
     // 注意：配图色板表（hex 事实）只在 full 档工具段出现——plan 档不宣称不出现
   });
 

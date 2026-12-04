@@ -45,9 +45,11 @@ export function FilesWorkbenchPanel({
   isExpanded,
   onToggleExpand,
   workspaceTitle,
+  request,
 }: AppWorkspaceProps & { workspaceTitle?: string }) {
   const sid = typeof sessionId === "string" ? sessionId : "default";
   const app = typeof appId === "string" ? appId : "app";
+  const fetcher = request ?? fetch;
 
   const [files, setFiles] = useState<WorkspaceFileItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -75,7 +77,7 @@ export function FilesWorkbenchPanel({
       }
       try {
         setContentLoading(true);
-        const res = await fetch(
+        const res = await fetcher(
           `/api/workspace?appId=${encodeURIComponent(app)}&sessionId=${encodeURIComponent(sid)}&filePath=${encodeURIComponent(target)}`
         );
         const data = res.ok ? await res.json() : null;
@@ -89,7 +91,7 @@ export function FilesWorkbenchPanel({
         setContentLoading(false);
       }
     },
-    [app, sid]
+    [app, sid, fetcher]
   );
 
   useEffect(() => {
@@ -106,7 +108,7 @@ export function FilesWorkbenchPanel({
     await Promise.resolve();
     try {
       setLoading(true);
-      const res = await fetch(
+      const res = await fetcher(
         `/api/workspace?appId=${encodeURIComponent(app)}&sessionId=${encodeURIComponent(sid)}`
       );
       if (!res.ok) return;
@@ -128,7 +130,7 @@ export function FilesWorkbenchPanel({
     } finally {
       setLoading(false);
     }
-  }, [app, sid, selectedPath, fetchContent]);
+  }, [app, sid, selectedPath, fetchContent, fetcher]);
 
   // 初始化加载
   useEffect(() => {

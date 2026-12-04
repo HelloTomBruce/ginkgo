@@ -22,8 +22,9 @@ function isDarkDeck(spec: SlideSpec): boolean {
  * 调用前提：spec.layouts 非空（compile_deck 在生成 layoutsPreviewPath 的同一分支调用）。
  */
 export function buildLayoutsPreviewDsl(spec: SlideSpec): string {
+  const styleKey = spec.style ?? "classic";
   const profile = applyDeckOverrides(
-    STYLE_PROFILES[spec.style ?? "classic"],
+    STYLE_PROFILES[styleKey],
     spec
   );
   const palette = isDarkDeck(spec) ? profile.dark : profile.light;
@@ -34,7 +35,7 @@ export function buildLayoutsPreviewDsl(spec: SlideSpec): string {
     { width: 1280, height: 720 }
   )}, ${JSON.stringify(profile.typeScale)}, ${JSON.stringify(
     palette
-  )}, ${JSON.stringify(slides)}, ${JSON.stringify(titles)}, 0.4)])`;
+  )}, ${JSON.stringify(slides)}, ${JSON.stringify(titles)}, 0.4, ${JSON.stringify(styleKey)})])`;
 
   return `\`\`\`ginkgo\n${dsl}\n\`\`\``;
 }

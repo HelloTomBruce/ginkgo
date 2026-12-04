@@ -17,5 +17,5 @@ export const pptDeliverable: AppDeliverableContract = {
     "演示文稿已确认闭环。若幻灯片产物（.pptx 与网页版）已编译落盘，严禁重复输出 spec 或重新编译，" +
     "直接输出一句简要闭环致辞：指明产物路径（decks/ 下的 .pptx 为主交付物，可在 PowerPoint / WPS 中继续编辑）与页数即可自然结束。",
   wrapUpPlainText: "任务已确认闭环。请直接自然结束当前回复，无需重复输出。",
-  evidenceMarkers: ["decks/", ".pptx"],
+  evidenceMarkers: [".pptx"],
 };

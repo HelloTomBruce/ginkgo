@@ -50,6 +50,7 @@ describe("buildLayoutsPreviewDsl（确认即固化：预览参数 = 编译生效
     // titles = layouts name
     expect(dsl).toContain('"封面"');
     expect(dsl).toContain('"章节幕"');
+    expect(dsl).toContain('"classic")');
   });
 
   it("deck 级 palette/typeScale 覆盖 → DSL 取合并生效值（预览 = 产物同一合并函数）", () => {

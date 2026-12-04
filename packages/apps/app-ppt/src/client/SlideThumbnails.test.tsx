@@ -98,4 +98,19 @@ describe("SlideThumbnails（ppt 自持，同构内核渲染）", () => {
     );
     expect(container.innerHTML).toContain("dashed");
   });
+
+  it("传入 style 时同步挂 data-style 与对应风格字体栈", () => {
+    const { container } = render(
+      <SlideThumbnails
+        canvas={{ width: 1280, height: 720 }}
+        typeScale={ts}
+        palette={palette}
+        slides={[LAYOUT_ELEMENTS]}
+        style="editorial"
+      />
+    );
+    const canvas = container.querySelector(".layout-compose") as HTMLElement;
+    expect(canvas.getAttribute("data-style")).toBe("editorial");
+    expect(canvas.style.fontFamily).toContain("serif");
+  });
 });

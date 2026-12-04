@@ -26,7 +26,9 @@ export interface DeckStatusItem {
   spec: DeckArtifactFile | null;
   html: DeckArtifactFile | null;
   pptx: DeckArtifactFile | null;
-  /** spec 比 html 新 → 需要重编译（工作台投影「待重编译」标记） */
+  /** 版式库预览 HTML（decks/<deckId>-layouts-preview.html，仅作过渡预览，不单列条目） */
+  preview?: DeckArtifactFile | null;
+  /** spec 比 html/pptx 新，或缺失 html/pptx → 需要重编译（与 deckStage.fresh 对齐） */
   needsCompile: boolean;
 }
 
@@ -63,54 +65,71 @@ function toColorSet(p: DeckPalette): StyleColorSet {
   };
 }
 
-const DECK_EXTENSIONS = [".spec.json", ".html", ".pptx"] as const;
+const LAYOUTS_PREVIEW_SUFFIX = "-layouts-preview.html";
 
 function deckArtifactOf(
+  relDir: string,
   file: string,
   mtimeMs: number
-): { kind: "spec" | "html" | "pptx"; artifact: DeckArtifactFile } | null {
+): { kind: "spec" | "html" | "pptx" | "preview"; deckId: string; artifact: DeckArtifactFile } | null {
+  if (file.endsWith(LAYOUTS_PREVIEW_SUFFIX)) {
+    const deckId = file.slice(0, -LAYOUTS_PREVIEW_SUFFIX.length);
+    if (!deckId) return null;
+    return {
+      kind: "preview",
+      deckId,
+      artifact: { path: `${relDir}/${file}`, updatedAt: mtimeMs },
+    };
+  }
   if (file.endsWith(".spec.json")) {
-    return { kind: "spec", artifact: { path: `${DECKS_DIR}/${file}`, updatedAt: mtimeMs } };
+    const deckId = file.slice(0, -".spec.json".length);
+    return deckId
+      ? { kind: "spec", deckId, artifact: { path: `${relDir}/${file}`, updatedAt: mtimeMs } }
+      : null;
   }
   if (file.endsWith(".html")) {
-    return { kind: "html", artifact: { path: `${DECKS_DIR}/${file}`, updatedAt: mtimeMs } };
+    const deckId = file.slice(0, -".html".length);
+    return deckId
+      ? { kind: "html", deckId, artifact: { path: `${relDir}/${file}`, updatedAt: mtimeMs } }
+      : null;
   }
   if (file.endsWith(".pptx")) {
-    return { kind: "pptx", artifact: { path: `${DECKS_DIR}/${file}`, updatedAt: mtimeMs } };
+    const deckId = file.slice(0, -".pptx".length);
+    return deckId
+      ? { kind: "pptx", deckId, artifact: { path: `${relDir}/${file}`, updatedAt: mtimeMs } }
+      : null;
   }
   return null;
 }
 
-/** deckId 归并：同名基名（x.spec.json / x.html / x.pptx）视为同一 deck */
-function deckIdOfBaseName(file: string): string | null {
-  for (const ext of DECK_EXTENSIONS) {
-    if (file.endsWith(ext)) {
-      return file.slice(0, -ext.length) || null;
-    }
-  }
-  return null;
-}
-
-async function readDeckStatus(workspaceDir: string): Promise<DeckStatusPayload> {
-  const decksDirAbs = path.join(workspaceDir, DECKS_DIR);
+async function readDeckStatus(workspaceDir: string, relDir = DECKS_DIR): Promise<DeckStatusPayload> {
+  const normalizedDir = relDir.replace(/\/+$/, "") || DECKS_DIR;
+  const decksDirAbs = assertSafePath(workspaceDir, normalizedDir);
   let entries: Dirent[] = [];
   try {
     entries = await fs.readdir(decksDirAbs, { withFileTypes: true });
   } catch {
     // 目录不存在 = 尚无产物（空态），非错误
-    return { decksDir: DECKS_DIR, decks: [], total: 0 };
+    return { decksDir: normalizedDir, decks: [], total: 0 };
   }
 
-  const byDeck = new Map<string, Record<"spec" | "html" | "pptx", DeckArtifactFile | null>>();
+  const byDeck = new Map<
+    string,
+    Record<"spec" | "html" | "pptx" | "preview", DeckArtifactFile | null>
+  >();
   for (const entry of entries) {
     if (!entry.isFile()) continue;
-    const deckId = deckIdOfBaseName(entry.name);
-    if (!deckId) continue;
-    const mapped = deckArtifactOf(entry.name, (await fs.stat(path.join(decksDirAbs, entry.name))).mtimeMs);
+    const stat = await fs.stat(path.join(decksDirAbs, entry.name));
+    const mapped = deckArtifactOf(normalizedDir, entry.name, stat.mtimeMs);
     if (!mapped) continue;
-    const bucket = byDeck.get(deckId) ?? { spec: null, html: null, pptx: null };
+    const bucket = byDeck.get(mapped.deckId) ?? {
+      spec: null,
+      html: null,
+      pptx: null,
+      preview: null,
+    };
     bucket[mapped.kind] = mapped.artifact;
-    byDeck.set(deckId, bucket);
+    byDeck.set(mapped.deckId, bucket);
   }
 
   const decks: DeckStatusItem[] = [...byDeck.entries()]
@@ -119,18 +138,23 @@ async function readDeckStatus(workspaceDir: string): Promise<DeckStatusPayload> 
       spec: parts.spec,
       html: parts.html,
       pptx: parts.pptx,
-      // spec 存在且（无 html 或 spec 比 html 新）→ 待重编译
+      ...(parts.preview ? { preview: parts.preview } : {}),
+      // 与 deckStage.ts fresh 判定对齐：spec 存在且（缺失 html/pptx 或任一产物早于 spec）
       needsCompile: Boolean(
-        parts.spec && (!parts.html || parts.spec.updatedAt > parts.html.updatedAt)
+        parts.spec &&
+          (!parts.html ||
+            !parts.pptx ||
+            parts.spec.updatedAt > parts.html.updatedAt ||
+            parts.spec.updatedAt > parts.pptx.updatedAt)
       ),
     }))
     .sort((a, b) => {
-      const ta = a.spec?.updatedAt ?? a.html?.updatedAt ?? 0;
-      const tb = b.spec?.updatedAt ?? b.html?.updatedAt ?? 0;
+      const ta = a.spec?.updatedAt ?? a.html?.updatedAt ?? a.preview?.updatedAt ?? 0;
+      const tb = b.spec?.updatedAt ?? b.html?.updatedAt ?? b.preview?.updatedAt ?? 0;
       return tb - ta;
     });
 
-  return { decksDir: DECKS_DIR, decks, total: decks.length };
+  return { decksDir: normalizedDir, decks, total: decks.length };
 }
 
 /**
@@ -171,10 +195,10 @@ export async function dispatchPptAction(
 
   if (action === "deck_status") {
     try {
-      // payload.specPath 允许指定任意子路径读取（保留扩展点），缺省聚合 decks/
+      // payload.dir 允许指定任意沙箱内子目录（缺省 DECKS_DIR），校验后实际生效
       const target = typeof payload.dir === "string" && payload.dir ? payload.dir : DECKS_DIR;
       assertSafePath(ctx.workspaceDir, target);
-      return await readDeckStatus(ctx.workspaceDir);
+      return await readDeckStatus(ctx.workspaceDir, target);
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") throw err;
       return toolFailure("deck_status", err instanceof Error ? err.message : String(err));

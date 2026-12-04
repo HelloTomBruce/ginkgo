@@ -26,6 +26,7 @@ import { useDashboardActions } from "@/hooks/useDashboardActions";
 import { mergeClientContractWithRuntime } from "@/lib/apps/clientRuntimeMerge";
 import { UiSpecToolProvider } from "@ginkgolab/components";
 import { clientTools } from "@/lib/clientTools";
+import { authedFetch } from "@/lib/auth";
 import { Toaster } from "@/components/Toaster";
 /**
  * AST 沙箱等开发工具仅在 dev 环境露出。
@@ -521,6 +522,7 @@ export default function ChatDashboard() {
                 sessionId={currentSessionId}
                 appId={activeAppId}
                 workspace={workspaceContext}
+                request={authedFetch}
                 messages={messages}
                 isStreaming={isLoading}
                 onClose={() => setViewMode("chat-only")}

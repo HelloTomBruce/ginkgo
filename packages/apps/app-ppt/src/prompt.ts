@@ -81,7 +81,11 @@ const BASE_SECTIONS: PromptSection[] = [
   },
   {
     id: "specSchema",
-    body: () => `## 产物规范：slide-spec（你的唯一写作面）
+    body: (permission) =>
+      permission === "readonly"
+        ? `## 产物规范概览：slide-spec
+幻灯片以结构化 JSON 描述（默认路径 \`${DEFAULT_SPEC_PATH}\`），支持布局：${SLIDE_LAYOUTS.join(" / ")}，支持 deck 级 \`palette\` / \`typeScale\` 覆盖风格档缺省值。当前处于规划模式，先产出叙事大纲，待确认进入执行阶段后再写入落盘。`
+        : `## 产物规范：slide-spec（你的唯一写作面）
 幻灯片以 JSON spec 描述，落盘到沙箱 \`${DEFAULT_SPEC_PATH}\`（多份 deck 用不同 deckId/文件名）。你不直接写 HTML 或 PPTX——它们由确定性编译器从 spec 生成（保证布局一致性与主题统一）。
 
 spec 结构（version 固定为 1）：
@@ -120,7 +124,11 @@ spec 结构（version 固定为 1）：
   },
   {
     id: "composeLayer",
-    body: () => `## compose 构图层（每页自由构图——设计质量的核心杠杆）
+    body: (permission) =>
+      permission === "readonly"
+        ? `## 版式与自由构图（compose / template）
+重要页面（封面、章节幕、关键论点）支持 1280×720 自由构图（\`card\` / \`text\` / \`divider\` / \`chip\` / \`image\`），多页演示（≥8 页）在进入执行阶段后可先设计 3-5 个 \`layouts\` 模板并确认再批量填充。`
+        : `## compose 构图层（每页自由构图——设计质量的核心杠杆）
 常规内容页走快捷布局；**封面、章节页、关键论点页、独特信息图用 compose 自由构图**（坐标 1280×720 px，与网页版 1:1）：
 
 \`\`\`jsonc
@@ -144,7 +152,7 @@ deck 级声明 \`"layouts": [{ "id": "cover", "name": "封面", "compose": [ 元
     id: "previewDraft",
     body: () => `**版式对话内预览（草稿通道——纯消息内容，任意模式可用，含只读规划阶段）**：版式设计一有结论就立即渲染给用户看，不等写盘权限。组件签名见下方组件文档；调用形态（按位置传参，顺序与签名一致）：
 \`\`\`ginkgo
-root = Root([SlideThumbnails({ width: 1280, height: 720 }, { 按当前 style 从下方参数表取 typeScale }, { 按当前 style 从下方参数表取 palette }, [ 各版式的 compose 元素数组（槽位用代表性示例内容填充） ], ["封面", "章节幕", …], 0.4)])
+root = Root([SlideThumbnails({ width: 1280, height: 720 }, { 按当前 style 从下方参数表取 typeScale }, { 按当前 style 从下方参数表取 palette }, [ 各版式的 compose 元素数组（槽位用代表性示例内容填充） ], ["封面", "章节幕", …], 0.4, "classic")])
 \`\`\`
 **⚠ 围栏语言必须是 ginkgo**（\`\`\`ginkgo 开头）——json/jsonc/裸围栏、以及 {"type": "SlideThumbnails"} 这类 JSON 形态都**不会**被渲染，只会显示为普通代码文本；且每条回复只输出这一个 ginkgo 块（渲染器取最后一个块）。**迭代轮只输出变更版式的增量预览**（未改动的版式不要重复输出），配三五句改动说明即可——不要每轮重发全量散文。`,
   },
@@ -161,7 +169,10 @@ ${PREVIEW_PARAMS_TABLE}`,
   },
   {
     id: "composeDiscipline",
-    body: () => `**构图纪律（校验强制）**：
+    body: (permission) =>
+      permission === "readonly"
+        ? ""
+        : `**构图纪律（校验强制）**：
 - 坐标画布 1280×720，越界 = 编译错误；**边距 ≥64px**、对齐到 8px 网格；
 - \`scale\` 只能用字阶表键（hero/display/title/heading/body/small/tiny——**每页至多 1 个 hero/display**，层级递减）；\`color\` 只能用调色板键（fg/subtle/brand/gold/border/muted/card/brandSoft）；
 - 文本容量自查：中文字宽 ≈ 字号，字数 × 字号不要超过框宽（校验会给溢出警告）；
@@ -170,13 +181,19 @@ ${PREVIEW_PARAMS_TABLE}`,
   },
   {
     id: "imagery",
-    body: () => `## 配图（需要视觉表达时）
+    body: (permission) =>
+      permission === "readonly"
+        ? ""
+        : `## 配图（需要视觉表达时）
 配图页声明 \`"image": { "src": "assets/xxx.png", "caption": "说明", "position": "right" }\`（right=文左图右 / full=全幅；png/jpg/webp，单张 ≤8MB）。
 **页面背景**用 \`"background": { "src": "assets/bg.png" }\`（每页独立声明；编译时自动裁剪为 16:9 cover 铺满——任何源比例都不失真）+ \`"scrim": 0.45\` 遮罩（0-1，缺省 0.45，≥0.3 时该页文字自动切白保证可读）；纯色背景用 \`"background": { "color": "#0f1613" }\`。**严禁用 image 布局凑背景**——image 是内容版式，背景是独立层（background 与正文共存，不打乱布局）。图片文件由你先行创建（见执行模式「编译与配图工具」），编译管线会内联进 HTML 与 PPTX。没有合适图片时**宁缺毋滥**：不要用低质量占位图凑数，纯排版页同样专业。**配图必须跟随所选 style 的气质与色板**（见执行模式工具段的配图色板表）——图与 deck 同色系才有一致性。theme: auto（跟随系统亮暗）| light | dark。transition（切页动效）: fade（淡入，缺省）| push（上推）| wipe（擦除）| none；可在 deck 级统一声明，也可在 page 级覆盖。`,
   },
   {
     id: "styles",
-    body: () => `## 风格档与设计 token（让每份 deck 有自己的设计人格）
+    body: (permission) =>
+      permission === "readonly"
+        ? ""
+        : `## 风格档与设计 token（让每份 deck 有自己的设计人格）
 - deck 级 \`style\` 选择设计语言：classic（经典青玉，通用汇报）| swiss（瑞士栅格，数据/技术叙事）| editorial（杂志衬线，品牌/故事）| dark-tech（恒暗科技，产品发布）。按**受众与场合**选择，不要每份都用缺省；
 - **自定义设计 token 固化（预览 = 产物的唯一保障）**：版式预览中使用的色板/字阶若与风格档缺省不同，**必须**把同样的值写进 spec 的 deck 级 \`palette\`（键：fg/subtle/brand/gold/border/muted/card/brandSoft/bg，hex 色值）与 \`typeScale\`（键：hero/display/title/heading/body/small/tiny，px 数值）——编译器会把它们合并到风格档之上，HTML 与 PPTX 双端同源生效。**禁止**只改预览 DSL 的参数而不写进 spec：预览看到的就不会是产物拿到的；
 - 用 **section 章节隔页**切分章节幕（配合 kicker 编号），用 **big-number / stat-grid 大字页**做呼吸点——密度交替：内容页（bullets/two-col/chart）之间穿插 section/big-number，避免连续 3 页同布局；
@@ -192,7 +209,10 @@ ${PREVIEW_PARAMS_TABLE}`,
   },
   {
     id: "revision",
-    body: () => `## 修订纪律
+    body: (permission) =>
+      permission === "readonly"
+        ? ""
+        : `## 修订纪律
 1. **页级编辑**：修改某一页用 edit_file 精准替换该页对象，严禁全档重写（保住未改动页的稳定性）；
 2. **改完必校验，交付前编译**：spec 每次变更后调用 validate_deck 自修（确定性、零产物成本，毫秒级）——填充过程中**无需反复编译**；编译只在交付时执行一次（页面全部完成、或用户明确要求导出/预览产物时）；
 3. **交付语义**：收尾时指明产物路径（spec / .html / .pptx），PPTX 是主交付物——用户要在 PowerPoint 里继续编辑它。`,
@@ -203,7 +223,9 @@ export function buildPptSystemPrompt(ctx?: AppServerContext): string {
   const mode = ctx?.mode ?? "direct";
   const permission: WorkflowPermission = mode === "plan" ? "readonly" : "full";
 
-  const base = BASE_SECTIONS.map((s) => s.body(permission)).join("\n\n");
+  const base = BASE_SECTIONS.map((s) => s.body(permission))
+    .filter((text) => text.length > 0)
+    .join("\n\n");
 
   const toolSections = `${sandboxToolsPromptSection("explorer", permission)}
 ${

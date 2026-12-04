@@ -26,6 +26,16 @@ describe("pptLibrary 自持组件库（与 analytics 同构）", () => {
     expect(Array.isArray(props.slides)).toBe(true);
   });
 
+  it("支持第 7 参可选 style 风格档标识", () => {
+    const dsl =
+      'root = Root([SlideThumbnails({ width: 1280, height: 720 }, { hero: 96, tiny: 12 }, { bg: "#f4f4f2", fg: "#111111" }, [[]], ["封面"], 0.4, "swiss")])';
+    const result = createParser(pptLibrary.toJSONSchema(), "Root").parse(dsl);
+    expect(result.meta?.errors ?? []).toHaveLength(0);
+    const child = (result.root?.props as { children?: Array<Record<string, unknown>> })?.children?.[0];
+    const props = child?.props as Record<string, unknown>;
+    expect(props.style).toBe("swiss");
+  });
+
   it("对象字面量作为调用参数会解析失败（故 prompt 必须用数组形态）", () => {
     const bad =
       'root = Root([SlideThumbnails({ canvas: { width: 1280, height: 720 }, scale: 0.4, typeScale: {}, palette: {}, slides: [] })])';

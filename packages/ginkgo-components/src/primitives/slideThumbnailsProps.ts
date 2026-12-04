@@ -44,6 +44,10 @@ export const slideThumbnailsProps = z.object({
     ),
   titles: z.array(z.string()).optional().describe("可选版式名数组（与 slides 等长），渲染在每张画布上方"),
   scale: z.number().optional().describe("渲染缩放系数（缺省 0.4 → 1280×720 渲染为 512×288）"),
+  style: z
+    .string()
+    .optional()
+    .describe("可选风格档标识（如 classic/swiss/editorial/dark-tech），用于同步字体栈与结构样式"),
 });
 
 export type SlideThumbnailsPropsSchema = z.infer<typeof slideThumbnailsProps>;

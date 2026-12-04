@@ -7,8 +7,10 @@ import {
 } from "@ginkgolab/components/primitives/slideThumbnailsProps";
 import {
   COMPOSE_CSS,
+  COMPOSE_PREVIEW_STYLE_CSS,
   paletteToCssVars,
   renderComposeHtml,
+  STYLE_PREVIEW_FONTS,
 } from "../compose/renderHtml";
 import type { ComposeElement } from "../pptSpec";
 import type { ComposeScale } from "../pptSpec";
@@ -41,6 +43,8 @@ export interface SlideThumbnailsProps {
   titles?: string[];
   /** 渲染缩放（缺省 0.4 → 1280×720 渲染为 512×288） */
   scale?: number;
+  /** 可选风格档标识（对齐字体栈与结构覆盖样式） */
+  style?: string;
 }
 
 /** 色板兜底（模型注入不全时保证画布可读：bg/fg/border/card 至少可渲染） */
@@ -91,7 +95,7 @@ function ensureComposeStyle(): void {
   if (styleInjected || typeof document === "undefined") return;
   const el = document.createElement("style");
   el.setAttribute("data-ppt-compose", "");
-  el.textContent = COMPOSE_CSS;
+  el.textContent = `${COMPOSE_CSS}\n${COMPOSE_PREVIEW_STYLE_CSS}`;
   document.head.appendChild(el);
   styleInjected = true;
 }
@@ -103,6 +107,7 @@ export const SlideThumbnails: React.FC<SlideThumbnailsProps> = ({
   slides = [],
   titles,
   scale = 0.4,
+  style,
 }) => {
   React.useEffect(() => {
     ensureComposeStyle();
@@ -117,6 +122,10 @@ export const SlideThumbnails: React.FC<SlideThumbnailsProps> = ({
   const k = Number.isFinite(rawScale) && rawScale > 0 ? rawScale : 0.4;
   const W = cw * k;
   const H = ch * k;
+
+  const styleKey =
+    typeof style === "string" && style in STYLE_PREVIEW_FONTS ? style : "classic";
+  const fontFamily = STYLE_PREVIEW_FONTS[styleKey];
 
   return (
     <div className="flex flex-wrap gap-3 not-prose">
@@ -137,6 +146,7 @@ export const SlideThumbnails: React.FC<SlideThumbnailsProps> = ({
           >
             <div
               className="layout-compose"
+              data-style={styleKey}
               style={{
                 width: cw,
                 height: ch,
@@ -144,6 +154,7 @@ export const SlideThumbnails: React.FC<SlideThumbnailsProps> = ({
                 transformOrigin: "top left",
                 background: "var(--deck-bg)",
                 borderColor: "var(--deck-border)",
+                fontFamily,
                 position: "relative",
                 ...(paletteCssVars(palette) as React.CSSProperties),
               }}
@@ -172,6 +183,7 @@ export const SlideThumbnailsDef = defineComponent({
       slides={(props?.slides as ComposeElement[][]) ?? []}
       titles={props?.titles as string[] | undefined}
       scale={typeof props?.scale === "number" ? props.scale : undefined}
+      style={typeof props?.style === "string" ? props.style : undefined}
     />
   ),
 });

@@ -175,6 +175,11 @@ export interface AppWorkspaceProps {
   isExpanded?: boolean;
   /** 切换全屏/还原 */
   onToggleExpand?: () => void;
+  /**
+   * 宿主签发的带鉴权请求函数（语义同 AppSettingsSectionProps.request）：
+   * 网关开启访问令牌模式时，工作台调用 `/api/*` 须经此请求或自动附加鉴权头。
+   */
+  request?: (path: string, init?: RequestInit) => Promise<Response>;
   /** 其它扩展 Props */
   [key: string]: unknown;
 }

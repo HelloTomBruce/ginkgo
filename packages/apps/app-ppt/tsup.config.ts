@@ -84,7 +84,7 @@ export default defineConfig([
     target: "es2022",
     splitting: false,
     dts: false,
-    minify: false,
+    minify: true,
     esbuildPlugins: [runtimeShimPlugin as never],
   },
 ]);

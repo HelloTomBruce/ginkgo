@@ -405,4 +405,23 @@ describe("compileDeck 确定性编译器", () => {
       compileDeckInSandbox(sandboxDir, "../outside.spec.json")
     ).rejects.toThrow();
   });
+
+  it("安全：演讲者备注含 HTML 标签时播放脚本不使用 innerHTML（防 XSS）", async () => {
+    const xssSpec: SlideSpec = {
+      version: 1,
+      deckId: "notes-xss",
+      meta: { title: "XSS 防护" },
+      pages: [
+        {
+          layout: "title",
+          title: "标题",
+          notes: '备注 <img src=x onerror="alert(1)"> & <script>evil()</script>',
+        },
+      ],
+    };
+    const html = renderDeckHtml(xssSpec, {});
+    expect(html).not.toContain("notes.innerHTML");
+    expect(html).toContain("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;");
+    expect(html).not.toContain("<script>evil()</script>");
+  });
 });

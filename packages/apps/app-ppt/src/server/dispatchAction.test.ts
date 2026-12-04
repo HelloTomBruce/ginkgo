@@ -110,4 +110,47 @@ describe("dispatchPptAction 动作分发", () => {
   it("未知动作抛错（宿主按未实现语义回包）", async () => {
     await expect(dispatchPptAction("nope", {}, ctx)).rejects.toThrow(/Unknown ppt action/);
   });
+
+  it("归并 -layouts-preview.html 到主 deck preview 字段，且缺 pptx 时 needsCompile 为 true", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "ginkgo-ppt-preview-"));
+    try {
+      const now = Date.now();
+      await fs.mkdir(path.join(dir, "decks"), { recursive: true });
+      await fs.writeFile(path.join(dir, "decks", "d1.spec.json"), "{}", "utf-8");
+      await fs.writeFile(path.join(dir, "decks", "d1.html"), "<html/>", "utf-8");
+      await fs.writeFile(path.join(dir, "decks", "d1-layouts-preview.html"), "<html/>", "utf-8");
+      await fs.utimes(path.join(dir, "decks", "d1.spec.json"), new Date(now - 10_000), new Date(now - 10_000));
+      await fs.utimes(path.join(dir, "decks", "d1.html"), new Date(now), new Date(now));
+
+      const res = (await dispatchPptAction("deck_status", {}, { ...ctx, workspaceDir: dir })) as {
+        total: number;
+        decks: Array<{ deckId: string; preview?: { path: string }; pptx: unknown; needsCompile: boolean }>;
+      };
+      expect(res.total).toBe(1);
+      expect(res.decks[0]?.deckId).toBe("d1");
+      expect(res.decks[0]?.preview?.path).toBe("decks/d1-layouts-preview.html");
+      expect(res.decks[0]?.pptx).toBeNull();
+      expect(res.decks[0]?.needsCompile).toBe(true);
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("payload.dir 指向合法自定义子目录时实际扫描该目录", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "ginkgo-ppt-subdir-"));
+    try {
+      await fs.mkdir(path.join(dir, "custom-decks"), { recursive: true });
+      await fs.writeFile(path.join(dir, "custom-decks", "sub.spec.json"), "{}", "utf-8");
+      const res = (await dispatchPptAction(
+        "deck_status",
+        { dir: "custom-decks" },
+        { ...ctx, workspaceDir: dir }
+      )) as { decksDir: string; total: number; decks: Array<{ deckId: string; spec: { path: string } | null }> };
+      expect(res.decksDir).toBe("custom-decks");
+      expect(res.total).toBe(1);
+      expect(res.decks[0]?.spec?.path).toBe("custom-decks/sub.spec.json");
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
 });

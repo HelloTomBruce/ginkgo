@@ -5,6 +5,8 @@ import {
   COMPOSE_LAYOUT_CSS,
   COMPOSE_IMAGE_CSS,
   COMPOSE_CSS,
+  COMPOSE_PREVIEW_STYLE_CSS,
+  STYLE_PREVIEW_FONTS,
 } from "./renderHtml";
 import type { ComposeElement } from "../pptSpec";
 import { STYLE_PROFILES } from "../server/deckStyles";
@@ -190,9 +192,12 @@ describe("compose 渲染内核（同构：server 产物与 client 预览共用�
   it("CSS 常量：布局段与 deckimg 基段齐全，合并段 = 两者拼接", () => {
     expect(COMPOSE_LAYOUT_CSS).toContain(".c-text { position: absolute");
     expect(COMPOSE_LAYOUT_CSS).toContain(".c-chip {");
+    expect(COMPOSE_LAYOUT_CSS).toContain("background: var(--deck-card)");
     expect(COMPOSE_IMAGE_CSS).toContain(".deckimg {");
     expect(COMPOSE_IMAGE_CSS).toContain(".c-image { position: absolute");
     expect(COMPOSE_CSS).toBe(`${COMPOSE_LAYOUT_CSS}\n${COMPOSE_IMAGE_CSS}`);
+    expect(STYLE_PREVIEW_FONTS.editorial).toContain("serif");
+    expect(COMPOSE_PREVIEW_STYLE_CSS).toContain('[data-style="swiss"]');
   });
 
   it("同构护栏：内核零 Node / React 依赖（可被客户端 bundle 直接消费）", async () => {

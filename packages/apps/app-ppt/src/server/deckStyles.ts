@@ -6,6 +6,11 @@ import type {
   SlideStyle,
   SlideTransitionKind,
 } from "../pptSpec";
+import {
+  DARK_TECH_MONO_FONT,
+  EDITORIAL_SERIF_FONT,
+  STYLE_PREVIEW_FONTS,
+} from "../compose/renderHtml";
 
 /**
  * 设计语言风格档（deck 级 spec.style 声明，页级可覆盖）。
@@ -209,7 +214,7 @@ export const STYLE_PROFILES: Record<SlideStyle, StyleProfile> = {
         colors: [{ key: "brand", hex: "#d93a2b" }, { key: "gold", hex: "#111111" }, { key: "fg", hex: "#111111" }, { key: "bg", hex: "#f4f4f2" }, { key: "card", hex: "#ffffff" }],
       },
 
-    fonts: '"Helvetica Neue", Helvetica, "PingFang SC", "Noto Sans SC", sans-serif',
+    fonts: STYLE_PREVIEW_FONTS.swiss,
     cssOverrides: `
 [data-style="swiss"] #canvas { border-radius: 0; box-shadow: 0 18px 60px rgba(0,0,0,.22); }
 [data-style="swiss"] header .tick { width: 100%; height: 3px; background: var(--deck-fg); }
@@ -242,7 +247,7 @@ export const STYLE_PROFILES: Record<SlideStyle, StyleProfile> = {
 
     cssOverrides: `
 [data-style="editorial"] h1, [data-style="editorial"] h2,
-[data-style="editorial"] blockquote { font-family: Georgia, "Songti SC", "Noto Serif SC", serif; }
+[data-style="editorial"] blockquote { font-family: ${EDITORIAL_SERIF_FONT}; }
 [data-style="editorial"] header .tick { width: 14px; height: 14px; border-radius: 50%; background: var(--deck-brand); }
 [data-style="editorial"] .legend, [data-style="editorial"] .subtitle { letter-spacing: .04em; }
 [data-style="editorial"] .slide { padding: 72px 96px; }`,
@@ -279,7 +284,7 @@ export const STYLE_PROFILES: Record<SlideStyle, StyleProfile> = {
 [data-style="dark-tech"] #canvas { border: 1px solid #1e3a5f; box-shadow: 0 0 60px rgba(34, 211, 238, .08), 0 24px 80px rgba(0, 0, 0, .55); }
 [data-style="dark-tech"] header .tick { background: linear-gradient(90deg, var(--deck-brand), transparent); }
 [data-style="dark-tech"] .num { color: var(--deck-gold); }
-[data-style="dark-tech"] .legend, [data-style="dark-tech"] .subtitle { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .08em; }`,
+[data-style="dark-tech"] .legend, [data-style="dark-tech"] .subtitle { font-family: ${DARK_TECH_MONO_FONT}; letter-spacing: .08em; }`,
     pptx: { padX: 0.5, titleY: 0.45, titleSize: 26, decor: "none", bodyTop: 1.7 },
   },
 };

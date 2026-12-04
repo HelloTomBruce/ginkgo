@@ -9,20 +9,22 @@ import { buildPptSystemPrompt } from "./prompt";
  * deliverable 证据标记必须能命中 compile_deck 收尾时报告的产物路径。
  */
 describe("app-ppt 交付物与协作契约", () => {
-  it("deliverable 证据标记绑定编译产物路径（decks/ 与 .pptx）", () => {
-    expect(pptDeliverable.evidenceMarkers).toContain("decks/");
-    expect(pptDeliverable.evidenceMarkers).toContain(".pptx");
+  it("deliverable 证据标记绑定编译产物 .pptx（仅写 decks/spec 不放行）", () => {
+    expect(pptDeliverable.evidenceMarkers).toEqual([".pptx"]);
     expect(pptDeliverable.toolDescription).toContain("compile_deck");
     expect(pptDeliverable.toolDescription).toContain("终态");
     expect(pptDeliverable.rejectReason).toContain("不能宣告 completed");
     expect(pptDeliverable.wrapUpWithArtifact).toContain(".pptx");
   });
 
-  it("finish_task 空跑防护：无证据标记且零文本被拒（rejectReason 语义）", () => {
+  it("finish_task 空跑防护：仅写 spec 路径或空文本被拒，含 .pptx 才放行", () => {
     // 契约层断言：rejectReason 存在（实际拒绝机制在 @ginkgolab/llm 终态工具，见 handler 测试）
     const sampleFinalText = "本轮演示已全部完成。产物：decks/launch-2026.pptx 与 decks/launch-2026.html";
     const hit = pptDeliverable.evidenceMarkers!.some((m) => sampleFinalText.includes(m));
     expect(hit).toBe(true);
+
+    const specOnlyText = "已将草稿写入 decks/deck.spec.json，尚未编译";
+    expect(pptDeliverable.evidenceMarkers!.some((m) => specOnlyText.includes(m))).toBe(false);
 
     const emptyText = "";
     const missed = pptDeliverable.evidenceMarkers!.some((m) => emptyText.includes(m));

@@ -19,6 +19,7 @@ import {
   escapeHtml,
   paletteToCssVars,
   renderComposeHtml,
+  STYLE_PREVIEW_FONTS,
 } from "../compose/renderHtml";
 
 /**
@@ -281,9 +282,8 @@ export function renderDeckHtml(spec: SlideSpec, assets: DeckAssetMap = {}): stri
     .join(" ");
   const title = escapeHtml(spec.meta.title);
   const author = spec.meta.author ? ` · ${escapeHtml(spec.meta.author)}` : "";
-  const fonts = profile.fonts
-    ? `${profile.fonts}`
-    : `"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif`;
+  const fonts =
+    profile.fonts ?? STYLE_PREVIEW_FONTS[deckStyleKey] ?? STYLE_PREVIEW_FONTS.classic;
   // 恒暗风格：根变量直接取暗底稿（无亮色定义与媒体查询）；否则亮底稿 + 暗色媒体查询
   const rootMain = dark
     ? `:root {
@@ -439,7 +439,11 @@ ${pages}
     slides.forEach(function (s, k) { s.classList.toggle("active", k === cur); });
     hud.textContent = (cur + 1) + " / " + N;
     bar.style.width = (((cur + 1) / N) * 100) + "%";
-    notes.innerHTML = "<b>第 " + (cur + 1) + " 页备注</b>\\n" + (slides[cur].getAttribute("data-notes") || "（无）");
+    notes.textContent = "";
+    var nb = document.createElement("b");
+    nb.textContent = "第 " + (cur + 1) + " 页备注";
+    notes.appendChild(nb);
+    notes.appendChild(document.createTextNode("\\n" + (slides[cur].getAttribute("data-notes") || "（无）")));
   }
   function fit() {
     var s = Math.min(window.innerWidth / 1280, window.innerHeight / 720) * 0.94;

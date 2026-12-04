@@ -37,11 +37,18 @@ export function PptWorkspace({
   isExpanded,
   onToggleExpand,
   isStreaming,
+  request,
 }: AppWorkspaceProps) {
   const sid = typeof sessionId === "string" ? sessionId : "default";
   const [view, setView] = useState<WorkbenchView>("decks");
 
-  const data = usePptWorkspaceData(String(appId), sid, isStreaming, view === "styles");
+  const data = usePptWorkspaceData(
+    String(appId),
+    sid,
+    isStreaming,
+    view === "styles",
+    request
+  );
   const readyCount = data.decks.filter((d) => d.html && d.pptx).length;
 
   // 新窗口放映：内容已是自包含单文件 HTML，Blob URL 即开即用
@@ -146,6 +153,10 @@ export function PptWorkspace({
             selectedDeck={data.selectedDeck}
             htmlContent={data.htmlContent}
             htmlLoading={data.htmlLoading}
+            isLayoutsPreview={data.isLayoutsPreview}
+            onDownloadPptx={() => void data.downloadPptx()}
+            downloadingPptx={data.downloadingPptx}
+            downloadError={data.downloadError}
           />
         )}
       </div>

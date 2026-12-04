@@ -361,11 +361,12 @@ function renderComposePptx(
         const opacity = Number.isFinite(oRaw) ? Math.min(Math.max(oRaw, 0), 1) : 1;
         const rRaw = el.radius === undefined ? 16 : Number(el.radius);
         const radius = Math.min(Math.max(Number.isFinite(rRaw) ? rRaw : 16, 0), 200);
+        const maxRadiusIn = px2in(Math.min(el.w, el.h)) / 2;
         slide.addShape(pptx.ShapeType.roundRect, {
           x: px2in(el.x), y: px2in(el.y), w: px2in(el.w), h: px2in(el.h),
           fill: { color: C(el.fill, "card"), transparency: Math.round((1 - opacity) * 100) },
           ...(el.border ? { line: { color: C(el.borderColor, "border"), width: 1 } } : {}),
-          rectRadius: Math.min(px2in(radius), 0.5),
+          rectRadius: Math.min(px2in(radius), maxRadiusIn),
         });
         break;
       }

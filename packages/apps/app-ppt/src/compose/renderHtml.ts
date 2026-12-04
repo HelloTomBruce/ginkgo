@@ -203,7 +203,7 @@ export const COMPOSE_LAYOUT_CSS = `.layout-compose { padding: 0; }
 .c-card { position: absolute; }
 .c-text { position: absolute; white-space: pre-wrap; }
 .c-divider { position: absolute; }
-.c-chip { position: absolute; display: flex; align-items: center; justify-content: center; border: 1px solid; border-radius: 8px; font-size: 20px; letter-spacing: 1px; }`;
+.c-chip { position: absolute; display: flex; align-items: center; justify-content: center; background: var(--deck-card); border: 1px solid; border-radius: 8px; font-size: 20px; letter-spacing: 1px; }`;
 
 /** deckimg 基座样式（compose image 与 image 布局共用；级联位须先于 .layout-image 覆盖） */
 export const COMPOSE_IMAGE_CSS = `.deckimg { width: 100%; height: 100%; min-height: 320px; background-repeat: no-repeat; background-position: center; background-size: contain; border-radius: 10px; border: 1px solid var(--deck-border); background-color: var(--deck-card); }
@@ -212,3 +212,20 @@ export const COMPOSE_IMAGE_CSS = `.deckimg { width: 100%; height: 100%; min-heig
 /** 预览组件一次性注入的完整 compose CSS（布局层 + deckimg 基座） */
 export const COMPOSE_CSS = `${COMPOSE_LAYOUT_CSS}
 ${COMPOSE_IMAGE_CSS}`;
+
+/** 风格档字体栈单一事实来源（同构导出，deckStyles / deckHtml / SlideThumbnails 共用） */
+export const EDITORIAL_SERIF_FONT = 'Georgia, "Songti SC", "Noto Serif SC", serif';
+export const DARK_TECH_MONO_FONT = "ui-monospace, SFMono-Regular, Menlo, monospace";
+
+export const STYLE_PREVIEW_FONTS: Record<string, string> = {
+  classic: '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif',
+  swiss: '"Helvetica Neue", Helvetica, "PingFang SC", "Noto Sans SC", sans-serif',
+  editorial: EDITORIAL_SERIF_FONT,
+  "dark-tech": '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif',
+};
+
+/** 风格档预览结构覆盖 CSS（与 deckStyles.cssOverrides 视觉语义同源，作用域到 .layout-compose） */
+export const COMPOSE_PREVIEW_STYLE_CSS = `
+.layout-compose[data-style="swiss"] .c-chip { border-radius: 0; }
+.layout-compose[data-style="editorial"] .c-text { font-family: ${EDITORIAL_SERIF_FONT}; }
+.layout-compose[data-style="dark-tech"] .c-chip { font-family: ${DARK_TECH_MONO_FONT}; letter-spacing: .08em; }`;

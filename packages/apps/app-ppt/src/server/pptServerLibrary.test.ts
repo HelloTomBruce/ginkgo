@@ -34,7 +34,7 @@ describe("ppt UiSpec 双面库一致性", () => {
     expect(doc).toContain("SlideThumbnails");
     // 签名顺序 = props 声明顺序 = DSL 位置参数顺序
     expect(doc).toMatch(
-      /SlideThumbnails\(canvas, typeScale, palette, slides, titles\?, scale\?\)/
+      /SlideThumbnails\(canvas, typeScale, palette, slides, titles\?, scale\?, style\?\)/
     );
     // Root 在语法规则里单独解释，不应出现在 kit 文档中
     expect(doc).not.toMatch(/^- \*\*Root/m);
