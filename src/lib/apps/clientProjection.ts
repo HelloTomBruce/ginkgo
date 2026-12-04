@@ -21,15 +21,22 @@ import type { AppClientContract } from "@ginkgolab/app-sdk";
  * - settingsSections / dashboardLibrary 整体丢弃——宿主当前无法渲染第三方应用的
  *   客户端组件与组件库实例。
  */
+export interface ClientProjectionOptions {
+  /** 应用声明了 manifest.clientEntry（客户端运行期可由 IIFE 补充组件/函数） */
+  hasClientEntry?: boolean;
+}
+
 export function buildClientProjection(
-  client: AppClientContract | undefined
+  client: AppClientContract | undefined,
+  options?: ClientProjectionOptions
 ): AppClientContract {
   if (!client) return { welcomeMessage: "", presetQueries: [] };
 
+  const hasClientEntry = Boolean(options?.hasClientEntry);
   const hasWorkspaceComponent = Boolean(client.WorkspaceComponent);
   const hasInputAccessoryComponent = Boolean(client.InputAccessoryComponent);
   // files 视图可由宿主通用文件产物工作台（FilesWorkbenchPanel）兜底渲染，
-  // 无需应用自带组件；canvas 视图语义强依赖应用插槽组件，缺失则归一为 false。
+  // 无需应用自带组件；canvas 视图语义强依赖应用插槽组件，仅当存在组件或声明 clientEntry 时保留 true。
   const filesViewFallback = (client.workspaceView ?? "files") === "files";
 
   const projection: AppClientContract = {
@@ -42,12 +49,14 @@ export function buildClientProjection(
       ? { defaultInteractionMode: client.defaultInteractionMode }
       : {}),
     hasWorkspace:
-      Boolean(client.hasWorkspace) && (hasWorkspaceComponent || filesViewFallback),
+      Boolean(client.hasWorkspace) &&
+      (hasWorkspaceComponent || filesViewFallback || hasClientEntry),
     ...(client.workspaceTitle !== undefined
       ? { workspaceTitle: client.workspaceTitle }
       : {}),
     hasInputAccessory:
-      Boolean(client.hasInputAccessory) && hasInputAccessoryComponent,
+      Boolean(client.hasInputAccessory) &&
+      (hasInputAccessoryComponent || hasClientEntry),
     ...(client.sidebarTabs !== undefined ? { sidebarTabs: client.sidebarTabs } : {}),
     ...(client.dashboardToolbar !== undefined
       ? { dashboardToolbar: client.dashboardToolbar }

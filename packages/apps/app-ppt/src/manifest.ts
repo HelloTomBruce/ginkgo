@@ -18,19 +18,4 @@ export const pptClient: AppClientContract = {
   dashboardLibrary: pptLibrary,
   // 工作台插槽：三件套清单 + HTML 放映投影（写操作走对话 → agent）
   WorkspaceComponent: PptWorkspace,
-  // 工具调用高级渲染：spec 页级修订走 diff 审阅
-  toolRenderers: [
-    {
-      toolName: "write_file",
-      renderer: "diff",
-      defaultOpen: true,
-      title: "幻灯片写入",
-    },
-    {
-      toolName: "edit_file",
-      renderer: "diff",
-      defaultOpen: true,
-      title: "spec 页级修订",
-    },
-  ],
 };

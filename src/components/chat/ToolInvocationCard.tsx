@@ -11,7 +11,7 @@ import type {
 } from "@ginkgolab/app-sdk";
 import { isToolFailureLike } from "@ginkgolab/app-sdk";
 import { CopyButton } from "@ginkgolab/components/ui/copy-button";
-import { DiffViewer, ApprovalCard, ModeApprovalCard, TerminalViewer } from "@ginkgolab/components";
+import { DiffViewer, ApprovalCard, ModeApprovalCard, TerminalViewer, JsonViewer } from "@ginkgolab/components";
 
 export interface ToolInvocationCardProps {
   tool: ToolInvocationState;
@@ -182,20 +182,25 @@ export function ToolInvocationCard({
     return false;
   });
 
-  // 3. 处理人机审批渲染 (Human-in-the-Loop)
-  if (matchedApprovalRule) {
+  // 3. 处理人机审批渲染 (Human-in-the-Loop) 与 4.4 approval 渲染器共用构造
+  const renderApproval = (opts: {
+    title: string;
+    riskLevel: "info" | "warning" | "danger";
+    defaultRejectFeedback?: string;
+    fallbackPayload?: React.ReactNode;
+  }) => {
     const handleApprove = () => {
       setLocalApproved(true);
       onRendererAction?.(
-        `[人工批准] 我已确认并批准执行操作：${matchedApprovalRule.title} (${tool.toolName})。请继续执行。`
+        `[人工批准] 我已确认并批准执行操作：${opts.title} (${tool.toolName})。请继续执行。`
       );
     };
 
     const handleReject = (feedback?: string) => {
-      const reason = feedback || matchedApprovalRule.defaultRejectFeedback || "用户拒绝了此项操作";
+      const reason = feedback || opts.defaultRejectFeedback || "用户拒绝了此项操作";
       setLocalRejected(reason);
       onRendererAction?.(
-        `[人工拒绝] 我已拒绝执行操作：${matchedApprovalRule.title} (${tool.toolName})。原因/指示：${reason}。请重新调整方案。`
+        `[人工拒绝] 我已拒绝执行操作：${opts.title} (${tool.toolName})。原因/指示：${reason}。请重新调整方案。`
       );
     };
 
@@ -209,7 +214,6 @@ export function ToolInvocationCard({
       ? "pending"
       : "approved";
 
-    // 审批卡内部载荷视图（如命令或代码变动）
     let approvalPayload: React.ReactNode = null;
     if (tool.toolName === "run_command" && tool.args?.command) {
       approvalPayload = (
@@ -228,12 +232,14 @@ export function ToolInvocationCard({
           defaultOpen={true}
         />
       );
+    } else if (opts.fallbackPayload) {
+      approvalPayload = opts.fallbackPayload;
     }
 
     return (
       <ApprovalCard
-        title={matchedApprovalRule.title}
-        riskLevel={matchedApprovalRule.riskLevel}
+        title={opts.title}
+        riskLevel={opts.riskLevel}
         status={status}
         onApprove={handleApprove}
         onReject={handleReject}
@@ -241,9 +247,17 @@ export function ToolInvocationCard({
         {approvalPayload}
       </ApprovalCard>
     );
+  };
+
+  if (matchedApprovalRule) {
+    return renderApproval({
+      title: matchedApprovalRule.title,
+      riskLevel: matchedApprovalRule.riskLevel,
+      defaultRejectFeedback: matchedApprovalRule.defaultRejectFeedback,
+    });
   }
 
-  // 4. 处理高级通用渲染器 (Diff / Terminal / Json)
+  // 4. 处理高级通用渲染器 (Diff / Terminal / Json / Approval / 自定义组件)
   if (matchedRenderer) {
     // 4.1 Diff 视图渲染器
     if (matchedRenderer.renderer === "diff") {
@@ -316,7 +330,39 @@ export function ToolInvocationCard({
       );
     }
 
-    // 4.3 自定义 React 组件渲染器
+    // 4.3 JSON 树形结构化视图渲染器
+    if (matchedRenderer.renderer === "json") {
+      const isFailed = tool.state === "result" && isToolFailureLike(tool.result);
+      return (
+        <JsonViewer
+          title={matchedRenderer.title || tool.toolName}
+          args={tool.args}
+          result={tool.result}
+          isRunning={isRunning}
+          isError={isFailed}
+          defaultOpen={matchedRenderer.defaultOpen ?? true}
+        />
+      );
+    }
+
+    // 4.4 Approval 人机确认渲染器
+    if (matchedRenderer.renderer === "approval") {
+      const hasArgs = tool.args != null && Object.keys(tool.args).length > 0;
+      return renderApproval({
+        title: matchedRenderer.title || `操作确认: ${tool.toolName}`,
+        riskLevel: matchedRenderer.riskLevel ?? "info",
+        fallbackPayload: hasArgs ? (
+          <JsonViewer
+            title="操作参数预览"
+            data={tool.args}
+            isRunning={false}
+            defaultOpen={matchedRenderer.defaultOpen ?? true}
+          />
+        ) : undefined,
+      });
+    }
+
+    // 4.5 自定义 React 组件渲染器
     if (typeof matchedRenderer.renderer === "function") {
       const CustomComponent = matchedRenderer.renderer as React.ComponentType<{
         tool: ToolInvocationState;

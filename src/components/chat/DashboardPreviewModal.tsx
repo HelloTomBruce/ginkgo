@@ -30,6 +30,8 @@ interface DashboardPreviewModalProps {
   onRefresh: (id: string) => Promise<PreviewRefreshResult>;
   /** 钉选到协同画布 */
   onPinToCanvas?: (id: string, dsl: string, title?: string) => void;
+  /** 当前应用声明的看板组件库（缺省由 UiSpecRenderer 回落 analyticsLibrary） */
+  dashboardLibrary?: unknown;
 }
 
 /**
@@ -46,6 +48,7 @@ export function DashboardPreviewModal({
   onAction,
   onRefresh,
   onPinToCanvas,
+  dashboardLibrary,
 }: DashboardPreviewModalProps) {
   // 行内重命名与删除确认的本地状态；换预览目标（id 变化）时在 render 期复位
   // （setState-during-render 官方模式，替代 effect 内同步 setState）
@@ -312,6 +315,7 @@ export function DashboardPreviewModal({
             content={dashboard.dsl}
             isStreaming={false}
             onAction={onAction}
+            library={dashboardLibrary}
           />
         </div>
       </DialogContent>

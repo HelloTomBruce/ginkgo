@@ -300,4 +300,8 @@ export {
   TerminalViewer,
   type TerminalViewerProps,
 } from "./tools/TerminalViewer";
+export {
+  JsonViewer,
+  type JsonViewerProps,
+} from "./tools/JsonViewer";
 

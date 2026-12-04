@@ -5,6 +5,7 @@ import { DiffViewer, computeLineDiff, parseUnifiedDiff } from "./DiffViewer";
 import { ApprovalCard } from "./ApprovalCard";
 import { ModeApprovalCard } from "./ModeApprovalCard";
 import { TerminalViewer } from "./TerminalViewer";
+import { JsonViewer } from "./JsonViewer";
 
 describe("DiffViewer 差异计算与渲染", () => {
   it("computeLineDiff 能够正确识别新增、删除和不变行", () => {
@@ -166,5 +167,57 @@ describe("ModeApprovalCard 模式提权审批卡", () => {
 
     expect(rejectFeedback).toBe("暂不要启动服务，先写好代码");
     expect(screen.getByText("已保持规划")).toBeDefined();
+  });
+});
+
+describe("JsonViewer 树形 JSON 预览卡", () => {
+  it("渲染标题、入参与结果，并支持折叠嵌套对象", () => {
+    render(
+      <JsonViewer
+        title="结构化查询结果"
+        args={{ query: "SELECT 1", filters: { region: "华东" } }}
+        result={{ rows: [{ count: 42 }], ok: true }}
+        defaultOpen={true}
+      />
+    );
+
+    expect(screen.getByText("结构化查询结果")).toBeDefined();
+    expect(screen.getByText("已完成")).toBeDefined();
+    expect(screen.getByText(/输入参数/)).toBeDefined();
+    expect(screen.getByText(/执行结果/)).toBeDefined();
+    expect(screen.getByText('"SELECT 1"')).toBeDefined();
+    expect(screen.getByText("true")).toBeDefined();
+    // depth >= 2 折叠，点击后展开展示深层数值
+    fireEvent.click(screen.getByText("1 键"));
+    expect(screen.getByText("42")).toBeDefined();
+  });
+
+  it("支持深层节点点击展开与折叠", () => {
+    render(
+      <JsonViewer
+        title="嵌套载荷"
+        data={{ level1: { level2: { secret: "hidden-val" } } }}
+      />
+    );
+
+    // depth >= 2 默认折叠，展示键计数标签
+    expect(screen.getByText("1 键")).toBeDefined();
+    expect(screen.queryByText('"hidden-val"')).toBeNull();
+
+    fireEvent.click(screen.getByText("1 键"));
+    expect(screen.getByText('"hidden-val"')).toBeDefined();
+  });
+
+  it("超百条数组节点默认截断展示，支持点击显示全部", () => {
+    const items = Array.from({ length: 105 }, (_, i) => `row-${i}`);
+    render(<JsonViewer title="大列表" data={items} />);
+
+    expect(screen.getByText('"row-0"')).toBeDefined();
+    expect(screen.getByText('"row-99"')).toBeDefined();
+    expect(screen.queryByText('"row-104"')).toBeNull();
+
+    const expandAllBtn = screen.getByRole("button", { name: "显示全部（剩余 5 项）" });
+    fireEvent.click(expandAllBtn);
+    expect(screen.getByText('"row-104"')).toBeDefined();
   });
 });

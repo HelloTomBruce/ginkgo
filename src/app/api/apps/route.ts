@@ -71,7 +71,9 @@ export async function GET() {
         ...(app
           ? {
               manifest: app.manifest,
-              clientProjection: buildClientProjection(app.client),
+              clientProjection: buildClientProjection(app.client, {
+                hasClientEntry: Boolean(app.manifest.clientEntry),
+              }),
             }
           : {}),
       };

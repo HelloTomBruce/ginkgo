@@ -424,4 +424,66 @@ describe("审批卡完成态与提权载荷边界", () => {
       expect(screen.queryByTestId("tool-invocation-details")).toBeNull();
     });
   });
+
+  it("匹配 json 渲染器时，渲染 JsonViewer", () => {
+    const tool: ToolInvocationState = {
+      state: "result",
+      toolCallId: "call-json",
+      toolName: "inspect_schema",
+      args: { table: "orders" },
+      result: { columns: ["id", "amount"] },
+    };
+
+    render(
+      <ToolInvocationCard
+        tool={tool}
+        toolRenderers={[
+          {
+            toolName: "inspect_schema",
+            renderer: "json",
+            title: "表结构载荷",
+            defaultOpen: true,
+          },
+        ]}
+      />
+    );
+
+    expect(screen.getByText("表结构载荷")).toBeDefined();
+    expect(screen.getByText('"orders"')).toBeDefined();
+    expect(screen.getByText('"amount"')).toBeDefined();
+  });
+
+  it("匹配 approval 渲染器时，渲染 ApprovalCard 并支持批准回调与自定义 riskLevel", () => {
+    const tool: ToolInvocationState = {
+      state: "call",
+      toolCallId: "call-approval-renderer",
+      toolName: "publish_deck",
+      args: { target: "prod" },
+    };
+
+    let dispatchedAction = "";
+    render(
+      <ToolInvocationCard
+        tool={tool}
+        toolRenderers={[
+          {
+            toolName: "publish_deck",
+            renderer: "approval",
+            riskLevel: "danger",
+            title: "发布操作确认",
+          },
+        ]}
+        onRendererAction={(prompt) => {
+          dispatchedAction = prompt;
+        }}
+      />
+    );
+
+    expect(screen.getByText("发布操作确认")).toBeDefined();
+    expect(screen.getByText("高危审批")).toBeDefined();
+    expect(screen.getByText("操作参数预览")).toBeDefined();
+    fireEvent.click(screen.getByText("批准执行"));
+    expect(dispatchedAction).toContain("[人工批准]");
+    expect(dispatchedAction).toContain("publish_deck");
+  });
 });

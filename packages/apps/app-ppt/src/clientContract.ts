@@ -2,9 +2,9 @@ import type { AppClientContract } from "@ginkgolab/app-sdk";
 
 /**
  * ppt 客户端契约的纯数据部分（不含组件引用，服务端/安装入口安全）。
- * 完整客户端契约（含 WorkspaceComponent 与 toolRenderers）见 ./manifest.ts；
- * npm 安装形态（./install.ts）只消费本数据——宿主当前不加载第三方应用的
- * 客户端组件，安装形态为纯对话交互（沙箱文件产物仍在，经对话路径交付）。
+ * 完整客户端运行期组件（WorkspaceComponent、dashboardLibrary 等）由
+ * ./clientRuntime.ts 打包为 IIFE（manifest.clientEntry），浏览器运行时通过
+ * GET /api/apps/ppt/client-entry 加载并与本纯数据投影合并。
  */
 export const pptClientData: Pick<
   AppClientContract,
@@ -18,6 +18,7 @@ export const pptClientData: Pick<
   | "sidebarTabs"
   | "dashboardToolbar"
   | "messageExtensions"
+  | "toolRenderers"
 > = {
   welcomeMessage:
     "你好！我是演示工坊。告诉我你的演示场景与受众，我会先规划叙事大纲，你确认后我再逐页设计，最终交付可在 PowerPoint / WPS 中打开继续编辑的 .pptx 文件（附可放映的网页版）。",
@@ -65,4 +66,19 @@ export const pptClientData: Pick<
         "大纲已确认。请按 spec-first 流程先写 spec 草稿：meta + style + 方案中拟定的 deck 级 palette/typeScale + layouts（3-5 个版式模板，元素内容字段带 slot 标记）+ 每版式一页 layout:template 占位页；随后调用 compile_deck，把返回的 previewDsl 原样粘贴到回复请我确认版式；我确认版式后再逐页填充并编译终稿。",
     },
   },
+  // 工具调用高级渲染（纯数据配置，安装形态与内置形态共享）：spec 页级修订走 diff 审阅
+  toolRenderers: [
+    {
+      toolName: "write_file",
+      renderer: "diff",
+      defaultOpen: true,
+      title: "幻灯片写入",
+    },
+    {
+      toolName: "edit_file",
+      renderer: "diff",
+      defaultOpen: true,
+      title: "spec 页级修订",
+    },
+  ],
 };

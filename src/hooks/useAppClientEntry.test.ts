@@ -101,4 +101,28 @@ describe("useAppClientEntry 第三方客户端组件加载器", () => {
     expect(second.appended).toHaveLength(0);
     second.restore();
   });
+
+  it("仅导出 InputAccessoryComponent / settingsSections 等非工作台插槽时也视为 ready 并返回 runtimeModule", async () => {
+    const DummyAccessory = () => null;
+    const DummySettings = () => null;
+    const { restore } = stubScriptInjection({
+      onLoad: () => {
+        (window as unknown as { __GINKGO_PLUGIN__?: unknown }).__GINKGO_PLUGIN__ = {
+          InputAccessoryComponent: DummyAccessory,
+          settingsSections: [
+            { key: "ext", label: "扩展设置", Component: DummySettings },
+          ],
+        };
+      },
+    });
+
+    const { result } = renderHook(() => useAppClientEntry("custom", "dist/client.js"));
+    await waitFor(() => expect(result.current.state).toBe("ready"));
+    expect(result.current.WorkspaceComponent).toBeNull();
+    expect(result.current.runtimeModule?.InputAccessoryComponent).toBe(DummyAccessory);
+    expect(result.current.runtimeModule?.settingsSections?.[0]?.Component).toBe(
+      DummySettings
+    );
+    restore();
+  });
 });

@@ -20,8 +20,10 @@ import { extractUiSpec } from "@/lib/extractUiSpec";
 import { useActiveApp } from "@/hooks/useActiveApp";
 import { usePresetQueries } from "@/hooks/usePresetQueries";
 import { useAppClientEntry } from "@/hooks/useAppClientEntry";
+import { useWorkspaceContext } from "@/hooks/useWorkspaceContext";
 import { useChatSessionController } from "@/hooks/useChatSessionController";
 import { useDashboardActions } from "@/hooks/useDashboardActions";
+import { mergeClientContractWithRuntime } from "@/lib/apps/clientRuntimeMerge";
 import { UiSpecToolProvider } from "@ginkgolab/components";
 import { clientTools } from "@/lib/clientTools";
 import { Toaster } from "@/components/Toaster";
@@ -51,24 +53,34 @@ export default function ChatDashboard() {
   // 工作台双栏与分析画布状态（M3 协同工作台）
   const [rawViewMode, setViewMode] = useState<"chat-only" | "split" | "canvas-only">("chat-only");
   const [canvasData, setCanvasData] = useState<AppCanvasData | null>(null);
-  // 插槽能力：由当前应用声明的工作台与辅助插槽组件
-  const hasWorkspace = Boolean(activeApp.client.hasWorkspace);
   // 客户端插槽组件：内置应用取本地定义；npm 安装的第三方应用经 manifest.clientEntry
-  // 由宿主下发 IIFE 并取回组件（平台机制，零应用领域语义）
+  // 由宿主下发 IIFE 并取回全量运行期插槽，与基础契约合并为 effectiveClient（零应用领域语义）
   const {
-    WorkspaceComponent: pluginWorkspace,
-    dashboardLibrary: pluginDashboardLibrary,
+    runtimeModule: pluginRuntimeModule,
     state: pluginClientState,
   } = useAppClientEntry(activeApp.manifest.id, activeApp.manifest.clientEntry);
-  const WorkspaceComponent = activeApp.client.WorkspaceComponent ?? pluginWorkspace;
+  const effectiveClient = useMemo(
+    () => mergeClientContractWithRuntime(activeApp.client, pluginRuntimeModule),
+    [activeApp.client, pluginRuntimeModule]
+  );
+  const effectiveApp = useMemo(
+    () =>
+      effectiveClient === activeApp.client
+        ? activeApp
+        : { ...activeApp, client: effectiveClient },
+    [activeApp, effectiveClient]
+  );
+  // 插槽能力：由当前应用（含运行期插件导出）声明的工作台与辅助插槽组件
+  const hasWorkspace = Boolean(effectiveClient.hasWorkspace);
+  const WorkspaceComponent = effectiveClient.WorkspaceComponent;
   // 有客户端入口但仍在加载：先占位，避免闪一下通用文件视图
   const pluginClientLoading =
     Boolean(activeApp.manifest.clientEntry) &&
-    !activeApp.client.WorkspaceComponent &&
+    !WorkspaceComponent &&
     pluginClientState === "loading";
-  const InputAccessoryComponent = activeApp.client.InputAccessoryComponent;
+  const InputAccessoryComponent = effectiveClient.InputAccessoryComponent;
   // 工作区视图语义（应用声明）：canvas=分析画布 / files=文件产物（缺省）
-  const workspaceView = activeApp.client.workspaceView ?? "files";
+  const workspaceView = effectiveClient.workspaceView ?? "files";
   // 当当前应用未开启工作台插槽时，界面纯天然保持单栏对话
   const viewMode = hasWorkspace ? rawViewMode : "chat-only";
   const {
@@ -140,8 +152,14 @@ export default function ChatDashboard() {
     setInteractionMode,
   } = useSessionManager({
     appId: activeAppId,
-    welcomeMessage: activeApp.client.welcomeMessage,
-    defaultSessionTitle: activeApp.client.defaultSessionTitle,
+    welcomeMessage: effectiveClient.welcomeMessage,
+    defaultSessionTitle: effectiveClient.defaultSessionTitle,
+  });
+  const workspaceContext = useWorkspaceContext({
+    appId: activeAppId,
+    sessionId: currentSessionId || undefined,
+    workspaceId: activeSession?.workspaceId,
+    enabled: hasWorkspace && viewMode !== "chat-only",
   });
   // 会话级数据源：列表来自 /api/datasources（上方已取），勾选集写入当前会话并随请求体透传
   const enabledPickerSources = useMemo(
@@ -165,23 +183,23 @@ export default function ChatDashboard() {
     () => ({
       ...chatBody,
       appId: activeAppId,
-      sources: activeApp.client.hasInputAccessory
+      sources: effectiveClient.hasInputAccessory
         ? activeSession?.enabledSources
         : [],
       // 上下文治理：服务端按会话读写 token 锚点与摘要缓存
       sessionId: currentSessionId || undefined,
     }),
-    [chatBody, activeAppId, activeApp.client.hasInputAccessory, activeSession?.enabledSources, currentSessionId]
+    [chatBody, activeAppId, effectiveClient.hasInputAccessory, activeSession?.enabledSources, currentSessionId]
   );
   // 当前会话实际启用的源（名称+id）：驱动加载提示与工具归因展示；useMemo 保 MessageItem memo 生效
   const sessionSources = useMemo(() => {
-    if (!activeApp.client.hasInputAccessory) return [];
+    if (!effectiveClient.hasInputAccessory) return [];
     const sel = activeSession?.enabledSources;
     const list = sel
       ? enabledPickerSources.filter((s) => sel.includes(s.id))
       : enabledPickerSources;
     return list.map((s) => ({ id: s.id, name: s.name }));
-  }, [activeApp.client.hasInputAccessory, enabledPickerSources, activeSession?.enabledSources]);
+  }, [effectiveClient.hasInputAccessory, enabledPickerSources, activeSession?.enabledSources]);
   // 会话流控制器（useChat + 流生命周期 + 重连 + Plan-first + 用量派生，封装见 hook）
   const {
     messages,
@@ -212,7 +230,7 @@ export default function ChatDashboard() {
     cumulativeStats,
   } = useChatSessionController({
     appId: activeAppId,
-    planConfirmPatterns: activeApp.client.messageExtensions?.planConfirm?.patterns,
+    planConfirmPatterns: effectiveClient.messageExtensions?.planConfirm?.patterns,
     model,
     contextWindow,
     authHeaders,
@@ -233,7 +251,7 @@ export default function ChatDashboard() {
     setPlanMode,
   });
   const { presetQueries, handlePresetSelect } = usePresetQueries({
-    app: activeApp,
+    app: effectiveApp,
     appId: activeAppId,
     setInput,
   });
@@ -331,7 +349,7 @@ export default function ChatDashboard() {
         isCollapsed={isSidebarCollapsed}
         onToggleCollapse={handleToggleSidebar}
         activeAppId={activeAppId}
-        currentApp={activeApp}
+        currentApp={effectiveApp}
         onSwitchApp={handleSwitchApp}
         apps={switcherApps}
         onOpenAppStore={() => setShowAppStore(true)}
@@ -401,23 +419,21 @@ export default function ChatDashboard() {
                   onReload={reload}
                   onStop={handleStop}
                   // 看板工具条能力注入：操作项与标题由当前应用声明（未声明则全部不出现）
-                  messageExtensions={activeApp.client.messageExtensions}
-                  toolRenderers={activeApp.client.toolRenderers}
-                  approvalRules={activeApp.client.approvalRules}
-                  dashboardTitle={activeApp.client.dashboardToolbar?.title ?? "动态看板"}
-                  dashboardLibrary={
-                    activeApp.client.dashboardLibrary ?? pluginDashboardLibrary
-                  }
+                  messageExtensions={effectiveClient.messageExtensions}
+                  toolRenderers={effectiveClient.toolRenderers}
+                  approvalRules={effectiveClient.approvalRules}
+                  dashboardTitle={effectiveClient.dashboardToolbar?.title ?? "动态看板"}
+                  dashboardLibrary={effectiveClient.dashboardLibrary}
                   dashboardExportEnabled={
-                    activeApp.client.dashboardToolbar?.exportPdf ?? false
+                    effectiveClient.dashboardToolbar?.exportPdf ?? false
                   }
                   favoritedMessageIds={
-                    activeApp.client.dashboardToolbar?.favorite
+                    effectiveClient.dashboardToolbar?.favorite
                       ? favoritedMessageIds
                       : undefined
                   }
                   onFavoriteDashboard={
-                    activeApp.client.dashboardToolbar?.favorite
+                    effectiveClient.dashboardToolbar?.favorite
                       ? handleFavoriteDashboard
                       : undefined
                   }
@@ -425,7 +441,7 @@ export default function ChatDashboard() {
                   onRewindMessage={handleRewindMessage}
                   pinnedMessageId={canvasData?.id}
                   onPinDashboard={
-                    activeApp.client.dashboardToolbar?.pin
+                    effectiveClient.dashboardToolbar?.pin
                       ? handlePinDashboard
                       : undefined
                   }
@@ -500,10 +516,11 @@ export default function ChatDashboard() {
                 appName={activeApp.manifest.name}
                 workspaceComponent={WorkspaceComponent ?? undefined}
                 pluginClientLoading={pluginClientLoading}
-                workspaceTitle={activeApp.client.workspaceTitle}
+                workspaceTitle={effectiveClient.workspaceTitle}
                 data={canvasData}
                 sessionId={currentSessionId}
                 appId={activeAppId}
+                workspace={workspaceContext}
                 messages={messages}
                 isStreaming={isLoading}
                 onClose={() => setViewMode("chat-only")}
@@ -527,6 +544,7 @@ export default function ChatDashboard() {
       {/* 收藏看板只读预览 */}
       <DashboardPreviewModal
         dashboard={previewDashboard}
+        dashboardLibrary={effectiveClient.dashboardLibrary}
         onClose={() => setPreviewDashboard(null)}
         onReanalyze={handleReanalyzeDashboard}
         onRename={handleRenameDashboard}
@@ -536,7 +554,7 @@ export default function ChatDashboard() {
         onPinToCanvas={handlePinDashboard}
       />
       <AppQuickActionModals
-        app={activeApp}
+        app={effectiveApp}
         openKey={openQuickActionKey}
         onClose={() => setOpenQuickActionKey(null)}
       />
@@ -553,7 +571,7 @@ export default function ChatDashboard() {
           appId={activeAppId}
           currentAppHasDataTools={Boolean(activeApp.server.requiresDataTools)}
           currentAppName={activeApp.manifest.name}
-          appSections={activeApp.client.settingsSections}
+          appSections={effectiveClient.settingsSections}
           providerId={providerId}
           apiKey={apiKey}
           baseURL={baseURL}

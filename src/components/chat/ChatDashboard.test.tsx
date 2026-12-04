@@ -7,6 +7,9 @@ import {
   installSessionServer,
   makeSessionRecord,
 } from "@/test/mockSessionApi";
+import { appRegistry } from "@/lib/apps/registry";
+import { resetAppClientModuleCacheForTesting } from "@/hooks/useAppClientEntry";
+import type { AppWorkspaceProps } from "@ginkgolab/app-sdk";
 
 // useChat mock 构造器：vi.mock 工厂被提升到文件顶部，只能引用 vi.hoisted 产物与导入值（惰性求值）
 const buildUseChatResult = vi.hoisted(
@@ -1009,5 +1012,155 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     await waitFor(() => {
       expect(screen.queryByText(/Ginkgo 应用中心/)).not.toBeInTheDocument();
     });
+  });
+
+  it("第三方插件通过 clientEntry 注入全量插槽（工作台+上下文/输入挂件/快捷弹层/设置分区）并完整渲染", async () => {
+    resetAppClientModuleCacheForTesting();
+    const pluginId = "plugin_demo";
+    localStorage.setItem("ginkgo_active_app_id", pluginId);
+
+    const PluginWorkspace = ({ workspace }: AppWorkspaceProps) => (
+      <div data-testid="plugin-workspace">
+        插件工作台:{workspace?.name ?? "pending"}:{workspace?.sandboxDir ?? ""}
+      </div>
+    );
+    const PluginAccessory = () => (
+      <div data-testid="plugin-input-accessory">插件输入挂件</div>
+    );
+    const PluginModal = ({ open, onClose }: { open: boolean; onClose: () => void }) =>
+      open ? (
+        <div data-testid="plugin-quick-modal">
+          插件快捷弹层
+          <button onClick={onClose}>关闭弹层</button>
+        </div>
+      ) : null;
+    const PluginSettings = ({ appId }: { appId: string }) => (
+      <div data-testid="plugin-settings-section">插件设置:{appId}</div>
+    );
+
+    const origFetch = globalThis.fetch;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const rawUrl = typeof input === "string" ? input : input.toString();
+        const parsed = new URL(rawUrl, "http://localhost");
+        if (parsed.pathname === "/api/apps") {
+          return new Response(
+            JSON.stringify({
+              apps: [
+                {
+                  id: "analytics",
+                  name: "智能数据分析师",
+                  enabled: true,
+                  isRegistered: true,
+                  builtin: true,
+                  health: { healthy: true, status: "ready" },
+                },
+                {
+                  id: pluginId,
+                  name: "外部插件应用",
+                  enabled: true,
+                  isRegistered: true,
+                  builtin: false,
+                  health: { healthy: true, status: "ready" },
+                  manifest: {
+                    id: pluginId,
+                    name: "外部插件应用",
+                    description: "demo",
+                    icon: "Bot",
+                    clientEntry: "dist/client-runtime.global.js",
+                  },
+                  clientProjection: {
+                    welcomeMessage: "欢迎使用外部插件",
+                    presetQueries: [],
+                    hasWorkspace: true,
+                    workspaceView: "files",
+                    hasInputAccessory: true,
+                  },
+                },
+              ],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+        if (
+          parsed.pathname === "/api/workspace" &&
+          parsed.searchParams.get("action") === "context"
+        ) {
+          return new Response(
+            JSON.stringify({
+              workspace: {
+                id: "ws_plugin",
+                name: "插件沙箱",
+                sandboxDir: "/tmp/plugin-sandbox",
+                isGitRepo: false,
+              },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+        return origFetch(input, init);
+      })
+    );
+
+    const origAppend = document.head.appendChild.bind(document.head);
+    const appendSpy = vi
+      .spyOn(document.head, "appendChild")
+      .mockImplementation(((node: Node) => {
+        if (
+          node instanceof HTMLScriptElement &&
+          node.src.includes(`/api/apps/${pluginId}/client-entry`)
+        ) {
+          queueMicrotask(() => {
+            (window as unknown as { __GINKGO_PLUGIN__?: unknown }).__GINKGO_PLUGIN__ = {
+              WorkspaceComponent: PluginWorkspace,
+              InputAccessoryComponent: PluginAccessory,
+              sidebarQuickActions: [
+                { key: "plugin-help", label: "插件手册", Component: PluginModal },
+              ],
+              settingsSections: [
+                { key: "plugin-cfg", label: "插件偏好", Component: PluginSettings },
+              ],
+            };
+            node.onload?.(new Event("load"));
+          });
+          return node;
+        }
+        return origAppend(node);
+      }) as typeof document.head.appendChild);
+
+    try {
+      render(<ChatDashboard />);
+
+      // 1. 输入栏辅助挂件注入渲染
+      expect(await screen.findByTestId("plugin-input-accessory")).toBeInTheDocument();
+
+      // 2. 侧栏快捷动作弹层注入渲染
+      const quickBtn = await screen.findByRole("button", { name: "插件手册" });
+      fireEvent.click(quickBtn);
+      expect(await screen.findByTestId("plugin-quick-modal")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "关闭弹层" }));
+
+      // 3. 设置中心应用分区注入渲染
+      fireEvent.click(screen.getByRole("button", { name: "设置" }));
+      const pluginTab = await screen.findByRole("tab", { name: "插件偏好" });
+      fireEvent.mouseDown(pluginTab, { button: 0 });
+      fireEvent.click(pluginTab);
+      expect(await screen.findByTestId("plugin-settings-section")).toHaveTextContent(
+        `插件设置:${pluginId}`
+      );
+      fireEvent.click(screen.getByRole("button", { name: "取消" }));
+
+      // 4. 工作台打开并收到 /api/workspace?action=context 注入的 workspace 上下文
+      fireEvent.click(screen.getByRole("button", { name: "工作台" }));
+      expect(await screen.findByTestId("plugin-workspace")).toHaveTextContent(
+        "插件工作台:插件沙箱:/tmp/plugin-sandbox"
+      );
+    } finally {
+      localStorage.removeItem("ginkgo_active_app_id");
+      appendSpy.mockRestore();
+      appRegistry.unregister(pluginId);
+      resetAppClientModuleCacheForTesting();
+    }
   });
 });

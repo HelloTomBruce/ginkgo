@@ -144,4 +144,21 @@ describe("buildClientProjection 客户端契约投影", () => {
     expect(projection.welcomeMessage).toBe("");
     expect(projection.presetQueries).toEqual([]);
   });
+
+  it("声明 hasClientEntry 时保留 hasWorkspace(canvas) 与 hasInputAccessory 标志位", () => {
+    const projection = buildClientProjection(
+      {
+        welcomeMessage: "x",
+        presetQueries: [],
+        hasWorkspace: true,
+        workspaceView: "canvas",
+        hasInputAccessory: true,
+      },
+      { hasClientEntry: true }
+    );
+    expect(projection.hasWorkspace).toBe(true);
+    expect(projection.hasInputAccessory).toBe(true);
+    expect(projection.WorkspaceComponent).toBeUndefined();
+    expect(projection.InputAccessoryComponent).toBeUndefined();
+  });
 });

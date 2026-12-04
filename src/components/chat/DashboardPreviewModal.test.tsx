@@ -7,11 +7,13 @@ vi.mock("@/components/UiSpecRenderer", () => ({
   UiSpecRenderer: ({
     content,
     onAction,
+    library,
   }: {
     content: string;
     onAction?: (p: string) => void;
+    library?: { name?: string };
   }) => (
-    <div data-testid="renderer">
+    <div data-testid="renderer" data-library={library?.name ?? "default"}>
       <span>{content}</span>
       <button onClick={() => onAction?.("筛选: 华东大区")}>trigger-action</button>
     </div>
@@ -309,5 +311,13 @@ describe("DashboardPreviewModal 活看板刷新（P2-A）", () => {
       LIVE_RECORD.title
     );
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("透传 dashboardLibrary 给 UiSpecRenderer", () => {
+    renderModal({
+      dashboard: LIVE_RECORD,
+      dashboardLibrary: { name: "pptLibrary" },
+    });
+    expect(screen.getByTestId("renderer")).toHaveAttribute("data-library", "pptLibrary");
   });
 });

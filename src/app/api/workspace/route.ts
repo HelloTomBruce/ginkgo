@@ -5,9 +5,23 @@ import { exec } from "node:child_process";
 import { promisify } from "node:util";
 import { resolveWorkspaceContext, resolveSafeWorkspacePath } from "@/lib/workspaceResolver";
 import { sessionStore } from "@/lib/sessionStore";
-import { workspaceStore } from "@/lib/workspaceStore";
+import {
+  DEFAULT_WORKSPACE_ID,
+  workspaceStore,
+  type WorkspaceRecord,
+} from "@/lib/workspaceStore";
+import type { AppWorkspaceContextInfo } from "@ginkgolab/app-sdk";
 
 const execAsync = promisify(exec);
+
+async function detectIsGitRepo(sandboxDir: string): Promise<boolean> {
+  try {
+    await execAsync("git rev-parse --is-inside-work-tree", { cwd: sandboxDir });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export const DEFAULT_WORKSPACE_IGNORE_PATTERNS = new Set([
   // 1. 依赖与包管理 (Node / Python / Go / PHP / iOS)
@@ -93,10 +107,11 @@ export async function GET(req: Request) {
     const action = searchParams.get("action");
 
     let customRootDir: string | undefined;
+    let wsRecord: WorkspaceRecord | null = null;
     if (sessionId && sessionId !== "default") {
       const sessionRecord = await sessionStore.get(sessionId);
       if (sessionRecord?.workspaceId) {
-        const wsRecord = await workspaceStore.get(sessionRecord.workspaceId);
+        wsRecord = await workspaceStore.get(sessionRecord.workspaceId);
         if (wsRecord?.path) {
           customRootDir = wsRecord.path;
         }
@@ -105,11 +120,23 @@ export async function GET(req: Request) {
 
     const ws = await resolveWorkspaceContext({ appId, sessionId, customRootDir });
 
-    // 0. Git 状态查询分支
+    // 0a. 工作区元信息上下文查询（供 WorkspaceSlot 注入 AppWorkspaceProps.workspace）
+    if (action === "context") {
+      const isGitRepo = await detectIsGitRepo(ws.sandboxDir);
+      const workspace: AppWorkspaceContextInfo = {
+        id: wsRecord?.id ?? DEFAULT_WORKSPACE_ID,
+        name: wsRecord?.name ?? "默认工作区",
+        ...(wsRecord?.path ? { path: wsRecord.path } : {}),
+        sandboxDir: ws.sandboxDir,
+        isGitRepo,
+      };
+      return NextResponse.json({ workspace });
+    }
+
+    // 0b. Git 状态查询分支
     if (action === "git_status") {
-      try {
-        await execAsync("git rev-parse --is-inside-work-tree", { cwd: ws.sandboxDir });
-      } catch {
+      const isGit = await detectIsGitRepo(ws.sandboxDir);
+      if (!isGit) {
         return NextResponse.json({
           isGitRepo: false,
           branch: "",

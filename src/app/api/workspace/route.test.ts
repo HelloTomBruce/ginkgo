@@ -181,4 +181,24 @@ describe("GET /api/workspace", () => {
     expect(res.headers.get("Content-Type")).toBe("application/octet-stream");
     expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
   });
+
+  it("action=context 返回 AppWorkspaceContextInfo 上下文信息", async () => {
+    const ws = await resolveWorkspaceContext({
+      appId: "general",
+      sessionId: "test_ws_context",
+    });
+
+    const req = new Request(
+      "http://localhost/api/workspace?appId=general&sessionId=test_ws_context&action=context"
+    );
+    const res = await GET(req);
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.workspace).toMatchObject({
+      id: "ws_default",
+      name: "默认工作区",
+      sandboxDir: ws.sandboxDir,
+      isGitRepo: false,
+    });
+  });
 });

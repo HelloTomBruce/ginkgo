@@ -66,14 +66,17 @@ export interface AppManifest {
   /**
    * 客户端组件入口（npm 安装形态专用，领域中立机制）。
    *
-   * 第三方应用经 npm 安装后，其客户端插槽组件（WorkspaceComponent 等）无法随
+   * 第三方应用经 npm 安装后，其客户端插槽组件与运行期函数无法随
    * `clientProjection` 纯数据投影送达浏览器。声明本字段后，宿主经
    * `GET /api/apps/[appId]/client-entry` 下发该入口（包内相对路径，如
-   * `dist/client-runtime.js`），浏览器以 IIFE 加载并由宿主从全局注册表取回组件。
+   * `dist/client-runtime.global.js`），浏览器以 IIFE 加载并由宿主从全局注册表取回
+   * `AppClientRuntimeExports`（含 `WorkspaceComponent`、`InputAccessoryComponent`、
+   * `dashboardLibrary`、`sidebarTabs`、`sidebarQuickActions`、`settingsSections`、
+   * `toolRenderers`、`approvalRules`、`resolvePresetQueries`）。
    *
    * 约定（构建侧）：入口须打包为 **IIFE + globalName `__GINKGO_PLUGIN__`**，
    * `react` / `react/jsx-runtime` 走 `window.__GINKGO_RUNTIME__`（宿主注入的
-   * 同一 React 实例），其余依赖内联；导出对象含 `WorkspaceComponent` 等插槽组件。
+   * 同一 React 实例），其余依赖内联。
    *
    * 未声明时宿主不尝试加载客户端组件，工作台回落宿主通用文件产物视图。
    */
@@ -300,6 +303,8 @@ export interface AppToolRendererSpec {
   defaultOpen?: boolean;
   /** 自定义卡片标题 */
   title?: string;
+  /** 风险级别（仅 renderer 为 "approval" 时生效，缺省 "info"） */
+  riskLevel?: "info" | "warning" | "danger";
 }
 
 /** 人机协同审批规则声明（Human-in-the-Loop） */
@@ -465,6 +470,24 @@ export interface AppClientContract {
    */
   resolvePresetQueries?: () => Promise<AppPresetQuery[]>;
 }
+
+/**
+ * 第三方应用客户端入口（`manifest.clientEntry` IIFE 包）可导出的运行期插槽集合。
+ * 宿主加载后与 `GET /api/apps` 的纯数据投影（`clientProjection`）合并，使第三方包
+ * 具备与内置应用同等的客户端插槽渲染能力。
+ */
+export type AppClientRuntimeExports = Pick<
+  AppClientContract,
+  | "WorkspaceComponent"
+  | "InputAccessoryComponent"
+  | "dashboardLibrary"
+  | "sidebarTabs"
+  | "sidebarQuickActions"
+  | "settingsSections"
+  | "toolRenderers"
+  | "approvalRules"
+  | "resolvePresetQueries"
+>;
 
 /**
  * 通用工作区运行时上下文，宿主为每次会话/操作注入
