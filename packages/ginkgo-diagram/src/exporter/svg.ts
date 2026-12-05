@@ -35,13 +35,14 @@ import {
   ensureXmlns,
   htmlCssRules,
   keyframeNames,
+  matchAtStart,
   mergeStyleIntoDefs,
   namespaceInlineAnimations,
   selectorListParts,
   setRootId,
   stripCssComments,
 } from "./css";
-import { HTML5_ENTITIES, LEGACY_ENTITY_NAMES } from "./htmlEntities";
+import { htmlUnescape } from "../entities";
 import { parseXmlElementTree, assertWellFormedXml, XmlElement } from "./xmlTree";
 import { flattenSvgCss } from "./cssFlatten";
 
@@ -70,73 +71,9 @@ export function formatG(value: number, significantDigits = 12): string {
 // HTML 实体还原（Python `html.unescape` 的等价实现）
 // ---------------------------------------------------------------------------
 
-const C1_REMAP: Record<number, string> = {
-  0x80: "\u20ac",
-  0x82: "\u201a",
-  0x83: "\u0192",
-  0x84: "\u201e",
-  0x85: "\u2026",
-  0x86: "\u2020",
-  0x87: "\u2021",
-  0x88: "\u02c6",
-  0x89: "\u2030",
-  0x8a: "\u0160",
-  0x8b: "\u2039",
-  0x8c: "\u0152",
-  0x8e: "\u017d",
-  0x91: "\u2018",
-  0x92: "\u2019",
-  0x93: "\u201c",
-  0x94: "\u201d",
-  0x95: "\u2022",
-  0x96: "\u2013",
-  0x97: "\u2014",
-  0x98: "\u02dc",
-  0x99: "\u2122",
-  0x9a: "\u0161",
-  0x9b: "\u203a",
-  0x9c: "\u0153",
-  0x9e: "\u017e",
-  0x9f: "\u0178",
-};
-
-const BARE_LEGACY = new Set(LEGACY_ENTITY_NAMES.map((name) => name.replace(/;$/, "")));
-
-function decodeNumericHtml(body: string): string {
-  // body 形如 "#128" / "#x41" / "#128;" —— 先剥 "#"
-  const stripped = body.startsWith("#") ? body.slice(1) : body;
-  const hex = stripped.startsWith("x") || stripped.startsWith("X");
-  const digits = (hex ? stripped.slice(1) : stripped).replace(/;$/, "").replace(/^0+/, "") || "0";
-  if (digits.length > 8) return "\ufffd";
-  const code = Number.parseInt(digits, hex ? 16 : 10);
-  if (!Number.isFinite(code)) return "\ufffd";
-  if (code === 0 || (code >= 0xd800 && code <= 0xdfff) || code > 0x10ffff) return "\ufffd";
-  if (code >= 0x80 && code <= 0x9f) return C1_REMAP[code] ?? String.fromCodePoint(code);
-  return String.fromCodePoint(code);
-}
-
-/** Python `html.unescape`：数字引用（分号可省）、完整 HTML5 名（分号可省，仅限 legacy 集） */
-export function htmlUnescape(text: string): string {
-  return text.replace(
-    /&(#[xX][0-9A-Fa-f]+;?|#[0-9]+;?|[A-Za-z][A-Za-z0-9]*;?)/g,
-    (whole: string, body: string) => {
-      if (body[0] === "#") return decodeNumericHtml(body.replace(/;$/, ""));
-      if (body.endsWith(";")) {
-        const decoded = HTML5_ENTITIES[body];
-        return decoded !== undefined ? decoded : whole;
-      }
-      // 无分号：只在 legacy 集合里做最长前缀匹配，剩余字符原样保留
-      let name = body;
-      while (name.length > 0) {
-        if (BARE_LEGACY.has(name)) {
-          return `${HTML5_ENTITIES[`${name};`]}${body.slice(name.length)}`;
-        }
-        name = name.slice(0, -1);
-      }
-      return whole;
-    },
-  );
-}
+// `htmlUnescape` 已收敛到顶层 `../entities`（单一事实来源）；此处保持 re-export，
+// 供 parity 测试与既有导入面继续从 `./svg` 取用。
+export { htmlUnescape };
 
 /** CSS 转义解码后的属性文本，供保守地读取 opacity 拼写 */
 export function decodedCssPropertyText(style: string): string {
@@ -239,6 +176,16 @@ export function normalizeRgbaPresentationAttrs(svg: string): string {
     ),
   );
 
+  // <style> 块规则只取决于 svg 原文（第一趟 rewrite 是恒等计数趟，不改串），
+  // 预提取一次；原实现会在每个带 rgba 的元素回调里重复整表扫描。
+  const paintRules = styleBlocksOf(svg).flatMap((style) =>
+    [...stripCssComments(style).matchAll(RULE_RE_ALL)].map((rule) => ({
+      selector: rule[1],
+      declaresFill: declaresProperty(decodedCssPropertyText(rule[2]), "fill"),
+      declaresStroke: declaresProperty(decodedCssPropertyText(rule[2]), "stroke"),
+    })),
+  );
+
   let position = 0;
   return rewriteStartTags(svg, (match) => {
     const element = elements[position];
@@ -273,12 +220,10 @@ export function normalizeRgbaPresentationAttrs(svg: string): string {
           prop in child.attrs ||
           declaresProperty(decodedCssPropertyText(child.attrs.style ?? ""), prop),
       );
-      const stylesheetPaint = styleBlocksOf(svg).some((style) =>
-        [...stripCssComments(style).matchAll(RULE_RE_ALL)].some(
-          (rule) =>
-            declaresProperty(decodedCssPropertyText(rule[2]), prop) &&
-            cssPaintMayTargetDescendants(rule[1], [element, ...descendants]),
-        ),
+      const stylesheetPaint = paintRules.some(
+        (rule) =>
+          (prop === "fill" ? rule.declaresFill : rule.declaresStroke) &&
+          cssPaintMayTargetDescendants(rule.selector, [element, ...descendants]),
       );
       if (
         inlinePaint ||
@@ -359,9 +304,11 @@ export function assertExportGate(svg: string): void {
 // ---------------------------------------------------------------------------
 
 function findOriginalRootId(svg: string): string {
-  START_TAG_RE.lastIndex = 0;
-  const opening = START_TAG_RE.exec(svg);
-  if (!opening || opening.index !== 0) {
+  // 用 sticky 局部克隆定位根标签：START_TAG_RE 是跨文件共享的 g 旗标正则，
+  // 手动管理共享 lastIndex 极易在其他调用点漂移
+  const opening = matchAtStart(START_TAG_RE, svg, 0);
+  // sticky 克隆只在 pos=0 命中，非空即 index===0，无需再比对
+  if (!opening) {
     throw new Error("cannot identify SVG root namespace");
   }
   for (const attr of (opening[2] ?? "").matchAll(TAG_ATTR_RE)) {

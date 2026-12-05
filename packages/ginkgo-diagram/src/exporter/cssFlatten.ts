@@ -18,14 +18,16 @@
  *   - var() 展开：自定义属性沿祖先链解析（含根定义），最多 4 轮到不动点；
  *   - 丢弃：@keyframes / @font-face / animation* / transition*（PNG 静态帧
  *     无意义）、`prefers-color-scheme: dark` 组（默认取浅色基准；
- *     {@link CssFlattenOptions.preferDark} 可选深色基准）。
+ *     {@link CssFlattenOptions.preferDark} 可选深色基准）；
+ *   - 跳过 `@import url(...)` / `@layer ns;` 等无块语句（分号即结尾，
+ *     不得吞掉后续首个块规则的 `{`——否则 var() 定义丢失、librsvg 渲染黑块）。
  *
  * 展平后删除承载的 `<style>` 块（连同 @import 网络字体引用），
  * 产物即「兼容模式 SVG」：librsvg / Office 旧版 / 图片查看器均可正确着色。
  */
 
 import { START_TAG_RE, TAG_ATTR_RE } from "./xml";
-import { cssSegments, matchAtStart, stripCssComments } from "./css";
+import { NESTING_LIMIT, cssSegments, matchAtStart, stripCssComments } from "./css";
 
 // ---------------------------------------------------------------------------
 // 类型
@@ -273,7 +275,11 @@ const STYLE_BLOCK_RE = /<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi;
 function collectRules(styleText: string, options: CssFlattenOptions, warnings?: string[]): ParsedRule[] {
   const rules: ParsedRule[] = [];
   let order = 0;
-  const eatRules = (sheet: string, insideDarkMedia: boolean): void => {
+  const eatRules = (sheet: string, nesting = 0): void => {
+    // @media/@supports 递归剥壳深度上限（与 cssRuleTree 共享 NESTING_LIMIT）
+    if (nesting > NESTING_LIMIT) {
+      throw new Error(`diagram CSS nesting exceeds the supported limit of ${NESTING_LIMIT} blocks`);
+    }
     // 逐条扫 `selector { body }`；@media/@supports 整块剥壳（括号配对）
     let pos = 0;
     for (;;) {
@@ -281,6 +287,15 @@ function collectRules(styleText: string, options: CssFlattenOptions, warnings?: 
       if (open === -1) break;
       const selector = sheet.slice(pos, open).trim();
       if (selector.startsWith("@")) {
+        // 无块语句（@import url(...); / @layer ns;）：分号即规则结尾。
+        // 必须在碰到任何块规则前处理——否则首个 "{" 属于下一条规则，
+        // 语句连同那条规则一起被吞（典型受害者为 #slug-root 自定义属性，
+        // 丢失后 var() 展开为空、fill 被丢弃，librsvg 渲染成黑块）。
+        const statementEnd = selector.lastIndexOf(";");
+        if (statementEnd !== -1) {
+          pos += statementEnd + 1;
+          continue;
+        }
         const at = selector.slice(1).split(/\s*\{/)[0].toLowerCase();
         const isMedia = at.startsWith("media");
         const isSupports = at.startsWith("supports");
@@ -313,7 +328,7 @@ function collectRules(styleText: string, options: CssFlattenOptions, warnings?: 
           const lightQuery = /prefers-color-scheme\s*:\s*light/i.test(selector);
           const wantDark = options.preferDark === true;
           if (!isLayer && ((darkQuery && wantDark) || (lightQuery && !wantDark) || (!darkQuery && !lightQuery))) {
-            eatRules(inner, insideDarkMedia || (darkQuery && wantDark));
+            eatRules(inner, nesting + 1);
           } else if (darkQuery || lightQuery) {
             warnings?.push(`css-flatten: 丢弃 @media ${selector.slice(1).trim()} 组（基准取${wantDark ? "深" : "浅"}色）`);
           }
@@ -333,9 +348,6 @@ function collectRules(styleText: string, options: CssFlattenOptions, warnings?: 
         scan += 1;
       }
       const body = sheet.slice(open + 1, scan - 1);
-      if (insideDarkMedia && !/prefers-color-scheme/i.test(selector)) {
-        // 深色基准下 media 内层规则照常应用
-      }
       // 自定义属性（--x）必须保留：后续 rootVars / 元素 vars 收集依赖它们；
       // 注入 inline style 时才会被 isRelevantDeclaration 过滤
       const declarations = parseDeclarations(stripCssComments(body));
@@ -356,7 +368,7 @@ function collectRules(styleText: string, options: CssFlattenOptions, warnings?: 
       pos = scan;
     }
   };
-  eatRules(styleText, false);
+  eatRules(styleText);
   return rules;
 }
 
@@ -418,10 +430,8 @@ export function flattenSvgCss(svg: string, options: CssFlattenOptions = {}): str
       cursor = stop;
       continue;
     }
-    matchAtStart(START_TAG_RE, svg, lt);
-    START_TAG_RE.lastIndex = lt;
-    const match = START_TAG_RE.exec(svg);
-    if (!match || match.index !== lt) {
+    const match = matchAtStart(START_TAG_RE, svg, lt);
+    if (!match) {
       scanText("<");
       cursor = lt + 1;
       continue;

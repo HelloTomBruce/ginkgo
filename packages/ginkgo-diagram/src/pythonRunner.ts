@@ -88,21 +88,33 @@ export async function assertWithinWorkspace(workspaceDir: string, relativeOrAbso
   return real;
 }
 
-/** python3 是否可执行（真跑一次 `-c "import sys"`，比猜版本号可靠） */
-export async function isPythonAvailable(pythonBin = "python3"): Promise<boolean> {
-  try {
-    await new Promise<void>((resolve, reject) => {
+/**
+ * 进程级探测缓存：`checkDiagramHealth`（health 上报）与 `createDiagramTools`
+ * （import 装配决策）每次会话各探一次，两个 spawn 收敛为一个。
+ * 含负缓存语义——进程内不重探，运行中途安装的 python 不可见（重启用新进程）。
+ */
+const pythonProbeCache = new Map<string, Promise<boolean>>();
+
+/** python3 是否可执行（真跑一次 `-c "import sys"`，比猜版本号可靠；结果按进程缓存） */
+export function isPythonAvailable(pythonBin = "python3"): Promise<boolean> {
+  let probe = pythonProbeCache.get(pythonBin);
+  if (probe === undefined) {
+    probe = new Promise<boolean>((resolve) => {
       execFile(
         pythonBin,
         ["-c", "import sys"],
         { shell: false, timeout: 5000, windowsHide: true },
-        (error) => (error ? reject(error) : resolve()),
+        (error) => resolve(!error),
       );
     });
-    return true;
-  } catch {
-    return false;
+    pythonProbeCache.set(pythonBin, probe);
   }
+  return probe;
+}
+
+/** 测试用：清空进程内探测缓存（对齐 resetDiagramAssetRootCache 的约定） */
+export function resetPythonProbeCache(): void {
+  pythonProbeCache.clear();
 }
 
 /** 以 JSON 形式运行一个提取脚本，返回解析后的统一 IR */

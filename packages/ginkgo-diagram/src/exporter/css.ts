@@ -31,6 +31,7 @@ import {
   rewriteStartTags,
 } from "./xml";
 import { HTML5_ENTITIES } from "./htmlEntities";
+import { decodeNumericHtmlBody } from "../entities";
 
 // ---------------------------------------------------------------------------
 // 常量与正则（与上游一一对应）
@@ -343,7 +344,8 @@ function createRule(css: string, selectorStart: number, opening: number): CssRul
   };
 }
 
-const NESTING_LIMIT = 1024;
+/** CSS 块嵌套深度上限：cssRuleTree 数全部块；cssFlatten 的 collectRules 数 @media 递归——两层同值同文案 */
+export const NESTING_LIMIT = 1024;
 
 /** 扫一遍花括号建规则树（Python `_css_rule_tree`），引号/转义/括号感知 */
 export function cssRuleTree(css: string): CssRule[] {
@@ -376,7 +378,7 @@ export function cssRuleTree(css: string): CssRule[] {
       parentheses = Math.max(0, parentheses - 1);
     } else if (char === "{" && parentheses === 0) {
       if (stack.length >= NESTING_LIMIT) {
-        throw new Error("diagram CSS nesting exceeds the supported limit of 1024 blocks");
+        throw new Error(`diagram CSS nesting exceeds the supported limit of ${NESTING_LIMIT} blocks`);
       }
       const rule = createRule(css, starts[starts.length - 1], index);
       (stack.length > 0 ? stack[stack.length - 1].children : roots).push(rule);
@@ -621,49 +623,11 @@ export function animationDeclarations(body: string, names: Map<string, string>):
 /** Python `html.unescape` 的受限版：仅处理终止的数字/命名引用 */
 function decodeEntityReference(raw: string): string {
   if (raw.startsWith("&#")) {
-    const body = raw.slice(2, -1);
-    const hex = body.startsWith("x") || body.startsWith("X");
-    const digits = (hex ? body.slice(1) : body).replace(/^0+/, "") || "0";
-    if (digits.length > 8) return "\ufffd";
-    const code = Number.parseInt(digits, hex ? 16 : 10);
-    if (!Number.isFinite(code)) return "\ufffd";
-    if (code === 0 || (code >= 0xd800 && code <= 0xdfff) || code > 0x10ffff) return "\ufffd";
-    if (code >= 0x80 && code <= 0x9f) return C1_REMAP[code] ?? String.fromCodePoint(code);
-    return String.fromCodePoint(code);
+    // TERMINATED_REF_RE 保证 raw 以分号收尾；数字语义与 html.unescape 一致
+    return decodeNumericHtmlBody(raw.slice(2, -1));
   }
   return HTML5_ENTITIES[raw.slice(1)] ?? raw;
 }
-
-/** Python `html.unescape` 对 C1 控制区的 windows-1252 重映射 */
-const C1_REMAP: Record<number, string> = {
-  0x80: "\u20ac",
-  0x82: "\u201a",
-  0x83: "\u0192",
-  0x84: "\u201e",
-  0x85: "\u2026",
-  0x86: "\u2020",
-  0x87: "\u2021",
-  0x88: "\u02c6",
-  0x89: "\u2030",
-  0x8a: "\u0160",
-  0x8b: "\u2039",
-  0x8c: "\u0152",
-  0x8e: "\u017d",
-  0x91: "\u2018",
-  0x92: "\u2019",
-  0x93: "\u201c",
-  0x94: "\u201d",
-  0x95: "\u2022",
-  0x96: "\u2013",
-  0x97: "\u2014",
-  0x98: "\u02dc",
-  0x99: "\u2122",
-  0x9a: "\u0161",
-  0x9b: "\u203a",
-  0x9c: "\u0153",
-  0x9e: "\u017e",
-  0x9f: "\u0178",
-};
 
 const TERMINATED_REF_RE = /&(?:#(?:[xX][0-9A-Fa-f]+|[0-9]+)|[A-Za-z][A-Za-z0-9]+);/g;
 
@@ -896,9 +860,10 @@ export function diagramCssFromHtml(
 // ---------------------------------------------------------------------------
 
 function rootAttrs(svg: string): { name: string; attrs: string; end: string } | null {
-  START_TAG_RE.lastIndex = 0;
-  const match = START_TAG_RE.exec(svg);
-  if (!match || match.index !== 0) return null;
+  // sticky 局部克隆：避免依赖跨文件共享的 START_TAG_RE.lastIndex（见 matchAtStart）；
+  // 只在 pos=0 命中，非空即 index===0
+  const match = matchAtStart(START_TAG_RE, svg, 0);
+  if (!match) return null;
   return { name: match[1], attrs: match[2] ?? "", end: match[3] ?? "" };
 }
 

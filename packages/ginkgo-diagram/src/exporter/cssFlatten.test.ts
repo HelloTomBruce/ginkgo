@@ -117,6 +117,26 @@ describe("CSS 展平器：单元行为", () => {
     const svg = '<svg xmlns="u"><rect fill="#fff"/></svg>';
     expect(flattenSvgCss(svg)).toBe(svg);
   });
+
+  it("默认导出路径（systemFonts=false，样式表带 @import）展平后 var() 仍正确解析", () => {
+    // diagram_export 的 PNG / 兼容路径不传 systemFonts：<style> 头部带 Google Fonts
+    // @import 无块语句。若它被当成选择器吞掉后续规则，#slug-root 自定义属性会丢失，
+    // var() 展开为空 → fill 被丢弃 → librsvg（sharp PNG）渲染成黑块。
+    const flat = exportSvgDocument(FIXTURE_HTML, "fixture.html", { flattenCss: true });
+    expect(flat).not.toContain("<style");
+    expect(flat).not.toContain("@import");
+    const [accentRect] = styleOf(flat, "rect");
+    expect(lastValue(accentRect, "fill")).toBe("#bf4520");
+  });
+
+  it("嵌套 @media 超过 1024 层时抛错（与 cssRuleTree 上限一致，fail-closed）", () => {
+    let sheet = ".zone { fill: #ececec; }";
+    for (let depth = 0; depth < 1026; depth += 1) sheet = `@media screen { ${sheet} }`;
+    const svg = `<svg xmlns="u" viewBox="0 0 10 10"><style>${sheet}</style><rect class="zone" x="0" y="0" width="10" height="10"/></svg>`;
+    expect(() => flattenSvgCss(svg)).toThrow(
+      "diagram CSS nesting exceeds the supported limit of 1024 blocks",
+    );
+  });
 });
 
 describe("CSS 展平器：librsvg（sharp）实转回归守卫", () => {
@@ -147,6 +167,14 @@ describe("CSS 展平器：librsvg（sharp）实转回归守卫", () => {
     const html = readFileSync(join(packageRoot, "test-fixtures", "upstream", "up-example-architecture.html"), "utf8");
     const svg = exportSvgDocument(html, "up-example-architecture.html", { systemFonts: true, flattenCss: true });
     await assertNotSolidColor(svg, "上游 architecture");
+  }, 120_000);
+
+  run("diagram_export 默认路径（systemFonts=false，样式表带 @import）展平后渲染非纯黑", async () => {
+    // 工具的 PNG 导出不传 systemFonts：<style> 头部有 Google Fonts @import。
+    // 回归症状：@import 吞掉首条规则 → var() 失定义 → 整图纯黑。
+    const html = readFileSync(join(packageRoot, "test-fixtures", "upstream", "up-example-architecture.html"), "utf8");
+    const svg = exportSvgDocument(html, "up-example-architecture.html", { flattenCss: true });
+    await assertNotSolidColor(svg, "上游 architecture（默认导出路径）");
   }, 120_000);
 
   run("对照：含 var() 的 SVG 不展平时 librsvg 丢色（用户缺陷的最小复刻）", async () => {

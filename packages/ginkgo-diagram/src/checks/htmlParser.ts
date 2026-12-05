@@ -13,7 +13,7 @@
  *   - `<` 后不是合法标签起始 → 当作字面文本。
  */
 
-import { htmlUnescape } from "../exporter/svg";
+import { htmlUnescape } from "../entities";
 
 export interface HtmlTokenHandlers {
   onStartTag(tag: string, attrs: [string, string | null][], selfClosing: boolean): void;

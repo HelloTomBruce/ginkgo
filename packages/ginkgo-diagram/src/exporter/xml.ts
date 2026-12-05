@@ -22,6 +22,7 @@
  */
 
 import { HTML5_ENTITIES, LEGACY_ENTITY_NAMES } from "./htmlEntities";
+import { decodeNumericHtmlBody } from "../entities";
 
 // ---------------------------------------------------------------------------
 // 正则（与上游常量一一对应）
@@ -40,44 +41,9 @@ const SVG_TAG_RE = /<svg(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*>|<\/svg\s*>/gi;
 const HTML_TOKEN_RE =
   /<!--.*?(?:-->|$)|<!\[CDATA\[.*?(?:\]\]>|$)|<(\/)?([A-Za-z][^\s/>]*)(?:[^>"']|"[^"]*"|'[^']*')*>/gis;
 
-const CDATA_SECTION_RE = /<!\[CDATA\[(.*?)\]\]>/gs;
-
-const NUMERIC_REF_RE = /&(#[xX][0-9A-Fa-f]+;?|#[0-9]+;?)/;
-const NAMED_TERMINATED_RE = /&[A-Za-z][A-Za-z0-9]+;/;
 const LEGACY_ALT = LEGACY_ENTITY_NAMES.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
 const XML_TAG_RE = /<[A-Za-z/!?](?:[^>"']|"[^"]*"|'[^']*')*>/g;
 const XML_REFERENCE_RE = /&(?:(amp|lt|gt|quot|apos);|#[0-9]+;?|#[xX][0-9A-Fa-f]+;?)/g;
-
-/** Python `html.unescape` 对 C1 控制区（0x80–0x9F）的 windows-1252 重映射 */
-const C1_REMAP: Record<number, string> = {
-  0x80: "\u20ac",
-  0x82: "\u201a",
-  0x83: "\u0192",
-  0x84: "\u201e",
-  0x85: "\u2026",
-  0x86: "\u2020",
-  0x87: "\u2021",
-  0x88: "\u02c6",
-  0x89: "\u2030",
-  0x8a: "\u0160",
-  0x8b: "\u2039",
-  0x8c: "\u0152",
-  0x8e: "\u017d",
-  0x91: "\u2018",
-  0x92: "\u2019",
-  0x93: "\u201c",
-  0x94: "\u201d",
-  0x95: "\u2022",
-  0x96: "\u2013",
-  0x97: "\u2014",
-  0x98: "\u02dc",
-  0x99: "\u2122",
-  0x9a: "\u0161",
-  0x9b: "\u203a",
-  0x9c: "\u0153",
-  0x9e: "\u017e",
-  0x9f: "\u0178",
-};
 
 // ---------------------------------------------------------------------------
 // 小工具
@@ -91,17 +57,6 @@ function escapeHtmlQuote(value: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#x27;");
-}
-
-/** 字符引用里必须换掉的码点（0 码点、代理区、越界）→ U+FFFD */
-function isInvalidCodepoint(code: number): boolean {
-  return code === 0 || (code >= 0xd800 && code <= 0xdfff) || code > 0x10ffff;
-}
-
-/** Python `chr()` 的等价；越界返回 U+FFFD */
-function codePointToString(code: number): string {
-  if (code < 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return "\ufffd";
-  return String.fromCodePoint(code);
 }
 
 /** 从源码 basename 派生稳定的 ID 前缀（Python `slug_for`） */
@@ -359,13 +314,8 @@ export function decodeXmlReferences(value: string): string {
 }
 
 function decodeNumericReference(reference: string): string {
-  const body = reference.slice(2).replace(/;$/, "");
-  const hex = body.startsWith("x") || body.startsWith("X");
-  const digits = (hex ? body.slice(1) : body).replace(/^0+/, "") || "0";
-  if (digits.length > 8) return "\ufffd";
-  const code = Number.parseInt(digits, hex ? 16 : 10);
-  if (!Number.isFinite(code) || isInvalidCodepoint(code)) return "\ufffd";
-  return code >= 0x80 && code <= 0x9f ? (C1_REMAP[code] ?? codePointToString(code)) : codePointToString(code);
+  // reference 形如 `&#128;` / `&#x41;`：剥掉 `&#` 前缀后与 html.unescape 同语义
+  return decodeNumericHtmlBody(reference.slice(1));
 }
 
 const OPAQUE_STYLE_SCRIPT_RE =
@@ -448,9 +398,3 @@ function replaceEntity(
   if (decoded === undefined) return whole;
   return escapeHtmlQuote(decoded).replace(/\t/g, "&#9;").replace(/\n/g, "&#10;").replace(/\r/g, "&#13;");
 }
-
-// ---------------------------------------------------------------------------
-// 供上层复用的小工具
-// ---------------------------------------------------------------------------
-
-export { CDATA_SECTION_RE, NUMERIC_REF_RE, NAMED_TERMINATED_RE };

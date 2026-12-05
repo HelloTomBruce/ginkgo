@@ -460,8 +460,7 @@ function styleSheetOf(source: string): string {
   return blocks.join("\n").replace(CSS_COMMENT_RE, "").replace(CSS_KEYFRAMES_RE, "");
 }
 
-function unstaticCssSubjects(source: string): Subject[] {
-  const sheet = styleSheetOf(source);
+function unstaticCssSubjects(sheet: string): Subject[] {
   const subjects: Subject[] = [];
   for (const match of sheet.matchAll(CSS_RULE_RE)) {
     if (declaresUnstaticCss(match[2])) subjects.push(...selectorSubjects(match[1]));
@@ -469,8 +468,7 @@ function unstaticCssSubjects(source: string): Subject[] {
   return subjects;
 }
 
-function declaringCssSubjects(source: string, declares: (name: string) => boolean): Subject[] {
-  const sheet = styleSheetOf(source);
+function declaringCssSubjects(sheet: string, declares: (name: string) => boolean): Subject[] {
   const subjects: Subject[] = [];
   for (const match of sheet.matchAll(CSS_RULE_RE)) {
     const names = match[2].split(";").map((part) => part.split(":", 1)[0].trim().toLowerCase());
@@ -771,8 +769,8 @@ interface SvgExtent {
   points: { x: number; y: number; label: string }[];
 }
 
-function runViewBoxParser(source: string): SvgExtent[] {
-  const cssSubjects = unstaticCssSubjects(source);
+function runViewBoxParser(source: string, sheet: string = styleSheetOf(source)): SvgExtent[] {
+  const cssSubjects = unstaticCssSubjects(sheet);
   const svgs: SvgExtent[] = [];
   const frames: [string, [number, number] | null][] = [];
   tokenizeHtml(source, {
@@ -824,8 +822,8 @@ function runViewBoxParser(source: string): SvgExtent[] {
   return svgs;
 }
 
-export function checkViewbox(source: string, errors: string[]): void {
-  const svgs = runViewBoxParser(source).filter(
+export function checkViewbox(source: string, errors: string[], sheet?: string): void {
+  const svgs = runViewBoxParser(source, sheet ?? styleSheetOf(source)).filter(
     (svg) => (svg.attrs["aria-hidden"] ?? "").toLowerCase() !== "true",
   );
   for (let index = 0; index < svgs.length; index += 1) {
@@ -992,10 +990,10 @@ interface TextFitSvg {
   papers: Set<string | null>;
 }
 
-function runTextFitParser(source: string): TextFitSvg[] {
-  const cssSubjects = unstaticCssSubjects(source);
-  const textSubjects = declaringCssSubjects(source, restylesTextWidth);
-  const paintSubjects = declaringCssSubjects(source, (name) => PAINT_PROPERTIES.has(name));
+function runTextFitParser(source: string, sheet: string = styleSheetOf(source)): TextFitSvg[] {
+  const cssSubjects = unstaticCssSubjects(sheet);
+  const textSubjects = declaringCssSubjects(sheet, restylesTextWidth);
+  const paintSubjects = declaringCssSubjects(sheet, (name) => PAINT_PROPERTIES.has(name));
   const svgs: TextFitSvg[] = [];
   const frames: Frame[] = [];
   let text: { static: boolean; lines: TextLine[] } | null = null;
@@ -1155,8 +1153,8 @@ function rectArea(rect: readonly [number, number, number, number, string | null,
   return (rect[2] - rect[0]) * (rect[3] - rect[1]);
 }
 
-export function checkTextFit(source: string, errors: string[]): void {
-  const svgs = runTextFitParser(source);
+export function checkTextFit(source: string, errors: string[], sheet?: string): void {
+  const svgs = runTextFitParser(source, sheet ?? styleSheetOf(source));
   const checkable = svgs.filter(
     (svg) => (svg.attrs["aria-hidden"] ?? "").toLowerCase() !== "true",
   );
@@ -1446,8 +1444,11 @@ export function verifyDiagramHtml(source: string, options: VerifyOptions = {}): 
     }
   }
   checkSvgs(diagram, errors);
-  checkViewbox(source, errors);
-  checkTextFit(source, errors);
+  // 四个 tokenizer 各自全量解析是有意保留的（与上游 parser 语义逐字对齐，合并得不偿失）；
+  // 但 <style> 样式表提取是纯函数，一次计算供 viewBox 与文本预算两族共享。
+  const sheet = styleSheetOf(source);
+  checkViewbox(source, errors, sheet);
+  checkTextFit(source, errors, sheet);
   checkScripts(diagram, options.canonicalController ?? "", errors);
   checkMotion(diagram, source, errors);
   return errors;

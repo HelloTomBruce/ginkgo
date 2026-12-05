@@ -18,6 +18,7 @@ export {
 } from "./assetResolver";
 export {
   isPythonAvailable,
+  resetPythonProbeCache,
   runExtractScript,
   assertWithinWorkspace,
   PythonUnavailableError,
