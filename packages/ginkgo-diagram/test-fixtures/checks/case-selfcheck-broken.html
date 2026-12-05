@@ -1,0 +1,16 @@
+<!doctype html>
+<!-- parity: 聚合多种 self_check 违规，校验错误列表顺序与文案逐条一致 -->
+<html lang="en">
+  <head>
+    <style>@import url('https://evil.example/x.css'); h1 { color: red; }</style>
+  </head>
+  <body>
+    <embed src="x">
+    <svg viewBox="0 0 200 120" onload="boom()">
+      <desc id="desc">second child</desc>
+      <title id="title">T</title>
+      <rect x="10" y="10" width="400" height="50" fill="rgba(1,2,3,0.2)" />
+      <text x="20" y="40" font-size="16">a very long label that will surely overflow its small box</text>
+      <img src="https://attacker.example/pixel.png" alt="">
+    </svg>
+  </body>

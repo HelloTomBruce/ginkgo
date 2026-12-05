@@ -30,7 +30,7 @@ describe("app-general 通用助手浏览器与沙箱能力集成", () => {
       expect(prompt).toContain("意图语义定位（what）");
     });
 
-    it("Plan 模式下输出只读限制提示", () => {
+    it("Plan 模式下输出只读限制提示", async () => {
       const prompt = buildGeneralSystemPrompt({
         ...mockCtx,
         mode: "plan",
@@ -53,8 +53,8 @@ describe("app-general 通用助手浏览器与沙箱能力集成", () => {
   });
 
   describe("工具装配 (getGeneralTools)", () => {
-    it("Direct 模式导出沙箱与全功能浏览器核心工具集", () => {
-      const tools = getGeneralTools({
+    it("Direct 模式导出沙箱与全功能浏览器核心工具集", async () => {
+      const tools = await getGeneralTools({
         ...mockCtx,
         mode: "direct",
       });
@@ -73,10 +73,16 @@ describe("app-general 通用助手浏览器与沙箱能力集成", () => {
       expect(tools.browser_click).toBeDefined();
       expect(tools.browser_type).toBeDefined();
       expect(tools.browser_select).toBeDefined();
+
+      // 图表能力包（核心链路零 Python；import 视 python3 探测而定）
+      expect(tools.diagram_list_types).toBeDefined();
+      expect(tools.diagram_get_spec).toBeDefined();
+      expect(tools.diagram_check).toBeDefined();
+      expect(tools.diagram_export).toBeDefined();
     });
 
-    it("Plan 模式下沙箱与浏览器工具均自动降级为只读探查", () => {
-      const tools = getGeneralTools({
+    it("Plan 模式下沙箱与浏览器工具均自动降级为只读探查", async () => {
+      const tools = await getGeneralTools({
         ...mockCtx,
         mode: "plan",
       });
@@ -94,6 +100,12 @@ describe("app-general 通用助手浏览器与沙箱能力集成", () => {
       expect(tools.browser_click).toBeUndefined();
       expect(tools.browser_type).toBeUndefined();
       expect(tools.browser_press).toBeUndefined();
+
+      // Plan 只读档：图表写入/导出不装配，只保留检索与校验
+      expect(tools.diagram_list_types).toBeDefined();
+      expect(tools.diagram_get_spec).toBeDefined();
+      expect(tools.diagram_check).toBeDefined();
+      expect(tools.diagram_export).toBeUndefined();
     });
   });
 

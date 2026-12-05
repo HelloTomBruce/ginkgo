@@ -1,0 +1,14 @@
+<!doctype html>
+<!-- parity: 节点画在 translate 组内 → 几何按 canvas 比较，文案报文件坐标 -->
+<html lang="en">
+  <body>
+    <svg viewBox="0 0 700 500" role="img" aria-label="Overlap inside a translated group">
+      <g transform="translate(40,20)">
+        <rect x="100" y="100" width="200" height="100" fill="#ffffff" stroke="#1b2421" stroke-width="1" />
+        <text x="120" y="132">Alpha</text>
+        <rect x="250" y="160" width="200" height="100" fill="#ffffff" stroke="#1b2421" stroke-width="1" />
+        <text x="270" y="192">Beta</text>
+      </g>
+    </svg>
+  </body>
+</html>

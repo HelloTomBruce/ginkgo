@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <style>
+      @media (prefers-color-scheme: dark) {
+        .zone { fill: #1f2724; }
+        .node-title { fill: #f0f3f1; }
+      }
+      @media print {
+        .pulse-node { animation: none; }
+        .zone { fill: white; }
+      }
+      @supports (fill: color-mix(in srgb, red, blue)) {
+        .zone { fill: color-mix(in srgb, #ececec 90%, #bf4520); }
+      }
+      @layer base;
+      @layer base { .zone { stroke: #ccc; } }
+    </style>
+  </head>
+  <body>
+    <svg viewBox="0 0 300 180" role="img" aria-label="Nested groups case">
+      <rect class="zone" x="20" y="20" width="260" height="140" />
+      <text class="node-title" x="40" y="60">Gamma</text>
+    </svg>
+  </body>
+</html>

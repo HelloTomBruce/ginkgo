@@ -1,0 +1,20 @@
+<!doctype html>
+<!-- parity: 箭头横穿一个与两端无关的节点 → Python `crossings()` 的「横向穿越」分支 -->
+<html lang="en">
+  <body>
+    <svg viewBox="0 0 600 300" role="img" aria-label="Connector crossing a node">
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M0,0 L10,5 L0,10 z" fill="#1b2421" />
+        </marker>
+      </defs>
+      <rect x="60" y="120" width="120" height="60" fill="#ffffff" stroke="#1b2421" stroke-width="1" />
+      <text x="80" y="155">A</text>
+      <rect x="420" y="120" width="120" height="60" fill="#ffffff" stroke="#1b2421" stroke-width="1" />
+      <text x="440" y="155">B</text>
+      <rect x="240" y="100" width="120" height="60" fill="#ffffff" stroke="#1b2421" stroke-width="1" />
+      <text x="260" y="135">C</text>
+      <line x1="180" y1="150" x2="420" y2="150" stroke="#1b2421" stroke-width="1" marker-end="url(#arrow)" />
+    </svg>
+  </body>
+</html>

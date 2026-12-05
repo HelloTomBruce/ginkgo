@@ -2,6 +2,7 @@ import type { AppServerContext } from "@ginkgolab/app-sdk";
 // 子入口 import：主入口 re-export 了含 Node 内置模块的 tools，会污染客户端 bundle
 import { sandboxToolsPromptSection } from "@ginkgolab/sandbox/prompt";
 import { buildBrowserPromptSection } from "@ginkgolab/browser/prompts";
+import { buildDiagramPromptSection } from "@ginkgolab/diagram/prompts";
 
 /**
  * 通用智能助手自治的系统提示词
@@ -27,7 +28,9 @@ export function buildGeneralSystemPrompt(ctx?: AppServerContext): string {
 
 ${sandboxToolsPromptSection("atomic", permission)}
 
-${buildBrowserPromptSection(permission)}`;
+${buildBrowserPromptSection(permission)}
+
+${buildDiagramPromptSection({ permissionLevel: permission, brandPreset: "ginkgo" })}`;
 
   if (mode === "plan") {
     return `${base}

@@ -1,5 +1,6 @@
 import type { AppManifest, AppClientContract } from "@ginkgolab/app-sdk";
 import { ArtifactViewer } from "./client/ArtifactViewer";
+import { DiagramToolPreview } from "./client/DiagramToolPreview";
 
 export const generalManifest: AppManifest = {
   id: "general",
@@ -57,6 +58,13 @@ export const generalClient: AppClientContract = {
       toolName: "run_command",
       renderer: "terminal",
       defaultOpen: false,
+    },
+    {
+      // 图表自检通过后，直接在消息时间线内嵌沙箱预览（无需另开右侧工作台）
+      toolName: "diagram_check",
+      renderer: DiagramToolPreview,
+      defaultOpen: true,
+      title: "图表设计预览",
     },
   ],
   // 声明人机协同审批规则（Human-in-the-Loop）

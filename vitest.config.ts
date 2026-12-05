@@ -17,6 +17,7 @@ export default defineConfig({
       "packages/ginkgo-chart-spec",
       "packages/ginkgo-components",
       "packages/ginkgo-datasources",
+      "packages/ginkgo-diagram",
       "packages/ginkgo-harness-core",
       "packages/ginkgo-llm",
       "packages/ginkgo-models",

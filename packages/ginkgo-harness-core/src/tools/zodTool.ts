@@ -19,7 +19,8 @@ export function zodTool<
 >(def: {
   description: string;
   parameters: Args;
-  execute: (args: z.output<Args>) => Promise<unknown>;
+  /** 第二参数可选：需要取消语义的工具经此拿到 AbortSignal（向后兼容扩展） */
+  execute: (args: z.output<Args>, options?: { abortSignal?: AbortSignal }) => Promise<unknown>;
 }): CoreTool {
   // toJSONSchema 对个别无法映射的类型（z.date 等待 unbounded 大数/未知类型）会抛错：
   // 回退为宽松 object 定义（模型至少拿到工具名与描述，校验仍由 zod 兜底）
@@ -38,7 +39,7 @@ export function zodTool<
     // jsonSchema() 不带 validate = 模型侧宽松入口：类型小错的参数直达 execute，
     // 由下方 zod 校验反馈（而非 parseToolCall 处抛 InvalidToolArgumentsError）
     parameters: jsonSchema<Record<string, unknown>>(modelSchema),
-    execute: async (raw: unknown) => {
+    execute: async (raw: unknown, options?: { abortSignal?: AbortSignal }) => {
       const parsed = def.parameters.safeParse(raw);
       if (!parsed.success) {
         return {
@@ -48,7 +49,7 @@ export function zodTool<
           isError: true,
         };
       }
-      return def.execute(parsed.data);
+      return def.execute(parsed.data, { abortSignal: options?.abortSignal });
     },
   }) as CoreTool;
 }

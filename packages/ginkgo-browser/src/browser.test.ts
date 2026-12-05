@@ -11,6 +11,32 @@ describe("@ginkgolab/browser 浏览器能力包", () => {
     workspaceDir: "/tmp/ginkgo-test-workspace",
   };
 
+  describe("browser_open 相对路径防呆", () => {
+    it("站内相对路径被拦截并返回正确路径指引（不进入 Playwright）", async () => {
+      const pkg = createBrowserTools({ ...defaultOptions, headless: true });
+      const open = pkg.tools.browser_open as unknown as {
+        execute: (args: unknown, options?: unknown) => Promise<{ isError?: boolean; error?: string }>;
+      };
+      const result = await open.execute({ url: "/api/workspace?appId=general&filePath=git-graph.html" }, {});
+      expect(result.isError).toBe(true);
+      expect(result.error).toContain("相对路径不是可导航的 URL");
+      expect(result.error).toContain("file:///tmp/ginkgo-test-workspace");
+    });
+
+    it("非相对路径不受防呆影响（正常透传）", async () => {
+      const pkg = createBrowserTools({ ...defaultOptions, headless: true });
+      const open = pkg.tools.browser_open as unknown as {
+        execute: (args: unknown, options?: unknown) => Promise<{ isError?: boolean; error?: string }>;
+      };
+      // https 绝对地址会真的启动浏览器导航——本机无头环境下允许失败，
+      // 但绝不能命中「相对路径」防呆文案
+      const result = await open.execute({ url: "https://example.com" }, {}).catch(
+        (err: Error) => ({ isError: true, error: err.message }),
+      );
+      expect(result.error ?? "").not.toContain("相对路径不是可导航的 URL");
+    });
+  });
+
   describe("工具生成与工具集规模", () => {
     it("默认 core 工具集导出高频核心自动化工具", () => {
       const pkg = createBrowserTools({

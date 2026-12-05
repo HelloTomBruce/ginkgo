@@ -326,8 +326,11 @@ export interface ModeEscalationPayload {
 export interface AppToolRendererSpec {
   /** 匹配的工具名称（如 "edit_file", "run_command"） */
   toolName: string;
-  /** 使用平台内置的渲染器或自定义组件 */
-  renderer: BuiltinToolRendererType | ComponentType<unknown>;
+  /**
+   * 使用平台内置的渲染器或自定义组件。
+   * 自定义组件统一接收 `{ tool }`（工具调用状态），由宿主 ToolInvocationCard 注入。
+   */
+  renderer: BuiltinToolRendererType | ComponentType<{ tool: unknown }>;
   /** 是否默认展开内容体 */
   defaultOpen?: boolean;
   /** 自定义卡片标题 */

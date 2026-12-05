@@ -4,6 +4,8 @@ import { toolFailure, type AppActionContext, type AppServerContext } from "@gink
 import { createSandboxTools } from "@ginkgolab/sandbox";
 import { createBrowserTools } from "@ginkgolab/browser";
 import type { BrowserToolsPackage } from "@ginkgolab/browser";
+import { createDiagramTools, checkDiagramHealth, type DiagramToolsPackage } from "@ginkgolab/diagram";
+import type { AppHealthCheckResult } from "@ginkgolab/app-sdk";
 
 /**
  * 通用助手的沙箱与浏览器工具装配（运行时实现，仅服务端经 `@ginkgolab/app-general/server`
@@ -33,7 +35,7 @@ function resolveWorkspaceRoot(appDir: string): string {
   return path.join(process.cwd(), "data", "workspaces", appDir);
 }
 
-export function getGeneralTools(ctx: AppServerContext) {
+export async function getGeneralTools(ctx: AppServerContext) {
   const sandboxDir =
     ctx.workspace?.sandboxDir ||
     path.join(resolveWorkspaceRoot("general"), ctx.sessionId || "default");
@@ -53,9 +55,62 @@ export function getGeneralTools(ctx: AppServerContext) {
     headless: true,
   });
 
+  // 出版级图表能力包（L2 @ginkgolab/diagram）：核心校验/导出链路零 Python；
+  // diagram_import 为可选增强，工厂内部探测 python3 决定是否装配。
+  let diagramPkg: DiagramToolsPackage | null = null;
+  try {
+    diagramPkg = await createDiagramTools({
+      workspaceDir: sandboxDir,
+      sessionId: ctx.sessionId,
+      appId: "general",
+      permissionLevel: permission,
+    });
+  } catch (err: unknown) {
+    // 资产缺失等装配异常不应拖垮整个工具面：仅失去 diagram_* 能力。
+    // 但必须留痕——编程错误（schema 笔误、options 形态错）也会走到这里，
+    // 静默吞掉会让工具无声消失而 health 仍报 ready（评审 R1）。
+    console.warn(
+      "[app-general] diagram 工具装配失败，本会话无 diagram_* 能力：",
+      err instanceof Error ? err.message : err
+    );
+    diagramPkg = null;
+  }
+
   return {
     ...sandboxTools,
     ...browserPkg.tools,
+    ...(diagramPkg?.tools ?? {}),
+  };
+}
+
+/**
+ * 通用助手健康自检（diagram 能力就绪度上报）。
+ *
+ * diagram 的完整能力边界依赖运行时探测：python3（图源导入增强）与 sharp
+ * （PNG 光栅化）。宿主不做外部命令探测，这里经能力包 `checkDiagramHealth`
+ * 把探测结果映射为平台健康契约；python 不可用只降级导入（healthy 保持 true）。
+ */
+export async function checkGeneralHealth(): Promise<AppHealthCheckResult> {
+  const health = await checkDiagramHealth();
+  if (!health.ok) {
+    return {
+      healthy: false,
+      status: "missing_deps",
+      missingCapabilities: ["diagram"],
+      remediationGuide: health.detail ?? "图表能力包资产缺失，请重新安装 @ginkgolab/diagram",
+    };
+  }
+  const notes: string[] = [];
+  if (!health.pythonImport) {
+    notes.push("未检测到 python3：图源导入（Mermaid/draw.io/Excalidraw/PlantUML → IR）已停用，核心画图与校验不受影响");
+  }
+  if (!health.pngRasterizer) {
+    notes.push("未检测到 sharp：PNG 导出不可用，可先导出 SVG");
+  }
+  return {
+    healthy: true,
+    status: notes.length > 0 ? "degraded" : "ready",
+    message: notes.length > 0 ? notes.join("；") : undefined,
   };
 }
 

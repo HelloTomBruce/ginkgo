@@ -28,6 +28,7 @@ import {
 import type { AppWorkspaceProps } from "@ginkgolab/app-sdk";
 import { DiffViewer, TerminalViewer } from "@ginkgolab/components";
 import { CopyButton } from "@ginkgolab/components/ui/copy-button";
+import { HtmlArtifactPreview } from "@ginkgolab/diagram/client";
 import { MarkdownPreview } from "./MarkdownPreview";
 import { BrowserView } from "./browser/BrowserView";
 import { buildFileTree, type FileTreeNode, type WorkspaceFileItem } from "./fileTree";
@@ -264,6 +265,9 @@ export function ArtifactViewer({
     }
     if (itemPath.endsWith(".json") || itemPath.endsWith(".yaml") || itemPath.endsWith(".yml")) {
       return <Code2 className="w-3.5 h-3.5 text-warning-fg shrink-0" />;
+    }
+    if (itemPath.endsWith(".html") || itemPath.endsWith(".htm") || itemPath.endsWith(".svg")) {
+      return <Globe className="w-3.5 h-3.5 text-gold-fg shrink-0" />;
     }
     return <File className="w-3.5 h-3.5 text-foreground-subtle shrink-0" />;
   };
@@ -533,7 +537,10 @@ export function ArtifactViewer({
                       <span>{fileContent.split("\n").length} 行</span>
                     </div>
 
-                    {selectedFilePath.endsWith(".md") && (
+                    {(selectedFilePath.endsWith(".md") ||
+                      selectedFilePath.endsWith(".html") ||
+                      selectedFilePath.endsWith(".htm") ||
+                      selectedFilePath.endsWith(".svg")) && (
                       <div className="flex items-center gap-1 rounded bg-muted p-0.5 text-[11px]">
                         <button
                           type="button"
@@ -568,6 +575,27 @@ export function ArtifactViewer({
                       </div>
                     ) : selectedFilePath.endsWith(".md") && mdPreviewMode === "preview" ? (
                       <MarkdownPreview content={fileContent} />
+                    ) : (selectedFilePath.endsWith(".html") || selectedFilePath.endsWith(".htm")) &&
+                      mdPreviewMode === "preview" ? (
+                      <div className="flex-1 min-h-0 p-3">
+                        <HtmlArtifactPreview
+                          html={fileContent}
+                          title={`工作区预览：${selectedFilePath}`}
+                          height="100%"
+                          style={{ height: "100%", minHeight: 320 }}
+                        />
+                      </div>
+                    ) : selectedFilePath.endsWith(".svg") && mdPreviewMode === "preview" ? (
+                      <div className="flex-1 min-h-0 overflow-auto bg-card p-3 flex items-start justify-center">
+                        {/* 独立 SVG 用 img + dataUri，禁止 dangerouslySetInnerHTML 注入未清洗 SVG。
+                            next/image 会走优化器拉取 dataUri（无意义且不可用于动态 SVG），故显式豁免。 */}
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          alt={`图表预览：${selectedFilePath}`}
+                          src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(fileContent)}`}
+                          className="max-w-full"
+                        />
+                      </div>
                     ) : (
                       <div className="flex font-mono text-xs min-h-full">
                         <div className="py-4 pr-3 pl-4 text-right text-foreground-subtle/40 select-none bg-surface-sunken/40 border-r border-border/40 font-mono">

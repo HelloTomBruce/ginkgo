@@ -105,6 +105,10 @@ async function collectPinnedDeps(standaloneNm) {
 
   /** 收集一条软链依赖边：消费者店内条目 → 目标包精确版本 */
   const readEdge = async (consumerName, linkPath) => {
+    // consumerName 为 null：该店面条目内没有具名实体消费者包（如纯 peer 后缀
+    // 条目）——无法定位消费者目录，嵌套无意义；平铺根已由 pinned 兜底，直接跳过，
+    // 否则 nestConflictingDeps 会在 null.split("/") 上崩溃。
+    if (!consumerName) return;
     const real = await fs.realpath(linkPath).catch(() => null);
     if (!real) return;
     const manifest = await readJsonSafe(path.join(real, "package.json"));
@@ -543,11 +547,39 @@ async function main() {
   // 6. 白名单裁剪：Next standalone 在 monorepo 模式下镜像整个仓库根，
   // 直接拷贝会把本机用户数据（data/、designs/、config/）与全部源码带进
   // 发布 tarball（实测 233MB，且 sessions 属隐私数据）。只保留运行真正需要的部分。
-  console.log(`   - 白名单裁剪 runtime（仅保留 server.js/package.json/.next/node_modules/public）...`);
-  const RUNTIME_KEEP = new Set(["server.js", "package.json", ".next", "node_modules", "public"]);
+  console.log(`   - 白名单裁剪 runtime（server.js/package.json/.next/node_modules/public + diagram 资产包）...`);
+  const RUNTIME_KEEP = new Set([
+    "server.js",
+    "package.json",
+    ".next",
+    "node_modules",
+    "public",
+    // diagram 能力包资产：references/assets/scripts 被 Turbopack tracing 拷入
+    // standalone 的 monorepo 布局（packages/ginkgo-diagram），运行时经
+    // assetResolver 的 standalone-monorepo 策略定位；构建期内容随后在 8.5 修剪。
+    "packages",
+  ]);
   for (const entry of await fs.readdir(CLI_RUNTIME_DIR)) {
     if (!RUNTIME_KEEP.has(entry)) {
       await fs.rm(path.join(CLI_RUNTIME_DIR, entry), { recursive: true, force: true });
+    }
+  }
+  // packages/ 只保留 diagram 资产包；其余 workspace 包源码已被 Turbopack 内联
+  const mirrorPackagesDir = path.join(CLI_RUNTIME_DIR, "packages");
+  if (fssync.existsSync(mirrorPackagesDir)) {
+    for (const entry of await fs.readdir(mirrorPackagesDir)) {
+      if (entry !== "ginkgo-diagram") {
+        await fs.rm(path.join(mirrorPackagesDir, entry), { recursive: true, force: true });
+      }
+    }
+    const diagramMirror = path.join(mirrorPackagesDir, "ginkgo-diagram");
+    if (fssync.existsSync(diagramMirror)) {
+      for (const entry of await fs.readdir(diagramMirror)) {
+        if (entry !== "assets" && entry !== "references" && entry !== "scripts" &&
+            !/^package\.json$|^README\.md$|^LICENSE$|^THIRD_PARTY_LICENSES\.md$|^UPSTREAM\.md$/.test(entry)) {
+          await fs.rm(path.join(diagramMirror, entry), { recursive: true, force: true });
+        }
+      }
     }
   }
 
@@ -628,6 +660,47 @@ async function main() {
     }
   }
   console.log(`     ✓ 平台原生包已剔除，纯 JS 侧完整（native 由 optionalDependencies 分发）`);
+
+  // 12. diagram 能力包资产断言：发布态必须携带完整规范/模板/提取脚本，
+  // 且被剪成运行时形态（无 src/dist/test-fixtures）。缺失即图表能力在 CLI 安装态不可用。
+  {
+    const diagramAssets = path.join(CLI_RUNTIME_DIR, "packages", "ginkgo-diagram");
+    if (!fssync.existsSync(diagramAssets)) {
+      throw new Error(
+        "组装校验失败：runtime 缺少 packages/ginkgo-diagram（图表能力资产未被 tracing，图表功能在 CLI 安装态不可用）"
+      );
+    }
+    for (const requiredDir of ["assets", "references", "scripts"]) {
+      if (!fssync.existsSync(path.join(diagramAssets, requiredDir))) {
+        throw new Error(`组装校验失败：diagram 资产缺少 ${requiredDir}/（发布产物被裁剪）`);
+      }
+    }
+    const references = await fs.readdir(path.join(diagramAssets, "references"));
+    const referencesMd = references.filter((f) => f.endsWith(".md"));
+    if (referencesMd.length < 70) {
+      throw new Error(`组装校验失败：diagram references 仅 ${referencesMd.length} 份 .md（应 ≥70，发布产物被裁剪）`);
+    }
+    const assets = await fs.readdir(path.join(diagramAssets, "assets"));
+    const requiredAssets = ["icons.html", "template.html", "template-dark.html", "template-full.html", "template-motion.html", "template-terminal.html"];
+    const missingAssets = requiredAssets.filter((f) => !assets.includes(f));
+    if (missingAssets.length > 0) {
+      throw new Error(`组装校验失败：diagram assets 缺少 ${missingAssets.join(", ")}`);
+    }
+    const scripts = await fs.readdir(path.join(diagramAssets, "scripts"));
+    const requiredScripts = ["mermaid_extract.py", "drawio_extract.py", "excalidraw_extract.py", "plantuml_extract.py", "self_check.py", "verify_geometry.py", "export_svg.py"];
+    const missingScripts = requiredScripts.filter((f) => !scripts.includes(f));
+    if (missingScripts.length > 0) {
+      throw new Error(`组装校验失败：diagram scripts 缺少 ${missingScripts.join(", ")}`);
+    }
+    for (const pruned of ["src", "dist", "test-fixtures"]) {
+      if (fssync.existsSync(path.join(diagramAssets, pruned))) {
+        throw new Error(`组装校验失败：diagram 资产仍含构建期内容 ${pruned}/（应已修剪）`);
+      }
+    }
+    console.log(
+      `     ✓ diagram 能力包资产完整（references ${referencesMd.length} 份 · assets ${assets.length} 文件 · scripts ${scripts.length} 脚本）`
+    );
+  }
 
   console.log(`✅ [assemble-cli] 组装完成！产物位于 packages/ginkgo-cli/`);
 }

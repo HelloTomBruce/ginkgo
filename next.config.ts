@@ -18,6 +18,7 @@ const nextConfig: NextConfig = {
     "@clickhouse/client",
     "ioredis",
     "@modelcontextprotocol/sdk",
+    "@ginkgolab/diagram",
   ],
   turbopack: {
     rules: {

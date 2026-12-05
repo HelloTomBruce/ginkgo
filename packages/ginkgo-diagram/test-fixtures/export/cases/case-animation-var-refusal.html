@@ -1,0 +1,15 @@
+<!doctype html>
+<!-- parity: var() 包裹的 keyframe 名无法安全改名，上游刻意拒绝（两版必须报同一错误） -->
+<html lang="en">
+  <head>
+    <style>
+      @keyframes pulse { from { opacity: .2; } to { opacity: 1; } }
+      .var-node { animation: var(--motion-name, pulse) 1s linear; }
+    </style>
+  </head>
+  <body>
+    <svg viewBox="0 0 300 180" role="img" aria-label="Animation var refusal case">
+      <rect class="var-node" x="20" y="20" width="120" height="60" fill="#fff" stroke="#222" />
+    </svg>
+  </body>
+</html>

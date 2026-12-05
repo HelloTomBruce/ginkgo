@@ -122,6 +122,23 @@ export function createBrowserTools({
         };
 
         try {
+          // 防呆：browser_open 的 url 是相对路径时 Playwright 必然报 invalid URL。
+          // 典型诱因是模型把 diagram_check 等工具返回的站内相对路径（对话流预览
+          // 卡专用）当成了可导航地址——在此拦截并给出正确路径指引。
+          if (
+            name === "browser_open" &&
+            args &&
+            typeof args === "object" &&
+            typeof (args as { url?: unknown }).url === "string" &&
+            (args as { url: string }).url.startsWith("/")
+          ) {
+            return toolFailure(
+              name,
+              `相对路径不是可导航的 URL（站内路径仅供对话流内嵌预览卡使用，禁止浏览器打开）。` +
+                `预览工作区文件请用其 file:// 绝对路径（工作区根即 browser 工具 cwd），` +
+                `例如 browser_open "file://${workspaceDir}/xxx.html" 后 browser_screenshot。`
+            );
+          }
           const result = await def.execute(args, runCtx);
           return result;
         } catch (err) {

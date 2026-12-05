@@ -1,6 +1,9 @@
 {
   "compilerOptions": {
-    "target": "ES2017",
+    // ES2022：与新接入的 @ginkgolab/diagram vendored 源码目标档位对齐（class
+    // 字段、Error.cause 等按原生语义发射，避免 ES2017 降级失真）。lib 维持
+    // esnext，宿主运行时基线不变（Node >= 22.12）。
+    "target": "ES2022",
     "lib": ["dom", "dom.iterable", "esnext"],
     "allowJs": true,
     "skipLibCheck": true,

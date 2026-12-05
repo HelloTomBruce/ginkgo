@@ -175,6 +175,20 @@ async function runScenario(tgz, { label, omitOptional, requireDuckDB }) {
         const data = await res.json();
         if (Array.isArray(data.apps) && data.apps.length > 0) {
           console.log(`   ✅ /api/apps 正常，应用数: ${data.apps.length}`);
+          // diagram 能力健康断言：驱动 assetResolver 在 CLI runtime 布局下
+          // 真实定位 references/assets/scripts 并提取规范控制器——
+          // 该链路不通过则图表功能在安装态静默不可用。
+          const general = data.apps.find((a) => a.id === "general");
+          if (!general) {
+            throw new Error("/api/apps 未返回 general 应用（内置应用缺失）");
+          }
+          const health = general.health ?? {};
+          if (health.healthy !== true) {
+            throw new Error(
+              `general 应用健康检查未通过：${JSON.stringify(health)}（diagram 资产在 CLI runtime 中可能不可定位）\n输出片段：\n${output.slice(-1200)}`
+            );
+          }
+          console.log(`   ✅ general 健康（含 diagram 资产定位与规范控制器提取）: ${health.status ?? "ready"}`);
           // 环境变量文件加载：3 个合法项生效，非法行给出告警
           if (!output.includes("环境变量文件") || !output.includes("（3 项）")) {
             throw new Error(

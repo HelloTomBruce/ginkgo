@@ -1,0 +1,20 @@
+<!doctype html>
+<!-- parity: 合法图（zone 内嵌节点 + 端口留白充足）→ 两个检查族都必须 0 报错 -->
+<html lang="en">
+  <body>
+    <svg viewBox="0 0 700 600" role="img" aria-label="Legal nesting and ports">
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M0,0 L10,5 L0,10 z" fill="#1b2421" />
+        </marker>
+      </defs>
+      <rect x="100" y="100" width="400" height="300" fill="#f3f4ef" stroke="#cdd3cf" stroke-width="1" />
+      <text x="120" y="130">Zone</text>
+      <rect x="140" y="200" width="120" height="60" fill="#ffffff" stroke="#1b2421" stroke-width="1" />
+      <text x="160" y="235">Source</text>
+      <rect x="360" y="200" width="120" height="60" fill="#ffffff" stroke="#1b2421" stroke-width="1" />
+      <text x="380" y="235">Target</text>
+      <line x1="260" y1="230" x2="360" y2="230" stroke="#1b2421" stroke-width="1" marker-end="url(#arrow)" />
+    </svg>
+  </body>
+</html>
