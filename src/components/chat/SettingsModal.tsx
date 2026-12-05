@@ -19,6 +19,7 @@ import {
   Eye,
   EyeOff,
   Check,
+  Image as ImageIcon,
   icons,
   Boxes,
   ExternalLink,
@@ -63,6 +64,7 @@ import {
   type ProviderHeader,
   type ReasoningEffort,
   isReasoningModel,
+  isVisionModel,
   findPreset,
   getModelId,
   normalizeModel,
@@ -330,6 +332,7 @@ function ModelCatalogEditor({
   const [modelInputCtx, setModelInputCtx] = useState("");
   const [modelInputMaxTokens, setModelInputMaxTokens] = useState("");
   const [modelInputSupportsReasoning, setModelInputSupportsReasoning] = useState(false);
+  const [modelInputSupportsVision, setModelInputSupportsVision] = useState(false);
   const [modelInputEnabled, setModelInputEnabled] = useState(true);
 
   const [fetching, setFetching] = useState(false);
@@ -342,6 +345,7 @@ function ModelCatalogEditor({
     setModelInputCtx("");
     setModelInputMaxTokens("");
     setModelInputSupportsReasoning(false);
+    setModelInputSupportsVision(false);
     setModelInputEnabled(true);
   };
 
@@ -357,6 +361,9 @@ function ModelCatalogEditor({
         ? item.supportsReasoning
         : isReasoningModel(item.id)
     );
+    setModelInputSupportsVision(
+      typeof item.supportsVision === "boolean" ? item.supportsVision : isVisionModel(item.id)
+    );
     setModelInputEnabled(item.enabled !== false);
   };
 
@@ -367,6 +374,7 @@ function ModelCatalogEditor({
     setModelInputCtx("");
     setModelInputMaxTokens("");
     setModelInputSupportsReasoning(false);
+    setModelInputSupportsVision(false);
     setModelInputEnabled(true);
   };
 
@@ -379,6 +387,7 @@ function ModelCatalogEditor({
       ...(modelInputCtx.trim() ? { contextWindow: modelInputCtx.trim() } : {}),
       ...(modelInputMaxTokens.trim() ? { maxTokens: modelInputMaxTokens.trim() } : {}),
       supportsReasoning: modelInputSupportsReasoning,
+      supportsVision: modelInputSupportsVision,
       enabled: modelInputEnabled,
     };
 
@@ -563,6 +572,7 @@ function ModelCatalogEditor({
                   setModelInputId(val);
                   if (isAdding) {
                     setModelInputSupportsReasoning(isReasoningModel(val));
+                    setModelInputSupportsVision(isVisionModel(val));
                   }
                 }}
                 onKeyDown={(e) => {
@@ -671,6 +681,30 @@ function ModelCatalogEditor({
                   </div>
                   <div className="text-[10px] text-foreground-faint mt-0.5">
                     勾选后在输入框支持选择思考预算（Low / Medium / High）并锁定采样温度
+                  </div>
+                </div>
+              </label>
+            </div>
+
+            <div>
+              <label
+                htmlFor="model-input-supports-vision"
+                className="flex items-center gap-2 p-2.5 rounded-lg border border-border bg-card cursor-pointer hover:bg-muted select-none transition-colors"
+              >
+                <input
+                  id="model-input-supports-vision"
+                  type="checkbox"
+                  checked={modelInputSupportsVision}
+                  onChange={(e) => setModelInputSupportsVision(e.target.checked)}
+                  className="rounded border-border text-brand-fg focus:ring-ring w-4 h-4 cursor-pointer"
+                />
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-1 text-xs font-medium text-foreground">
+                    <ImageIcon className="w-3.5 h-3.5 text-brand-fg shrink-0" />
+                    <span>支持图片输入（视觉模型）</span>
+                  </div>
+                  <div className="text-[10px] text-foreground-faint mt-0.5">
+                    勾选后聊天输入框允许粘贴 / 拖拽 / 选择图片，图片将随消息发给模型（未勾选时按模型名保守推断）
                   </div>
                 </div>
               </label>

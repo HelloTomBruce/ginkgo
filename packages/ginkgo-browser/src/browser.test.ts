@@ -29,12 +29,14 @@ describe("@ginkgolab/browser 浏览器能力包", () => {
         execute: (args: unknown, options?: unknown) => Promise<{ isError?: boolean; error?: string }>;
       };
       // https 绝对地址会真的启动浏览器导航——本机无头环境下允许失败，
-      // 但绝不能命中「相对路径」防呆文案
+      // 但绝不能命中「相对路径」防呆文案。
+      // 超时 30s：无头浏览器冷启动（首次 launch + 首页导航）可超 5s，
+      // 单文件隔离跑时无兄弟用例预热，默认 5s 会把冷启动误判为挂死
       const result = await open.execute({ url: "https://example.com" }, {}).catch(
         (err: Error) => ({ isError: true, error: err.message }),
       );
       expect(result.error ?? "").not.toContain("相对路径不是可导航的 URL");
-    });
+    }, 30_000);
   });
 
   describe("工具生成与工具集规模", () => {

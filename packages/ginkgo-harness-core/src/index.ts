@@ -91,6 +91,7 @@ export {
   CONTEXT_WINDOW_MAX,
   DEFAULT_CONTEXT_WINDOW,
   isReasoningModel,
+  isVisionModel,
   type ReasoningEffort,
   type ModelCatalog,
 } from "./providers/registry";

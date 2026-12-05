@@ -3,6 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useChat } from "@ai-sdk/react";
 import type { Message } from "@ai-sdk/react";
+
+/** ai v4 experimental_attachments 元素形态（宿主不直接依赖 ai 包，结构等价声明） */
+interface ChatAttachmentRef {
+  name?: string;
+  contentType?: string;
+  url: string;
+}
 import {
   buildStreamErrorMessage,
   createChatStreamFetch,
@@ -17,6 +24,40 @@ import { deriveContextUsage, lastContextUsageFromData } from "@/lib/contextUsage
 import { toast } from "@/lib/toast";
 import { useStreamingSessionTracking } from "./useStreamingSessionTracking";
 import type { SessionSummary } from "@/lib/sessionStore";
+
+/**
+ * 上传聊天图片附件：multipart → POST /api/workspace → 沙箱 attachments/ 落盘
+ * 并返回引用 URL。失败返回 null（该图片被丢弃，文本照发）。
+ */
+async function uploadChatAttachment(
+  base: { appId: string; sessionId: string },
+  item: { file: File; name: string }
+): Promise<ChatAttachmentRef | null> {
+  const form = new FormData();
+  form.set("appId", base.appId);
+  form.set("sessionId", base.sessionId);
+  form.set("file", item.file);
+  try {
+    const response = await fetch("/api/workspace", { method: "POST", body: form });
+    if (!response.ok) {
+      console.warn(
+        "[chat] 图片上传失败:",
+        item.name,
+        await response.text().catch(() => response.status)
+      );
+      return null;
+    }
+    const data = (await response.json()) as {
+      url?: string;
+      contentType?: string;
+    };
+    if (!data.url) return null;
+    return { name: item.name, contentType: data.contentType ?? item.file.type, url: data.url };
+  } catch (error) {
+    console.warn("[chat] 图片上传异常:", item.name, error);
+    return null;
+  }
+}
 import type { ModeEscalationPayload } from "@ginkgolab/app-sdk";
 
 type SessionId = string | null;
@@ -425,13 +466,50 @@ export function useChatSessionController(options: {
     };
   }, [sessionsLoaded, currentSessionId, clearBackground, markStreamStart]);
   // 提交/追加消息时记录发起会话，供 onFinish 定向保存
+  const [attachmentsUploading, setAttachmentsUploading] = useState(false);
   const handleChatSubmit = useCallback(
-    (e?: React.FormEvent<HTMLFormElement>) => {
+    async (
+      e?: React.FormEvent<HTMLFormElement>,
+      attachments: Array<{ file: File; name: string }> = []
+    ) => {
       streamingSessionIdRef.current = currentSessionId;
       markStreamStart(currentSessionId || null);
-      handleSubmit(e, { body: nextModeBody() });
+      // 图片附件先上传换引用 URL：会话历史只存引用（session JSON 单文件 8MB 上限，
+      // base64 内联必爆），服务端内联器在请求时按引用读沙箱换 dataUri
+      let experimentalAttachments: ChatAttachmentRef[] | undefined;
+      if (attachments.length > 0) {
+        setAttachmentsUploading(true);
+        try {
+          const uploaded = await Promise.all(
+            attachments.map((item) =>
+              uploadChatAttachment(
+                { appId, sessionId: currentSessionId || "default" },
+                item
+              )
+            )
+          );
+          const ok = uploaded.filter((item): item is ChatAttachmentRef => item !== null);
+          if (ok.length > 0) experimentalAttachments = ok;
+        } finally {
+          setAttachmentsUploading(false);
+        }
+      }
+      // 无附件时不携带 experimental_attachments 键：保持与历史调用形态逐字节一致（守护测试锁定）
+      // 纯图片发送（无文字）：useChat 默认 !input 即吞掉提交，需显式 allowEmptySubmit 放行；
+      // 仅当至少一张图片上传成功时放行，避免附件全部失败时发出空消息
+      const allowEmptySubmit = !input.trim() && !!experimentalAttachments?.length;
+      handleSubmit(
+        e,
+        experimentalAttachments
+          ? {
+              body: nextModeBody(),
+              experimental_attachments: experimentalAttachments,
+              ...(allowEmptySubmit ? { allowEmptySubmit: true } : {}),
+            }
+          : { body: nextModeBody() }
+      );
     },
-    [handleSubmit, currentSessionId, nextModeBody, markStreamStart]
+    [handleSubmit, currentSessionId, nextModeBody, markStreamStart, appId, input]
   );
   const handleRendererAction = useCallback(
     (actionPrompt: string, opts?: { planConfirm?: boolean }) => {
@@ -585,6 +663,7 @@ export function useChatSessionController(options: {
     append,
     // 会话/流动作
     handleChatSubmit,
+    attachmentsUploading,
     handleRendererAction,
     handleApproveEscalation,
     stopActiveStream,

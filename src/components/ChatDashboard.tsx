@@ -1,6 +1,7 @@
 "use client";
 import React, { useState, useCallback, useMemo } from "react";
 import { useLlmSettings } from "@/hooks/useLlmSettings";
+import { isVisionModel } from "@/lib/llmProviders";
 import { useSessionManager } from "@/hooks/useSessionManager";
 import { DashboardPreviewModal } from "@/components/chat/DashboardPreviewModal";
 import { ChatSidebar } from "@/components/chat/ChatSidebar";
@@ -214,6 +215,7 @@ export default function ChatDashboard() {
     reload,
     append,
     handleChatSubmit,
+    attachmentsUploading,
     handleRendererAction,
     handleApproveEscalation,
     stopActiveStream,
@@ -467,6 +469,13 @@ export default function ChatDashboard() {
                 mode={interactionMode}
                 onModeChange={setInteractionMode}
                 planMode={planMode}
+                // 视觉能力：显式勾选优先，未声明时按模型名保守推断（与 ReasoningEffortSwitcher 同构）
+                visionSupported={
+                  typeof activeModelConfig?.supportsVision === "boolean"
+                    ? activeModelConfig.supportsVision
+                    : isVisionModel(activeModel)
+                }
+                attachmentsUploading={attachmentsUploading}
                 // AI SDK 的 handleInputChange 只读 e.target.value，事件源类型安全收敛到 textarea
                 onChange={(e) =>
                   handleInputChange(e as unknown as React.ChangeEvent<HTMLInputElement>)

@@ -507,6 +507,73 @@ describe("SettingsModal 多 Provider 管理能力（参考 dsh）", () => {
     );
   });
 
+  it("模型编辑表单提供「支持图片输入」勾选框，保存写回 supportsVision", () => {
+    const onSaveProvider = vi.fn();
+    renderModal({
+      providers: [
+        {
+          id: "deepseek",
+          name: "DeepSeek",
+          type: "builtin",
+          protocol: "openai",
+          baseURL: "https://api.deepseek.com/v1",
+          apiKey: "sk-deepseek",
+          models: [{ id: "deepseek-chat" }],
+          defaultModel: "deepseek-chat",
+          enabled: true,
+        },
+      ],
+      onSaveProvider,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "编辑" }));
+    fireEvent.click(screen.getByText(/自定义设置/));
+    fireEvent.click(screen.getByRole("button", { name: "配置模型 deepseek-chat" }));
+
+    // deepseek-chat 名称不含视觉线索 → 未勾选；勾选后保存写回
+    const visionCheckbox = screen.getByLabelText(/支持图片输入/);
+    expect(visionCheckbox).not.toBeChecked();
+    fireEvent.click(visionCheckbox);
+    expect(visionCheckbox).toBeChecked();
+
+    fireEvent.click(screen.getByRole("button", { name: "保存参数" }));
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    expect(onSaveProvider).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "deepseek",
+        models: expect.arrayContaining([
+          expect.objectContaining({ id: "deepseek-chat", supportsVision: true }),
+        ]),
+      })
+    );
+  });
+
+  it("编辑视觉模型时「支持图片输入」按名称推断回填勾选态", () => {
+    renderModal({
+      providers: [
+        {
+          id: "zhipu",
+          name: "智谱",
+          type: "builtin",
+          protocol: "openai",
+          baseURL: "https://open.bigmodel.cn/api/paas/v4",
+          apiKey: "sk-zhipu",
+          models: [{ id: "glm-4v" }],
+          defaultModel: "glm-4v",
+          enabled: true,
+        },
+      ],
+      onSaveProvider: vi.fn(),
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "编辑" }));
+    fireEvent.click(screen.getByText(/自定义设置/));
+    fireEvent.click(screen.getByRole("button", { name: "配置模型 glm-4v" }));
+
+    // glm-4v 命中视觉名称推断 → 回填为勾选
+    expect(screen.getByLabelText(/支持图片输入/)).toBeChecked();
+  });
+
   it("点击「测试连接」按钮发起 /api/models/probe 探测并在成功时展示成功状态", async () => {
     fetchMock.mockImplementation(async (url: string) => {
       if (typeof url === "string" && url.includes("/api/models/probe")) {

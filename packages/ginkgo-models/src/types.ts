@@ -19,6 +19,8 @@ export interface ModelConfig {
   maxTokens?: string;
   /** 是否为深度思考 / 推理模型（勾选后在输入框支持选择 Reasoning Effort，自动锁定采样温度） */
   supportsReasoning?: boolean;
+  /** 是否支持视觉输入（勾选后在聊天输入框允许粘贴/拖拽/选择图片，随消息发给模型） */
+  supportsVision?: boolean;
   /** 是否在前端快捷切换器中展示（缺省为 true） */
   enabled?: boolean;
 }

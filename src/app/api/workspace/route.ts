@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { exec } from "node:child_process";
 import { promisify } from "node:util";
+import { randomUUID } from "node:crypto";
 import { resolveWorkspaceContext, resolveSafeWorkspacePath } from "@/lib/workspaceResolver";
 import { sessionStore } from "@/lib/sessionStore";
 import {
@@ -69,7 +70,103 @@ export const DEFAULT_WORKSPACE_IGNORE_PATTERNS = new Set([
   "tmp",
   ".DS_Store",
   "Thumbs.db",
+
+  // 6. 聊天图片附件（POST multipart 上传，经 /api/workspace 引用 URL 内联给视觉模型；
+  //    不出现在工作台文件树，避免与产物文件混排）
+  "attachments",
 ]);
+
+/** 聊天附件白名单（扩展名 → MIME）：SVG 不在内——与 raw 分支同判（Stored-XSS 防线） */
+const ATTACHMENT_MIME_BY_EXT: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+};
+
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+
+/** magic bytes 魔数校验（防扩展名伪装）：仅认 PNG/JPEG/WebP/GIF 文件签名 */
+function detectImageMime(head: Buffer): string | null {
+  if (head.length < 12) return null;
+  if (head.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
+    return "image/png";
+  }
+  if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return "image/jpeg";
+  if (head.subarray(0, 4).toString("ascii") === "RIFF" && head.subarray(8, 12).toString("ascii") === "WEBP") {
+    return "image/webp";
+  }
+  const gif = head.subarray(0, 6).toString("ascii");
+  if (gif === "GIF87a" || gif === "GIF89a") return "image/gif";
+  return null;
+}
+
+/**
+ * 聊天附件上传（POST multipart/form-data）：
+ * 落盘 <sandboxDir>/attachments/<时间戳>-<随机>-<消毒名>.<ext>，返回引用 URL
+ * （与 diagram_check 的 previewUrl 同族的只读投影路径，供消息历史持久化与
+ * 服务端内联器按需读取）。
+ */
+async function handleAttachmentUpload(req: Request): Promise<Response> {
+  const form = await req.formData();
+  const appId = String(form.get("appId") || "general");
+  const sessionId = String(form.get("sessionId") || "default");
+  const file = form.get("file");
+  if (!(file instanceof File)) {
+    return NextResponse.json({ error: "缺少 file 字段" }, { status: 400 });
+  }
+  if (file.size > MAX_UPLOAD_BYTES) {
+    return NextResponse.json(
+      { error: `图片超过大小上限（${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)}MB）` },
+      { status: 413 }
+    );
+  }
+  const buffer = Buffer.from(await file.arrayBuffer());
+  const mime = detectImageMime(buffer);
+  if (!mime) {
+    return NextResponse.json(
+      { error: "仅支持 PNG / JPEG / WebP / GIF 图片（已按文件签名校验，不接受伪装扩展名）" },
+      { status: 415 }
+    );
+  }
+
+  let customRootDir: string | undefined;
+  if (sessionId && sessionId !== "default") {
+    const sessionRecord = await sessionStore.get(sessionId);
+    if (sessionRecord?.workspaceId) {
+      const wsRecord = await workspaceStore.get(sessionRecord.workspaceId);
+      if (wsRecord?.path) {
+        customRootDir = wsRecord.path;
+      }
+    }
+  }
+  const ws = await resolveWorkspaceContext({ appId, sessionId, customRootDir });
+
+  const ext = Object.entries(ATTACHMENT_MIME_BY_EXT).find(([, value]) => value === mime)?.[0] ?? ".png";
+  const sanitizedBase =
+    (file.name || "image")
+      .replace(/\.[^.]*$/, "")
+      .replace(/[^a-zA-Z0-9_-]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 64) || "image";
+  const storedName = `${Date.now().toString(36)}-${randomUUID().slice(0, 8)}-${sanitizedBase}${ext}`;
+  const relativePath = `attachments/${storedName}`;
+  await fs.mkdir(path.join(ws.sandboxDir, "attachments"), { recursive: true });
+  await fs.writeFile(resolveSafeWorkspacePath(ws.sandboxDir, relativePath), buffer);
+
+  const url =
+    `/api/workspace?appId=${encodeURIComponent(appId)}` +
+    `&sessionId=${encodeURIComponent(sessionId)}` +
+    `&filePath=${encodeURIComponent(relativePath)}`;
+  return NextResponse.json({
+    ok: true,
+    path: relativePath,
+    url,
+    contentType: mime,
+    bytes: buffer.byteLength,
+  });
+}
 
 const BINARY_EXTENSIONS = new Set([
   ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".bmp",
@@ -341,9 +438,14 @@ export async function GET(req: Request) {
 
 /**
  * POST /api/workspace
- * 在工作区沙箱执行轻量终端交互指令（如 git、测试、查看日志）
+ * - multipart/form-data：聊天图片附件上传（落 attachments/，返回引用 URL）
+ * - application/json：在工作区沙箱执行轻量终端交互指令（如 git、测试、查看日志）
  */
 export async function POST(req: Request) {
+  const contentType = req.headers.get("content-type") ?? "";
+  if (contentType.includes("multipart/form-data")) {
+    return handleAttachmentUpload(req);
+  }
   try {
     const body = await req.json();
     const appId = body.appId || "general";

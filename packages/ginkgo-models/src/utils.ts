@@ -58,6 +58,43 @@ export function isReasoningModel(
 }
 
 /**
+ * 判断指定模型是否支持视觉输入（图片理解）。
+ * 与 isReasoningModel 同构：显式 ModelConfig.supportsVision 优先，未显式指定时按模型 ID 保守推断。
+ * 推断刻意保守（宁缺勿滥）：漏判只是让用户手动勾选「支持图片输入」；误判会让纯文本模型
+ * 收到图片而直接报错。OpenAI o 系列虽多模态但存在不支持视觉的变体（o1-mini 等），不参与推断。
+ */
+export function isVisionModel(
+  model: string | ModelConfig | null | undefined,
+  config?: ModelConfig | null
+): boolean {
+  if (config && typeof config.supportsVision === "boolean") {
+    return config.supportsVision;
+  }
+  if (typeof model === "object" && model !== null) {
+    if (typeof model.supportsVision === "boolean") {
+      return model.supportsVision;
+    }
+    return isVisionModel(model.id);
+  }
+  if (!model) return false;
+  const lower = model.toLowerCase();
+  return (
+    /glm-4(\.\d+)?v/.test(lower) ||
+    lower.includes("gpt-4o") ||
+    lower.includes("gpt-4.1") ||
+    lower.includes("gpt-4-turbo") ||
+    lower.startsWith("claude") ||
+    lower.startsWith("gemini") ||
+    /qwen[\w.-]*vl/.test(lower) ||
+    lower.includes("qvq") ||
+    lower.includes("internvl") ||
+    lower.includes("llava") ||
+    lower.includes("pixtral") ||
+    lower.includes("vision")
+  );
+}
+
+/**
  * 健壮的模型列表去重函数：
  * - 统一按 Model ID 去重，防止同一模型因 string/object 混合存储导致界面出现多个相同条目
  * - 当同时存在纯字符串与带参数的对象配置时，优先保留更丰富的对象配置

@@ -1,3 +1,4 @@
+import fs from "node:fs/promises";
 import { createAnalyzeHandler } from "@ginkgolab/llm";
 import {
   compositeSink,
@@ -15,7 +16,10 @@ import {
 } from "@ginkgolab/app-analytics/server";
 import { resolveRuntimeServer } from "@/lib/apps/runtimeServers";
 import { analyticsServer } from "@/lib/analyticsRuntime";
-import { resolveWorkspaceForSession } from "@/lib/workspaceResolver";
+import {
+  resolveWorkspaceForSession,
+  resolveSafeWorkspacePath,
+} from "@/lib/workspaceResolver";
 import {
   getModelPricingFile,
   getTokenizerConfigFile,
@@ -64,6 +68,32 @@ export const POST = createAnalyzeHandler({
   // 计费口径与 tokenizer 映射随存储根解析（不再固定 cwd）：存储根外移后仍读同一份配置
   pricing: new ModelPricingTable(getModelPricingFile()),
   tokenizerConfigPath: getTokenizerConfigFile(),
+  // 聊天附件供文接缝：图片落 <sandboxDir>/attachments/（上传见 POST /api/workspace），
+  // 内联时按引用路径读沙箱文件换 dataUri。仅位图白名单——SVG 与 raw 分支同判（Stored-XSS 防线）
+  resolveWorkspaceAttachment: async ({ appId, sessionId, filePath }) => {
+    if (!filePath.startsWith("attachments/") || !/\.(png|jpe?g|webp|gif)$/i.test(filePath)) {
+      return null;
+    }
+    try {
+      const workspace = await resolveWorkspaceForSession(appId, sessionId);
+      const safeFile = resolveSafeWorkspacePath(workspace.sandboxDir, filePath);
+      const buffer = await fs.readFile(safeFile);
+      const ext = filePath.slice(filePath.lastIndexOf(".")).toLowerCase();
+      const mime: Record<string, string> = {
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".webp": "image/webp",
+        ".gif": "image/gif",
+      };
+      return {
+        dataUri: `data:${mime[ext] ?? "application/octet-stream"};base64,${buffer.toString("base64")}`,
+        bytes: buffer.byteLength,
+      };
+    } catch {
+      return null;
+    }
+  },
   // 交付物契约声明式解析（多应用共享编排）：应用在 server 契约上自持 deliverable
   // （AppServerContract.deliverable，如 app-ppt / analytics），未声明的应用回落
   // 编排层中立缺省文案（resolveAppDeliverable 内建）；宿主零应用静态导入。

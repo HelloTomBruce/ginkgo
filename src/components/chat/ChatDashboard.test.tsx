@@ -82,6 +82,50 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     ).toBeInTheDocument();
   });
 
+  it("用户消息的图片附件渲染为缩略图（引用 URL 直连）", async () => {
+    // bootstrap 恢复历史经 setMessages 注入 mock useChat —— 需要真正接收消息的有状态 mock
+    const state: { messages: unknown[] } = { messages: [DEFAULT_WELCOME_MESSAGE] };
+    vi.mocked(useChat).mockImplementation(
+      () =>
+        ({
+          ...defaultUseChatResult(),
+          setMessages: vi.fn((m: unknown[]) => {
+            state.messages = m;
+          }),
+          get messages() {
+            return state.messages;
+          },
+        }) as never
+    );
+    const seeded = makeSessionRecord({
+      title: "带图片消息的会话",
+      messages: [
+        DEFAULT_WELCOME_MESSAGE,
+        {
+          id: "u-img",
+          role: "user",
+          content: "这张图里有什么？",
+          experimental_attachments: [
+            {
+              name: "shot.png",
+              contentType: "image/png",
+              url:
+                "/api/workspace?appId=general&sessionId=seed-1" +
+                "&filePath=attachments%2Fshot.png",
+            },
+          ],
+        },
+      ],
+    });
+    server.seed([seeded], seeded.id);
+    render(<ChatDashboard />);
+
+    const thumb = await screen.findByAltText("shot.png");
+    expect(thumb).toHaveAttribute("src", expect.stringContaining("attachments"));
+    expect(thumb).toHaveAttribute("src", expect.stringContaining("/api/workspace"));
+    expect(screen.getByText("这张图里有什么？")).toBeInTheDocument();
+  });
+
   it("渲染侧边栏新建会话按钮与设置入口", () => {
     render(<ChatDashboard />);
     expect(screen.getByText("新建会话")).toBeInTheDocument();

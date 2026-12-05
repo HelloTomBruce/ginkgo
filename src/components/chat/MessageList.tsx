@@ -361,6 +361,15 @@ const MessageItem = React.memo(function MessageItem({
   }, [rawContent, parts, toolInvocations, dashboardLibrary]);
 
   if (msg.role === "user") {
+    // 图片附件缩略图（引用 URL 指向 /api/workspace 只读投影；上传白名单保证仅位图）
+    const userAttachments = (
+      (msg as unknown as {
+        experimental_attachments?: { name?: string; url?: string }[];
+      }).experimental_attachments ?? []
+    ).filter(
+      (attachment): attachment is { name?: string; url: string } =>
+        typeof attachment?.url === "string" && attachment.url.length > 0
+    );
     return (
       <div
         id={`message-${msg.id}`}
@@ -370,7 +379,29 @@ const MessageItem = React.memo(function MessageItem({
         }`}
       >
         <div className="ml-auto w-fit max-w-[65%] rounded-2xl p-3.5 text-sm bg-surface-raised text-foreground border border-border-subtle rounded-br-xs shadow-2xs animate-surface-appear">
-          <div className="leading-relaxed whitespace-pre-wrap">{msg.content}</div>
+          {msg.content ? (
+            <div className="leading-relaxed whitespace-pre-wrap">{msg.content}</div>
+          ) : null}
+          {userAttachments.length > 0 ? (
+            <div className={`flex items-center gap-2 flex-wrap ${msg.content ? "mt-2" : ""}`}>
+              {userAttachments.map((attachment, index) => (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  key={`${msg.id}-attachment-${index}`}
+                  src={
+                    // <img> 需要字节流：引用 URL 是 JSON 只读投影，raw=true 走服务端位图分支
+                    attachment.url.startsWith("/api/workspace?")
+                      ? `${attachment.url}&raw=true`
+                      : attachment.url
+                  }
+                  alt={attachment.name || `附件 ${index + 1}`}
+                  title={attachment.name}
+                  loading="lazy"
+                  className="h-20 w-20 rounded-lg border border-border-subtle object-cover"
+                />
+              ))}
+            </div>
+          ) : null}
         </div>
 
         {(onForkMessage || onRewindMessage) && msg.id !== "welcome" && (

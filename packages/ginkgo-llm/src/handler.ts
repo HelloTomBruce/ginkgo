@@ -24,6 +24,7 @@ import {
   createToolDeadlockState,
 } from "./deadlockGuard";
 import { withCacheBreakpointWrapper } from "./cacheBreakpoints";
+import { inlineChatAttachments } from "./attachments";
 import type { AppDeliverableContract } from "@ginkgolab/app-sdk";
 import { toolFailure } from "@ginkgolab/app-sdk";
 import { withPlatformGuardrails, getPlatformBasePrompt } from "./platformPrompt";
@@ -54,6 +55,7 @@ import {
   createConsoleSink,
   newRunId,
   isReasoningModel,
+  isVisionModel,
   getCoreToolsFromMcp,
   createTerminationTool,
   composeToolInterceptors,
@@ -483,6 +485,16 @@ export interface AnalyzeHandlerOptions {
     | Record<string, CoreTool>
     | undefined;
   /**
+   * 聊天附件供文接缝（可选注入）：按会话 + 沙箱相对路径读取用户上传的图片，
+   * 返回 dataUri 供内联进消息（存储根与路径安全归宿主薄壳）。
+   * 未注入时视为应用无工作区，图片附件被剥图并注记。
+   */
+  resolveWorkspaceAttachment?: (ref: {
+    appId: string;
+    sessionId: string;
+    filePath: string;
+  }) => Promise<import("./attachments").WorkspaceAttachmentBlob | null>;
+  /**
    * 应用交付物契约（可选注入，见 app-sdk AppDeliverableContract）：
    * finish_task 终态语义文案与交付物证据标记；未注入使用中立缺省。
    */
@@ -532,6 +544,8 @@ export interface AnalyzeRequestBody {
   reasoningEffort?: "low" | "medium" | "high";
   /** 显式声明该模型是否支持深度思考 / 推理（若不传则基于模型名智能推断） */
   supportsReasoning?: boolean;
+  /** 显式声明该模型是否支持视觉输入（若不传则基于模型名保守推断；非视觉模型的图片附件会被剥图并注记） */
+  supportsVision?: boolean;
   /**
    * 输出 token 上限（每个生成步）：
    * - Anthropic 协议端点强制要求 max_tokens，provider 缺省仅 4096，推理型模型思考阶段即烧尽，
@@ -786,6 +800,7 @@ export function createAnalyzeHandler(
         temperature: clientTemperature,
         reasoningEffort: clientReasoningEffort,
         supportsReasoning: clientSupportsReasoning,
+        supportsVision: clientSupportsVision,
         maxTokens: clientMaxTokens,
         sources: clientSources,
         protocol: clientProtocol,
@@ -800,7 +815,7 @@ export function createAnalyzeHandler(
 
       // 韧性净化（provider 边界）：悬空工具调用（上轮任务中止遗留的 state:"call"）
       // 合成已中止结果——否则 AI SDK 拒绝历史转换，整条会话被永久锁死
-      const messages = sanitizeUiMessages(rawMessages);
+      const sanitized = sanitizeUiMessages(rawMessages);
 
       const clientAppId =
         typeof rawClientAppId === "string" && rawClientAppId.trim()
@@ -889,6 +904,11 @@ export function createAnalyzeHandler(
         typeof clientSupportsReasoning === "boolean"
           ? clientSupportsReasoning
           : isReasoningModel(model);
+      // 视觉输入生效判定（同构 isReasoning）：显式声明优先，否则按模型名保守推断
+      const isVision =
+        typeof clientSupportsVision === "boolean"
+          ? clientSupportsVision
+          : isVisionModel(model);
       // 温度由客户端设置页透传，钳制在 0–2，默认 0.2；思考模型（o1, o3, R1）锁定温度
       const parsedTemp = Number(clientTemperature);
       const temperature = isReasoning
@@ -901,6 +921,15 @@ export function createAnalyzeHandler(
           ? (clientReasoningEffort as "low" | "medium" | "high")
           : "medium"
         : undefined;
+
+      // 聊天附件内联（引用 URL → dataUri；非视觉/无接缝/超限剥图并注记）。
+      // 必须在投影之前：投影/裁剪只认识文本语义，图片附件在此处定形后随消息进投影。
+      const messages = await inlineChatAttachments(sanitized, {
+        appId: clientAppId,
+        sessionId: clientSessionId ?? "",
+        resolveWorkspaceAttachment: opts.resolveWorkspaceAttachment,
+        supportsVision: isVision,
+      });
 
       // Anthropic Extended Thinking 思考预算：effort 三档 → budget_tokens 映射
       // （low=1024 / medium=4096 / high=16384，对齐 Anthropic 混合推理分档）。

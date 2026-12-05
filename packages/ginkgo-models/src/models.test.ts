@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import {
   isReasoningModel,
+  isVisionModel,
   normalizeModel,
   getModelId,
   dedupeModels,
@@ -66,6 +67,40 @@ describe("@ginkgolab/models", () => {
     it("支持显式配置覆盖", () => {
       expect(isReasoningModel("custom-model", { id: "custom-model", supportsReasoning: true })).toBe(true);
       expect(isReasoningModel("o3-mini", { id: "o3-mini", supportsReasoning: false })).toBe(false);
+    });
+  });
+
+  describe("视觉模型判断 (isVisionModel)", () => {
+    it("按命名规则保守匹配已知视觉模型", () => {
+      expect(isVisionModel("glm-4v")).toBe(true);
+      expect(isVisionModel("glm-4v-plus")).toBe(true);
+      expect(isVisionModel("glm-4.5v")).toBe(true);
+      expect(isVisionModel("gpt-4o")).toBe(true);
+      expect(isVisionModel("gpt-4o-mini")).toBe(true);
+      expect(isVisionModel("gpt-4.1")).toBe(true);
+      expect(isVisionModel("gpt-4-turbo")).toBe(true);
+      expect(isVisionModel("claude-sonnet-4-5")).toBe(true);
+      expect(isVisionModel("gemini-2.5-pro")).toBe(true);
+      expect(isVisionModel("qwen-vl-max")).toBe(true);
+      expect(isVisionModel("qwen2-vl-7b")).toBe(true);
+      expect(isVisionModel("grok-2-vision")).toBe(true);
+      expect(isVisionModel("doubao-vision-pro-32k")).toBe(true);
+    });
+
+    it("非视觉/无法安全推断的模型返回 false", () => {
+      expect(isVisionModel("deepseek-chat")).toBe(false);
+      expect(isVisionModel("glm-4.6")).toBe(false);
+      expect(isVisionModel("gpt-5")).toBe(false);
+      expect(isVisionModel("o3-mini")).toBe(false); // o 系存在 o1-mini 等非视觉变体，不参与推断
+      expect(isVisionModel("kimi-k2")).toBe(false);
+      expect(isVisionModel(null)).toBe(false);
+      expect(isVisionModel("")).toBe(false);
+    });
+
+    it("支持显式配置覆盖（显式值优先于名称推断）", () => {
+      expect(isVisionModel("glm-4.6", { id: "glm-4.6", supportsVision: true })).toBe(true);
+      expect(isVisionModel("gpt-4o", { id: "gpt-4o", supportsVision: false })).toBe(false);
+      expect(isVisionModel({ id: "glm-4v", supportsVision: false })).toBe(false);
     });
   });
 

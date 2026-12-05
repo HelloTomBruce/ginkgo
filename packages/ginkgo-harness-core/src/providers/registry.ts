@@ -10,6 +10,7 @@ export {
   DEFAULT_CONTEXT_WINDOW,
   type ReasoningEffort,
   isReasoningModel,
+  isVisionModel,
   type ModelCatalog,
   ModelCatalogRegistry,
   defaultModelCatalog,

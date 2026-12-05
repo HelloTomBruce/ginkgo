@@ -409,6 +409,8 @@ export function useLlmSettings() {
       temperature: temperature.trim() || undefined,
       reasoningEffort,
       supportsReasoning: activeModelConfig?.supportsReasoning,
+      // 视觉输入声明：显式勾选优先；未声明（undefined）时服务端按模型名保守推断
+      supportsVision: activeModelConfig?.supportsVision,
       maxTokens: (activeModelConfig?.maxTokens || maxTokens).trim() || undefined,
       maxSteps: maxSteps.trim() || undefined,
       contextWindow: (activeModelConfig?.contextWindow || contextWindow).trim() || undefined,
@@ -426,6 +428,7 @@ export function useLlmSettings() {
     activeModelConfig?.maxTokens,
     activeModelConfig?.contextWindow,
     activeModelConfig?.supportsReasoning,
+    activeModelConfig?.supportsVision,
     activeModel,
     apiKey,
     baseURL,

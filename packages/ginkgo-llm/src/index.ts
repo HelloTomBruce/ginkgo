@@ -19,6 +19,10 @@ export type {
   SessionContextStore,
 } from "./handler";
 
+// 聊天附件内联器（引用 URL → dataUri；视觉能力门禁）
+export { inlineChatAttachments, extractWorkspaceFilePath } from "./attachments";
+export type { InlineAttachmentsOptions, WorkspaceAttachmentBlob } from "./attachments";
+
 // 平台提示词设施（注入防御纪律段 + 中立兜底提示词）
 export {
   untrustedDataSection,
