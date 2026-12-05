@@ -18,21 +18,28 @@ export interface CreatedWorkspace {
 }
 
 /**
- * 新建工作区对话框。
+ * 新建工作区对话框（**回退入口**）。
  *
- * 为什么不是「点一下直接弹系统选择器」：选择器由服务进程唤起，在服务以后台
- * 方式运行（CLI / 无前台焦点）时可能未经用户操作就返回取消，表现为「点了
- * 没反应」。因此以**手输绝对路径**为确定性主入口，系统选择器只作便捷备选；
- * 选择器取消/不可用时对话框保持打开并给出可执行提示，而不是静默结束。
+ * 主流程在 ChatSidebar：点击「新建工作区」直接唤起系统文件夹选择框
+ * （见 nativeFolderPicker.ts）。只有选择器取消过快（<2s，大概率是框没
+ * 获得焦点就被系统取消）或不可用时才打开本对话框，此时**手输绝对路径**
+ * 是确定性主入口，「浏览…」用于重试系统选择器。
+ *
+ * 历史说明：曾以手输为主入口（因服务进程弹框在无前台焦点时可能静默取消），
+ * 后按三态分类 + 快取消判定改为「选择器优先、手输回退」——快取消判定
+ * （人类不可能在 2s 内完成选择）把「点了没反应」从静默变成有提示的回退。
  */
 export function WorkspaceCreateDialog({
   open,
   appId,
+  notice,
   onOpenChange,
   onCreated,
 }: {
   open: boolean;
   appId: string;
+  /** 打开时的回退原因提示（选择器不可用/被系统取消等），空串或 null 不显示 */
+  notice?: string | null;
   onOpenChange: (open: boolean) => void;
   onCreated: (workspace: CreatedWorkspace) => void;
 }) {
@@ -88,7 +95,11 @@ export function WorkspaceCreateDialog({
         return;
       }
       setError(
-        typeof data.error === "string" ? data.error : `选择文件夹失败（HTTP ${res.status}）`
+        typeof data.error === "string"
+          ? data.hint
+            ? `${data.error}。${data.hint}`
+            : data.error
+          : `选择文件夹失败（HTTP ${res.status}）`
       );
     } catch {
       setError("唤起系统文件夹选择器失败，请直接输入绝对路径");
@@ -139,6 +150,11 @@ export function WorkspaceCreateDialog({
           </DialogHeader>
 
           <div className="space-y-2 py-4">
+            {notice && (
+              <p className="text-[11px] text-foreground-subtle leading-relaxed border border-border-subtle rounded-lg px-3 py-2 bg-muted">
+                {notice}
+              </p>
+            )}
             <label
               htmlFor="workspace-path-input"
               className="text-xs font-medium text-foreground"
@@ -162,13 +178,14 @@ export function WorkspaceCreateDialog({
                 onClick={handlePick}
                 disabled={picking || submitting}
                 className="shrink-0 text-xs"
+                title="重试系统文件夹选择框"
               >
                 {picking ? "选择中…" : "浏览…"}
               </Button>
             </div>
             <p className="text-[11px] text-foreground-subtle leading-relaxed">
-              「浏览…」在部分环境下可能拿不到窗口焦点（例如服务在后台运行），
-              此时直接填写路径即可。
+              「浏览…」会再次唤起系统选择框；若服务运行在无图形界面的环境
+              （SSH / 后台守护），请直接填写路径。
             </p>
             {error && (
               <p className="text-[11px] text-danger-fg font-medium leading-relaxed">

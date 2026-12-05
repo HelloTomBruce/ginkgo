@@ -148,6 +148,21 @@ interface ChatSidebarProps {
   apps?: AppDefinition[];
 }
 
+/**
+ * 新建工作区「快取消」判定：人类不可能在 2s 内完成一次目录选择，
+ * 更短时间返回取消 = 原生框没获得焦点就被系统直接取消（回退手输的信号）。
+ */
+const NEW_WORKSPACE_FAST_CANCEL_MS = 2000;
+
+// 模块级计时助手：组件作用域内直接调 Date.now 会触发 react-hooks/purity
+function nowMs(): number {
+  return Date.now();
+}
+
+function isFastCancel(startedAt: number): boolean {
+  return nowMs() - startedAt < NEW_WORKSPACE_FAST_CANCEL_MS;
+}
+
 export function ChatSidebar({
   activeAppId = DEFAULT_APP_ID,
   currentApp,
@@ -211,6 +226,9 @@ export function ChatSidebar({
   const [collapsedWorkspaces, setCollapsedWorkspaces] = useState<Record<string, boolean>>({});
   const [expandedWorkspaces, setExpandedWorkspaces] = useState<Record<string, boolean>>({});
   const [showCreateWorkspace, setShowCreateWorkspace] = useState(false);
+  // 选择器优先流程：pending = 正在等系统选择框；notice = 回退对话框的原因提示
+  const [pickerPending, setPickerPending] = useState(false);
+  const [createDialogNotice, setCreateDialogNotice] = useState<string | null>(null);
 
   const fetchWorkspaces = React.useCallback(async () => {
     try {
@@ -308,11 +326,53 @@ export function ChatSidebar({
     }
   };
 
-  // 新建工作区：打开对话框（手输路径为主入口，系统选择器为便捷备选）。
-  // 旧实现点击即调原生选择器：后台运行的服务拿不到窗口焦点时，选择器会
-  // 未经用户操作直接返回取消，表现为「点了没反应」，故改为显式对话框。
+  // 新建工作区：**选择器优先**——点击即唤起系统原生文件夹选择框（跨平台，
+  // 见 nativeFolderPicker.ts），选中即挂载并自动建会话。
+  // 三态契约：选中 → 挂载；取消（≥2s，人类真实操作）→ 静默关闭；其余
+  // （<2s 的「快取消」= 框没获得焦点被系统直接取消、选择器不可用、已有框在等）
+  // → 回退手输对话框并附原因提示，不静默（旧实现「点了没反应」的教训）。
+  const handleNewWorkspaceClick = async () => {
+    if (pickerPending) return;
+    const startedAt = nowMs();
+    // 非空 = 需要回退手输对话框（快取消/不可用/占用/网络失败）
+    let fallbackNotice: string | null = null;
+    setPickerPending(true);
+    try {
+      const res = await fetch("/api/workspace/pick-folder", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ appId: activeAppId }),
+      });
+      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      if (data.workspace) {
+        await handleWorkspaceCreated(data.workspace as { id: string; name: string });
+        return; // finally 不打开对话框
+      }
+      if (data.canceled) {
+        if (isFastCancel(startedAt)) {
+          fallbackNotice =
+            "系统选择框未能唤起（服务可能缺少图形界面焦点），请直接输入目录绝对路径";
+        }
+        // 真人取消（慢）→ 静默关闭；快取消 → fallbackNotice 已置位，由 finally 打开对话框
+        return;
+      }
+      const error = typeof data.error === "string" ? data.error : "未能唤起系统选择框";
+      const hint = typeof data.hint === "string" ? `。${data.hint}` : "";
+      fallbackNotice = `${error}${hint}`;
+    } catch {
+      fallbackNotice = "唤起系统文件夹选择器失败，请直接输入目录绝对路径";
+    } finally {
+      setPickerPending(false);
+      if (fallbackNotice !== null) {
+        setCreateDialogNotice(fallbackNotice);
+        setShowCreateWorkspace(true);
+      }
+    }
+  };
+
   const handleWorkspaceCreated = async (workspace: { id: string; name: string }) => {
     setShowCreateWorkspace(false);
+    setCreateDialogNotice(null);
     toast(`已成功挂载工作区: ${workspace.name}`, "success");
     await fetchWorkspaces();
     // 自动在该新工程工作区下创建会话
@@ -411,12 +471,13 @@ export function ChatSidebar({
         </button>
         {currentApp.client.workspaceMount && (
           <button
-            onClick={() => setShowCreateWorkspace(true)}
-            className="flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg border border-border text-foreground-subtle hover:text-foreground hover:bg-muted text-xs font-medium transition-all shrink-0"
-            title="挂载本地文件夹为工作区（可手输路径或用系统选择器）"
+            onClick={handleNewWorkspaceClick}
+            disabled={pickerPending}
+            className="flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg border border-border text-foreground-subtle hover:text-foreground hover:bg-muted text-xs font-medium transition-all shrink-0 disabled:opacity-60 disabled:cursor-not-allowed"
+            title="选择本地文件夹挂载为工作区"
           >
             <FolderPlus className="w-3.5 h-3.5 text-brand-fg" />
-            <span>新建工作区</span>
+            <span>{pickerPending ? "选择中…" : "新建工作区"}</span>
           </button>
         )}
       </div>
@@ -784,7 +845,11 @@ export function ChatSidebar({
       <WorkspaceCreateDialog
         open={showCreateWorkspace}
         appId={activeAppId}
-        onOpenChange={setShowCreateWorkspace}
+        notice={createDialogNotice}
+        onOpenChange={(open) => {
+          setShowCreateWorkspace(open);
+          if (!open) setCreateDialogNotice(null);
+        }}
         onCreated={handleWorkspaceCreated}
       />
       {/* 删除会话二次确认弹窗 */}

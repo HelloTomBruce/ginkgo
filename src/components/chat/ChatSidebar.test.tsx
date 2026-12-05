@@ -396,7 +396,7 @@ describe("ChatSidebar 会话二次确认、输出态与置顶", () => {
     expect(onTogglePinSession).toHaveBeenCalledWith(expect.anything(), S1.id);
   });
 
-  it("新建工作区先打开对话框（不直接唤起系统选择器），手输路径挂载后自动建会话", async () => {
+  it("新建工作区选择器优先：点击即唤起系统选择框，选中后自动挂载建会话", async () => {
     const json = (body: unknown) =>
       new Response(JSON.stringify(body), {
         status: 200,
@@ -433,26 +433,131 @@ describe("ChatSidebar 会话二次确认、输出态与置顶", () => {
 
       fireEvent.click(screen.getByRole("button", { name: /新建工作区/ }));
 
-      // 打开对话框，且未在点击瞬间就唤起原生选择器（旧实现的「点了没反应」根因）
-      expect(await screen.findByText("目录绝对路径")).toBeInTheDocument();
-      expect(calls.filter((c) => c.includes("pick-folder"))).toHaveLength(0);
+      // 选择器优先：点击瞬间就 POST pick-folder（不带 path），不先弹手输对话框
+      await waitFor(() => {
+        expect(calls.filter((c) => c.includes("pick-folder"))).toHaveLength(1);
+      });
+      expect(screen.queryByText("目录绝对路径")).not.toBeInTheDocument();
+      expect(
+        JSON.parse(String(fetchMock.mock.calls.find(([url]) => String(url) === "/api/workspace/pick-folder")?.[1]?.body))
+      ).toMatchObject({ appId: expect.any(String) });
 
+      // 选中 → 自动挂载 + 建会话，全程无需手输
+      await waitFor(() =>
+        expect(onCreateNewChat).toHaveBeenCalledWith({ workspaceId: "ws_new" })
+      );
+      expect(screen.queryByText("目录绝对路径")).not.toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("选择框快速取消（疑似未获焦点被系统取消）→ 回退手输对话框并附提示", async () => {
+    const json = (body: unknown) =>
+      new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.startsWith("/api/workspaces") && method === "GET") {
+        return json({ workspaces: [] });
+      }
+      if (url === "/api/workspace/pick-folder" && method === "POST") {
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        // 带显式路径 = 手输挂载；不带 = 唤起选择器（模拟无焦点环境立刻取消）
+        if (body.path) {
+          return json({
+            success: true,
+            workspace: { id: "ws_manual", name: "manual", path: body.path },
+          });
+        }
+        return json({ canceled: true });
+      }
+      return new Response("not found", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const onCreateNewChat = vi.fn();
+
+    try {
+      render(
+        <ChatSidebar
+          {...baseProps}
+          currentApp={getApp("general")!}
+          onCreateNewChat={onCreateNewChat}
+        />
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: /新建工作区/ }));
+
+      // 快取消（<2s，人类不可能完成选择）→ 回退对话框且显示原因提示，不静默
+      expect(await screen.findByText("目录绝对路径")).toBeInTheDocument();
+      expect(
+        screen.getByText(/系统选择框未能唤起/)
+      ).toBeInTheDocument();
+
+      // 手输路径仍可完成挂载
       fireEvent.change(screen.getByLabelText("目录绝对路径"), {
         target: { value: "/tmp/demo" },
       });
       fireEvent.click(screen.getByRole("button", { name: "挂载工作区" }));
 
       await waitFor(() =>
-        expect(onCreateNewChat).toHaveBeenCalledWith({ workspaceId: "ws_new" })
+        expect(onCreateNewChat).toHaveBeenCalledWith({ workspaceId: "ws_manual" })
       );
-      const post = fetchMock.mock.calls.find(
-        ([url]) => String(url) === "/api/workspace/pick-folder"
-      );
-      expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({
-        path: "/tmp/demo",
-        appId: expect.any(String),
-      });
     } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("慢取消（真人取消）→ 静默关闭，不弹回退对话框", async () => {
+    const json = (body: unknown) =>
+      new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    // 受控 fetch：由测试决定何时返回取消，配合 Date.now spy 构造 >2s 的真实耗时
+    // （不声明未用参数：fetchMock 只消费 resolve 回调，入参签名由 stubGlobal 兜住）
+    let resolveFetch!: (v: Response) => void;
+    const fetchMock = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFetch = resolve;
+        })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    let fakeNow = 50_000_000;
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => fakeNow);
+    const onCreateNewChat = vi.fn();
+
+    try {
+      render(
+        <ChatSidebar
+          {...baseProps}
+          currentApp={getApp("general")!}
+          onCreateNewChat={onCreateNewChat}
+        />
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: /新建工作区/ }));
+      await waitFor(() => expect(resolveFetch).toBeDefined());
+
+      // 5 秒后返回取消 = 人类有充足时间完成选择的真实取消
+      fakeNow += 5_000;
+      resolveFetch(json({ canceled: true }));
+
+      // 静默关闭：按钮恢复可用（选择中…消失），对话框不打开，无任何提示文案
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: /新建工作区/ })
+        ).toBeEnabled()
+      );
+      expect(screen.queryByText("目录绝对路径")).not.toBeInTheDocument();
+      expect(screen.queryByText(/系统选择框未能唤起/)).not.toBeInTheDocument();
+      expect(onCreateNewChat).not.toHaveBeenCalled();
+    } finally {
+      nowSpy.mockRestore();
       vi.unstubAllGlobals();
     }
   });
