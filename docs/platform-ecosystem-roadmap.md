@@ -19,8 +19,12 @@
 
 生态化的前提项（按优先级）：
 
-1. **能力协商闭环（近期）**：`requiredCapabilities` 目前只有声明、没有校验降级链路
-   （特性开关仅覆盖数据源的 `crossSource` 一个特性）——P1 动态注册的直接配套。
+1. **能力协商闭环（✅ 2026-12 以证据化健康闭环落地）**：`capabilityNegotiator` 已从静态
+   平台词表升级为「能力探测注册表」（`src/lib/apps/platformCapabilityProbes.ts`）——
+   平台自供能力逐项取证（沙箱族校验存储根可用性，其余随宿主发布自证），注册表外能力
+   （外部 CLI 类）维持委托应用 `server.healthCheck` 的红线；缺失项带证据进
+   `missingCapabilities`，经 GET /api/apps 下发。注册时硬降级（应用可见但不可用）仍不做，
+   触发条件：真实误用事故或多副本部署。
 2. **per-app 工具门禁（近期）**：本地单机形态下第三方代码将直接进进程，鉴权缺席时
    它是唯一的补偿性安全边界（详见 §2 P1 权限模型）。
 3. **鉴权多租户（WS-10 收口，优先级已降低→部署化前置项）**：`authenticate` 仍是
@@ -49,8 +53,8 @@
 各能力包交付物统一为：包（协议类型 + 工厂 + 默认实现）+ app-sdk 契约扩展 +
 factory 级测试 + 接入规范增量章节。
 
-**与债务清偿的合并**：⑦ 与「能力协商闭环」合并实施即清掉 `requiredCapabilities`
-声明无校验的旧债；④ 实施时顺带收敛 general `run_command` 的黑名单模型为声明式权限。
+**与债务清偿的合并**：「能力协商闭环」已于 2026-12 以证据化健康闭环清掉 `requiredCapabilities`
+声明无校验的旧债（见 §0）；④ 实施时顺带收敛 general `run_command` 的黑名单模型为声明式权限。
 
 ---
 
@@ -65,8 +69,12 @@ factory 级测试 + 接入规范增量章节。
 > `PLATFORM_PROVIDED_CAPABILITIES` + 应用自治 `server.healthCheck`（宿主零领域语义）；
 > 权限模型 v1 落地为 `manifest.permissions` + `server.toolPermissions` + default-deny
 > 工具门禁（`src/lib/apps/permissionGate.ts`）。
-> **未落地**：`runtimeServers` 的工厂装配仍未配置驱动（当前为 appId 分支，属组合根既有形态）；
-> 待 devops 这类"纯配置接入"应用出现时再收敛。
+> **装配配置驱动（2026-12 已决策豁免）**：`runtimeServers` 的工厂装配保持 appId 分支——
+> 经对抗评审论证（19 条发现全带代码锚点），配置驱动装配的收益（配置加能力）与成本
+> （间接层排查、options 类型安全降级、prompt 宣称一致性、permissionGate 交互重构）不成比例。
+> 定性为**双形态设计决策**：内置应用静态装配（组合根职责）+ 第三方应用自带装配（app-ppt
+> 已验证可行）。重评触发条件：多租户/商业化（应用级配额 ⑦）出现，或 devops 类「纯配置
+> 接入」应用真实落地时。
 > **2026-12 进展**：`@ginkgolab/app-ppt`（演示工坊）成为**首个 npm 安装的第三方应用**——
 > 内置注册已撤离、以 `builtin:false` 经 plugins 目录 + `config/apps.json` 安装；其客户端
 > 组件经 `manifest.clientEntry` 机制由宿主下发加载（见接入规范 §4.11 例外节），证明
@@ -86,8 +94,9 @@ factory 级测试 + 接入规范增量章节。
   ——符合仓库「配置零硬编码」原则；
 - `appRegistry` 启动时按配置 `await import(pkg)` 动态注册；`src/lib/apps/runtimeServers.ts`
   的工厂装配改为配置驱动（工厂包名 + 依赖映射进 config）；
-- **能力协商闭环**：注册时校验 `requiredCapabilities` vs 平台 `features`，缺失→
-  注册降级（应用可见但不可用，提示缺什么），而非运行时崩溃；
+- **能力协商闭环（✅ 2026-12 已落地为证据化健康闭环）**：探测注册表校验 `requiredCapabilities`
+  vs 平台能力，缺失 → 健康矩阵 degraded + 证据提示（应用可见但标记不可用），而非运行时崩溃；
+  注册时硬降级不做（触发条件见 §0），运行期误用的底线由 default-deny 工具门禁兜底；
 - **权限模型 v1（从 P2 提前）**：鉴权多租户降级后，这是第三方代码进进程的
   补偿性安全边界——manifest 声明 `permissions: ["datasources.read",
   "workspace.write", "mcp:gitlab"]`，宿主在 `resolveAppTools` 分发处执行

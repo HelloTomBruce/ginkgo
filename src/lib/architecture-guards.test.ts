@@ -100,15 +100,23 @@ describe("架构守卫", () => {
     expect(offenses, `宿主层出现应用领域语义：\n${format(offenses)}`).toEqual([]);
   });
 
-  it("能力协商器不得执行外部命令（外部依赖由应用自治探测）", async () => {
-    const negotiator = await fs.readFile(
-      path.join(REPO_ROOT, "src/lib/apps/capabilityNegotiator.ts"),
-      "utf-8"
-    );
+  it("能力协商与平台探测文件不得执行外部命令（外部依赖由应用自治探测）", async () => {
+    // 平台能力的进程内探测实现在 platformCapabilityProbes.ts——按文件名清单扫描，
+    // 新增探测实现文件必须加入本清单（防止探测逻辑绕开红线）。
+    const neutralityFiles = [
+      "src/lib/apps/capabilityNegotiator.ts",
+      "src/lib/apps/platformCapabilityProbes.ts",
+    ];
 
     // 曾经的违规形态：宿主里 if (cap === "…cli") { await hasCommand("…") }
-    // 现在这里只做「平台能力判定 + 调度应用的 healthCheck」
-    expect(negotiator).not.toMatch(/execFile|execSync|spawn\(|["']which["']/);
+    // 现在这里只做「平台能力判定 + 调度应用的 healthCheck + 进程内元数据探测」
+    for (const relPath of neutralityFiles) {
+      const source = await fs.readFile(path.join(REPO_ROOT, relPath), "utf-8");
+      expect(
+        source,
+        `${relPath} 出现外部命令执行（红线：外部依赖由应用自治探测）`
+      ).not.toMatch(/execFile|execSync|spawn\(|["']which["']/);
+    }
   });
 
   it("宿主 src/ 不得自己拼 cwd + data/config（存储根唯一出口）", async () => {
@@ -134,11 +142,15 @@ describe("架构守卫", () => {
       "packages/ginkgo-harness-core/src",
       "packages/ginkgo-datasources/src",
       "packages/ginkgo-sandbox/src",
+      "packages/ginkgo-browser/src",
+      "packages/ginkgo-diagram/src",
+      "packages/ginkgo-chart-spec/src",
       "packages/ginkgo-components/src",
       "packages/ginkgo-models/src",
       "packages/apps/app-analytics/src",
       "packages/apps/app-general/src",
       "packages/apps/app-design/src",
+      "packages/apps/app-ppt/src",
     ];
 
     const all: Offense[] = [];

@@ -3,6 +3,7 @@ import {
   getGeneralTools as generalGetTools,
   dispatchGeneralAction,
   onSessionEnd as generalOnSessionEnd,
+  checkGeneralHealth,
 } from "@ginkgolab/app-general/server";
 import {
   getDesignTools as designGetTools,
@@ -37,6 +38,8 @@ export function resolveRuntimeServer(appId: string):
       getTools: generalGetTools,
       dispatchAction: dispatchGeneralAction,
       onSessionEnd: generalOnSessionEnd,
+      // diagram 能力就绪度由应用自治探测（python3 / sharp / 资产完整性）
+      healthCheck: checkGeneralHealth,
     };
   }
   if (appId === "design") {

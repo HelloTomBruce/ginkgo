@@ -7,6 +7,11 @@ import {
   checkAppHealth,
   clearHealthCheckCache,
 } from "./capabilityNegotiator";
+import {
+  PLATFORM_CAPABILITY_PROBES,
+  setPlatformCapabilityProbesForTesting,
+} from "./platformCapabilityProbes";
+import { PLATFORM_PROVIDED_CAPABILITIES } from "@ginkgolab/app-sdk";
 import { appRegistry } from "./registry";
 import { resetStorageRootCacheForTesting } from "@/lib/storagePaths";
 import { resetAppsBootstrapForTesting } from "./bootstrap";
@@ -52,6 +57,7 @@ describe("checkAppHealth 能力协商（宿主零领域语义）", () => {
     process.env = originalEnv;
     resetStorageRootCacheForTesting();
     resetAppsBootstrapForTesting();
+    setPlatformCapabilityProbesForTesting(null);
     clearHealthCheckCache();
     vi.restoreAllMocks();
     await fs.rm(tmpHome, { recursive: true, force: true }).catch(() => {});
@@ -158,5 +164,112 @@ describe("checkAppHealth 能力协商（宿主零领域语义）", () => {
       );
       expect(result.remediationGuide).toContain("npm install -g");
     }
+  });
+
+  it("探测注册表与平台自供能力词表一一对应（防双源漂移）", () => {
+    expect(new Set(Object.keys(PLATFORM_CAPABILITY_PROBES))).toEqual(
+      new Set(PLATFORM_PROVIDED_CAPABILITIES)
+    );
+  });
+
+  it("平台能力探测失败 → degraded 且 missingCapabilities 带证据（非 unverified 占位）", async () => {
+    setPlatformCapabilityProbesForTesting({
+      ...PLATFORM_CAPABILITY_PROBES,
+      sql_query: () => ({
+        ok: false,
+        detail: "存储根不可访问：EACCES（模拟探测失败）",
+      }),
+    });
+    clearHealthCheckCache();
+
+    const result = await checkAppHealth(
+      makeApp(
+        { id: "probe_fail" },
+        { requiredCapabilities: ["sql_query", "chart_spec"] }
+      )
+    );
+
+    expect(result.status).toBe("degraded");
+    expect(result.missingCapabilities).toEqual(["sql_query"]);
+    expect(result.remediationGuide).toContain("sql_query: 存储根不可访问");
+    // 有真实证据的能力不再打 unverified 占位
+    expect(result.remediationGuide).not.toContain("unverified");
+  });
+
+  it("探测器抛错按不就绪计，不把异常抛给列表接口", async () => {
+    setPlatformCapabilityProbesForTesting({
+      ...PLATFORM_CAPABILITY_PROBES,
+      methodology: () => {
+        throw new Error("probe crashed");
+      },
+    });
+    clearHealthCheckCache();
+
+    const result = await checkAppHealth(
+      makeApp({ id: "probe_boom" }, { requiredCapabilities: ["methodology"] })
+    );
+
+    expect(result.status).toBe("degraded");
+    expect(result.missingCapabilities).toEqual(["methodology"]);
+    expect(result.remediationGuide).toContain("probe crashed");
+  });
+
+  it("应用声明 healthCheck 时平台探针仍运行并合并证据（不短路证据链）", async () => {
+    setPlatformCapabilityProbesForTesting({
+      ...PLATFORM_CAPABILITY_PROBES,
+      bash: () => ({
+        ok: false,
+        detail: "存储根不可访问：EACCES（模拟探测失败）",
+      }),
+    });
+    clearHealthCheckCache();
+
+    const healthCheck = vi.fn().mockResolvedValue({
+      healthy: true,
+      status: "ready",
+      message: "diagram 就绪",
+    });
+
+    const result = await checkAppHealth(
+      makeApp(
+        { id: "composed" },
+        {
+          requiredCapabilities: ["bash", "diagram"],
+          healthCheck,
+        }
+      )
+    );
+
+    // 应用探测照常运行
+    expect(healthCheck).toHaveBeenCalledTimes(1);
+    // 平台探针失败不因 healthCheck 存在而被短路：degraded + 双侧证据合并
+    expect(result.healthy).toBe(false);
+    expect(result.status).toBe("degraded");
+    expect(result.missingCapabilities).toContain("bash");
+    expect(result.remediationGuide).toContain("bash: 存储根不可访问");
+    // 注册表外能力（diagram）在有 healthCheck 时委托应用，不再打 unverified 占位
+    expect(result.remediationGuide ?? "").not.toContain("unverified");
+    expect(result.remediationGuide ?? "").not.toContain("server.healthCheck");
+  });
+
+  it("探针全过时应用 healthCheck 结果原样生效（应用知道自己缺什么）", async () => {
+    const healthCheck = vi.fn().mockResolvedValue({
+      healthy: false,
+      status: "missing_deps",
+      missingCapabilities: ["diagram"],
+      remediationGuide: "python3 缺失时仅导入降级",
+      message: "diagram 探测未过",
+    });
+
+    const result = await checkAppHealth(
+      makeApp(
+        { id: "app_verdict" },
+        { requiredCapabilities: ["sql_query", "diagram"], healthCheck }
+      )
+    );
+
+    expect(result.status).toBe("missing_deps");
+    expect(result.missingCapabilities).toEqual(["diagram"]);
+    expect(result.message).toContain("diagram 探测未过");
   });
 });
