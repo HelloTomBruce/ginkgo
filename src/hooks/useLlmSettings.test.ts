@@ -11,6 +11,30 @@ describe("useLlmSettings", () => {
     localStorage.clear();
   });
 
+  it("首次运行（无存储、无 legacy 凭据）初始 provider 列表为空——不预置默认骨架", () => {
+    const { result } = renderHook(() => useLlmSettings());
+
+    expect(result.current.providers).toEqual([]);
+    // 空态下活跃指针不指向不存在的 provider
+    expect(result.current.activeProvider).toBeUndefined();
+    expect(localStorage.getItem("ginkgo_llm_providers")).toBeNull();
+  });
+
+  it("legacy 单 key 配置迁移：只迁移凭据本身，不带入内置预设骨架", () => {
+    localStorage.setItem("ginkgo_llm_api_key", "sk-legacy");
+    localStorage.setItem("ginkgo_llm_base_url", "https://api.deepseek.com/v1");
+    localStorage.setItem("ginkgo_llm_model", "deepseek-chat");
+
+    const { result } = renderHook(() => useLlmSettings());
+
+    expect(result.current.providers).toHaveLength(1);
+    expect(result.current.providers[0].apiKey).toBe("sk-legacy");
+    expect(result.current.providers[0].baseURL).toBe("https://api.deepseek.com/v1");
+    // 迁移条目持久化
+    const stored = JSON.parse(localStorage.getItem("ginkgo_llm_providers") ?? "[]");
+    expect(stored).toHaveLength(1);
+  });
+
   it("默认 fallbackModels 为空，chatBody 中 resilience 为 undefined", () => {
     const { result } = renderHook(() => useLlmSettings());
 
@@ -49,6 +73,22 @@ describe("useLlmSettings", () => {
   it("当添加模型（如 k3）并保存设置时，模型列表自动按 ID 去重，不出现两个重复模型", () => {
     const { result } = renderHook(() => useLlmSettings());
 
+    // 显式保存一个 provider（不再依赖默认预置骨架：初始列表只来自用户配置）
+    act(() => {
+      result.current.saveProvider({
+        id: "kimi-coding",
+        name: "Kimi Coding",
+        type: "builtin",
+        presetId: "kimi-coding",
+        protocol: "openai",
+        baseURL: "https://api.kimi.com/coding",
+        apiKey: "sk-test",
+        models: [{ id: "kimi-k2-0905-preview", contextWindow: "128000" }],
+        defaultModel: "kimi-k2-0905-preview",
+        enabled: true,
+      });
+    });
+
     const kimiProvider = result.current.providers.find((p) => p.id === "kimi-coding");
     expect(kimiProvider).toBeDefined();
 
@@ -83,6 +123,22 @@ describe("useLlmSettings", () => {
 
   it("switchActiveModel 正确记录最近使用的模型并更新 recentModels", () => {
     const { result } = renderHook(() => useLlmSettings());
+
+    // 显式保存 provider（不再依赖默认预置骨架）
+    act(() => {
+      result.current.saveProvider({
+        id: "deepseek",
+        name: "DeepSeek",
+        type: "builtin",
+        presetId: "deepseek",
+        protocol: "openai",
+        baseURL: "https://api.deepseek.com/v1",
+        apiKey: "sk-test",
+        models: ["deepseek-chat", "deepseek-reasoner"],
+        defaultModel: "deepseek-chat",
+        enabled: true,
+      });
+    });
 
     act(() => {
       result.current.switchActiveModel("deepseek", "deepseek-reasoner");

@@ -1195,6 +1195,11 @@ export function SettingsModal({
                     </div>
 
                     <div className="space-y-2 max-h-72 overflow-y-auto pr-0.5">
+                      {providers.length === 0 ? (
+                        <div className="p-6 rounded-xl border border-dashed border-border text-center text-muted-foreground">
+                          还没有配置模型提供商。点击下方「添加模型提供商」，从预设模板或自定义 baseURL 开始。
+                        </div>
+                      ) : null}
                       {providers.map((p) => {
                         const hasKey = Boolean(p.apiKey?.trim());
                         const isCurrentActive = p.id === activeProviderId;

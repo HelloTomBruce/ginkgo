@@ -4,7 +4,13 @@
 
 import type { ConfiguredProvider, LlmProviderPreset } from "./types";
 
-/** 生成内置提供商初始列表（未配置时默认包含常用预设） */
+/**
+ * 生成内置提供商列表骨架（apiKey 全空）。
+ *
+ * @deprecated 自 0.1.9 起不再用于前端初始预置（useLlmSettings 改为空列表 +
+ * 空态引导）——保留导出仅为兼容既有消费者。骨架里的空 key 条目会误导用户
+ * 以为已配置（实际请求会被 CRED_GUARD / NO_API_KEY 拦截）。
+ */
 export function createDefaultConfiguredProviders(): ConfiguredProvider[] {
   return [
     {

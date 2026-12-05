@@ -11,7 +11,6 @@ import {
   dedupeModels,
   ensureModelInList,
   normalizeHeaderEntries,
-  createDefaultConfiguredProviders,
   PROVIDERS_STORAGE_KEY,
   ACTIVE_PROVIDER_STORAGE_KEY,
   ACTIVE_MODEL_STORAGE_KEY,
@@ -55,8 +54,12 @@ function readStored(key: string, fallback: string): string {
 }
 
 function loadInitialProviders(): ConfiguredProvider[] {
+  // 不预置任何默认 provider：初始列表只来自用户显式保存的配置或 legacy 迁移。
+  // 未配置时设置面板展示空态引导（「添加模型提供商」从模板快捷新建），
+  // 请求侧走 NO_API_KEY 设置引导降级流——默认骨架（无 key 的内置清单）只会
+  // 误导用户以为已配置（CRED_GUARD / NO_API_KEY 拦截）。
   if (typeof window === "undefined") {
-    return createDefaultConfiguredProviders();
+    return [];
   }
 
   const raw = localStorage.getItem(PROVIDERS_STORAGE_KEY);
@@ -74,49 +77,41 @@ function loadInitialProviders(): ConfiguredProvider[] {
     }
   }
 
-  // 首次运行或老用户迁移：读取 legacy 键，与预设清单合并
-  const defaults = createDefaultConfiguredProviders();
+  // 老用户迁移：legacy 单 key 配置 → 多 provider 列表（只迁移凭据本身，
+  // 不带入任何内置预设骨架）
   const legacyKey = localStorage.getItem(STORAGE_KEYS.apiKey) || "";
   const legacyBaseURL = localStorage.getItem(STORAGE_KEYS.baseURL);
   const legacyModel = localStorage.getItem(STORAGE_KEYS.model) || DEFAULT_MODEL;
   const legacyProtocol = (localStorage.getItem(STORAGE_KEYS.protocol) || DEFAULT_PROTOCOL) as "openai" | "anthropic";
   const legacyProviderId =
     localStorage.getItem(STORAGE_KEYS.provider) ||
-    (legacyBaseURL ? inferProviderByBaseURL(legacyBaseURL) : "deepseek");
+    (legacyBaseURL ? inferProviderByBaseURL(legacyBaseURL) : "custom");
 
-  if (legacyKey || legacyBaseURL) {
-    const existingIndex = defaults.findIndex((p) => p.id === legacyProviderId);
-    if (existingIndex >= 0) {
-      defaults[existingIndex] = {
-        ...defaults[existingIndex],
-        apiKey: legacyKey,
-        baseURL: legacyBaseURL || defaults[existingIndex].baseURL,
-        protocol: legacyProtocol,
-        models: ensureModelInList(defaults[existingIndex].models, legacyModel),
-        defaultModel: legacyModel,
-      };
-    } else {
-      defaults.unshift({
-        id: legacyProviderId || "custom",
-        name: legacyProviderId || "自定义",
-        type: "custom",
-        protocol: legacyProtocol,
-        baseURL: legacyBaseURL || DEFAULT_BASE_URL,
-        apiKey: legacyKey,
-        models: [legacyModel],
-        defaultModel: legacyModel,
-        enabled: true,
-      });
-    }
+  if (!legacyKey && !legacyBaseURL) {
+    return [];
   }
 
+  const migrated: ConfiguredProvider[] = [
+    {
+      id: legacyProviderId,
+      name: legacyProviderId === "custom" ? "自定义" : legacyProviderId,
+      type: "custom",
+      protocol: legacyProtocol,
+      baseURL: legacyBaseURL || DEFAULT_BASE_URL,
+      apiKey: legacyKey,
+      models: [legacyModel],
+      defaultModel: legacyModel,
+      enabled: true,
+    },
+  ];
+
   try {
-    localStorage.setItem(PROVIDERS_STORAGE_KEY, JSON.stringify(defaults));
+    localStorage.setItem(PROVIDERS_STORAGE_KEY, JSON.stringify(migrated));
   } catch {
     // ignore
   }
 
-  return defaults;
+  return migrated;
 }
 
 /**
@@ -139,7 +134,7 @@ export function useLlmSettings() {
     if (legacy) return legacy;
     const initialList = loadInitialProviders();
     const withKey = initialList.find((p) => p.apiKey.trim().length > 0);
-    return withKey ? withKey.id : (initialList[0]?.id || "deepseek");
+    return withKey ? withKey.id : (initialList[0]?.id || "");
   });
 
   const activeProvider = useMemo(() => {
@@ -190,7 +185,7 @@ export function useLlmSettings() {
   );
 
   // 保持单项状态受控（为了兼容现有单个 provider 字段或旧组件）
-  const [providerId, setProviderId] = useState(() => activeProvider?.id || "deepseek");
+  const [providerId, setProviderId] = useState(() => activeProvider?.id || "");
   const [apiKey, setApiKey] = useState(() => activeProvider?.apiKey || "");
   const [baseURL, setBaseURL] = useState(() => activeProvider?.baseURL || DEFAULT_BASE_URL);
   const [protocol, setProtocol] = useState<"openai" | "anthropic">(
