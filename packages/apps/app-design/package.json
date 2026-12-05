@@ -1,6 +1,6 @@
 {
   "name": "@ginkgolab/app-design",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "description": "Experience Design Studio app for Ginkgo platform",
   "type": "module",
   "exports": {

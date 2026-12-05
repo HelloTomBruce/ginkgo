@@ -1,6 +1,6 @@
 {
   "name": "@ginkgolab/app-ppt",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "description": "演示工坊：把传统演示文稿应用改造为智能体应用——叙事规划、逐页设计，交付可在 PowerPoint/WPS 续编的 .pptx 与可放映网页版",
   "type": "module",
   "exports": {
