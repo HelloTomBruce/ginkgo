@@ -1,6 +1,7 @@
 import type { AppManifest, AppClientContract } from "@ginkgolab/app-sdk";
 import { ArtifactViewer } from "./client/ArtifactViewer";
 import { DiagramToolPreview } from "./client/DiagramToolPreview";
+import { DiagramExportPreview } from "./client/DiagramExportPreview";
 
 export const generalManifest: AppManifest = {
   id: "general",
@@ -65,6 +66,13 @@ export const generalClient: AppClientContract = {
       renderer: DiagramToolPreview,
       defaultOpen: true,
       title: "图表设计预览",
+    },
+    {
+      // 导出产物（.png / .svg）直接在消息时间线内嵌展示
+      toolName: "diagram_export",
+      renderer: DiagramExportPreview,
+      defaultOpen: true,
+      title: "图表导出",
     },
   ],
   // 声明人机协同审批规则（Human-in-the-Loop）
