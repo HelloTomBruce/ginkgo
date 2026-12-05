@@ -36,6 +36,9 @@ describe("@ginkgolab/browser 浏览器能力包", () => {
         (err: Error) => ({ isError: true, error: err.message }),
       );
       expect(result.error ?? "").not.toContain("相对路径不是可导航的 URL");
+      // 释放本用例启动的浏览器会话：残留页面会在后续 dispose 用例销毁共享
+      // 会话时产生 in-flight 远程调用，playwright 以未处理异常拖垮整个 worker
+      await pkg.dispose().catch(() => {});
     }, 30_000);
   });
 
