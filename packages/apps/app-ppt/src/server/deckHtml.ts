@@ -1,11 +1,25 @@
+import { chartSeriesOf, type SlideChartSpec } from "../chartSpec";
 import type {
-  SlideChartSpec,
   SlidePage,
   SlideSpec,
 } from "../pptSpec";
 
 /** 配图资产表：spec 声明的 src → base64 dataURI（编译器解析沙箱图片后注入） */
 export type DeckAssetMap = Record<string, string>;
+
+/**
+ * diagram 页素材表：src → 双端渲染素材（编译器经 @ginkgolab/diagram 的
+ * exportSvgDocument 解析自包含 .html 后注入）。同源 SVG：HTML 端矢量内联、
+ * PPTX 端消费 pngDataUri 光栅化位图。
+ */
+export interface DeckDiagramAsset {
+  /** 展平后的独立 SVG 字符串（deckHtml 内联，缩放不失真） */
+  svg: string;
+  /** SVG 光栅化 PNG dataURI（deckPptx addImage 嵌图，3× 密度投影/打印够用） */
+  pngDataUri: string;
+}
+
+export type DeckDiagramMap = Record<string, DeckDiagramAsset>;
 import {
   applyDeckOverrides,
   resolveStyleProfile,
@@ -36,22 +50,52 @@ import {
 // HTML 编译
 // ---------------------------------------------------------------------------
 
+/** 图例项：饼/环逐扇区取色；多序列逐系列取色；单序列类目族沿用类目清单 */
+function chartLegendItems(
+  chart: SlideChartSpec
+): Array<{ label: string; colorVar: string }> {
+  if (chart.type === "pie" || chart.type === "donut") {
+    return (chart.labels ?? []).map((l, i) => ({
+      label: l,
+      colorVar: `var(--deck-pie-${i % 6})`,
+    }));
+  }
+  const series = chartSeriesOf(chart);
+  if (series.length > 1) {
+    return series.map((s, i) => ({
+      label: s.name,
+      colorVar: `var(--deck-pie-${i % 6})`,
+    }));
+  }
+  if (chart.type === "bar" || chart.type === "line" || chart.type === "area") {
+    return (chart.labels ?? []).map((l) => ({ label: l, colorVar: "var(--deck-brand)" }));
+  }
+  return [];
+}
+
+/** heatmap 离散色阶（与 PPTX 侧同映射）：值归一化 → 4 档 muted→brandSoft→brand→gold */
+function heatBin(v: number, min: number, max: number): number {
+  const t = (v - min) / (max - min || 1);
+  return t < 0.25 ? 0 : t < 0.5 ? 1 : t < 0.75 ? 2 : 3;
+}
+
 function renderChartSvg(chart: SlideChartSpec, T: DeckPalette): string {
   const W = 640;
   const H = 360;
   const pad = 40;
-  const maxV = Math.max(...chart.values, 0.000001);
-  const minV = Math.min(...chart.values, 0);
-  const n = chart.values.length;
+  const series = chartSeriesOf(chart);
+  const palette = [T.brand, T.gold, T.subtle, T.brandSoft, T.border, T.muted];
 
-  if (chart.type === "pie") {
-    const total = chart.values.reduce((s, v) => s + Math.max(v, 0), 0) || 1;
+  // —— 饼 / 环 ——（donut 为带内半径的弧段）
+  if (chart.type === "pie" || chart.type === "donut") {
+    const values = series[0]?.values ?? [];
+    const total = values.reduce((s, v) => s + Math.max(v, 0), 0) || 1;
     const cx = W / 2;
     const cy = H / 2;
     const r = Math.min(W, H) / 2 - pad;
-    const colors = [T.brand, T.gold, T.subtle, T.brandSoft, T.border, T.muted];
+    const rInner = chart.type === "donut" ? r * 0.58 : 0;
     let angle = -Math.PI / 2;
-    const slices = chart.values
+    const slices = values
       .map((v, i) => ({ v: Math.max(v, 0), i }))
       .filter((s) => s.v > 0)
       .map((s) => {
@@ -62,40 +106,279 @@ function renderChartSvg(chart: SlideChartSpec, T: DeckPalette): string {
         const x2 = cx + r * Math.cos(angle);
         const y2 = cy + r * Math.sin(angle);
         const large = sweep > Math.PI ? 1 : 0;
-        const color = colors[s.i % colors.length];
-        return `<path d="M ${cx} ${cy} L ${x1.toFixed(1)} ${y1.toFixed(1)} A ${r} ${r} 0 ${large} 1 ${x2.toFixed(1)} ${y2.toFixed(1)} Z" fill="${color}" stroke="${T.bg}" stroke-width="2"><title>${escapeHtml(chart.labels[s.i])}: ${s.v}</title></path>`;
+        const color = palette[s.i % palette.length];
+        const path =
+          rInner > 0
+            ? `M ${x1.toFixed(1)} ${y1.toFixed(1)} A ${r} ${r} 0 ${large} 1 ${x2.toFixed(1)} ${y2.toFixed(1)} L ${(cx + rInner * Math.cos(angle)).toFixed(1)} ${(cy + rInner * Math.sin(angle)).toFixed(1)} A ${rInner} ${rInner} 0 ${large} 0 ${(cx + rInner * Math.cos(angle - sweep)).toFixed(1)} ${(cy + rInner * Math.sin(angle - sweep)).toFixed(1)} Z`
+            : `M ${cx} ${cy} L ${x1.toFixed(1)} ${y1.toFixed(1)} A ${r} ${r} 0 ${large} 1 ${x2.toFixed(1)} ${y2.toFixed(1)} Z`;
+        return `<path d="${path}" fill="${color}" stroke="${T.bg}" stroke-width="2"><title>${escapeHtml(chart.labels?.[s.i] ?? "")}: ${s.v}</title></path>`;
       });
     return `<svg viewBox="0 0 ${W} ${H}" role="img">${slices.join("")}</svg>`;
   }
 
+  // —— 仪表盘：进度环（与 PPTX doughnut 双扇区同语义）+ 中心数值 ——
+  if (chart.type === "gauge") {
+    const min = typeof chart.min === "number" ? chart.min : 0;
+    const max = typeof chart.max === "number" ? chart.max : 100;
+    const pct = Math.max(
+      0,
+      Math.min(100, (((chart.value ?? min) - min) / (max - min || 1)) * 100)
+    );
+    const cx = W / 2;
+    const cy = H / 2;
+    const r = Math.min(W, H) / 2 - pad;
+    return `<svg viewBox="0 0 ${W} ${H}" role="img">
+<circle cx="${cx}" cy="${cy}" r="${r - 18}" fill="none" stroke="${T.border}" stroke-width="22"/>
+<circle cx="${cx}" cy="${cy}" r="${r - 18}" fill="none" stroke="${T.brand}" stroke-width="22" pathLength="100" stroke-dasharray="${pct.toFixed(1)} ${(100 - pct).toFixed(1)}" transform="rotate(-90 ${cx} ${cy})"/>
+<text x="${cx}" y="${cy + 12}" text-anchor="middle" font-size="52" font-weight="700" fill="${T.fg}">${chart.value ?? ""}</text>
+<text x="${cx}" y="${cy + 44}" text-anchor="middle" font-size="14" fill="${T.subtle}">区间 ${min} – ${max}</text>
+</svg>`;
+  }
+
+  // —— 散点：坐标轴 + 圆点 ——
+  if (chart.type === "scatter") {
+    const points = chart.points ?? [];
+    const xs = points.map((p) => p.x);
+    const ys = points.map((p) => p.y);
+    const xMin = Math.min(...xs, 0);
+    const xMax = Math.max(...xs, 1);
+    const yMin = Math.min(...ys, 0);
+    const yMax = Math.max(...ys, 1);
+    const px = (x: number) => pad + ((x - xMin) / (xMax - xMin || 1)) * (W - pad * 2);
+    const py = (y: number) => H - pad - ((y - yMin) / (yMax - yMin || 1)) * (H - pad * 2);
+    const dots = points
+      .map(
+        (p, i) =>
+          `<circle cx="${px(p.x).toFixed(1)}" cy="${py(p.y).toFixed(1)}" r="6" fill="${palette[i % palette.length]}"><title>${escapeHtml(p.name ?? `点 ${i + 1}`)}: (${p.x}, ${p.y})</title></circle>`
+      )
+      .join("");
+    return `<svg viewBox="0 0 ${W} ${H}" role="img">
+<line x1="${pad}" y1="${H - pad}" x2="${W - pad}" y2="${H - pad}" stroke="${T.border}" stroke-width="1.5"/>
+<line x1="${pad}" y1="${pad - 10}" x2="${pad}" y2="${H - pad}" stroke="${T.border}" stroke-width="1.5"/>
+${dots}</svg>`;
+  }
+
+  // —— heatmap：着色表格（HTML 片段，与 PPTX 着色表格同映射） ——
+  if (chart.type === "heatmap") {
+    const rows = chart.rows ?? [];
+    const columns = chart.columns ?? [];
+    const matrix = chart.matrix ?? [];
+    const flat = matrix.flat();
+    const vMin = Math.min(...flat, 0);
+    const vMax = Math.max(...flat, 1);
+    const fills = [T.muted, T.brandSoft, T.brand, T.gold];
+    const headCells = columns
+      .map((c) => `<th scope="col">${escapeHtml(c)}</th>`)
+      .join("");
+    const bodyRows = rows
+      .map((rowName, ri) => {
+        const cells = (matrix[ri] ?? [])
+          .map((v) => {
+            const bin = heatBin(v, vMin, vMax);
+            const fg = bin >= 2 ? "#ffffff" : T.fg;
+            return `<td style="background:${fills[bin]};color:${fg}">${v}</td>`;
+          })
+          .join("");
+        return `<tr><th scope="row">${escapeHtml(rowName)}</th>${cells}</tr>`;
+      })
+      .join("");
+    return `<table class="chart-heatmap"><thead><tr><th></th>${headCells}</tr></thead><tbody>${bodyRows}</tbody></table>`;
+  }
+
+  // —— table：明细分表 ——
+  if (chart.type === "table") {
+    const columns = chart.tableColumns ?? [];
+    const rows = chart.tableRows ?? [];
+    const headCells = columns.map((c) => `<th scope="col">${escapeHtml(c)}</th>`).join("");
+    const bodyRows = rows
+      .map(
+        (row, ri) =>
+          `<tr${ri % 2 === 1 ? ' class="zebra"' : ""}>${row
+            .map((cell) => `<td>${escapeHtml(cell)}</td>`)
+            .join("")}</tr>`
+      )
+      .join("");
+    return `<table class="chart-table"><thead><tr>${headCells}</tr></thead><tbody>${bodyRows}</tbody></table>`;
+  }
+
+  // —— 直角坐标族（bar / stacked-bar / line / area）——
+  // combo 双轴语义在独立出口：deckHtml 与 deckPptx 共用同一视觉实现（见 renderComboChartSvg）
+  if (chart.type === "combo" && series.length >= 2) {
+    return renderComboChartSvg(chart, T);
+  }
+
+  const allValues = series.flatMap((s) => s.values);
+  const maxV = Math.max(...allValues, 0.000001);
+  const minV = Math.min(...allValues, 0);
+  const span = maxV - minV || 1;
+  const n = Math.max(chart.labels?.length ?? series[0]?.values.length ?? 1, 1);
+  const px = (i: number) => pad + (i * (W - pad * 2)) / Math.max(n - 1, 1);
+  const py = (v: number) => H - pad - ((v - minV) / span) * (H - pad * 2);
+  const labelTags = (i: number) =>
+    `<text x="${px(i).toFixed(1)}" y="${H - pad + 22}" text-anchor="middle" font-size="13" fill="${T.subtle}">${escapeHtml(chart.labels?.[i] ?? "")}</text>`;
+
+  // stacked-bar：逐段堆叠
+  if (chart.type === "stacked-bar") {
+    const slot = (W - pad * 2) / n;
+    const bw = Math.min(slot * 0.62, 72);
+    const totals = chart.labels?.map((_l, i) => series.reduce((s, ser) => s + (ser.values[i] ?? 0), 0)) ?? [];
+    const stackMax = Math.max(...totals, 0.000001);
+    const stackSpan = stackMax - Math.min(0, ...totals) || 1;
+    const y0 = H - pad;
+    const scale = (H - pad * 2) / stackSpan;
+    const segments = chart.labels
+      ?.map((_l, i) => {
+        let acc = 0;
+        const rects = series
+          .map((ser, si) => {
+            const v = ser.values[i] ?? 0;
+            const h = Math.abs(v) * scale;
+            const y = v >= 0 ? y0 - acc - h : y0 - acc;
+            acc += v >= 0 ? h : 0;
+            return `<rect x="${(pad + i * slot + (slot - bw) / 2).toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(h, 1.5).toFixed(1)}" fill="${palette[si % palette.length]}"><title>${escapeHtml(ser.name)} · ${escapeHtml(chart.labels?.[i] ?? "")}: ${v}</title></rect>`;
+          })
+          .join("");
+        return rects + labelTags(i);
+      })
+      .join("");
+    return `<svg viewBox="0 0 ${W} ${H}" role="img">${segments ?? ""}</svg>`;
+  }
+
+  // area：折线带半透明填充（多序列重叠绘制）
+  if (chart.type === "area") {
+    const shapes = series
+      .map((ser, si) => {
+        const pts = ser.values.map((v, i) => `${px(i).toFixed(1)},${py(v).toFixed(1)}`).join(" ");
+        const color = series.length > 1 ? palette[si % palette.length] : T.brand;
+        return `<polygon points="${pad},${H - pad} ${pts} ${(pad + ((ser.values.length - 1) * (W - pad * 2)) / Math.max(ser.values.length - 1, 1)).toFixed(1)},${H - pad}" fill="${color}" fill-opacity="0.18" stroke="${color}" stroke-width="3" stroke-linejoin="round"/>`;
+      })
+      .join("");
+    const labelEls = (chart.labels ?? []).map((_l, i) => labelTags(i)).join("");
+    return `<svg viewBox="0 0 ${W} ${H}" role="img">${shapes}${labelEls}</svg>`;
+  }
+
+  // line：单序列保留原视觉（点标注）；多序列多条 polyline
   if (chart.type === "line") {
-    const span = maxV - minV || 1;
-    const px = (i: number) => pad + (i * (W - pad * 2)) / Math.max(n - 1, 1);
-    const py = (v: number) => H - pad - ((v - minV) / span) * (H - pad * 2);
-    const pts = chart.values.map((v, i) => `${px(i).toFixed(1)},${py(v).toFixed(1)}`);
-    const dots = chart.values
+    if (series.length > 1) {
+      const lines = series
+        .map((ser, si) => {
+          const pts = ser.values.map((v, i) => `${px(i).toFixed(1)},${py(v).toFixed(1)}`).join(" ");
+          return `<polyline points="${pts}" fill="none" stroke="${palette[si % palette.length]}" stroke-width="3" stroke-linejoin="round"/>`;
+        })
+        .join("");
+      const labelEls = (chart.labels ?? []).map((_l, i) => labelTags(i)).join("");
+      return `<svg viewBox="0 0 ${W} ${H}" role="img">${lines}${labelEls}</svg>`;
+    }
+    const values = series[0]?.values ?? [];
+    const pts = values.map((v, i) => `${px(i).toFixed(1)},${py(v).toFixed(1)}`);
+    const dots = values
       .map(
         (v, i) =>
-          `<circle cx="${px(i).toFixed(1)}" cy="${py(v).toFixed(1)}" r="5" fill="${T.brand}"><title>${escapeHtml(chart.labels[i])}: ${v}</title></circle>`
+          `<circle cx="${px(i).toFixed(1)}" cy="${py(v).toFixed(1)}" r="5" fill="${T.brand}"><title>${escapeHtml(chart.labels?.[i] ?? "")}: ${v}</title></circle>`
       )
       .join("");
     return `<svg viewBox="0 0 ${W} ${H}" role="img"><polyline points="${pts.join(" ")}" fill="none" stroke="${T.brand}" stroke-width="3" stroke-linejoin="round"/>${dots}</svg>`;
   }
 
-  // bar
-  const span = maxV - minV || 1;
+  // bar：单序列保留原视觉（最大值柱 gold）；多序列分组并列
   const slot = (W - pad * 2) / n;
+  if (series.length > 1) {
+    const groupWidth = slot * 0.72;
+    const bw = Math.min(groupWidth / series.length, 48);
+    const bars = chart.labels
+      ?.map((_l, i) => {
+        const groupLeft = pad + i * slot + (slot - groupWidth) / 2;
+        const rects = series
+          .map((ser, si) => {
+            const v = ser.values[i] ?? 0;
+            const h = ((v - minV) / span) * (H - pad * 2);
+            const x = groupLeft + si * bw;
+            const y = H - pad - h;
+            return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${(bw - 2).toFixed(1)}" height="${Math.max(h, 2).toFixed(1)}" rx="3" fill="${palette[si % palette.length]}"><title>${escapeHtml(ser.name)} · ${escapeHtml(chart.labels?.[i] ?? "")}: ${v}</title></rect>`;
+          })
+          .join("");
+        return rects + labelTags(i);
+      })
+      .join("");
+    return `<svg viewBox="0 0 ${W} ${H}" role="img">${bars ?? ""}</svg>`;
+  }
+  const values = series[0]?.values ?? [];
   const bw = Math.min(slot * 0.62, 72);
-  const bars = chart.values
+  const bars = values
     .map((v, i) => {
       const h = ((v - minV) / span) * (H - pad * 2);
       const x = pad + i * slot + (slot - bw) / 2;
       const y = H - pad - h;
-      const color = v === Math.max(...chart.values) ? T.gold : T.brand;
-      return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(h, 2).toFixed(1)}" rx="4" fill="${color}"><title>${escapeHtml(chart.labels[i])}: ${v}</title></rect><text x="${(x + bw / 2).toFixed(1)}" y="${H - pad + 22}" text-anchor="middle" font-size="13" fill="${T.subtle}">${escapeHtml(chart.labels[i])}</text>`;
+      const color = v === Math.max(...values) ? T.gold : T.brand;
+      return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(h, 2).toFixed(1)}" rx="4" fill="${color}"><title>${escapeHtml(chart.labels?.[i] ?? "")}: ${v}</title></rect><text x="${(x + bw / 2).toFixed(1)}" y="${H - pad + 22}" text-anchor="middle" font-size="13" fill="${T.subtle}">${escapeHtml(chart.labels?.[i] ?? "")}</text>`;
     })
     .join("");
   return `<svg viewBox="0 0 ${W} ${H}" role="img">${bars}</svg>`;
+}
+
+/**
+ * combo（柱线组合）的独立渲染出口——deckHtml 与 deckPptx 共用同一视觉实现
+ * （pptxgenjs 4.0.1 原生 combo（IChartMulti 双轴）存在内部缺陷，PPTX 侧经
+ * 本函数 + sharp 光栅化嵌图）。双轴语义：柱=series[0] 按柱区间取标尺、
+ * 线=series[1] 按线区间取标尺——跨量纲数据（如销量 × 增速%）各自满幅展开，
+ * 右侧次轴标注线系列刻度。
+ */
+export function renderComboChartSvg(chart: SlideChartSpec, T: DeckPalette): string {
+  const W = 640;
+  const H = 360;
+  const pad = 40;
+  const padR = 52; // 右侧次轴（线系列）刻度留白
+  const series = chartSeriesOf(chart);
+  const barValues = series[0]?.values ?? [];
+  const lineValues = series[1]?.values ?? [];
+  const labels = chart.labels ?? [];
+  const n = Math.max(labels.length, 1);
+
+  const barMax = Math.max(...barValues, 0.000001);
+  const barMin = Math.min(...barValues, 0);
+  const barSpan = barMax - barMin || 1;
+  const lineMax = Math.max(...lineValues, 0.000001);
+  const lineMin = Math.min(...lineValues, 0);
+  const lineSpan = lineMax - lineMin || 1;
+
+  const plotW = W - pad - padR;
+  const px = (i: number) => pad + (i * plotW) / Math.max(n - 1, 1);
+  const pyBar = (v: number) => H - pad - ((v - barMin) / barSpan) * (H - pad * 2);
+  const pyLine = (v: number) => H - pad - ((v - lineMin) / lineSpan) * (H - pad * 2);
+  const slot = plotW / n;
+  const bw = Math.min(slot * 0.62, 64);
+  const fmtAxis = (v: number) => String(Math.round(v * 100) / 100);
+
+  const bars = labels
+    .map((_l, i) => {
+      const v = barValues[i] ?? 0;
+      const h = ((v - barMin) / barSpan) * (H - pad * 2);
+      const x = px(i) - bw / 2;
+      const y = pyBar(v);
+      return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(h, 2).toFixed(1)}" rx="3" fill="${T.brand}"><title>${escapeHtml(labels[i])}: ${v}</title></rect><text x="${px(i).toFixed(1)}" y="${H - pad + 22}" text-anchor="middle" font-size="13" fill="${T.subtle}">${escapeHtml(labels[i])}</text>`;
+    })
+    .join("");
+
+  // 右轴：线系列区间三档刻度（顶/中/底），轴线与刻度文字沿用 border/subtle
+  const axisRight =
+    `<line x1="${W - padR}" y1="${pad - 10}" x2="${W - padR}" y2="${H - pad}" stroke="${T.border}" stroke-width="1.5"/>` +
+    [0, 0.5, 1]
+      .map((t) => {
+        const y = H - pad - t * (H - pad * 2);
+        return `<text x="${W - padR + 8}" y="${(y + 4).toFixed(1)}" font-size="11" fill="${T.subtle}">${fmtAxis(lineMin + t * lineSpan)}</text>`;
+      })
+      .join("");
+
+  const linePts = lineValues
+    .map((v, i) => `${px(i).toFixed(1)},${pyLine(v).toFixed(1)}`)
+    .join(" ");
+  const lineDots = lineValues
+    .map(
+      (v, i) =>
+        `<circle cx="${px(i).toFixed(1)}" cy="${pyLine(v).toFixed(1)}" r="4.5" fill="${T.gold}" stroke="${T.bg}" stroke-width="1.5"><title>${escapeHtml(series[1]?.name ?? "")} · ${escapeHtml(labels[i] ?? "")}: ${v}</title></circle>`
+    )
+    .join("");
+  return `<svg viewBox="0 0 ${W} ${H}" role="img">${bars}${axisRight}<polyline points="${linePts}" fill="none" stroke="${T.gold}" stroke-width="3" stroke-linejoin="round"/>${lineDots}</svg>`;
 }
 
 /** 页级设计参数 → section 开标签属性（风格覆盖 / 强调色 / 对齐 / 切页动效） */
@@ -165,6 +448,7 @@ function renderPage(
   T: DeckPalette,
   assets: DeckAssetMap,
   imgClassBySrc: Record<string, string>,
+  diagrams: DeckDiagramMap,
   ts: TypeScale,
   mergedProfile?: import("./deckStyles").StyleProfile,
   deckThemeDark?: boolean
@@ -221,7 +505,28 @@ function renderPage(
     }
     case "chart": {
       const chart = page.chart!;
-      return `<section class="slide layout-chart" ${notesAttr}${animAttr}${pageAttrs}>${header}<div class="chart-wrap">${renderChartSvg(chart, T)}<div class="legend">${chart.labels.map((l, i) => `<span><i style="background:${chart.type === "pie" ? "var(--deck-pie-" + (i % 6) + ")" : "var(--deck-brand)"}"></i>${escapeHtml(l)}</span>`).join("")}</div>${chart.caption ? `<p class="caption">${escapeHtml(chart.caption)}</p>` : ""}</div></section>`;
+      const legend = chartLegendItems(chart)
+        .map(
+          (item) =>
+            `<span><i style="background:${item.colorVar}"></i>${escapeHtml(item.label)}</span>`
+        )
+        .join("");
+      const legendHtml = legend ? `<div class="legend">${legend}</div>` : "";
+      return `<section class="slide layout-chart" ${notesAttr}${animAttr}${pageAttrs}>${header}<div class="chart-wrap">${renderChartSvg(chart, T)}${legendHtml}${chart.caption ? `<p class="caption">${escapeHtml(chart.caption)}</p>` : ""}</div></section>`;
+    }
+    case "diagram": {
+      // diagram 页：编译器已把沙箱 .html 解析为展平 SVG 内联（活动内容已剥离）。
+      // 编译是唯一渲染入口——缺失文件在 resolveDiagramAssets 即抛错，不会走到这里；
+      // 占位分支仅作防御兜底（diagrams 表直构场景如测试）。SVG 以 CSS 尺寸约束
+      // contain 适配内容区
+      const asset = page.diagram ? diagrams[page.diagram.src] : undefined;
+      const body = asset
+        ? `<div class="diagram-wrap">${asset.svg}</div>`
+        : `<div class="diagram-wrap diagram-placeholder"><p>示意图未就绪：${escapeHtml(page.diagram?.src ?? "")}</p><p class="ph-hint">在沙箱创建该文件并通过 diagram_check 后重新编译</p></div>`;
+      const cap = page.diagram?.caption
+        ? `<p class="caption">${escapeHtml(page.diagram.caption)}</p>`
+        : "";
+      return `<section class="slide layout-diagram" ${notesAttr}${animAttr}${pageAttrs}>${header}${body}${cap}</section>`;
     }
     case "closing":
       return `<section class="slide layout-closing" ${notesAttr}${animAttr}${pageAttrs}><div class="title-wrap"><div class="brand-mark"></div><h1>${escapeHtml(page.title ?? "")}</h1>${page.subtitle ? `<p class="subtitle">${escapeHtml(page.subtitle)}</p>` : ""}${page.cta?.length ? `<div class="cta">${page.cta.map((c) => `<p>${escapeHtml(c)}</p>`).join("")}</div>` : ""}</div></section>`;
@@ -236,6 +541,7 @@ function renderSlide(
   T: DeckPalette,
   assets: DeckAssetMap,
   imgClassBySrc: Record<string, string>,
+  diagrams: DeckDiagramMap,
   ts: TypeScale,
   mergedProfile?: import("./deckStyles").StyleProfile,
   deckThemeDark?: boolean
@@ -243,12 +549,16 @@ function renderSlide(
   return withBackgroundLayers(
     page,
     imgClassBySrc,
-    renderPage(page, T, assets, imgClassBySrc, ts, mergedProfile, deckThemeDark)
+    renderPage(page, T, assets, imgClassBySrc, diagrams, ts, mergedProfile, deckThemeDark)
   );
 }
 
-/** spec → 单文件横向翻页 HTML（自包含：配图内联为 dataURI、无外链、风格档化） */
-export function renderDeckHtml(spec: SlideSpec, assets: DeckAssetMap = {}): string {
+/** spec → 单文件横向翻页 HTML（自包含：配图内联为 dataURI、diagram 内联 SVG、无外链、风格档化） */
+export function renderDeckHtml(
+  spec: SlideSpec,
+  assets: DeckAssetMap = {},
+  diagrams: DeckDiagramMap = {}
+): string {
   const deckStyleKey = spec.style ?? "classic";
   // deck 级 palette/typeScale 覆盖合并进风格档（预览确认的设计 token 固化处）
   const profile = applyDeckOverrides(STYLE_PROFILES[deckStyleKey], spec);
@@ -271,7 +581,7 @@ export function renderDeckHtml(spec: SlideSpec, assets: DeckAssetMap = {}): stri
     .map((p) => {
       // 页级风格覆盖：该页调色板（含恒暗档切 dark）；deck 级 token 覆盖在页级档之上仍生效
       const pp = applyDeckOverrides(resolveStyleProfile(deckStyleKey, p.style), spec);
-      return renderSlide(p, pp.forceDark ? pp.dark : pp.light, assets, imgClassBySrc, pp.typeScale, pp, dark);
+      return renderSlide(p, pp.forceDark ? pp.dark : pp.light, assets, imgClassBySrc, diagrams, pp.typeScale, pp, dark);
     })
     .join("\n");
   const pieVars = [T.brand, T.gold, T.subtle, T.brandSoft, T.border, T.muted]
@@ -400,10 +710,25 @@ ${COMPOSE_IMAGE_CSS}
 /* chart */
 .chart-wrap { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .chart-wrap svg { flex: 1; min-height: 0; width: 100%; }
+/* diagram（@ginkgolab/diagram 产出的展平 SVG 内联；contain 适配内容区） */
+.diagram-wrap { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.diagram-wrap svg { width: 100%; height: 100%; max-width: 100%; max-height: 100%; }
+.diagram-wrap.diagram-placeholder { border: 1px dashed var(--deck-border); border-radius: 12px; flex-direction: column; gap: 6px; color: var(--deck-subtle); font-size: 16px; }
+.diagram-wrap.diagram-placeholder p { margin: 0; }
+.diagram-wrap.diagram-placeholder .ph-hint { font-size: 13px; opacity: .8; }
+.layout-diagram .caption { color: var(--deck-subtle); font-size: 16px; margin: 8px 0 0; text-align: center; }
 .legend { display: flex; flex-wrap: wrap; gap: 18px; margin-top: 14px; font-size: 15px; color: var(--deck-subtle); }
 .legend span { display: inline-flex; align-items: center; gap: 7px; }
 .legend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
 .chart-wrap .caption { color: var(--deck-subtle); font-size: 16px; margin: 8px 0 0; }
+/* chart: heatmap / table（HTML 表格片段与 SVG 同容器） */
+.chart-wrap table { width: 100%; border-collapse: collapse; font-size: 18px; background: var(--deck-card);
+  border: 1px solid var(--deck-border); border-radius: 12px; overflow: hidden; }
+.chart-wrap th, .chart-wrap td { padding: 10px 14px; text-align: center; border: 1px solid var(--deck-border); }
+.chart-wrap thead th { background: var(--deck-brand); color: #ffffff; font-weight: 600; }
+.chart-wrap tbody th[scope="row"] { background: var(--deck-brand-soft); color: var(--deck-fg); font-weight: 500; }
+.chart-wrap table.chart-table tbody tr.zebra { background: var(--deck-bg); }
+.chart-wrap td { color: inherit; }
 /* HUD */
 #hud { position: fixed; right: 18px; bottom: 14px; font-size: 13px; color: var(--deck-subtle);
   background: var(--deck-card); border: 1px solid var(--deck-border); border-radius: 999px; padding: 4px 12px; }

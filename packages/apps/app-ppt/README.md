@@ -28,7 +28,7 @@ slide-spec（JSON）    结构化模型 —— agent 的唯一写作面，页级
 
 ```
 src/
-├── pptSpec.ts            slide-spec 模型：类型 / 12 布局 / 版式库 / card / 设计 token 覆盖 / 展开与校验
+├── pptSpec.ts            slide-spec 模型：类型 / 13 布局 / 版式库 / card / 设计 token 覆盖 / 展开与校验
 ├── prompt.ts             系统提示词：sections-as-data（模式矩阵断言 + 外部/粘贴风格提示词解析）+ 工作流速查由阶段机生成
 ├── compose/
 │   ├── renderHtml.ts     compose 渲染同构内核（纯 TS 零 Node/React）：产物与预览共用，预览 = 产物
@@ -54,7 +54,7 @@ src/
 │   ├── usePptWorkspaceData.ts  数据层：deck_status / HTML 读取 / pptx 下载
 │   └── styleLibrary.ts   风格展示标签与工具映射（零 React）
 └── server/
-    ├── index.ts          工具装配：sandbox(explorer) + compile_deck + generate_image + deck_status + validate_deck
+    ├── index.ts          工具装配：sandbox(explorer) + compile_deck + generate_image + deck_status/validate_deck + diagram_*(能力包)
     ├── compileDeck.ts    门面：沙箱落盘编译 + 配图资产解析（含 compose 元素）+ 版式预览兜底 + previewDsl + workflow 投影
     ├── previewDsl.ts     版式预览 DSL 机械生成器（token 取编译生效值——预览永远是 spec 的投影）
     ├── deckWorkflow.ts   阶段机词汇层（六态 / 双权限档 nextAction / 速查表生成——零 fs）
@@ -85,7 +85,7 @@ src/
 
 ## 二、功能
 
-### 2.1 布局（12 种，其中 `template` 由版式库驱动）
+### 2.1 布局（13 种，其中 `template` 由版式库驱动）
 
 | 布局 | 用途 | 关键字段 |
 | --- | --- | --- |
@@ -97,7 +97,8 @@ src/
 | `quote` | 金句页 | quote / attribution |
 | `big-number` | 大字数据页（节奏呼吸点） | number / caption |
 | `stat-grid` | 指标网格（2-4 格） | stats[{value, label}] |
-| `chart` | 图表页 | chart{type: bar/line/pie, labels, values} |
+| `chart` | 图表页 | chart{type: bar/line/area/stacked-bar/combo/pie/donut/scatter/gauge/heatmap/table}——类目族单序列 `{labels, values}` 或多序列 `series`；scatter.points、gauge.value/min/max、heatmap.rows/columns/matrix、table.tableColumns/tableRows（行 ≤12、列 ≤12；combo 双轴、stacked-bar 值非负） |
+| `diagram` | **示意图页**（出版级架构/流程/时序图，@ginkgolab/diagram 能力） | diagram{src, caption?, preferDark?}——src 为沙箱内 diagram 工具产出的自包含 .html（diagram_check 通过后引用）；deck HTML 矢量内联展平 SVG，PPTX 光栅化高清位图嵌图（可整体缩放、不可逐节点编辑，改图重编译）；preferDark 缺省跟随 deck theme |
 | `closing` | 收尾 / CTA | title / subtitle / cta[] |
 | `image` | 配图页（文左图右 / 全幅） | image{src, caption, position} |
 | `template` | **版式页**：引用 deck.layouts 中的版式并按槽位填充 | template（版式 id）/ params{槽位: 值} |
@@ -230,6 +231,17 @@ previewDsl/prompt 参数表四面同源消费。**不写进 spec 的自定义在
 - **使用一等公民**：spec 声明 `image: { src, caption, position: "right"|"full" }`，编译时内联进产物（HTML base64 dataURI 保持单文件自包含；PPTX media 嵌入）；
 - 缺失 / 超限（≤8MB）/ 路径越界 → 编译报错并给出可自修提示。
 
+### 2.4.1 示意图（@ginkgolab/diagram 能力）
+
+架构 / 流程 / 时序 / 关系 / 路线图类页面用 `diagram` 布局接入平台的出版级示意图能力包（54 种图型目录，LLM 按规范手写自包含 HTML+内联 SVG）：
+
+- **工具面**：`diagram_list_types`（选型）→ `diagram_get_spec`（拉图型排版规范）→ `write_file` 写到 `diagrams/<名称>.html` → `diagram_check` 校验到 `ok:true`（对话流内嵌「示意图设计预览」卡片）；`diagram_import`（Mermaid/draw.io/PlantUML 导入）依赖运行时 python3，自动探测装配；
+- **spec 引用**：`{ "layout": "diagram", "title": "…", "diagram": { "src": "diagrams/arch.html", "caption": "可选图注", "preferDark": "缺省跟随 deck theme" } }`；
+- **双端产物**：编译器经能力包 `exportSvgDocument` 提取展平 SVG——deck HTML 矢量内联（缩放不糊）；PPTX 端 sharp 以 3× 密度光栅化 PNG 嵌页（可整体移动缩放，不可逐节点编辑——改图回沙箱改源后重编译）；
+- **安全防线**：展平产物经能力包活动内容剥离（`<script>` 元素、`on*` 事件属性、`javascript:` URI 一律移除）——工作区内容不落地执行是平台红线，deck.html 被下载直接打开时同样成立；
+- **主题烘焙（已知取舍）**：diagram SVG 在编译期按 `preferDark`（缺省跟随 deck theme，auto → 亮）烘焙**单一主题**——deck HTML 的亮暗随系统切换时示意图不随动（原生图表经 CSS 变量随动，diagram 展平后做不到）。暗色场景建议显式 `theme: "dark"` 或页面级 `preferDark: true`；
+- **健康上报**：`checkPptHealth` 探测 python3/sharp 就绪度（缺 python 只降级导入，healthy 不变；sharp 是 compile_deck 硬依赖，缺失按 `missing_deps` 上报）。
+
 ### 2.5 工作台（只读投影）
 
 三件套清单（html / pptx 徽标、「待重编译」标记）→ 多 deck 切换 → HTML iframe 放映（横向翻页、演讲备注）→ pptx 下载、新窗口放映。
@@ -250,7 +262,7 @@ previewDsl/prompt 参数表四面同源消费。**不写进 spec 的自定义在
    │
    ▼ [确认大纲并开始逐页设计]（planConfirm 确认卡，自动切 Build）
    │
-   ▼ ◈ Execute 模式（全量沙箱：read/edit/write/bash/list_dir + compile_deck + generate_image）
+   ▼ ◈ Execute 模式（全量沙箱：read/edit/write/bash/list_dir + compile_deck + generate_image + diagram_*）
  agent 逐页写 slide-spec ──▶ compile_deck 编译 ──▶ 产物三件套落盘
    │
    ▼ finish_task（终态门槛：无 .pptx 证据标记不允许宣告完成）
@@ -340,6 +352,10 @@ deliverable）——判定只用机械事实：spec 存在性与校验结果、l
 | `run_command` | — | ✓ | 生成配图（Python 等）等高级操作 |
 | `compile_deck` | — | ✓ | spec → html + pptx 确定性编译（**交付时一次性**；返回 previewDsl + workflow 投影） |
 | `generate_image` | — | ✓ | SVG 矢量描述 → PNG（零外部环境依赖） |
+| `diagram_list_types` / `diagram_get_spec` | ✓ | ✓ | 示意图图型目录与排版规范（@ginkgolab/diagram 能力包） |
+| `diagram_check` | ✓ | ✓ | 示意图自包含 HTML 校验（对话流内嵌预览卡） |
+| `diagram_import` | ✓ | ✓ | Mermaid/draw.io/PlantUML 导入（依赖 python3，自动探测装配） |
+| `diagram_export` | — | ✓ | 导出独立 SVG/PNG 文件（仅用户明确要求；编译管线直接消费 HTML） |
 
 ---
 

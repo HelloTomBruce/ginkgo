@@ -6,6 +6,8 @@
  * 页级 diff、局部修订、「第 N 页拆成两页」在这层天然成立。
  */
 
+import { validateSlideChart, type SlideChartSpec } from "./chartSpec";
+
 /** 产物约定目录（相对会话沙箱根） */
 export const DECKS_DIR = "decks";
 
@@ -24,19 +26,28 @@ export const SLIDE_LAYOUTS = [
   "big-number",
   "stat-grid",
   "chart",
+  "diagram",
   "closing",
 ] as const;
 
 export type SlideLayout = (typeof SLIDE_LAYOUTS)[number];
 
-/** 图表页的确定性图表描述（编译器映射为 HTML/SVG 与 pptx 原生图表） */
-export interface SlideChartSpec {
-  type: "bar" | "line" | "pie";
-  labels: string[];
-  /** 与 labels 等长的数值序列 */
-  values: number[];
-  caption?: string;
-}
+/**
+ * chart 布局的模型与校验抽至 ./chartSpec（模型 + 校验 + 序列归一的自洽单元，
+ * deckHtml / deckPptx 双端渲染共用）——此处 re-export 保持 pptSpec 作为
+ * spec 写作面的单一 import 出口。
+ */
+export {
+  CHART_LAYOUT_TYPES,
+  CHART_TABLE_ROW_LIMIT,
+  chartSeriesOf,
+  validateSlideChart,
+} from "./chartSpec";
+export type {
+  SlideChartType,
+  SlideChartSeries,
+  SlideChartSpec,
+} from "./chartSpec";
 
 export interface SlideColumn {
   heading?: string;
@@ -87,6 +98,13 @@ export interface SlidePage {
   caption?: string;
   /** chart 布局的图表描述 */
   chart?: SlideChartSpec;
+  /**
+   * diagram 布局的示意图引用（layout: "diagram" 时必填）：src 为沙箱内
+   * diagram 能力产出的自包含 .html 相对路径（如 "diagrams/arch.html"）。
+   * 编译时提取展平 SVG——HTML 端矢量内联，PPTX 端光栅化高清位图嵌图
+   * （可整体移动缩放；改图回沙箱改源文件后重编译）。
+   */
+  diagram?: SlideDiagramRef;
   /** 演讲者备注（每页必配） */
   notes?: string;
   /** 元素入场动效（可选，每页 ≤ MAX_PAGE_ANIMATIONS 条；PPTX timing 树 + HTML 交错入场） */
@@ -159,6 +177,18 @@ export interface SlideStat {
   value: string;
   /** 数值注释 */
   label: string;
+}
+
+/**
+ * diagram 布局的示意图引用（@ginkgolab/diagram 能力产出）：
+ * - src：沙箱内自包含 .html 相对路径（diagram 工具链产出并经 diagram_check 校验）；
+ * - caption：图注（可选）；
+ * - preferDark：示意图主题（可选）——缺省跟随 deck theme（dark → 暗色图，auto/light → 亮色图）。
+ */
+export interface SlideDiagramRef {
+  src: string;
+  caption?: string;
+  preferDark?: boolean;
 }
 
 /**
@@ -330,6 +360,7 @@ export const SLIDE_ANIMATION_TARGETS = [
   "number",
   "caption",
   "chart",
+  "diagram",
   "stats",
   "cta",
   "image",
@@ -384,6 +415,7 @@ export const LAYOUT_ANIMATION_TARGETS: Record<SlideLayout, readonly SlideAnimati
   "big-number": ["number", "caption"],
   "stat-grid": ["title", "stats"],
   chart: ["title", "chart", "caption"],
+  diagram: ["title", "diagram", "caption"],
   closing: ["title", "subtitle", "cta"],
 };
 
@@ -841,16 +873,28 @@ export function validateSlideSpec(value: unknown): SlideSpecValidation {
       const chart = p.chart as SlideChartSpec | undefined;
       if (typeof chart !== "object" || chart === null) {
         errors.push(`${at}（chart）缺 chart 描述`);
-      } else if (
-        !Array.isArray(chart.labels) ||
-        !Array.isArray(chart.values) ||
-        chart.labels.length === 0 ||
-        chart.labels.length !== chart.values.length ||
-        chart.values.some((v) => typeof v !== "number" || Number.isNaN(v))
+      } else {
+        validateSlideChart(chart, at, errors);
+      }
+    }
+    if (layout === "diagram") {
+      const diagram = p.diagram as SlideDiagramRef | undefined;
+      if (typeof diagram !== "object" || diagram === null || !diagram.src?.trim()) {
+        errors.push(
+          `${at}（diagram）缺 diagram.src（先用 diagram_get_spec / write_file 创建示意图到沙箱，diagram_check 通过后再引用）`
+        );
+      } else if (!/\.html?$/i.test(diagram.src)) {
+        errors.push(
+          `${at}.diagram.src 必须为沙箱内 diagram 能力产出的 .html 相对路径（如 diagrams/arch.html）`
+        );
+      }
+      if (
+        diagram !== undefined &&
+        typeof diagram === "object" &&
+        diagram.preferDark !== undefined &&
+        typeof diagram.preferDark !== "boolean"
       ) {
-        errors.push(`${at}（chart）labels 与 values 必须为等长非空数组且 values 全为数值`);
-      } else if (!["bar", "line", "pie"].includes(chart.type)) {
-        errors.push(`${at}（chart）type 仅支持 bar / line / pie`);
+        errors.push(`${at}.diagram.preferDark 必须为布尔值（示意图亮/暗主题）`);
       }
     }
     if (typeof p.notes !== "string" || !p.notes.trim()) {

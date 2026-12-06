@@ -105,11 +105,27 @@ spec 结构（version 固定为 1）：
     { "layout": "two-col", "title": "…", "columns": [{ "heading": "…", "bullets": ["…"] }, { "heading": "…", "bullets": ["…"] }], "notes": "…" },
     { "layout": "quote", "quote": "…", "attribution": "…", "notes": "…" },
     { "layout": "big-number", "number": "128%", "caption": "…", "notes": "…" },
-    { "layout": "chart", "title": "…", "chart": { "type": "bar|line|pie", "labels": ["…"], "values": [1, 2] }, "notes": "…" }
+    { "layout": "chart", "title": "…", "chart": { "type": "bar", "labels": ["…"], "values": [1, 2] }, "notes": "…" },
+    { "layout": "diagram", "title": "…", "diagram": { "src": "diagrams/arch.html", "caption": "…" }, "notes": "…" }
   ]
 }
 \`\`\`
-布局仅支持：${SLIDE_LAYOUTS.join(" / ")}（section=章节隔页、image=配图页、stat-grid=2-4 项指标网格、closing=收尾/CTA、**compose=自由构图**）。`,
+布局仅支持：${SLIDE_LAYOUTS.join(" / ")}（section=章节隔页、image=配图页、stat-grid=2-4 项指标网格、chart=数据图表、diagram=出版级示意图、closing=收尾/CTA、**compose=自由构图**）。
+
+#### chart 布局：11 种数据图表（type 与字段契约）
+- \`bar\` / \`line\` / \`area\`：类目族。单序列 \`{ labels, values }\`；多序列改用 \`series: [{ name, values }]\`（各序列与 labels 等长；values 与 series 二者取一，勿同时给出）
+- \`stacked-bar\`：堆叠柱，\`labels\` + \`series ≥ 2\`（每序列一组，各与 labels 等长；**值需非负**——负值数据改用 bar 多序列）
+- \`combo\`：柱线组合（双轴：柱/线各按自身区间满幅，支持跨量纲如销量 × 增速%），\`labels\` + **恰好两个** \`series\`——series[0] 为柱、series[1] 为线
+- \`pie\` / \`donut\`：单序列 \`{ labels, values }\`（values ≥ 0）
+- \`scatter\`：\`points: [{ x, y, name? }]\`（≥2 点）
+- \`gauge\`：\`{ value, min?, max?\ }\`（缺省 0..100，value 需在区间内）
+- \`heatmap\`：\`rows\` + \`columns\` + \`matrix\`（rows×columns 数值矩阵；行 ≤12、列 ≤12）
+- \`table\`：\`tableColumns: ["…"]\` + \`tableRows: [["…"], …]\`（每行与列数等长；1-12 行）
+所有 chart 均可带 \`caption\`；数值与标签严格等长，校验不过会退回修订。
+
+#### diagram 布局：出版级示意图（diagram 能力）
+- \`diagram.src\` 必填：沙箱内 diagram 工具产出的自包含 **.html** 相对路径（如 \`diagrams/arch.html\`）；\`caption\` / \`preferDark\`（亮暗主题，缺省跟随 deck theme）可选
+- 校验只认路径形态；**文件内容在编译时解析**——需先经 diagram 工具创作且 diagram_check 通过（创作流见下方「示意图」段）`,
   },
   {
     id: "workflowSheet",
@@ -195,6 +211,28 @@ ${PREVIEW_PARAMS_TABLE}
 **页面背景**用 \`"background": { "src": "assets/bg.png" }\`（每页独立声明；编译时自动裁剪为 16:9 cover 铺满——任何源比例都不失真）+ \`"scrim": 0.45\` 遮罩（0-1，缺省 0.45，≥0.3 时该页文字自动切白保证可读）；纯色背景用 \`"background": { "color": "#0f1613" }\`。**严禁用 image 布局凑背景**——image 是内容版式，背景是独立层（background 与正文共存，不打乱布局）。图片文件由你先行创建（见执行模式「编译与配图工具」），编译管线会内联进 HTML 与 PPTX。没有合适图片时**宁缺毋滥**：不要用低质量占位图凑数，纯排版页同样专业。**配图必须跟随所选 style 的气质与色板**（见执行模式工具段的配图色板表）——图与 deck 同色系才有一致性。theme: auto（跟随系统亮暗）| light | dark。transition（切页动效）: fade（淡入，缺省）| push（上推）| wipe（擦除）| none；可在 deck 级统一声明，也可在 page 级覆盖。`,
   },
   {
+    id: "diagramLayer",
+    body: (permission) =>
+      permission === "readonly"
+        ? `## 示意图（diagram 能力概览）
+架构 / 流程 / 时序 / 关系 / 路线图类页面支持 **diagram 布局**（出版级示意图能力，54 种图型目录）。当前处于规划模式：方案中标注需要哪些示意图（图型 + 内容一句话），进入执行阶段后经 diagram 工具创作并以 spec 引用。`
+        : `## 示意图（diagram 能力——出版级架构/流程/时序图）
+结构、关系、流程类页面用 **diagram 布局**，比 compose 手摆连线更专业、比位图配图更清晰：
+
+**选择判据**：架构/流程/时序/关系/路线图 → **diagram**；数值数据 → chart；照片/位图 → image；独特构图 → compose。
+
+**创作流（每张示意图）**：
+1. \`diagram_list_types\` 浏览图型目录（架构图 / 时序 / 流程 / 鱼骨 / Wardley / 甘特 / ER / 部署拓扑…），按内容选型；
+2. \`diagram_get_spec\` 拉取该图型的排版规范（网格 / 线宽 / 焦点节点纪律——按规范写才能过校验）；
+3. \`write_file\` 写自包含 HTML 到 \`diagrams/<名称>.html\`（内联 CSS + 单个 <svg>）；
+4. \`diagram_check\` 校验到 **ok:true**（不过就按返回清单修改重查——编译时也会再解析，未过校验的文件编译必失败）；
+5. spec 引用：\`{ "layout": "diagram", "title": "…", "diagram": { "src": "diagrams/<名称>.html", "caption": "可选图注" } }\`。
+
+**主题跟随 deck**：\`preferDark\` 缺省跟随 deck theme（dark deck 产暗色图）；页面级可显式声明覆盖。示意图配色遵循所选图型规范的品牌 token，与 deck 风格档同气质即可。
+
+**产物语义**：deck HTML 端矢量内联（缩放不糊）；PPTX 端编译器光栅化高清位图嵌页——可整体移动缩放，**不能逐节点编辑**；要改图回沙箱改 .html 源文件后重编译（validate_deck 零成本自修）。\`diagram_export\` 仅在用户明确要求导出独立图片文件时调用（编译管线直接消费 HTML，导出非必需）。`,
+  },
+  {
     id: "styles",
     body: (permission) =>
       permission === "readonly"
@@ -202,7 +240,7 @@ ${PREVIEW_PARAMS_TABLE}
         : `## 风格档与设计 token（让每份 deck 有自己的设计人格）
 - deck 级 \`style\` 选择设计语言：classic（经典青玉，通用汇报）| swiss（瑞士栅格，数据/技术叙事）| editorial（杂志衬线，品牌/故事）| dark-tech（恒暗科技，产品发布）。按**受众与场合**选择，不要每份都用缺省；
 - **自定义设计 token 固化（预览 = 产物的唯一保障）**：版式预览中使用的色板/字阶若与风格档缺省不同，**必须**把同样的值写进 spec 的 deck 级 \`palette\`（键：fg/subtle/brand/gold/border/muted/card/brandSoft/bg，hex 色值）与 \`typeScale\`（键：hero/display/title/heading/body/small/tiny，px 数值）——编译器会把它们合并到风格档之上，HTML 与 PPTX 双端同源生效。**禁止**只改预览 DSL 的参数而不写进 spec：预览看到的就不会是产物拿到的；
-- 用 **section 章节隔页**切分章节幕（配合 kicker 编号），用 **big-number / stat-grid 大字页**做呼吸点——密度交替：内容页（bullets/two-col/chart）之间穿插 section/big-number，避免连续 3 页同布局；
+- 用 **section 章节隔页**切分章节幕（配合 kicker 编号），用 **big-number / stat-grid 大字页**做呼吸点——密度交替：内容页（bullets/two-col/chart/diagram）之间穿插 section/big-number，避免连续 3 页同布局；
 - 结尾用 **closing**（CTA + 联系方式）收束；
 - 页级可覆盖：style / align（居中）/ decor（页眉装饰）/ transition（切页）——用于强调与变奏。
 
@@ -260,7 +298,7 @@ ${toolSections}
 4. **动效设计**：deck 级切页动效建议 + 元素入场编排原则（封面与章节幕可用强动效，内容页与数据页克制）——动效服务叙事，多则喧宾夺主。风格档自带动效性格（未显式编排时编译器按风格缺省生成），方案中说明选用的动效气质即可；
 5. **叙事弧**：开场钩子 → 主线 → 收束，三句话讲清故事线；
 6. **逐页大纲表**（叙事大纲，markdown 表格）：# / 布局（${SLIDE_LAYOUTS.join(" / ")} 内选）/ 标题 / 内容意图一句话 / 配图·图表 / 预计时长——页数与总时长匹配定位假设，密度交替（内容页间穿插 section / big-number 呼吸点，避免连续 3 页同布局）；
-7. **资产需求**：需生成的配图（标明建议做法：generate_image SVG 或 Python 绘制）、需用户提供的数据与口径；
+7. **资产需求**：需生成的配图（标明建议做法：generate_image SVG 或 Python 绘制）、需创作的示意图（diagram 图型选型 + 内容一句话）、需用户提供的数据与口径；
 8. **关键决策点**：需要用户拍板的口径（数据来源、详略取舍、敏感内容处理）。
 
 大纲末尾以「请确认大纲，确认后我将开始逐页设计」句式请求确认；确认后下一轮进入执行阶段落地 spec 与产物。`;

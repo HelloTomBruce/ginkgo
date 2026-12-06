@@ -34,6 +34,7 @@ describe("app-ppt 静态包契约", () => {
       "workspace_sandbox",
       "filesystem",
       "bash",
+      "diagram",
     ]);
   });
 

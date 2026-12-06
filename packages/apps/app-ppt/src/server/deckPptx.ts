@@ -1,9 +1,17 @@
 import PptxGenJS from "pptxgenjs";
+import sharp from "sharp";
 import type { DeckPalette, TypeScale } from "./deckStyles";
 import { applyDeckOverrides, STYLE_PROFILES } from "./deckStyles";
 import { applySlideTransitions, applySlideAnimations } from "./slideMotion";
-import type { ComposeColor, ComposeElement, SlidePage, SlideSpec } from "../pptSpec";
-import type { DeckAssetMap } from "./deckHtml";
+import type {
+  ComposeColor,
+  ComposeElement,
+  SlidePage,
+  SlideSpec,
+} from "../pptSpec";
+import { chartSeriesOf, type SlideChartSpec } from "../chartSpec";
+import type { DeckAssetMap, DeckDiagramMap } from "./deckHtml";
+import { renderComboChartSvg } from "./deckHtml";
 
 /**
  * PPTX 构建（pptxgenjs）：spec → 原生可编辑演示文稿。
@@ -29,11 +37,272 @@ function paletteToTheme(p: DeckPalette): PptxTheme {
   };
 }
 
+/** heatmap 离散色阶（与 HTML 侧 heatBin 同映射）：值归一化 → 4 档 muted→brandSoft→brand→gold */
+function heatBinPptx(v: number, min: number, max: number): number {
+  const t = (v - min) / (max - min || 1);
+  return t < 0.25 ? 0 : t < 0.5 ? 1 : t < 0.75 ? 2 : 3;
+}
+
+interface ChartTheme {
+  ST: PptxTheme;
+  SUB: string;
+  geom: { padX: number; bodyTop: number };
+  title: string;
+}
+
+/** 表格单元格工厂（返回类型注解收窄 align/valign 字面量，规避 TableCell 宽 string 报错） */
+const tableCell = (
+  text: string,
+  opts: { fill: string; color: string; bold?: boolean; fontSize?: number }
+): PptxGenJS.TableCell => ({
+  text,
+  options: {
+    fill: { color: opts.fill },
+    color: opts.color,
+    ...(opts.bold ? { bold: true } : {}),
+    align: "center",
+    valign: "middle",
+    fontSize: opts.fontSize ?? 12,
+  },
+});
+
+/**
+ * chart 布局的 PPTX 渲染（11 类型）：
+ * - 原生图表：bar / stacked-bar（barGrouping）/ line / area / combo（IChartMulti 双轴）/
+ *   pie / donut（holeSize）/ scatter（首数组为 X 轴取值的 pptxgenjs 契约）；
+ * - 确定性降级：gauge → 双扇区 doughnut 进度环 + 中心数值叠层；
+ *   heatmap → 着色表格（4 档离散色阶，与 HTML 侧同映射）；table → 原生 addTable。
+ */
+async function renderChartPptx(
+  pptx: PptxGenJS,
+  slide: PptxGenJS.Slide,
+  chart: SlideChartSpec,
+  theme: ChartTheme
+): Promise<void> {
+  const { ST, SUB, geom, title } = theme;
+  const box = { x: geom.padX + 0.3, y: geom.bodyTop, w: 13.33 - (geom.padX + 0.3) * 2, h: 4.6 };
+  const series =
+    Array.isArray(chart.series) && chart.series.length > 0
+      ? // 多序列缺省名经共享 chartSeriesOf（「系列 N」）——与 HTML 图例同源，预览与产物一致
+        chartSeriesOf(chart).map((s) => ({
+          name: s.name,
+          labels: chart.labels ?? [],
+          values: s.values,
+        }))
+      : [{ name: title, labels: chart.labels ?? [], values: chart.values ?? [] }];
+  const baseOpts = {
+    ...box,
+    chartColors: [ST.brand, ST.gold, ST.subtle, ST.brandSoft],
+    legendPos: "b" as const,
+    catAxisLabelColor: ST.subtle,
+    valAxisLabelColor: ST.subtle,
+    dataLabelColor: ST.fg,
+  };
+
+  switch (chart.type) {
+    case "pie":
+    case "donut":
+      slide.addChart(
+        chart.type === "donut" ? pptx.ChartType.doughnut : pptx.ChartType.pie,
+        series.slice(0, 1),
+        {
+          ...baseOpts,
+          showLegend: true,
+          ...(chart.type === "donut" ? { holeSize: 60 } : {}),
+        }
+      );
+      break;
+    case "area":
+      slide.addChart(pptx.ChartType.area, series, {
+        ...baseOpts,
+        showLegend: series.length > 1,
+      });
+      break;
+    case "line":
+      slide.addChart(pptx.ChartType.line, series, {
+        ...baseOpts,
+        showLegend: series.length > 1,
+      });
+      break;
+    case "bar":
+      slide.addChart(pptx.ChartType.bar, series, {
+        ...baseOpts,
+        showLegend: series.length > 1,
+      });
+      break;
+    case "stacked-bar":
+      slide.addChart(pptx.ChartType.bar, series, {
+        ...baseOpts,
+        barGrouping: "stacked",
+        showLegend: true,
+      });
+      break;
+    case "combo": {
+      // pptxgenjs 4.0.1 原生 combo（IChartMulti 双轴/同轴各形态）存在内部缺陷：
+      // plotArea.fill.color 被合并成对象 → genXmlColorSelection 抛 TypeError。
+      // 降级（方案内既定路径）：复用 HTML 侧 combo SVG 渲染（与 deck 预览逐像素同源，
+      // 双轴语义一致——柱/线各按自身区间标尺，见 renderComboChartSvg）
+      // → sharp 光栅化 PNG 嵌页；代价是该页图表非原生可编辑，语义无损。
+      const svg = renderComboChartSvg(chart, {
+        bg: `#${ST.bg}`,
+        card: `#${ST.card}`,
+        fg: `#${ST.fg}`,
+        subtle: `#${ST.subtle}`,
+        brand: `#${ST.brand}`,
+        brandSoft: `#${ST.brandSoft}`,
+        gold: `#${ST.gold}`,
+        border: `#${ST.border}`,
+        muted: `#${ST.muted}`,
+      });
+      const png = await sharp(Buffer.from(svg, "utf8")).png().toBuffer();
+      slide.addImage({
+        data: `data:image/png;base64,${png.toString("base64")}`,
+        ...box,
+      });
+      break;
+    }
+    case "scatter": {
+      // pptxgenjs 散点契约：首数组为 X 轴取值，其后各数组为 Y 序列
+      const xs = (chart.points ?? []).map((p) => p.x);
+      const ys = (chart.points ?? []).map((p) => p.y);
+      slide.addChart(
+        pptx.ChartType.scatter,
+        [
+          { name: "X", values: xs },
+          { name: title, values: ys },
+        ],
+        {
+          ...box,
+          chartColors: [ST.brand],
+          lineSize: 0,
+          catAxisLabelColor: ST.subtle,
+          valAxisLabelColor: ST.subtle,
+        }
+      );
+      break;
+    }
+    case "gauge": {
+      const min = typeof chart.min === "number" ? chart.min : 0;
+      const max = typeof chart.max === "number" ? chart.max : 100;
+      const pct = Math.max(
+        0,
+        Math.min(100, (((chart.value ?? min) - min) / (max - min || 1)) * 100)
+      );
+      slide.addChart(
+        pptx.ChartType.doughnut,
+        [{ name: "gauge", labels: ["达成", "剩余"], values: [pct, 100 - pct] }],
+        {
+          ...box,
+          chartColors: [ST.brand, ST.border],
+          holeSize: 70,
+          showLegend: false,
+          showValue: false,
+          showLabel: false,
+          dataBorder: { pt: 1, color: ST.bg },
+        }
+      );
+      // doughnut 无原生中心文本：数值/区间叠层居中放置
+      slide.addText(
+        [
+          {
+            text: String(chart.value ?? ""),
+            options: { fontSize: 40, bold: true, color: ST.fg, breakLine: true },
+          },
+          { text: `区间 ${min} – ${max}`, options: { fontSize: 12, color: SUB } },
+        ],
+        {
+          x: box.x + box.w / 2 - 1.5,
+          y: box.y + box.h / 2 - 0.9,
+          w: 3.0,
+          h: 1.8,
+          align: "center",
+          valign: "middle",
+        }
+      );
+      break;
+    }
+    case "heatmap": {
+      const rows = chart.rows ?? [];
+      const columns = chart.columns ?? [];
+      const matrix = chart.matrix ?? [];
+      const flat = matrix.flat();
+      const vMin = Math.min(...flat, 0);
+      const vMax = Math.max(...flat, 1);
+      const fills = [ST.muted, ST.brandSoft, ST.brand, ST.gold];
+      const tableRows: PptxGenJS.TableRow[] = [
+        [
+          tableCell("", { fill: ST.brand, color: "FFFFFF" }),
+          ...columns.map((c) => tableCell(c, { fill: ST.brand, color: "FFFFFF", bold: true })),
+        ],
+        ...rows.map((rowName, ri) => [
+          tableCell(rowName, { fill: ST.brandSoft, color: ST.fg }),
+          ...(matrix[ri] ?? []).map((v) => {
+            const bin = heatBinPptx(v, vMin, vMax);
+            return tableCell(String(v), {
+              fill: fills[bin],
+              color: bin >= 2 ? "FFFFFF" : ST.fg,
+            });
+          }),
+        ]),
+      ];
+      const colW = box.w / (columns.length + 1);
+      slide.addTable(tableRows, {
+        x: box.x,
+        y: box.y,
+        w: box.w,
+        colW: [colW, ...Array<number>(columns.length).fill(colW)],
+        border: { type: "solid", pt: 0.5, color: ST.border },
+        rowH: Math.min(0.5, box.h / (rows.length + 1)),
+      });
+      break;
+    }
+    case "table": {
+      const columns = chart.tableColumns ?? [];
+      const rows = chart.tableRows ?? [];
+      const tableRows: PptxGenJS.TableRow[] = [
+        columns.map((c) =>
+          tableCell(c, { fill: ST.brand, color: "FFFFFF", bold: true, fontSize: 13 })
+        ),
+        ...rows.map((row, ri) =>
+          row.map((cell) =>
+            tableCell(cell, {
+              fill: ri % 2 === 1 ? ST.bg : ST.card,
+              color: ST.fg,
+            })
+          )
+        ),
+      ];
+      const colW = box.w / Math.max(columns.length, 1);
+      slide.addTable(tableRows, {
+        x: box.x,
+        y: box.y,
+        w: box.w,
+        colW: Array<number>(columns.length).fill(colW),
+        border: { type: "solid", pt: 0.5, color: ST.border },
+        rowH: Math.min(0.5, box.h / (rows.length + 1)),
+      });
+      break;
+    }
+  }
+
+  if (chart.caption) {
+    slide.addText(chart.caption, {
+      x: geom.padX + 0.3,
+      y: 6.4,
+      w: 13.33 - (geom.padX + 0.3) * 2,
+      h: 0.5,
+      fontSize: 13,
+      color: SUB,
+    });
+  }
+}
+
 async function addPptxSlide(
   pptx: PptxGenJS,
   page: SlidePage,
   T: PptxTheme,
   assets: DeckAssetMap,
+  diagrams: DeckDiagramMap,
   deckStyleKey: keyof typeof STYLE_PROFILES,
   deckSpec?: SlideSpec
 ): Promise<void> {
@@ -224,29 +493,47 @@ async function addPptxSlide(
     }
     case "chart": {
       addTitle();
-      const chart = page.chart!;
-      const typeMap = {
-        bar: pptx.ChartType.bar,
-        line: pptx.ChartType.line,
-        pie: pptx.ChartType.pie,
-      } as const;
-      slide.addChart(
-        typeMap[chart.type],
-        [{ name: page.title ?? "series", labels: chart.labels, values: chart.values }],
-        {
-          x: geom.padX + 0.3, y: geom.bodyTop, w: 13.33 - (geom.padX + 0.3) * 2, h: 4.6,
-          chartColors: [ST.brand, ST.gold, ST.subtle, ST.brandSoft],
-          showLegend: chart.type === "pie",
-          legendPos: "b",
-          catAxisLabelColor: ST.subtle,
-          valAxisLabelColor: ST.subtle,
-          dataLabelColor: ST.fg,
-        }
-      );
-      if (chart.caption) {
-        slide.addText(chart.caption, {
-          x: geom.padX + 0.3, y: 6.4, w: 13.33 - (geom.padX + 0.3) * 2, h: 0.5,
-          fontSize: 13, color: SUB,
+      await renderChartPptx(pptx, slide, page.chart!, { ST, SUB, geom, title: page.title ?? "series" });
+      break;
+    }
+    case "diagram": {
+      // diagram 页：@ginkgolab/diagram 产出的自由排版 SVG 无法映射 pptx 原生
+      // chart/shape，SVG 直嵌对 WPS 兼容不可靠 → 编译器已光栅化的高清 PNG 嵌页
+      // （与 combo 降级同款先例）。可整体选中/移动/缩放；改图回沙箱改源后重编译。
+      addTitle();
+      const asset = page.diagram ? diagrams[page.diagram.src] : undefined;
+      const box = { x: geom.padX + 0.3, y: geom.bodyTop, w: 13.33 - (geom.padX + 0.3) * 2, h: 4.6 };
+      if (asset) {
+        slide.addImage({
+          data: asset.pngDataUri,
+          ...box,
+          sizing: { type: "contain", w: box.w, h: box.h },
+        });
+      } else {
+        // 防御兜底（编译主链路缺失即在 resolveDiagramAssets 抛错，不会走到这里）：
+        // 与 HTML 端占位框同语义——不留静默空白页
+        slide.addText(
+          [
+            { text: "示意图未就绪", options: { fontSize: 16, color: SUB, breakLine: true } },
+            { text: page.diagram?.src ?? "", options: { fontSize: 12, color: SUB } },
+          ],
+          {
+            ...box,
+            align: "center",
+            valign: "middle",
+            fill: { color: ST.card },
+            line: { color: ST.border, width: 1, dashType: "dash" },
+          }
+        );
+      }
+      if (page.diagram?.caption) {
+        slide.addText(page.diagram.caption, {
+          x: geom.padX + 0.3,
+          y: 6.4,
+          w: 13.33 - (geom.padX + 0.3) * 2,
+          h: 0.5,
+          fontSize: 13,
+          color: SUB,
         });
       }
       break;
@@ -377,9 +664,10 @@ function renderComposePptx(
 /** spec → PPTX Buffer（风格档几何 + 同源调色板；auto 主题取 light 底稿保证确定性） */
 export async function specToPptxBuffer(
   spec: SlideSpec,
-  opts?: { sandboxDir?: string; assets?: DeckAssetMap }
+  opts?: { sandboxDir?: string; assets?: DeckAssetMap; diagrams?: DeckDiagramMap }
 ): Promise<Buffer> {
   const assets = opts?.assets ?? {};
+  const diagrams = opts?.diagrams ?? {};
   const styleKey = spec.style ?? "classic";
   // deck 级 palette/typeScale 覆盖合并进风格档（与 HTML 端同源消费）
   const profile = applyDeckOverrides(STYLE_PROFILES[styleKey], spec);
@@ -391,7 +679,7 @@ export async function specToPptxBuffer(
   pptx.author = spec.meta.author || "Ginkgo 演示工坊";
   pptx.title = spec.meta.title;
   for (const page of spec.pages) {
-    await addPptxSlide(pptx, page, T, assets, styleKey, spec);
+    await addPptxSlide(pptx, page, T, assets, diagrams, styleKey, spec);
   }
   const out = (await pptx.write({ outputType: "nodebuffer" })) as Uint8Array;
   let buffer: Buffer = Buffer.from(out);

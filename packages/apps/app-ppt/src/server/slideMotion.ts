@@ -93,6 +93,8 @@ function semanticShapeNames(page: SlidePage): string[] {
       return ["title", ...(page.title ? [] : []), "stats"].filter(Boolean);
     case "chart":
       return ["title", "chart", ...(page.chart?.caption ? ["caption"] : [])];
+    case "diagram":
+      return ["title", "diagram", ...(page.diagram?.caption ? ["caption"] : [])];
     case "closing":
       return ["title", ...(page.subtitle ? ["subtitle"] : []), ...(page.cta?.length ? ["cta"] : [])];
   }
@@ -201,6 +203,12 @@ function defaultAnimationsFor(
       return [
         { target: "title", effect: "fade", trigger: "afterPrevious" },
         { target: "chart", effect: "wipeRight", trigger: "afterPrevious", delayMs: 140 },
+        { target: "caption", effect: "appear", trigger: "afterPrevious", delayMs: 600 },
+      ];
+    case "diagram":
+      return [
+        { target: "title", effect: "fade", trigger: "afterPrevious" },
+        { target: "diagram", effect: "wipeRight", trigger: "afterPrevious", delayMs: 140 },
         { target: "caption", effect: "appear", trigger: "afterPrevious", delayMs: 600 },
       ];
     case "closing":

@@ -2,6 +2,7 @@ import path from "node:path";
 import fs from "node:fs/promises";
 import { assertSafePath } from "@ginkgolab/sandbox";
 import sharp from "sharp";
+import { exportSvgDocument } from "@ginkgolab/diagram";
 import {
   DECKS_DIR,
   deckSlug,
@@ -9,7 +10,7 @@ import {
   expandTemplates,
   type SlideSpec,
 } from "../pptSpec";
-import { renderDeckHtml, type DeckAssetMap } from "./deckHtml";
+import { renderDeckHtml, type DeckAssetMap, type DeckDiagramMap } from "./deckHtml";
 import { specToPptxBuffer } from "./deckPptx";
 import { buildLayoutsPreviewDsl } from "./previewDsl";
 import { inspectDeckStage } from "./deckStage";
@@ -107,6 +108,86 @@ export async function resolveImageAssets(
 }
 
 // ---------------------------------------------------------------------------
+// diagram 页资产解析（@ginkgolab/diagram 能力产出 → 双端渲染素材）
+// 类型 DeckDiagramAsset / DeckDiagramMap 定义在 deckHtml（与 DeckAssetMap 同居），
+// 此处只做解析。
+// ---------------------------------------------------------------------------
+
+/** PPTX 嵌图光栅化密度：96 DPI 基准 × 3（librsvg；与 diagram_export 的 scale 语义一致） */
+const DIAGRAM_RASTER_DENSITY = 96 * 3;
+
+/**
+ * 收集 spec 声明的全部 diagram 页源文件（自包含 .html）→ 双端渲染素材表。
+ * exportSvgDocument 提取首个 <svg> 并把 CSS 展平为内联属性（librsvg 不支持
+ * SVG 内 CSS；活动内容经 Stored-XSS 防线剥离）；亮暗主题页级 preferDark 优先，
+ * 缺省跟随 deck theme。
+ * 编译是唯一渲染入口：缺失/非法文件在此抛出带自修指引的错误（不静默跳过、
+ * 不产出半成品交付物）；渲染层的占位分支仅作防御兜底（diagrams 表直构场景）。
+ * CSS 展平降级警告不阻断编译，聚合后写服务端日志留痕（排查产物与预览不一致）。
+ */
+export async function resolveDiagramAssets(
+  spec: SlideSpec,
+  sandboxDir: string
+): Promise<DeckDiagramMap> {
+  // src → preferDark（同 src 多页引用时后声明覆盖前者，属极端形态）
+  const preferDarkBySrc = new Map<string, boolean>();
+  for (const page of spec.pages) {
+    if (page.diagram?.src) {
+      preferDarkBySrc.set(
+        page.diagram.src,
+        page.diagram.preferDark ?? spec.theme === "dark"
+      );
+    }
+  }
+
+  const diagrams: DeckDiagramMap = {};
+  const flattenWarnings: string[] = [];
+  for (const [src, preferDark] of preferDarkBySrc) {
+    const safePath = assertSafePath(sandboxDir, src);
+    let html: string;
+    try {
+      html = await fs.readFile(safePath, "utf-8");
+    } catch {
+      throw new Error(
+        `示意图源文件不存在：${src}。请先用 diagram_get_spec 拉取图型规范、write_file 写到沙箱该路径，diagram_check 校验通过（ok:true）后再编译`
+      );
+    }
+    const warnings: string[] = [];
+    let svg: string;
+    try {
+      svg = exportSvgDocument(html, path.basename(src), {
+        flattenCss: true,
+        preferDark,
+        warnings,
+      });
+    } catch (err) {
+      throw new Error(
+        `示意图解析失败：${src}（${err instanceof Error ? err.message : String(err)}）。` +
+          `请调用 diagram_check 检查该文件（要求 ok:true），确认内含 <svg> 后重试`
+      );
+    }
+    if (warnings.length > 0) {
+      flattenWarnings.push(`[${src}] ${warnings.join("；")}`);
+    }
+    const png = await sharp(Buffer.from(svg, "utf8"), {
+      density: DIAGRAM_RASTER_DENSITY,
+    })
+      .png()
+      .toBuffer();
+    diagrams[src] = {
+      svg,
+      pngDataUri: `data:image/png;base64,${png.toString("base64")}`,
+    };
+  }
+  if (flattenWarnings.length > 0) {
+    // 展平降级留痕（不支持的 CSS 块被丢弃等）：不阻断编译，但服务端日志可查——
+    // 排查「编译产物与 diagram_check 预览不一致」时的第一现场
+    console.warn(`[app-ppt] diagram SVG 展平降级：${flattenWarnings.join(" | ")}`);
+  }
+  return diagrams;
+}
+
+// ---------------------------------------------------------------------------
 // 沙箱落盘编译（compile_deck 工具体）
 // ---------------------------------------------------------------------------
 
@@ -187,12 +268,14 @@ export async function compileDeckInSandbox(
   }
   // 配图解析：沙箱图片 → dataURI 资产表（缺失/超限/穿越在 resolveImageAssets 抛错）
   const assets = await resolveImageAssets(spec, sandboxDir);
+  // diagram 页解析：自包含 .html → 展平 SVG（HTML 内联）+ 光栅化 PNG（PPTX 嵌图）
+  const diagrams = await resolveDiagramAssets(spec, sandboxDir);
   await fs.writeFile(
     assertSafePath(sandboxDir, htmlRel),
-    renderDeckHtml(spec, assets),
+    renderDeckHtml(spec, assets, diagrams),
     "utf-8"
   );
-  const pptxBuffer = await specToPptxBuffer(spec, { sandboxDir, assets });
+  const pptxBuffer = await specToPptxBuffer(spec, { sandboxDir, assets, diagrams });
   await fs.writeFile(assertSafePath(sandboxDir, pptxRel), pptxBuffer);
 
   return {

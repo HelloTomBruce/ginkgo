@@ -461,6 +461,9 @@ importers:
       '@ginkgolab/app-sdk':
         specifier: workspace:*
         version: link:../../ginkgo-app-sdk
+      '@ginkgolab/diagram':
+        specifier: workspace:*
+        version: link:../../ginkgo-diagram
       '@ginkgolab/harness-core':
         specifier: workspace:*
         version: link:../../ginkgo-harness-core

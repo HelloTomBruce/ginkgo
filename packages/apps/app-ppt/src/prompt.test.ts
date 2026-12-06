@@ -68,6 +68,10 @@ describe("buildPptSystemPrompt 演示工坊系统提示词", () => {
     expect(prompt).toContain("工作流速查");
     expect(prompt).toContain("deck_status");
     expect(prompt).toContain("validate_deck");
+    // diagram 能力概览进 plan 档（方案标注示意图需求），但不宣称创作流工具名（同源纪律）
+    expect(prompt).toContain("diagram 布局");
+    expect(prompt).not.toContain("diagram_get_spec");
+    expect(prompt).not.toContain("diagram_check");
     // deck 级 palette/typeScale 覆盖字段进 base 段（自定义 token 固化通道）
     expect(prompt).toContain("palette");
     expect(prompt).toContain("typeScale");
@@ -102,6 +106,11 @@ describe("buildPptSystemPrompt 演示工坊系统提示词", () => {
     expect(prompt).toContain("预览与产物同源");
     expect(prompt).toContain('"palette"');
     expect(prompt).toContain('"typeScale"');
+    // diagram 创作流与产物语义（full 档 diagramLayer 段，与装配的 diagram_* 工具同源）
+    expect(prompt).toContain("diagram_get_spec");
+    expect(prompt).toContain("diagram_check");
+    expect(prompt).toContain("diagrams/");
+    expect(prompt).toContain("不能逐节点编辑"); // PPTX 位图嵌图语义如实宣称
   });
 
   it("direct 模式：全功能交付语义，并包含外部/粘贴风格提示词解析规则", () => {

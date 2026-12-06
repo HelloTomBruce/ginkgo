@@ -334,6 +334,104 @@ export interface ExportSvgOptions {
   preferDark?: boolean;
 }
 
+// ---------------------------------------------------------------------------
+// 活动内容剥离（Stored-XSS 防线）
+//
+// 产物 SVG 会被应用内联进 deck.html 交付物，交付物会被用户下载后脱离 iframe
+// 沙箱直接打开——平台红线（见 client/primitives 头注）是「工作区内容不落地
+// 执行」。上游收尾层不做安全剥离，这里补齐三经典执行向量：
+//   1. `<script>` 元素（含内容整体移除，无闭合时吞至文档尾）；
+//   2. `on*` 事件属性（含 SMIL 的 onbegin/onend 等动画事件）；
+//   3. href/xlink:href/src 上的 javascript: / vbscript: / data:text/html URI。
+// 引号感知的栈式扫描只作用于标签属性区，注释与文本内容不改写（避免误伤正文
+// 里出现的同名串）。PPTX 端（sharp/librsvg）本不执行脚本，剥离对双端同向无害。
+// ---------------------------------------------------------------------------
+
+/** link 类 URI 属性（仅这些承载可导航/可加载语义） */
+const URI_ATTRS = new Set(["href", "xlink:href", "src"]);
+const DANGEROUS_URI_RE = /^\s*(?:javascript|vbscript|data:text\/html)\b/i;
+
+export function stripActiveContent(svg: string): string {
+  const lowerSvg = svg.toLowerCase();
+  const out: string[] = [];
+  let cursor = 0;
+  // `<script>` 开标签命中后置位：吞掉其后直至 `</script…>`（含）的全部内容
+  let inScript = false;
+
+  for (;;) {
+    const lt = svg.indexOf("<", cursor);
+    if (lt === -1) break;
+
+    // script 丢弃态：开标签后的内容一并吞掉（pending 文本不落 out），
+    // 直至 </script…>（含）；无闭合则吞至文档尾（残文不成元素）
+    if (inScript) {
+      const close = lowerSvg.indexOf("</script", lt);
+      if (close === -1) {
+        cursor = svg.length;
+      } else {
+        const gt = svg.indexOf(">", close);
+        cursor = gt === -1 ? svg.length : gt + 1;
+        inScript = false;
+      }
+      continue;
+    }
+
+    out.push(svg.slice(cursor, lt));
+    cursor = lt;
+
+    if (svg.startsWith("<!--", lt)) {
+      const close = svg.indexOf("-->", lt);
+      const stop = close === -1 ? svg.length : close + 3;
+      out.push(svg.slice(lt, stop));
+      cursor = stop;
+      continue;
+    }
+    if (svg.startsWith("</", lt)) {
+      const close = svg.indexOf(">", lt);
+      const stop = close === -1 ? svg.length : close + 1;
+      out.push(svg.slice(lt, stop));
+      cursor = stop;
+      continue;
+    }
+
+    const match = matchAtStart(START_TAG_RE, svg, lt);
+    if (!match) {
+      out.push("<");
+      cursor = lt + 1;
+      continue;
+    }
+    const tag = match[1].toLowerCase();
+    const attrsText = match[2] ?? "";
+    const end = match[3] ?? "";
+
+    if (tag === "script") {
+      // 自闭合 `<script/>` 无内容；普通开标签进入丢弃态
+      if (end.trim() !== "/") inScript = true;
+      cursor = lt + match[0].length;
+      continue;
+    }
+
+    const cleanAttrs = attrsText.replace(
+      TAG_ATTR_RE,
+      (whole: string, _space: string, name: string, equals?: string, raw?: string) => {
+        const lower = name.toLowerCase();
+        // on* 事件属性：一律剥离
+        if (lower.startsWith("on") && lower.length > 2) return "";
+        // link 类属性的危险 scheme：剥离整个属性
+        if (URI_ATTRS.has(lower) && equals !== undefined && raw !== undefined) {
+          const value = raw.startsWith('"') || raw.startsWith("'") ? raw.slice(1, -1) : raw;
+          if (DANGEROUS_URI_RE.test(value)) return "";
+        }
+        return whole;
+      }
+    );
+    out.push(`<${tag}${cleanAttrs}${end}>`);
+    cursor = lt + match[0].length;
+  }
+  out.push(svg.slice(cursor));
+  return out.join("");
+}
+
 /**
  * 与上游 `export_svg_document` 同序的完整管线。
  * 与上游唯一的差异：跳过 `namespace_defs_ids`（多图共存的 ID 隔离，有意延后）——
@@ -363,6 +461,8 @@ export function exportSvgDocument(html: string, sourceFileName: string, options:
   if (options.flattenCss === true) {
     svg = flattenSvgCss(svg, { preferDark: options.preferDark, warnings: options.warnings });
   }
+  // 活动内容剥离（Stored-XSS 防线，见上方说明）——展平之后、落盘前保证输出纯净
+  svg = stripActiveContent(svg);
   const document = `<?xml version="1.0" encoding="UTF-8"?>\n${svg}\n`;
   try {
     assertWellFormedXml(document);

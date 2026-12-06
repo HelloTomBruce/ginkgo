@@ -14,7 +14,7 @@ export const pptAppPackage: AppPackageDefinition = defineApp({
     deliverable: pptDeliverable,
     needsWorkspace: true,
     requiresDataTools: false,
-    requiredCapabilities: ["workspace_sandbox", "filesystem", "bash"],
+    requiredCapabilities: ["workspace_sandbox", "filesystem", "bash", "diagram"],
   },
 });
 

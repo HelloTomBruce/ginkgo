@@ -53,6 +53,7 @@
   },
   "dependencies": {
     "@ginkgolab/app-sdk": "workspace:*",
+    "@ginkgolab/diagram": "workspace:*",
     "@ginkgolab/harness-core": "workspace:*",
     "@ginkgolab/sandbox": "workspace:*",
     "jszip": "^3.10.1",

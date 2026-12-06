@@ -158,6 +158,33 @@ describe("收尾层：单元行为", () => {
     expect(document).toContain('fill="#000000" fill-opacity="0.3"');
     expect(() => parseXmlElementTree(document)).not.toThrow();
   });
+
+  it("活动内容剥离：<script>、on* 事件属性与 javascript: URI 不进产物（Stored-XSS 防线）", () => {
+    const html = [
+      "<!doctype html><html><head><style>",
+      ".zone { fill: #ececec; }",
+      "</style></head><body>",
+      '<svg viewBox="0 0 100 100">',
+      '<rect class="zone" x="1" y="1" width="10" height="10" onload="alert(1)"/>',
+      "<script>alert(document.cookie)</script>",
+      '<animate onbegin="alert(3)" attributeName="x" to="10" dur="1s"/>',
+      '<a xlink:href="javascript:alert(2)"><text x="5" y="50">攻击链接</text></a>',
+      '<a href="https://ginkgo.example" target="_blank"><text x="5" y="80">正常链接</text></a>',
+      "</svg>",
+      "</body></html>",
+    ].join("\n");
+    const document = exportSvgDocument(html, "xss.html");
+    // 执行向量全部剥离
+    expect(document).not.toMatch(/<script/i);
+    expect(document).not.toContain("alert(document.cookie)");
+    expect(document).not.toMatch(/\son[a-z]+\s*=/i);
+    expect(document).not.toContain("javascript:");
+    // 正常链接、文本内容与图形不受影响
+    expect(document).toContain("https://ginkgo.example");
+    expect(document).toContain("攻击链接");
+    expect(document).toContain('class="zone"');
+    expect(() => parseXmlElementTree(document)).not.toThrow();
+  });
 });
 
 // ---------------------------------------------------------------------------

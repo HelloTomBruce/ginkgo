@@ -6,9 +6,12 @@ import JSZip from "jszip";
 import {
   compileDeckInSandbox,
   renderDeckHtml,
+  resolveDiagramAssets,
   specToPptxBuffer,
 } from "./compileDeck";
 import { validateSlideSpec, type SlideSpec } from "../pptSpec";
+import { renderComboChartSvg } from "./deckHtml";
+import { STYLE_PROFILES } from "./deckStyles";
 
 /** 覆盖全部 6 种布局的合法 spec（编译器金标本） */
 const fullSpec: SlideSpec = {
@@ -79,7 +82,6 @@ describe("compileDeck 确定性编译器", () => {
 
   it("HTML 产物为自包含横向翻页 deck（六布局渲染、翻页脚本、无外链）", async () => {
     const html = renderDeckHtml(fullSpec);
-
     expect(html).toContain('id="canvas"');
     // 确定性居中（小视口 iframe 下 grid place-items 会偏移裁切，见 workbench 实测）
     expect(html).toContain("translate(-50%, -50%) scale(");
@@ -423,5 +425,234 @@ describe("compileDeck 确定性编译器", () => {
     expect(html).not.toContain("notes.innerHTML");
     expect(html).toContain("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;");
     expect(html).not.toContain("<script>evil()</script>");
+  });
+
+  it("11 种图表类型双端编译：HTML 各型渲染标记 + PPTX 原生图表/表格产物", async () => {
+    const chartTypesSpec: SlideSpec = {
+      version: 1,
+      deckId: "chart-types",
+      meta: { title: "十一型图表" },
+      pages: [
+        { layout: "chart", title: "多序列柱", chart: { type: "bar", labels: ["A", "B"], series: [{ values: [1, 2] }, { values: [3, 4] }] }, notes: "n" },
+        { layout: "chart", title: "堆叠柱", chart: { type: "stacked-bar", labels: ["A", "B"], series: [{ name: "线上", values: [1, 2] }, { name: "线下", values: [2, 1] }] }, notes: "n" },
+        { layout: "chart", title: "多序列线", chart: { type: "line", labels: ["A", "B"], series: [{ name: "甲", values: [5, 3] }, { name: "乙", values: [2, 4] }] }, notes: "n" },
+        { layout: "chart", title: "面积", chart: { type: "area", labels: ["A", "B", "C"], values: [1, 3, 2] }, notes: "n" },
+        { layout: "chart", title: "柱线组合", chart: { type: "combo", labels: ["A", "B", "C"], series: [{ name: "销量", values: [3, 5, 2] }, { name: "增速", values: [8, 6, 9] }] }, notes: "n" },
+        { layout: "chart", title: "饼图", chart: { type: "pie", labels: ["甲", "乙"], values: [60, 40] }, notes: "n" },
+        { layout: "chart", title: "环形", chart: { type: "donut", labels: ["甲", "乙"], values: [60, 40] }, notes: "n" },
+        { layout: "chart", title: "散点", chart: { type: "scatter", points: [{ x: 1, y: 2 }, { x: 3, y: 5 }, { x: 4, y: 1 }] }, notes: "n" },
+        { layout: "chart", title: "仪表", chart: { type: "gauge", value: 72, min: 0, max: 100 }, notes: "n" },
+        { layout: "chart", title: "热力", chart: { type: "heatmap", rows: ["华东", "华南"], columns: ["Q1", "Q2"], matrix: [[1, 5], [3, 7]] }, notes: "n" },
+        { layout: "chart", title: "明细", chart: { type: "table", tableColumns: ["项目", "状态"], tableRows: [["交付", "完成"], ["验收", "进行中"]] }, notes: "n" },
+      ],
+    };
+
+    // —— HTML 侧：11 页 chart 布局 + 各型渲染标记 ——
+    const html = renderDeckHtml(chartTypesSpec);
+    expect(html.match(/layout-chart/g)).toHaveLength(11);
+    expect(html).toContain("chart-heatmap");
+    expect(html).toContain("chart-table");
+    expect(html).toContain("pathLength=\"100\""); // gauge 进度环
+    expect(html).toContain('fill-opacity="0.18"'); // area 半透明填充
+    expect(html).toContain("进行中"); // table 行数据
+    expect(html).toContain("华东"); // heatmap 行名
+    // 多序列缺省命名（HTML 图例）——与 PPTX 图例同源（见下方 chart XML 断言）
+    expect(html).toContain("系列 1");
+
+    // —— PPTX 侧：8 页原生图表 + combo 光栅化嵌图 + 2 页着色/明细表格 ——
+    const buffer = await specToPptxBuffer(chartTypesSpec);
+    const zip = await JSZip.loadAsync(buffer);
+    const chartFiles = Object.keys(zip.files).filter((f) =>
+      /^ppt\/charts\/chart\d+\.xml$/.test(f)
+    );
+    const contents: string[] = [];
+    for (const f of chartFiles) {
+      contents.push(await zip.file(f)!.async("string"));
+    }
+    // heatmap/table（表格降级）与 combo（pptxgenjs 4.0.1 原生 combo 有内部缺陷 →
+    // sharp 光栅化嵌图）三页无原生图表部件 → 11 - 3 = 8
+    expect(contents).toHaveLength(8);
+    const all = contents.join("\n");
+    expect(all).toContain("<c:grouping val=\"stacked\"/>");
+    expect(all).toContain("<c:doughnutChart>");
+    expect(all).toContain("<c:scatterChart>");
+    expect(all).toContain("<c:areaChart>");
+    expect(all).toContain("<c:pieChart>");
+    // 多序列柱：单图多 <c:ser>
+    expect(contents.some((c) => c.includes("<c:barChart>") && c.split("<c:ser>").length - 1 >= 2)).toBe(true);
+    // 多序列缺省命名（PPTX 图例）与 HTML 图例同源（共享 chartSeriesOf）
+    expect(all).toContain("系列 1");
+
+    // heatmap/table 落在 slide XML 的原生表格（<a:tbl>）
+    const slideFiles = Object.keys(zip.files).filter((f) =>
+      /^ppt\/slides\/slide\d+\.xml$/.test(f)
+    );
+    const slideAll: string[] = [];
+    for (const f of slideFiles) {
+      slideAll.push(await zip.file(f)!.async("string"));
+    }
+    const slidesJoined = slideAll.join("\n");
+    expect((slidesJoined.match(/<a:tbl>/g) ?? []).length).toBe(2);
+    expect(slidesJoined).toContain("进行中");
+    expect(slidesJoined).toContain("华东");
+  });
+
+  it("diagram 页双端编译：HTML 矢量内联展平 SVG + PPTX 光栅化位图", async () => {
+    // 最小自包含 diagram HTML（diagram 能力产出形态：内联 CSS + 单个 <svg>；
+    // 带 prefers-color-scheme 条件组供 preferDark 传播断言）
+    const diagramHtml = [
+      "<!doctype html><html><head><style>",
+      ".node { fill: #e6f2f0; stroke: #1f6e62; }",
+      "@media (prefers-color-scheme: dark) { .node { fill: #123a35; } }",
+      "</style></head><body>",
+      '<svg width="1200" height="600" viewBox="0 0 1200 600" role="img">',
+      '<rect class="node" x="40" y="40" width="200" height="80" rx="12"/>',
+      "</svg></body></html>",
+    ].join("");
+    const sandboxD = await fs.mkdtemp(path.join(os.tmpdir(), "ginkgo-ppt-diagram-"));
+    try {
+      await fs.mkdir(path.join(sandboxD, "diagrams"), { recursive: true });
+      await fs.mkdir(path.join(sandboxD, "decks"), { recursive: true });
+      await fs.writeFile(path.join(sandboxD, "diagrams", "arch.html"), diagramHtml, "utf-8");
+      const diagramSpec: SlideSpec = {
+        ...fullSpec,
+        deckId: "diagram-deck",
+        theme: "auto",
+        pages: [
+          {
+            layout: "diagram",
+            title: "系统架构",
+            diagram: { src: "diagrams/arch.html", caption: "三服务拓扑" },
+            notes: "逐服务讲解",
+          },
+          { layout: "title", title: "完", notes: "收" },
+        ],
+      };
+      await fs.writeFile(
+        path.join(sandboxD, "decks", "deck.spec.json"),
+        JSON.stringify(diagramSpec),
+        "utf-8"
+      );
+      const result = await compileDeckInSandbox(sandboxD, "decks/deck.spec.json");
+      expect(result.success).toBe(true);
+      expect(result.pageCount).toBe(2);
+
+      // HTML 端：diagram 布局 + 展平 SVG 矢量内联（class 规则就地计算为内联属性）
+      const html = await fs.readFile(path.join(sandboxD, result.htmlPath), "utf-8");
+      expect(html).toMatch(/layout-diagram/);
+      expect(html).toContain("<svg");
+      expect(html).toContain('fill:#e6f2f0'); // 展平后内联 style（auto 主题取亮色基准）
+      expect(html).toContain("系统架构");
+      expect(html).toContain("三服务拓扑");
+
+      // PPTX 端：光栅化 PNG 落 media 部件 + 页面标题文本
+      const pptx = await fs.readFile(path.join(sandboxD, result.pptxPath));
+      const zip = await JSZip.loadAsync(pptx);
+      const pngMedia = Object.keys(zip.files).filter(
+        (n) => n.startsWith("ppt/media/") && n.endsWith(".png")
+      );
+      expect(pngMedia.length).toBeGreaterThan(0);
+      const slideXml = await zip.file("ppt/slides/slide1.xml")!.async("string");
+      expect(slideXml).toContain("系统架构");
+      expect(slideXml).toContain("三服务拓扑");
+
+      // preferDark 传播：deck theme=dark → 展平取暗色条件组基准
+      await fs.writeFile(
+        path.join(sandboxD, "decks", "dark.spec.json"),
+        JSON.stringify({ ...diagramSpec, deckId: "diagram-dark", theme: "dark" }),
+        "utf-8"
+      );
+      const darkVerdict = await compileDeckInSandbox(sandboxD, "decks/dark.spec.json");
+      const darkHtml = await fs.readFile(path.join(sandboxD, darkVerdict.htmlPath), "utf-8");
+      expect(darkHtml).toContain("#123a35");
+    } finally {
+      await fs.rm(sandboxD, { recursive: true, force: true });
+    }
+  });
+
+  it("resolveDiagramAssets 返回双端素材（svg + pngDataUri）；缺失文件给自修指引", async () => {
+    const diagramHtml =
+      "<!doctype html><html><body><svg viewBox='0 0 100 100'><rect width='10' height='10'/></svg></body></html>";
+    const sandboxR = await fs.mkdtemp(path.join(os.tmpdir(), "ginkgo-ppt-diagres-"));
+    try {
+      await fs.mkdir(path.join(sandboxR, "diagrams"), { recursive: true });
+      await fs.writeFile(path.join(sandboxR, "diagrams", "seq.html"), diagramHtml, "utf-8");
+      const spec: SlideSpec = {
+        ...fullSpec,
+        pages: [
+          { layout: "diagram", title: "时序", diagram: { src: "diagrams/seq.html" }, notes: "n" },
+        ],
+      };
+      const diagrams = await resolveDiagramAssets(spec, sandboxR);
+      expect(diagrams["diagrams/seq.html"].svg).toContain("<svg");
+      expect(diagrams["diagrams/seq.html"].pngDataUri).toMatch(/^data:image\/png;base64,/);
+
+      const missingSpec: SlideSpec = {
+        ...fullSpec,
+        pages: [
+          { layout: "diagram", title: "缺图", diagram: { src: "diagrams/ghost.html" }, notes: "n" },
+        ],
+      };
+      await expect(resolveDiagramAssets(missingSpec, sandboxR)).rejects.toThrow(
+        /示意图源文件不存在.*diagram_check/
+      );
+    } finally {
+      await fs.rm(sandboxR, { recursive: true, force: true });
+    }
+  });
+
+  it("diagram 页校验：缺 src / 非 html 路径 / preferDark 类型被拒绝；资产缺失渲染占位框", () => {
+    const bad = {
+      ...fullSpec,
+      pages: [
+        { layout: "diagram", title: "缺 src", notes: "n" },
+        { layout: "diagram", title: "非 html", diagram: { src: "diagrams/arch.png" }, notes: "n" },
+        { layout: "diagram", title: "preferDark 类型", diagram: { src: "diagrams/a.html", preferDark: "yes" }, notes: "n" },
+      ],
+    };
+    const verdict = validateSlideSpec(bad);
+    expect(verdict.ok).toBe(false);
+    if (!verdict.ok) {
+      const errors = verdict.errors.join("; ");
+      expect(errors).toContain("缺 diagram.src");
+      expect(errors).toContain(".html 相对路径");
+      expect(errors).toContain("布尔值");
+    }
+
+    // 编译前的容忍语义（与 image 版式一致）：渲染层占位框兜底，不抛错
+    const placeholderHtml = renderDeckHtml({
+      ...fullSpec,
+      pages: [
+        { layout: "diagram", title: "占位", diagram: { src: "diagrams/none.html" }, notes: "n" },
+      ],
+    });
+    expect(placeholderHtml).toContain("diagram-placeholder");
+    expect(placeholderHtml).toContain("示意图未就绪");
+  });
+
+  it("combo 双轴：跨量纲柱线各按自身区间满幅，右轴标注线系列刻度", () => {
+    const T = STYLE_PROFILES.classic.light;
+    const svg = renderComboChartSvg(
+      {
+        type: "combo",
+        labels: ["Q1", "Q2", "Q3"],
+        series: [
+          { name: "销量", values: [3000, 5000, 2000] },
+          { name: "增速%", values: [8, 6, 9] },
+        ],
+      },
+      T
+    );
+    // SVG 中带 cy 的只有线系列圆点（柱是 rect、折线是 polyline）
+    const cys = [...svg.matchAll(/cy="([\d.]+)"/g)].map((m) => parseFloat(m[1]));
+    expect(cys).toHaveLength(3);
+    // 线系列按自身区间（0..9）归一：最大值 9 映射到绘图区顶部（pad=40 附近）。
+    // 旧同量纲实现按 0..5000 归一，会把 9 压到 ~319（贴底不可见）——此断言即回归锁。
+    expect(Math.min(...cys)).toBeLessThan(60);
+    // 右侧次轴：轴线（border 色）+ 线系列三档刻度（底 0 / 中 4.5 / 顶 9）
+    expect(svg).toContain(`stroke="${T.border}"`);
+    expect(svg).toContain(">0</text>");
+    expect(svg).toContain(">4.5</text>");
+    expect(svg).toContain(">9</text>");
   });
 });

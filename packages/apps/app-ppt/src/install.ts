@@ -3,7 +3,7 @@ import { pptManifest } from "./manifestMeta";
 import { pptClientData } from "./clientContract";
 import { pptDeliverable } from "./deliverable";
 import { buildPptSystemPrompt } from "./prompt";
-import { getPptTools, dispatchPptAction } from "./server";
+import { getPptTools, dispatchPptAction, checkPptHealth } from "./server";
 
 /**
  * npm 安装入口（发布形态根出口 "." → dist/install.js）。
@@ -32,10 +32,12 @@ export const pptInstallPackage: AppPackageDefinition = defineApp({
     buildSystemPrompt: buildPptSystemPrompt,
     getTools: getPptTools,
     dispatchAction: dispatchPptAction,
+    // diagram 能力就绪度由应用自治探测（python3 / sharp / 资产完整性）
+    healthCheck: checkPptHealth,
     deliverable: pptDeliverable,
     needsWorkspace: true,
     requiresDataTools: false,
-    requiredCapabilities: ["workspace_sandbox", "filesystem", "bash"],
+    requiredCapabilities: ["workspace_sandbox", "filesystem", "bash", "diagram"],
   },
 });
 
