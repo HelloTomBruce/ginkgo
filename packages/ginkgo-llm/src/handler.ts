@@ -27,7 +27,12 @@ import { withCacheBreakpointWrapper } from "./cacheBreakpoints";
 import { inlineChatAttachments } from "./attachments";
 import type { AppDeliverableContract } from "@ginkgolab/app-sdk";
 import { toolFailure } from "@ginkgolab/app-sdk";
-import { withPlatformGuardrails, getPlatformBasePrompt } from "./platformPrompt";
+import {
+  withPlatformGuardrails,
+  getPlatformBasePrompt,
+  runtimeEnvironmentSection,
+  resolveHostTimeZone,
+} from "./platformPrompt";
 import {
   defaultModelCatalog,
   type ModelCatalog,
@@ -1302,6 +1307,17 @@ export function createAnalyzeHandler(
         appCustomPrompt && appCustomPrompt.trim() ? appCustomPrompt : getPlatformBasePrompt()
       );
 
+      // 平台运行环境段（应用无关）：当前时间/时区、宿主 OS、文件工作区相对路径约定。
+      // 内容随请求变化（时间），不进 withPlatformGuardrails 幂等 marker 体系；追加在
+      // 应用 prompt 之后不破坏应用段确定性。工作区行的信号 = read_file 是否装配
+      // （sandbox 能力包恒装配键，纯结构判定、零应用语义）。
+      const systemWithEnv = `${baseSystem}${runtimeEnvironmentSection({
+        now: new Date(),
+        timeZone: resolveHostTimeZone(),
+        platform: process.platform,
+        hasFileWorkspace: loadedTools.read_file !== undefined,
+      })}`;
+
       // ========== 上下文治理（投影式压缩，设计见 context.ts） ==========
       // sessionCtx 已在上方提前读取(投影锚点)
       /**
@@ -1320,7 +1336,7 @@ export function createAnalyzeHandler(
           messages: messages as CoreMessage[],
           budget,
           anchorTokens: sessionCtx?.lastPromptTokens,
-          systemTokens: estimateTextTokens(baseSystem),
+          systemTokens: estimateTextTokens(systemWithEnv),
           tokenizer: await resolveRequestTokenizer(
             opts.tokenizer,
             model,
@@ -1329,7 +1345,7 @@ export function createAnalyzeHandler(
           ),
         });
 
-        let systemOut = baseSystem;
+        let systemOut = systemWithEnv;
         let messagesOut = projection.messages;
         if (projection.summarizeUpToIndex >= 0) {
           const covered = projection.messages.slice(
@@ -1385,7 +1401,7 @@ export function createAnalyzeHandler(
             }
           }
           if (summary) {
-            systemOut = `${baseSystem}\n\n## 此前会话摘要\n${summary}`;
+            systemOut = `${systemWithEnv}\n\n## 此前会话摘要\n${summary}`;
             messagesOut = trimAfterSummaryCut(
               projection.messages.slice(projection.summarizeUpToIndex + 1)
             );

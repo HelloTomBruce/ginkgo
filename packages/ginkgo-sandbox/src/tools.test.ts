@@ -22,17 +22,9 @@ describe("createSandboxTools", () => {
     expect(assertSafePath(tempDir, "src/index.ts")).toBe(path.join(tempDir, "src", "index.ts"));
   });
 
-  it("atomic 预设只含 4 把原子工具；explorer 追加只读 list_dir", () => {
-    const atomic = createSandboxTools({ sandboxDir: tempDir });
-    expect(Object.keys(atomic).sort()).toEqual([
-      "edit_file",
-      "read_file",
-      "run_command",
-      "write_file",
-    ]);
-
-    const explorer = createSandboxTools({ sandboxDir: tempDir, preset: "explorer" });
-    expect(Object.keys(explorer).sort()).toEqual([
+  it("默认装配五件套：四把原子工具 + 只读 list_dir", () => {
+    const tools = createSandboxTools({ sandboxDir: tempDir });
+    expect(Object.keys(tools).sort()).toEqual([
       "edit_file",
       "list_dir",
       "read_file",
@@ -109,8 +101,8 @@ describe("createSandboxTools", () => {
     expect((res as { stdout: string }).stdout).toBe("hello sandbox");
   });
 
-  it("explorer 预设 list_dir 递归遍历并忽略构建产物", async () => {
-    const tools = createSandboxTools({ sandboxDir: tempDir, preset: "explorer" });
+  it("list_dir 递归遍历并忽略构建产物", async () => {
+    const tools = createSandboxTools({ sandboxDir: tempDir });
 
     await tools.write_file.execute!(
       { path: "src/a.ts", content: "const a = 1;" },
@@ -129,34 +121,23 @@ describe("createSandboxTools", () => {
     expect(names).not.toContain("node_modules");
   });
 
-  it("prompt 片段随 preset 变化：atomic 不提 list_dir，explorer 提及", () => {
-    const atomic = sandboxToolsPromptSection("atomic");
-    expect(atomic).not.toContain("list_dir");
-    expect(atomic).toContain("run_command");
+  it("prompt 片段：full 与 readonly 档均提及 list_dir 与原子工具", () => {
+    const full = sandboxToolsPromptSection("full");
+    expect(full).toContain("list_dir");
+    expect(full).toContain("run_command");
+    expect(full).not.toContain("request_build_permission");
 
-    const explorer = sandboxToolsPromptSection("explorer");
-    expect(explorer).toContain("list_dir");
+    const readonlySection = sandboxToolsPromptSection("readonly");
+    expect(readonlySection).toContain("list_dir");
+    expect(readonlySection).toContain("request_build_permission");
+    expect(readonlySection).not.toContain("run_command");
   });
 
-  it("readonly 权限档：只装配只读工具（写/shell 不出现），四组合断言", () => {
-    expect(Object.keys(createSandboxTools({ sandboxDir: tempDir })).sort()).toEqual([
-      "edit_file",
-      "read_file",
-      "run_command",
-      "write_file",
-    ]);
-    expect(
-      Object.keys(
-        createSandboxTools({ sandboxDir: tempDir, permission: "full", preset: "explorer" })
-      ).sort()
-    ).toEqual(["edit_file", "list_dir", "read_file", "run_command", "write_file"]);
+  it("readonly 权限档：只装配只读工具（写/shell 不出现），双档断言", () => {
+    expect(Object.keys(createSandboxTools({ sandboxDir: tempDir, permission: "full" })).sort())
+      .toEqual(["edit_file", "list_dir", "read_file", "run_command", "write_file"]);
     expect(
       Object.keys(createSandboxTools({ sandboxDir: tempDir, permission: "readonly" })).sort()
-    ).toEqual(["read_file", "request_build_permission"]);
-    expect(
-      Object.keys(
-        createSandboxTools({ sandboxDir: tempDir, permission: "readonly", preset: "explorer" })
-      ).sort()
     ).toEqual(["list_dir", "read_file", "request_build_permission"]);
   });
 
@@ -181,9 +162,10 @@ describe("createSandboxTools", () => {
   });
 
   it("readonly 的 prompt 段说明只读边界与解锁路径", () => {
-    const section = sandboxToolsPromptSection("atomic", "readonly");
+    const section = sandboxToolsPromptSection("readonly");
     expect(section).toContain("只读");
     expect(section).toContain("read_file");
+    expect(section).toContain("list_dir");
     expect(section).toContain("解锁");
     // 只读段不宣称写入/命令能力
     expect(section).not.toContain("write_file");

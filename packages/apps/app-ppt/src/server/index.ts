@@ -33,7 +33,7 @@ export { pptDeliverable };
  * 入口消费——宿主组合根 runtimeServers 注入；不得进应用包主入口，否则 Node
  * 内置模块与 pptxgenjs 泄漏进客户端 bundle）。
  *
- * 1. 消费平台 ginkgo-sandbox 能力包（explorer 预设 = read/edit/write/bash + list_dir），
+ * 1. 消费平台 ginkgo-sandbox 能力包（默认五件套 = read/edit/write/bash + list_dir 目录浏览），
  *    不自研「看板式」领域 API——agent 用原子文件工具自由操作 spec；
  * 2. compile_deck 是唯一的领域工具：确定性编译（零 LLM），仅在 full 权限档装配，
  *    与 prompt 工具说明段同源判定（permission 派生自同一 ctx.mode）；
@@ -147,7 +147,6 @@ export async function getPptTools(ctx: AppServerContext) {
 
   const sandboxTools = createSandboxTools({
     sandboxDir,
-    preset: "explorer",
     permission,
   });
 

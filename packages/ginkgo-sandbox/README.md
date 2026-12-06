@@ -10,8 +10,7 @@ import { createSandboxTools, sandboxToolsPromptSection } from "@ginkgolab/sandbo
 // 应用在自己的 getTools 接缝内实例化（sandboxDir 由宿主经 ctx.workspace 注入）
 const tools = createSandboxTools({
   sandboxDir: ctx.workspace?.sandboxDir ?? fallbackDir,
-  preset: "atomic",              // 可选：atomic（默认）| explorer
-  permission: "full",            // 可选：full（默认）| readonly
+  permission: "full",            // 可选：full（默认，五件套）| readonly（只读三件）
   env: { GITHUB_TOKEN: "..." },  // 可选：run_command 白名单之外的显式放行
 });
 ```

@@ -53,3 +53,82 @@ ${untrustedDataSection()}
 - After executing tools, always provide a clear, substantive answer — never terminate with empty text or punctuation only.
 - You may conclude naturally when the task is complete, or call the finish_task tool to explicitly mark task closure.`;
 }
+
+// ---------------------------------------------------------------------------
+// 运行环境段（应用无关的平台事实）：时间/时区、宿主 OS、文件工作区约定。
+// 与两段纪律不同——内容随请求变化（时间），不进 withPlatformGuardrails 的
+// 幂等 marker 体系，由 handler 在 baseSystem 组装时追加（应用段确定性不受影响）。
+// 缓存取舍（已量化记载于 cacheBreakpoints.ts 头注）：system 尾部随请求变化使
+// anthropic 跨请求前缀命中退化为同分钟窗口；run 内步进循环缓存不受影响。
+// ---------------------------------------------------------------------------
+
+export interface RuntimeEnvironmentInput {
+  /** 服务端装配时刻（请求级粒度即可） */
+  now?: Date;
+  /** IANA 时区名（如 Asia/Shanghai）；缺省按 UTC 表述 */
+  timeZone?: string;
+  /** 宿主平台（process.platform：darwin / linux / win32） */
+  platform?: string;
+  /** 是否装配了会话文件工作区工具（read_file 为 sandbox 能力包恒装配的标记键） */
+  hasFileWorkspace?: boolean;
+}
+
+export const RUNTIME_ENV_SECTION_MARKER = "## Runtime Environment:";
+
+/**
+ * 宿主 IANA 时区名（如 Asia/Shanghai）。
+ * 宿主 ICU/时区数据损坏时 resolvedOptions 可能抛错——analyze 热路径裸奔会放大
+ * 为全量 500，这里兜底降级为 undefined（环境段回落 UTC 表述）。
+ */
+export function resolveHostTimeZone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone;
+  } catch {
+    return undefined;
+  }
+}
+
+const OS_LABEL: Record<string, string> = {
+  darwin: "macOS",
+  linux: "Linux",
+  win32: "Windows",
+};
+
+export function runtimeEnvironmentSection(input: RuntimeEnvironmentInput = {}): string {
+  const lines: string[] = ["", RUNTIME_ENV_SECTION_MARKER];
+  if (input.now) {
+    const tz = input.timeZone ?? "UTC";
+    // en-CA → YYYY-MM-DD；en-GB → HH:MM（24 小时）；en-US → 星期全称
+    const date = new Intl.DateTimeFormat("en-CA", {
+      timeZone: tz,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(input.now);
+    const time = new Intl.DateTimeFormat("en-GB", {
+      timeZone: tz,
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).format(input.now);
+    const weekday = new Intl.DateTimeFormat("en-US", {
+      timeZone: tz,
+      weekday: "long",
+    }).format(input.now);
+    lines.push(
+      `- Current date & time: ${date} (${weekday}) ${time} (${tz}). Treat this as the authoritative "now" for any date-related reasoning — do not guess or rely on training-data recency.`
+    );
+  }
+  if (input.platform) {
+    const os = OS_LABEL[input.platform] ?? input.platform;
+    lines.push(
+      `- Host OS: ${os} (${input.platform}). Shell commands via run_command execute on this host — use the matching shell dialect and date/ls semantics.`
+    );
+  }
+  if (input.hasFileWorkspace) {
+    lines.push(
+      "- Session file workspace: file tools and shell commands operate inside a persistent per-session sandbox workspace. Always address files with workspace-relative paths; contents persist for the whole session."
+    );
+  }
+  return lines.join("\n");
+}

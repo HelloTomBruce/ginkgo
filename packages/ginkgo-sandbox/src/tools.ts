@@ -28,18 +28,17 @@ const DEFAULT_IGNORE_PATTERNS = new Set([
 ]);
 
 /**
- * 工具集预设（原子优先，参照现代编码代理的内核哲学）：
- * - "atomic"：read / edit / write / bash 四把原子工具。文件检索、Git、测试、
- *   日志等一切经 run_command 组合 Unix CLI（ls / find / rg / git …）完成，
- *   模型在后训练阶段已充分掌握这些用法，无需为每类操作造一把专用工具。
- * - "explorer"：atomic + list_dir 只读探索增强（按需启用的可选工具集）。
+ * 工具集（原子优先，参照现代编码代理的内核哲学）：
+ * read / edit / write / bash 四把原子工具 + `list_dir` 只读目录浏览。
+ * 文件检索、Git、测试、日志等一切经 run_command 组合 Unix CLI
+ * （ls / find / rg / git …）完成，模型在后训练阶段已充分掌握这些用法，
+ * 无需为每类操作造一把专用工具。
  */
-export type SandboxToolsPreset = "atomic" | "explorer";
 
 /**
- * 权限档位（与 preset 正交）：
+ * 权限档位：
  * - "full"：全量工具（缺省）。
- * - "readonly"：只读——仅装配无副作用的工具（read_file，explorer 时含 list_dir），
+ * - "readonly"：只读——仅装配无副作用的工具（read_file / list_dir），
  *   不装配写文件与 shell 执行。工具集即能力边界（不装配而非装配后拒绝）：
  *   模型幻调未装配工具会收到「工具不存在 + 可用工具列表」反馈（编排层
  *   repairToolCallToFeedback 链路）并自我调整；prompt 侧配套说明解锁路径。
@@ -381,12 +380,10 @@ export function buildRequestBuildPermissionTool(): CoreTool {
  * 沙箱工作区能力包工厂：为应用提供会话沙箱内的原子文件/shell 工具集。
  * 能力包不感知具体应用——消费方（应用包）在自己的 getTools 接缝内实例化，
  * sandboxDir 由宿主经 AppServerContext.workspace 注入。
- * preset 决定工具丰富度、permission 决定能力边界（readonly 只装配只读工具）。
+ * permission 决定能力边界（readonly 只装配只读工具）。
  */
 export function createSandboxTools(opts: {
   sandboxDir: string;
-  /** 工具集预设，缺省 "atomic"（read/edit/write/bash 四原子工具） */
-  preset?: SandboxToolsPreset;
   /** 权限档位，缺省 "full"；readonly 仅装配只读工具（写/shell 不出现） */
   permission?: SandboxPermission;
   /** run_command 子进程的额外环境变量（白名单之上的显式放行，如 GITHUB_TOKEN） */
@@ -398,6 +395,8 @@ export function createSandboxTools(opts: {
   };
   const tools: Record<string, CoreTool> = {
     read_file: buildReadFileTool(deps),
+    // 只读目录浏览：无副作用，readonly 档同样装配（规划期看目录结构是刚需）
+    list_dir: buildListDirTool(deps),
   };
   if (opts.permission !== "readonly") {
     tools.write_file = buildWriteFileTool(deps);
@@ -406,9 +405,6 @@ export function createSandboxTools(opts: {
   } else {
     // 只读规划模式下，装配模式提权审批工具供模型主动申请构建权限
     tools.request_build_permission = buildRequestBuildPermissionTool();
-  }
-  if (opts.preset === "explorer") {
-    tools.list_dir = buildListDirTool(deps);
   }
   return tools;
 }

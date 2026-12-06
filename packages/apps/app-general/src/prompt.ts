@@ -26,7 +26,7 @@ export function buildGeneralSystemPrompt(ctx?: AppServerContext): string {
 3. 当需要浏览网页或抓取线上信息时，优先使用意图定位与页面结构快照工具高效完成任务。
 4. 保持客观、专业和热情的协助态度。
 
-${sandboxToolsPromptSection("atomic", permission)}
+${sandboxToolsPromptSection(permission)}
 
 ${buildBrowserPromptSection(permission)}
 

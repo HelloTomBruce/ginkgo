@@ -28,4 +28,6 @@ export {
   untrustedDataSection,
   withPlatformGuardrails,
   getPlatformBasePrompt,
+  runtimeEnvironmentSection,
+  type RuntimeEnvironmentInput,
 } from "./platformPrompt";

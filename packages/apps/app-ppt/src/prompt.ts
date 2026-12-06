@@ -271,7 +271,7 @@ export function buildPptSystemPrompt(ctx?: AppServerContext): string {
     .filter((text) => text.length > 0)
     .join("\n\n");
 
-  const toolSections = `${sandboxToolsPromptSection("explorer", permission)}
+  const toolSections = `${sandboxToolsPromptSection(permission)}
 ${
   permission === "full"
     ? `

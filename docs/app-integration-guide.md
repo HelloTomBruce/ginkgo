@@ -25,7 +25,7 @@
 │ ② 数据语义层：ginkgo-datasources（requiresDataTools 应用可复用）    │
 │ ③ 声明式渲染：ginkgo-components（analyticsLibrary + serverLibrary  │
 │    + UiSpecRenderer + DSL 校验器）                                │
-│ ④ 沙箱原子工具：ginkgo-sandbox（preset × permission 双维度）        │
+│ ④ 沙箱原子工具：ginkgo-sandbox（五件套默认装配 × permission 权限档）  │
 │ ⑤ 工作区沙箱解析：workspaceStore / workspaceResolver              │
 │ ⑥ 产物协议：AppArtifactItem / listArtifacts / refreshArtifact     │
 └─────────────────────────────────────────────────────────────────┘
@@ -151,10 +151,11 @@ interface AppServerContract {
 ```
 
 沙箱文件/shell 工具不要自研：消费 `@ginkgolab/sandbox` 能力包的
-`createSandboxTools({ sandboxDir, preset: "atomic" | "explorer", permission: "full" | "readonly" })`
-——preset 是丰富度维度（atomic = read/edit/write/bash 四原子工具；explorer 追加
-list_dir），permission 是权限维度（readonly 只装配只读工具）；工具说明 prompt 片段
-用 `sandboxToolsPromptSection(preset, permission)` 与装配同源拼接。
+`createSandboxTools({ sandboxDir, permission: "full" | "readonly" })`
+——默认装配五件套（read/edit/write/bash 四原子 + list_dir 只读目录浏览），
+permission 是权限维度（readonly 只装配只读工具：read_file / list_dir /
+request_build_permission）；工具说明 prompt 片段
+用 `sandboxToolsPromptSection(permission)` 与装配同源拼接。
 
 浏览器自动化工具同理消费 `@ginkgolab/browser` 能力包（基于 dsh-browser-view 的
 Playwright 驱动 + 意图语义定位）：

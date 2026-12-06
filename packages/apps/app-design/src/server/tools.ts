@@ -26,7 +26,6 @@ export function createDesignTools(workspaceDir: string, isReadonly: boolean = fa
   // 1. 基础沙箱文件工具（读写 .dc.html / canvas.json 等）
   const sandboxTools = createSandboxTools({
     sandboxDir: workspaceDir,
-    preset: "atomic",
     permission: isReadonly ? "readonly" : "full",
   });
 

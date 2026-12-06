@@ -12,7 +12,7 @@ import type { AppHealthCheckResult } from "@ginkgolab/app-sdk";
  * 入口消费——宿主组合根 runtimeServers 注入；不得进应用包主入口，否则 Node
  * 内置模块泄漏进客户端 bundle）。
  *
- * 1. 消费平台 ginkgo-sandbox 能力包（atomic 预设 = read/edit/write/bash 四原子工具）。
+ * 1. 消费平台 ginkgo-sandbox 能力包（默认五件套 = read/edit/write/bash + list_dir 目录浏览）。
  * 2. 消费平台 ginkgo-browser 能力包（基于 dsh-browser-view 的工业级 Playwright 自动化工具）。
  * 宿主经 ctx.workspace 注入沙箱目录；缺失时降级进程内默认沙箱。
  *
@@ -43,7 +43,6 @@ export async function getGeneralTools(ctx: AppServerContext) {
 
   const sandboxTools = createSandboxTools({
     sandboxDir,
-    preset: "atomic",
     permission,
   });
 
