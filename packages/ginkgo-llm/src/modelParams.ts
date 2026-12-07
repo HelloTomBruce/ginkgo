@@ -1,0 +1,352 @@
+import {
+  isReasoningModel,
+  isVisionModel,
+  resolveResiliencePolicy,
+  resolveSessionHeaderPlaceholders,
+  type ResolvedModelSpec,
+  type ResiliencePolicy,
+  type RunId,
+  type TelemetrySink,
+} from "@ginkgolab/harness-core";
+import { readActionParams } from "@ginkgolab/app-sdk";
+import type { JSONValue } from "ai";
+import type {
+  AnalyzeHandlerOptions,
+  AnalyzeRequestBody,
+  AuthContext,
+} from "./contracts";
+import { normalizeCustomHeaders } from "./customHeaders";
+import { normalizeTurn, type NormalizedTurn } from "./turnMode";
+import { inlineChatAttachments } from "./attachments";
+
+/** 协议级 providerOptions 形状（与 streamText 的 providerOptions 兼容） */
+export type ProviderOptionsMap = Record<string, Record<string, JSONValue>>;
+
+/** 本轮模型参数与模型链（凭证、能力判定、预算、韧性、链） */
+export interface TurnParams {
+  messages: unknown[];
+  model: string;
+  temperature: number | undefined;
+  reasoningEffort: "low" | "medium" | "high" | undefined;
+  openaiProviderOptions: ProviderOptionsMap | undefined;
+  anthropicProviderOptions: ProviderOptionsMap | undefined;
+  maxOutputTokens: number;
+  anthropicMaxTokens: number;
+  mode: NormalizedTurn["mode"];
+  confirm: boolean;
+  actionPayload: Record<string, unknown> | undefined;
+  maxSteps: number;
+  taskTokenBudget: number | null;
+  resiliencePolicy: ResiliencePolicy;
+  modelChain: ResolvedModelSpec[];
+}
+
+export type TurnParamsResult =
+  | { kind: "response"; response: Response }
+  | { kind: "params"; params: TurnParams };
+
+export interface ResolveTurnParamsDeps {
+  rawBody: AnalyzeRequestBody;
+  auth: AuthContext | null;
+  /** 已净化的消息（附件内联前） */
+  sanitizedMessages: unknown[];
+  clientAppId: string;
+  clientSessionId?: string;
+  sessionIdForEvents?: string;
+  noApiKeyMessage: string;
+  resolveWorkspaceAttachment?: AnalyzeHandlerOptions["resolveWorkspaceAttachment"];
+  telemetry: TelemetrySink;
+  runId: RunId;
+}
+
+/**
+ * 解析本轮模型参数：凭证优先级、能力判定、温度/推理档、附件内联、输出与预算钳制、
+ * 韧性策略与模型链，以及凭证护栏（400 / 无 Key 降级流）。
+ */
+export async function resolveTurnParams(deps: ResolveTurnParamsDeps): Promise<TurnParamsResult> {
+  const {
+    rawBody,
+    auth,
+    sanitizedMessages,
+    clientAppId,
+    clientSessionId,
+    sessionIdForEvents,
+    noApiKeyMessage,
+    resolveWorkspaceAttachment,
+    telemetry,
+    runId,
+  } = deps;
+  const {
+    apiKey: clientKey,
+    baseURL: clientBaseURL,
+    model: clientModel,
+    temperature: clientTemperature,
+    reasoningEffort: clientReasoningEffort,
+    supportsReasoning: clientSupportsReasoning,
+    supportsVision: clientSupportsVision,
+    maxTokens: clientMaxTokens,
+    protocol: clientProtocol,
+    headers: rawClientHeaders,
+    mode: clientMode,
+    confirm: clientConfirm,
+    actionPayload: clientActionPayload,
+    maxSteps: clientMaxSteps,
+    budgetTokens: clientBudgetTokens,
+  } = rawBody;
+
+  // WS-10 多租户凭证隔离：claims.allowEnvCredentials === false 时跳过 env 凭证回退
+  // （多租户 SaaS 形态下环境凭证属于平台，不被租户借用）
+  const allowEnvCredentials = auth?.claims?.allowEnvCredentials !== false;
+  const apiKey =
+    clientKey ||
+    (allowEnvCredentials ? process.env.OPENAI_API_KEY || process.env.LLM_API_KEY : undefined);
+  const baseURL =
+    clientBaseURL ||
+    (allowEnvCredentials ? process.env.OPENAI_BASE_URL || process.env.LLM_BASE_URL : undefined) ||
+    "https://api.openai.com/v1";
+  const model = clientModel || process.env.OPENAI_MODEL || process.env.LLM_MODEL || "gpt-4o-mini";
+  const isReasoning =
+    typeof clientSupportsReasoning === "boolean"
+      ? clientSupportsReasoning
+      : isReasoningModel(model);
+  // 视觉输入生效判定（同构 isReasoning）：显式声明优先，否则按模型名保守推断
+  const isVision =
+    typeof clientSupportsVision === "boolean"
+      ? clientSupportsVision
+      : isVisionModel(model);
+  // 温度由客户端设置页透传，钳制在 0–2，默认 0.2；思考模型（o1, o3, R1）锁定温度
+  const parsedTemp = Number(clientTemperature);
+  const temperature = isReasoning
+    ? undefined
+    : Number.isFinite(parsedTemp) && clientTemperature !== undefined && clientTemperature !== ""
+    ? Math.min(Math.max(parsedTemp, 0), 2)
+    : 0.2;
+  const reasoningEffort = isReasoning
+    ? ["low", "medium", "high"].includes(String(clientReasoningEffort))
+      ? (clientReasoningEffort as "low" | "medium" | "high")
+      : "medium"
+    : undefined;
+
+  // 聊天附件内联（引用 URL → dataUri；非视觉/无接缝/超限剥图并注记）。
+  // 必须在投影之前：投影/裁剪只认识文本语义，图片附件在此处定形后随消息进投影。
+  const messages = await inlineChatAttachments(sanitizedMessages, {
+    appId: clientAppId,
+    sessionId: clientSessionId ?? "",
+    resolveWorkspaceAttachment,
+    supportsVision: isVision,
+  });
+
+  // Anthropic Extended Thinking 思考预算：effort 三档 → budget_tokens 映射
+  // （low=1024 / medium=4096 / high=16384，对齐 Anthropic 混合推理分档）。
+  // 仅在模型链的 anthropic 协议分支经 providerOptions.anthropic.thinking 下发；
+  // openai 协议仍走 reasoningEffort，语义不变。
+  const ANTHROPIC_THINKING_BUDGET: Record<"low" | "medium" | "high", number> = {
+    low: 1024,
+    medium: 4096,
+    high: 16384,
+  };
+  // 循环外按协议预构造推理参数（模型链循环内按当前 spec.protocol 选用，
+  // fallback 跨协议切换时不丢参数）；reasoningEffort 收窄保证 budget 恒为 number
+  const openaiProviderOptions: ProviderOptionsMap | undefined = reasoningEffort
+    ? { openai: { reasoningEffort } }
+    : undefined;
+  const anthropicProviderOptions: ProviderOptionsMap | undefined = reasoningEffort
+    ? {
+        anthropic: {
+          thinking: {
+            type: "enabled" as const,
+            budgetTokens: ANTHROPIC_THINKING_BUDGET[reasoningEffort],
+          },
+        },
+      }
+    : undefined;
+
+  // 输出 token 上限：请求体 maxTokens 优先，其次 LLM_MAX_OUTPUT_TOKENS，缺省 16384；钳制 1024–65536
+  const envMaxTokens = Number(process.env.LLM_MAX_OUTPUT_TOKENS);
+  const parsedMaxTokens = Number(clientMaxTokens);
+  const maxOutputTokensBase =
+    Number.isFinite(parsedMaxTokens) && clientMaxTokens !== undefined && clientMaxTokens !== ""
+      ? parsedMaxTokens
+      : Number.isFinite(envMaxTokens) && process.env.LLM_MAX_OUTPUT_TOKENS !== undefined
+        ? envMaxTokens
+        : 16384;
+  const maxOutputTokens = Math.min(Math.max(Math.round(maxOutputTokensBase), 1024), 65536);
+  // Anthropic 协议要求 max_tokens 严格大于 thinking.budget_tokens，否则 400；
+  // 需要时抬升输出上限（+2048 余量容纳思考后的正文），仍钳制在 65536 内。
+  // 仅 anthropic 分支消费抬升值——openai 端点保持原 maxTokens 语义不变。
+  const anthropicMaxTokens = reasoningEffort
+    ? Math.min(
+        Math.max(maxOutputTokens, ANTHROPIC_THINKING_BUDGET[reasoningEffort] + 2048),
+        65536
+      )
+    : maxOutputTokens;
+
+  // 轮次语义归一化（单点）：plan | build + confirm；旧值 direct/execute 在此收敛
+  const { mode, confirm } = normalizeTurn(clientMode, clientConfirm);
+  // 结构化动作载荷：只接受普通对象且 ≤32KB（校验在协议层，与客户端同源）
+  const actionPayload = readActionParams(clientActionPayload);
+
+  // 步数预算（maxSteps 熔断上限）：客户端透传优先，其次环境变量 LLM_PLAN_MAX_STEPS / LLM_BUILD_MAX_STEPS / LLM_MAX_STEPS，
+  // 缺省时默认：build 为 50 步，plan 为 25 步（防死循环熔断上限；双重终态机制保证模型在目标达成时通过 finish_task 或自然 stop 主动提前结束）
+  const parsedClientMaxSteps = Number(clientMaxSteps);
+  const envMaxSteps = Number(process.env.LLM_MAX_STEPS);
+  const envPlanMaxSteps = Number(process.env.LLM_PLAN_MAX_STEPS);
+  const envBuildMaxSteps = Number(
+    process.env.LLM_BUILD_MAX_STEPS ?? process.env.LLM_EXECUTE_MAX_STEPS
+  );
+
+  const defaultMaxSteps =
+    mode === "plan"
+      ? Number.isFinite(envPlanMaxSteps) && envPlanMaxSteps > 0
+        ? envPlanMaxSteps
+        : Number.isFinite(envMaxSteps) && envMaxSteps > 0
+          ? envMaxSteps
+          : 25
+      : Number.isFinite(envBuildMaxSteps) && envBuildMaxSteps > 0
+        ? envBuildMaxSteps
+        : Number.isFinite(envMaxSteps) && envMaxSteps > 0
+          ? envMaxSteps
+          : 50;
+
+  const rawMaxSteps =
+    Number.isFinite(parsedClientMaxSteps) && parsedClientMaxSteps > 0
+      ? parsedClientMaxSteps
+      : defaultMaxSteps;
+  const maxSteps = Math.min(Math.max(Math.round(rawMaxSteps), 1), 150);
+
+  // WS-3 任务累计 token 预算(prompt+completion 总和):缺省不限制(null)。
+  // 客户端 budgetTokens 或 env LLM_TASK_TOKEN_BUDGET 显式给出 >0 值才启用限额
+  // (钳制 10k–5M),超限即终态+中止;显式给 ≤0 视为不限制(显式逃逸口)。
+  const envTokenBudgetRaw = process.env.LLM_TASK_TOKEN_BUDGET;
+  const envTokenBudget = Number(envTokenBudgetRaw);
+  const parsedTokenBudget = Number(clientBudgetTokens);
+  const rawTokenBudget =
+    Number.isFinite(parsedTokenBudget) && clientBudgetTokens !== undefined && clientBudgetTokens !== ""
+      ? parsedTokenBudget
+      : envTokenBudgetRaw !== undefined && Number.isFinite(envTokenBudget)
+        ? envTokenBudget
+        : null;
+  const taskTokenBudget =
+    rawTokenBudget !== null && rawTokenBudget > 0
+      ? Math.min(Math.max(Math.round(rawTokenBudget), 10_000), 5_000_000)
+      : null;
+
+  // 安全约束：客户端自带 baseURL 时必须同时自带 apiKey。
+  // 否则服务端会拿着 env 中的真实 Key 去请求客户端指定的任意 URL —— 凭证外泄通道。
+  if (clientBaseURL && !clientKey) {
+    telemetry.emit({
+      type: "warn",
+      runId,
+      sessionId: sessionIdForEvents,
+      code: "CRED_GUARD_REJECTED",
+      detail: "自定义 baseURL 时未提供 apiKey，拒绝以环境凭证请求任意 URL",
+    });
+    return {
+      kind: "response",
+      response: Response.json(
+      { error: "自定义 baseURL 时必须同时提供 apiKey（不允许与服务端环境凭证混用）" },
+      { status: 400 }
+    ),
+    };
+  }
+
+  // 当未配置 Key 时，返回合规的 Data Stream 协议响应
+  if (!apiKey) {
+    telemetry.emit({
+      type: "warn",
+      runId,
+      sessionId: sessionIdForEvents,
+      code: "NO_API_KEY",
+      detail: "请求缺apiKey且服务端无环境凭证，返回设置引导降级流",
+    });
+    const msg = noApiKeyMessage;
+    const dataStreamChunk = `0:${JSON.stringify(msg)}\nd:{"finishReason":"stop","usage":{"promptTokens":0,"completionTokens":0}}\n`;
+
+    return {
+      kind: "response",
+      response: new Response(dataStreamChunk, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        "x-vercel-ai-data-stream": "v1",
+      },
+    }),
+    };
+  }
+
+  // WS-9 韧性策略解析：请求体 resilience ＞ 环境变量（LLM_MAX_RETRIES /
+  // LLM_REQUEST_TIMEOUT_MS / LLM_FALLBACK_MODELS）＞ 缺省
+  const resiliencePolicy = resolveResiliencePolicy(rawBody.resilience);
+
+  // 凭证护栏（沿用 CRED_GUARD 原则）：fallback 指向新 baseURL 时必须自带 apiKey，
+  // 不允许把主请求（可能是环境）凭证带到请求体未授权的 URL
+  const normalizedPrimaryBase = baseURL.replace(/\/+$/, "");
+  for (const fb of resiliencePolicy.fallbacks) {
+    const effectiveBase = (fb.baseURL ?? baseURL).replace(/\/+$/, "");
+    if (effectiveBase !== normalizedPrimaryBase && !fb.apiKey) {
+      telemetry.emit({
+        type: "warn",
+        runId,
+        sessionId: sessionIdForEvents,
+        code: "CRED_GUARD_REJECTED",
+        detail: `fallback 模型 ${fb.model} 指向新 baseURL 但未提供 apiKey，拒绝以主请求凭证请求`,
+      });
+      return {
+        kind: "response",
+        response: Response.json(
+        { error: "fallback 模型指向新 baseURL 时必须自带 apiKey（不允许与服务端环境凭证混用）" },
+        { status: 400 }
+      ),
+      };
+    }
+  }
+
+  // WS-9 模型链：主模型在前，fallback ModelSpec 按序随后
+  // （缺省无 fallback 时单元素链，语义与现状一致）
+  const primaryProtocol = clientProtocol === "anthropic" ? "anthropic" : "openai";
+  // Provider 级自定义头只作用于主请求：fallback 可能指向另一个端点，
+  // 把 A 的头带过去既无意义也可能泄露会话标识
+  const customHeaders = normalizeCustomHeaders(rawClientHeaders);
+  // {{sessionId}} 占位符替换（真实实现在 @ginkgolab/models，测试直接测它）
+  const resolvedCustomHeaders = customHeaders
+    ? resolveSessionHeaderPlaceholders(customHeaders, sessionIdForEvents)
+    : undefined;
+  const modelChain: ResolvedModelSpec[] = [
+    {
+      model,
+      apiKey,
+      baseURL,
+      protocol: primaryProtocol,
+      // 会话 id 供身份层注入（如 opencode 的 x-opencode-session）
+      ...(sessionIdForEvents ? { sessionId: sessionIdForEvents } : {}),
+      ...(resolvedCustomHeaders ? { headers: resolvedCustomHeaders } : {}),
+    },
+    ...resiliencePolicy.fallbacks.map((fb) => ({
+      model: fb.model,
+      apiKey: fb.apiKey ?? apiKey,
+      baseURL: fb.baseURL ?? baseURL,
+      protocol: fb.protocol ?? primaryProtocol,
+    })),
+  ];
+
+  return {
+    kind: "params",
+    params: {
+      messages,
+      model,
+      temperature,
+      reasoningEffort,
+      openaiProviderOptions,
+      anthropicProviderOptions,
+      maxOutputTokens,
+      anthropicMaxTokens,
+      mode,
+      confirm,
+      actionPayload,
+      maxSteps,
+      taskTokenBudget,
+      resiliencePolicy,
+      modelChain,
+    },
+  };
+}
