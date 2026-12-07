@@ -846,6 +846,119 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     });
   });
 
+  it("在途切档后重连：复用发起时的 mode，不用实时档位重算（G2）", async () => {
+    const sessionA = makeSessionRecord({
+      title: "会话甲",
+      messages: [DEFAULT_WELCOME_MESSAGE],
+    });
+    const sessionB = makeSessionRecord({
+      title: "会话乙",
+      messages: [DEFAULT_WELCOME_MESSAGE],
+    });
+    let probe: { running: boolean; hasTask: boolean } = { running: false, hasTask: false };
+    server = installSessionServer((url, init) => {
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.startsWith("/api/analyze") && method === "GET") {
+        return new Response(JSON.stringify(probe), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response(JSON.stringify({ error: "not mocked" }), {
+        status: 404,
+        headers: { "content-type": "application/json" },
+      });
+    });
+    server.seed([sessionA, sessionB], sessionA.id);
+
+    const reload = vi.fn();
+    vi.mocked(useChat).mockImplementation(
+      () => ({ ...defaultUseChatResult(), reload }) as never
+    );
+    render(<ChatDashboard />);
+    await screen.findByText("会话乙");
+
+    // 1) 会话甲上以 Plan 发起（冻结本轮语义 mode=plan）
+    const form = (
+      await screen.findByRole("button", { name: /发送/ })
+    ).closest("form") as HTMLFormElement;
+    fireEvent.submit(form);
+
+    // 2) 流在途时切到 Build（实时档位已变 build）
+    fireEvent.click(screen.getByRole("button", { name: /直接构建/ }));
+    await waitFor(() => {
+      expect(server.records.get(sessionA.id)?.planMode).toBe(false);
+    });
+
+    // 3) 切走再切回甲，此时探测命中在途任务 → 必须以冻结的 plan 续接
+    fireEvent.click(screen.getByText("会话乙"));
+    await waitFor(() => expect(server.activeId).toBe(sessionB.id));
+    probe = { running: true, hasTask: false };
+    fireEvent.click(screen.getByText("会话甲"));
+
+    await waitFor(() => {
+      expect(reload).toHaveBeenCalledWith({
+        body: { mode: "plan", reconnect: true },
+      });
+    });
+    expect(reload).not.toHaveBeenCalledWith({
+      body: { mode: "build", reconnect: true },
+    });
+  });
+
+  it("提权审批整链：批准 → 切 Build + confirm 语义发起 + planMode 落盘（G3）", async () => {
+    const append = vi.fn();
+    const messages = [
+      DEFAULT_WELCOME_MESSAGE,
+      { id: "u1", role: "user", content: "帮我改这个项目" },
+      {
+        id: "a1",
+        role: "assistant",
+        content: "",
+        toolInvocations: [
+          {
+            state: "call",
+            toolCallId: "call_perm",
+            toolName: "request_build_permission",
+            args: {
+              summary: "创建项目脚手架",
+              changes: [
+                { type: "file_create", target: "src/index.ts", description: "入口" },
+              ],
+              riskLevel: "medium",
+            },
+          },
+        ],
+      },
+    ];
+    const session = makeSessionRecord({
+      title: "提权会话",
+      messages: messages as never,
+    });
+    server.seed([session], session.id);
+    vi.mocked(useChat).mockImplementation(
+      () =>
+        ({
+          ...buildUseChatResult(messages as never),
+          append,
+        }) as never
+    );
+
+    render(<ChatDashboard />);
+
+    fireEvent.click(await screen.findByText("批准并开始构建"));
+
+    await waitFor(() => {
+      expect(append).toHaveBeenCalledWith(
+        expect.objectContaining({ role: "user" }),
+        { body: expect.objectContaining({ mode: "build", confirm: true }) }
+      );
+    });
+    await waitFor(() => {
+      expect(server.records.get(session.id)?.planMode).toBe(false);
+    });
+  });
+
   it("预览弹窗重命名：保存后弹窗标题立即更新（回写预览快照，不停留旧标题）", async () => {
     // 内存看板库：rename 只刷新列表摘要，预览记录须由 handleRenameDashboard 同步回写
     const json = (body: unknown, status = 200) =>
