@@ -48,6 +48,7 @@
   ],
   "scripts": {
     "build": "tsup",
+    "gen:docs": "node --experimental-strip-types scripts/gen-docs.ts",
     "prepublishOnly": "pnpm build",
     "test": "vitest run"
   },

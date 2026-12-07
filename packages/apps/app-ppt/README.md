@@ -85,6 +85,7 @@ src/
 
 ## 二、功能
 
+<!-- BEGIN:auto:layout-contract（scripts/gen-docs.ts 从 pptSpec/chartSpec 常量生成；手工编辑会红 docsContract.test） -->
 ### 2.1 布局（13 种，其中 `template` 由版式库驱动）
 
 | 布局 | 用途 | 关键字段 |
@@ -97,11 +98,12 @@ src/
 | `quote` | 金句页 | quote / attribution |
 | `big-number` | 大字数据页（节奏呼吸点） | number / caption |
 | `stat-grid` | 指标网格（2-4 格） | stats[{value, label}] |
-| `chart` | 图表页 | chart{type: bar/line/area/stacked-bar/combo/pie/donut/scatter/gauge/heatmap/table}——类目族单序列 `{labels, values}` 或多序列 `series`；scatter.points、gauge.value/min/max、heatmap.rows/columns/matrix、table.tableColumns/tableRows（行 ≤12、列 ≤12；combo 双轴、stacked-bar 值非负） |
+| `chart` | 图表页 | chart{type: bar/stacked-bar/line/area/combo/pie/donut/scatter/gauge/heatmap/table}——类目族单序列 `{labels, values}` 或多序列 `series`；scatter.points、gauge.value/min/max、heatmap.rows/columns/matrix、table.tableColumns/tableRows（行 ≤12、列 ≤12；combo 双轴、stacked-bar 值非负） |
 | `diagram` | **示意图页**（出版级架构/流程/时序图，@ginkgolab/diagram 能力） | diagram{src, caption?, preferDark?}——src 为沙箱内 diagram 工具产出的自包含 .html（diagram_check 通过后引用）；deck HTML 矢量内联展平 SVG，PPTX 光栅化高清位图嵌图（可整体缩放、不可逐节点编辑，改图重编译）；preferDark 缺省跟随 deck theme |
 | `closing` | 收尾 / CTA | title / subtitle / cta[] |
 | `image` | 配图页（文左图右 / 全幅） | image{src, caption, position} |
 | `template` | **版式页**：引用 deck.layouts 中的版式并按槽位填充 | template（版式 id）/ params{槽位: 值} |
+<!-- END:auto:layout-contract -->
 
 ### 2.1.1 版式库（两阶段工作流）
 

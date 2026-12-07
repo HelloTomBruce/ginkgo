@@ -63,9 +63,9 @@ const isNumberArray = (v: unknown): v is number[] =>
 const isStringArray = (v: unknown): v is string[] =>
   Array.isArray(v) && v.length > 0 && v.every((s) => typeof s === "string");
 
-/** heatmap / table 的行数预算（超出走校验错误给自修文案，不静默裁剪） */
+/** heatmap / table 的行列预算（超出走校验错误给自修文案，不静默裁剪） */
 export const CHART_TABLE_ROW_LIMIT = 12;
-const HEATMAP_COL_LIMIT = 12;
+export const HEATMAP_COL_LIMIT = 12;
 
 /** 多序列缺省名（HTML 图例与 PPTX 图例同源——预览与产物一致） */
 const defaultSeriesName = (i: number): string => `系列 ${i + 1}`;

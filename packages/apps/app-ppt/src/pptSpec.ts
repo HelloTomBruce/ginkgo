@@ -6,7 +6,7 @@
  * 页级 diff、局部修订、「第 N 页拆成两页」在这层天然成立。
  */
 
-import { validateSlideChart, type SlideChartSpec } from "./chartSpec";
+import { validateSlideChart, type SlideChartSpec } from "./chartSpec.ts";
 
 /** 产物约定目录（相对会话沙箱根） */
 export const DECKS_DIR = "decks";
@@ -40,14 +40,15 @@ export type SlideLayout = (typeof SLIDE_LAYOUTS)[number];
 export {
   CHART_LAYOUT_TYPES,
   CHART_TABLE_ROW_LIMIT,
+  HEATMAP_COL_LIMIT,
   chartSeriesOf,
   validateSlideChart,
-} from "./chartSpec";
+} from "./chartSpec.ts";
 export type {
   SlideChartType,
   SlideChartSeries,
   SlideChartSpec,
-} from "./chartSpec";
+} from "./chartSpec.ts";
 
 export interface SlideColumn {
   heading?: string;
