@@ -40,8 +40,8 @@ describe("ppt UiSpec 双面库一致性", () => {
     expect(doc).not.toMatch(/^- \*\*Root/m);
   });
 
-  it("execute 档 prompt 含自动生成的组件文档与 spec-first 预览指引", () => {
-    const prompt = buildPptSystemPrompt({ mode: "execute" } as never);
+  it("build + confirm 档 prompt 含自动生成的组件文档与 spec-first 预览指引", () => {
+    const prompt = buildPptSystemPrompt({ mode: "build", confirm: true } as never);
     expect(prompt).toContain("SlideThumbnails(canvas, typeScale, palette, slides");
     // 草稿预览调用形态（全模式）+ previewDsl 权威预览（execute 专属）双通道并存
     expect(prompt).toContain("按位置传参");

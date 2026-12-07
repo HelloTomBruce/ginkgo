@@ -2,6 +2,7 @@
 
 import React, { useRef } from "react";
 import { Renderer } from "@openuidev/react-lang";
+import { normalizeRendererAction, type RendererAction } from "@ginkgolab/app-sdk";
 import { analyticsLibrary, ErrorBoundary } from "./index";
 import { Activity, CheckCircle2, Loader2 } from "lucide-react";
 
@@ -28,10 +29,25 @@ export function UiSpecToolProvider({
   );
 }
 
+/**
+ * 渲染动作：与宿主共用协议层同一份定义（`@ginkgolab/app-sdk` 的 `RendererAction`）。
+ * 这里只做别名与再导出，不再本地实现——避免"组件归一化"与"宿主归一化"两套规则漂移。
+ */
+export type UiSpecAction = RendererAction;
+
+/**
+ * 上游 `ActionEvent` → {@link UiSpecAction}。
+ * 关键契约：**不再压平**——`type` 必须原样保留，否则「确认类动作」在宿主侧
+ * 无法与普通消息区分（曾导致 Plan 确认后档位不切换）。
+ * 无可读文案时返回空 prompt，由宿主忽略（不把 JSON 塞给模型）。
+ */
+export const normalizeUiSpecAction = normalizeRendererAction;
+
 interface UiSpecRendererProps {
   content: string;
   isStreaming?: boolean;
-  onAction?: (actionPrompt: string) => void;
+  /** 交互动作回调：收到结构化动作（prompt + type），由宿主决定发送与模式语义 */
+  onAction?: (action: UiSpecAction) => void;
   showObservabilityBadge?: boolean;
   /** 覆盖上下文的工具集合（缺省取 UiSpecToolProviderContext） */
   toolProvider?: UiSpecToolMap;
@@ -113,18 +129,11 @@ export const UiSpecRenderer: React.FC<UiSpecRendererProps> = React.memo(function
 
   const handleAction = React.useCallback((event: unknown) => {
     const handler = onActionRef.current;
-    if (handler) {
-      const ev = event as { humanFriendlyMessage?: string; userMessage?: string } | string | undefined;
-      let message = "";
-      if (typeof ev === "string") {
-        message = ev;
-      } else if (ev && typeof ev === "object") {
-        message = ev.humanFriendlyMessage || ev.userMessage || JSON.stringify(ev);
-      }
-      if (message) {
-        handler(message);
-      }
-    }
+    if (!handler) return;
+    const action = normalizeUiSpecAction(event);
+    // 既无文案又无类型的动作（如纯 open_url）不进入对话流
+    if (!action.prompt && !action.type) return;
+    handler(action);
   }, []);
 
   const handleError = React.useCallback((errors: unknown) => {

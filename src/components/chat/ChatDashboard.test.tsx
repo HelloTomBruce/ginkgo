@@ -676,7 +676,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     expect(reactErrors).toEqual([]);
   });
 
-  it("Plan-first 开关：默认开提交带 mode=plan；关闭后不带 mode", async () => {
+  it("Plan-first 开关：默认开提交带 mode=plan；切到 Build 后提交带 mode=build", async () => {
     const handleSubmit = vi.fn((e?: { preventDefault?: () => void }) =>
       e?.preventDefault?.()
     );
@@ -707,7 +707,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     expect(planToggle).toHaveAttribute("aria-pressed", "false");
     fireEvent.submit(form);
     expect(handleSubmit).toHaveBeenLastCalledWith(expect.anything(), {
-      body: {},
+      body: { mode: "build" },
     });
   });
 
@@ -791,6 +791,58 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     fireEvent.submit(form);
     expect(handleSubmit).toHaveBeenLastCalledWith(expect.anything(), {
       body: { mode: "plan" },
+    });
+  });
+
+  it("兜底确认按钮：切 Build + 以 confirm 语义发起本轮 + 会话落盘 planMode=false", async () => {
+    // 回归锁：控制器消费"确认类动作"的整条链路（动作 → 切档 → 请求体 → 持久化）。
+    // 卡内确认的组件出口由 PlanReviewCard.test 锁定，这里锁定宿主消费端。
+    const append = vi.fn();
+    const session = makeSessionRecord({
+      title: "确认链路会话",
+      messages: [
+        DEFAULT_WELCOME_MESSAGE,
+        { id: "u1", role: "user", content: "分析各渠道 CAC" },
+        {
+          id: "a1",
+          role: "assistant",
+          content:
+            "## 分析思路\n1. 取数\n\n## 澄清点说明\n\n请确认以下分析方案，点击下方按钮开始执行。",
+        },
+      ],
+    });
+    server.seed([session], session.id);
+    vi.mocked(useChat).mockImplementation(
+      () =>
+        ({
+          ...buildUseChatResult(session.messages as never),
+          append,
+        }) as never
+    );
+
+    render(<ChatDashboard />);
+
+    const confirmBtn = await screen.findByRole("button", { name: "按此思路开始分析" });
+    fireEvent.click(confirmBtn);
+
+    await waitFor(() => {
+      expect(append).toHaveBeenCalledWith(
+        expect.objectContaining({ role: "user" }),
+        { body: expect.objectContaining({ mode: "build", confirm: true }) }
+      );
+    });
+
+    // 档位持久化：会话记录被写成 build
+    await waitFor(() => {
+      expect(server.records.get(session.id)?.planMode).toBe(false);
+    });
+
+    // UI 开关同步到 Build
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /直接构建/ })).toHaveAttribute(
+        "aria-pressed",
+        "true"
+      );
     });
   });
 

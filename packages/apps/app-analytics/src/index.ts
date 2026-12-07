@@ -4,7 +4,7 @@ import { analyticsManifest, analyticsClient } from "./manifest";
 /**
  * analytics 应用静态包定义。
  *
- * 服务端能力（System Prompt 三模式分发 / 数据源与跨源工具装配 / plan→execute
+ * 服务端能力（System Prompt plan·build(+confirm) 分发 / 数据源与跨源工具装配 / plan→execute
  * 方法卡交接）依赖运行时单例（datasources 等），不在静态导出上提供——
  * 由宿主组合根经 createAnalyticsServer(deps) 工厂装配（见 src/server/index.ts）。
  */

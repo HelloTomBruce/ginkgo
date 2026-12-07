@@ -8,7 +8,9 @@ import type {
   AppToolApprovalRule,
   ModeEscalationChangeItem,
   ModeEscalationPayload,
+  RendererAction,
 } from "@ginkgolab/app-sdk";
+import { APPROVE_BUILD_ACTION_TYPE } from "@ginkgolab/app-sdk";
 import { isToolFailureLike } from "@ginkgolab/app-sdk";
 import { CopyButton } from "@ginkgolab/components/ui/copy-button";
 import { DiffViewer, ApprovalCard, ModeApprovalCard, TerminalViewer, JsonViewer } from "@ginkgolab/components";
@@ -18,9 +20,8 @@ export interface ToolInvocationCardProps {
   toolRenderers?: AppToolRendererSpec[];
   approvalRules?: AppToolApprovalRule[];
   activeSources?: { id: string; name: string }[];
-  onRendererAction?: (prompt: string) => void;
-  /** 模式提权批准回调（可选）：原子切换会话为 build 模式并启动构建 */
-  onApproveEscalation?: (payload: ModeEscalationPayload) => void;
+  /** 交互动作回调：结构化动作（prompt + type），确认类动作由宿主切换模式 */
+  onRendererAction?: (action: RendererAction) => void;
   /** 默认是否展开详细信息（兜底渲染模式生效） */
   defaultOpen?: boolean;
 }
@@ -110,7 +111,6 @@ export function ToolInvocationCard({
   approvalRules,
   activeSources,
   onRendererAction,
-  onApproveEscalation,
   defaultOpen = false,
 }: ToolInvocationCardProps) {
   const isRunning = tool.state !== "result";
@@ -127,21 +127,20 @@ export function ToolInvocationCard({
 
     const handleApprove = (p: ModeEscalationPayload) => {
       setLocalApproved(true);
-      if (onApproveEscalation) {
-        onApproveEscalation(p);
-      } else {
-        onRendererAction?.(
-          p.actionPrompt || `我已批准权限申请，请切换至 Build 模式并严格按照规划方案执行：${p.summary}`
-        );
-      }
+      onRendererAction?.({
+        prompt:
+          p.actionPrompt ||
+          `我已批准权限申请，请切换至 Build 模式并严格按照规划方案执行：${p.summary}`,
+        type: APPROVE_BUILD_ACTION_TYPE,
+      });
     };
 
     const handleReject = (feedback?: string) => {
       const reason = feedback || "用户暂不希望进入构建模式，请继续保持在 Plan 模式调整方案。";
       setLocalRejected(reason);
-      onRendererAction?.(
-        `[保持规划] 我已暂缓进入构建模式。调整建议：${reason}。请重新在 Plan 模式下优化方案。`
-      );
+      onRendererAction?.({
+        prompt: `[保持规划] 我已暂缓进入构建模式。调整建议：${reason}。请重新在 Plan 模式下优化方案。`,
+      });
     };
 
     const status = localApproved
@@ -191,17 +190,17 @@ export function ToolInvocationCard({
   }) => {
     const handleApprove = () => {
       setLocalApproved(true);
-      onRendererAction?.(
-        `[人工批准] 我已确认并批准执行操作：${opts.title} (${tool.toolName})。请继续执行。`
-      );
+      onRendererAction?.({
+        prompt: `[人工批准] 我已确认并批准执行操作：${opts.title} (${tool.toolName})。请继续执行。`,
+      });
     };
 
     const handleReject = (feedback?: string) => {
       const reason = feedback || opts.defaultRejectFeedback || "用户拒绝了此项操作";
       setLocalRejected(reason);
-      onRendererAction?.(
-        `[人工拒绝] 我已拒绝执行操作：${opts.title} (${tool.toolName})。原因/指示：${reason}。请重新调整方案。`
-      );
+      onRendererAction?.({
+        prompt: `[人工拒绝] 我已拒绝执行操作：${opts.title} (${tool.toolName})。原因/指示：${reason}。请重新调整方案。`,
+      });
     };
 
     // 完成态语义：工具已有 result 即代表服务端已放行执行（含历史会话恢复场景），

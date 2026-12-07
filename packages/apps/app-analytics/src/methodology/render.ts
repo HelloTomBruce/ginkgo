@@ -3,7 +3,7 @@ import type { MethodCard } from "./types";
 /**
  * 方法卡 → prompt 文本渲染（纯函数，预算硬上限防 token 失守）。
  * - 索引：direct/plan 模式常驻（≤1KB）
- * - 详情：execute 模式按所选方法注入（≤600B/卡）
+ * - 详情：承接已确认方案时按所选方法注入（≤600B/卡）
  */
 
 export const INDEX_BUDGET_BYTES = 1024;
@@ -29,7 +29,7 @@ export function renderMethodIndex(
   return [header, ...kept, "（其余方法省略）"].join("\n");
 }
 
-/** 详情：execute 模式注入单卡完整指导（超预算截尾 steps） */
+/** 详情：承接已确认方案时注入单卡完整指导（超预算截尾 steps） */
 export function renderCardDetail(
   card: MethodCard,
   budgetBytes = DETAIL_BUDGET_BYTES

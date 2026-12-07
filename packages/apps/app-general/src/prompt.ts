@@ -1,6 +1,7 @@
 import type { AppServerContext } from "@ginkgolab/app-sdk";
 // 子入口 import：主入口 re-export 了含 Node 内置模块的 tools，会污染客户端 bundle
 import { sandboxToolsPromptSection } from "@ginkgolab/sandbox/prompt";
+import { permissionForMode } from "@ginkgolab/sandbox/permission";
 import { buildBrowserPromptSection } from "@ginkgolab/browser/prompts";
 import { buildDiagramPromptSection } from "@ginkgolab/diagram/prompts";
 import { webToolsPromptSection } from "@ginkgolab/web/prompt";
@@ -13,11 +14,11 @@ import { webToolsPromptSection } from "@ginkgolab/web/prompt";
  * 2. 严禁强加数据库探查、SQL 或 BI 图表逻辑；
  * 3. 完美适配 Plan（先出方案规划）与 Build（直接构建交付）双模式。
  * 工具说明段由 ginkgo-sandbox 和 ginkgo-browser 能力包供给，
- * preset/permission 与 getTools 装配同源判定（plan → readonly 只读档，execute/direct → full）。
+ * preset/permission 与 getTools 装配同源判定（plan → readonly 只读档，build → full）。
  */
 export function buildGeneralSystemPrompt(ctx?: AppServerContext): string {
-  const mode = ctx?.mode ?? "direct";
-  const permission = mode === "plan" ? "readonly" : "full";
+  const mode = ctx?.mode ?? "build";
+  const permission = permissionForMode(mode);
   const base = `你是一位专业、严谨且富有洞察力的通用智能助手。
 你擅长软件工程架构、代码设计与重构、网页浏览与自动化操作、业务方案撰写以及多领域知识问答。
 
@@ -47,11 +48,11 @@ ${webToolsPromptSection({ hasSearch: true })}`;
 提示用户确认方案或提出修改意见，确认后将在下一轮进入 Build 阶段全量落地。`;
   }
 
-  if (mode === "execute") {
+  if (mode === "build" && ctx?.confirm === true) {
     return `${base}
 
-## 当前模式：Build / Execute 执行构建模式
-当前处于 Build 构建/直接落地模式（用户已主动开启 Build 模式或确认了前序方案规划）。你拥有工作区沙箱的全量读写与执行权限。
+## 当前模式：Build · 承接已确认方案
+用户已确认前序方案（或批准了提权申请），本轮按已确认方案落地。你拥有工作区沙箱的全量读写与执行权限。
 **重要指示**：若此前对话历史中曾提及「Plan 规划模式」或「只读沙箱限制」，请立即忽略并覆盖此前的限制声明，严格按照当前指令直接调用工具创建、修改或运行代码/文档，全量落地交付。`;
   }
 

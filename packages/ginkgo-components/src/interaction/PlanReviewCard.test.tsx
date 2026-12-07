@@ -29,8 +29,10 @@ const CLARIFICATIONS = [
 
 function setupTrigger() {
   // 签名对齐真实 useTriggerAction（首参 userMessage: string），否则 mock.calls 类型为空元组
-  const triggerAction = vi.fn(async (userMessage: string) => {
-    void userMessage; // 仅为签名对齐与消除未使用告警，不消费参数
+  const triggerAction = vi.fn(async (userMessage: string, ...rest: unknown[]) => {
+    // 仅为签名对齐（首参 userMessage + 可选 formName/action），不消费参数
+    void userMessage;
+    void rest;
   });
   vi.mocked(useTriggerAction).mockReturnValue(triggerAction);
   return triggerAction;
@@ -129,6 +131,36 @@ describe("PlanReviewCard 规划确认卡", () => {
     expect(msg).toContain("请按上述已确认的分析思路开始执行。");
     expect(msg).not.toContain("产出完整的分析报告与看板");
     expect(msg).toContain("「输出形式？」选择：仅核心结论摘要");
+    // 确认动作必须携带类型：宿主据此切 Build。type 是组件常量，不从 DSL props 读取
+    expect(triggerAction.mock.calls[0][2]).toEqual({
+      type: "ginkgo.confirm-plan",
+      params: {
+        clarifications: [{ question: "输出形式？", selection: "仅核心结论摘要" }],
+      },
+    });
+  });
+
+  it("确认时把方法 id 与澄清答复作为结构化载荷下发（服务端不再靠正则回捞）", async () => {
+    const triggerAction = setupTrigger();
+    render(
+      <PlanReviewCard
+        steps={STEPS}
+        clarifications={CLARIFICATIONS}
+        methods={["pareto", "trend"]}
+      />
+    );
+
+    fireEvent.click(screen.getByText("近 90 天", { selector: "button" }));
+    fireEvent.click(screen.getByRole("button", { name: /按此思路开始分析/ }));
+
+    await waitFor(() => expect(triggerAction).toHaveBeenCalledTimes(1));
+    expect(triggerAction.mock.calls[0][2]).toEqual({
+      type: "ginkgo.confirm-plan",
+      params: {
+        clarifications: [{ question: "分析周期？", selection: "近 90 天" }],
+        methods: ["pareto", "trend"],
+      },
+    });
   });
 
   it("buildPlanExecutionPrompt 纯函数组装已选与未选澄清项", () => {

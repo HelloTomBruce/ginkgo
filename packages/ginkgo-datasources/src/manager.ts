@@ -66,6 +66,11 @@ export interface DatasourceToolBinding {
   originalName: string;
   description?: string;
   inputSchema?: unknown;
+  /**
+   * 模式能力声明：是否产生副作用。数据源工具默认只读（SQL 经 sqlGuard +
+   * 方言只读事务约束），未来接入可写源时必须显式标 true。
+   */
+  mutating?: boolean;
   call(args: Record<string, unknown>): Promise<unknown>;
 }
 

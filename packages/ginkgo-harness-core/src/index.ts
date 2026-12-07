@@ -236,6 +236,7 @@ export {
   createTimeoutInterceptor,
   zodTool,
   ToolTimeoutError,
+  type ToolModeCapability,
   type ToolExecutionContext,
   type ToolInterceptor,
   type TelemetryInterceptorOptions,

@@ -1,4 +1,5 @@
 import type { ComponentType } from "react";
+import type { RendererAction } from "./action";
 
 /**
  * @ginkgolab/app-sdk
@@ -165,8 +166,12 @@ export interface AppWorkspaceProps {
   isStreaming?: boolean;
   /** 关闭工作台回到纯对话流 */
   onClose: () => void;
-  /** 交互动作回调（如点击操作建议按钮反馈给模型） */
-  onAction?: (actionPrompt: string) => void;
+  /**
+   * 交互动作回调（如点击操作建议按钮反馈给模型）。
+   * 动作是结构化对象：`prompt` 为要发送的文本，`type` 为动作类型
+   * （仅 `ginkgo.confirm-plan` / `ginkgo.approve-build` 具备模式语义，见 `./action`）。
+   */
+  onAction?: (action: RendererAction) => void;
   /** 刷新画布/产物回调 */
   onRefresh?: (id?: string) => void | Promise<void>;
   /** 打印/导出回调（可携带目标产物 ID，宿主可忽略参数） */
@@ -397,6 +402,14 @@ export interface AppMessageExtensions {
 export type InteractionMode = "plan" | "build";
 
 /**
+ * 轮次语义：这一轮怎么跑。
+ * - plan：规划（只读探查 + 方案确认）
+ * - build：构建交付（`confirm` 为真时表示"承接已确认方案"）
+ * 与 InteractionMode 同集合，但一个是会话状态、一个是单轮语义。
+ */
+export type TurnMode = "plan" | "build";
+
+/**
  * 客户端扩展插槽（Slots）与交互契约
  * 外层宿主只负责暴露 Slot，业务特有组件由应用包自己提供并挂载
  */
@@ -612,8 +625,22 @@ export interface AppServerContext {
   sessionId?: string;
   /** 工作区运行时上下文（物理沙箱目录与权限边界） */
   workspace?: AppWorkspaceContext;
-  /** 交互模式：普通直接回复 direct / 规划模式 plan / 执行确认模式 execute */
-  mode?: "direct" | "plan" | "execute";
+  /**
+   * 会话档位：`plan` 规划（只读探查 + 方案确认）/ `build` 直接构建交付。
+   * 应用侧三分支：plan；build；build + confirm。
+   */
+  mode?: TurnMode;
+  /**
+   * 本轮由用户确认动作发起（确认方案 / 批准提权）。
+   * 不是"第三个模式"：它只在 build 档内区分"直接交付"与"承接已确认方案"。
+   */
+  confirm?: boolean;
+  /**
+   * 渲染动作携带的结构化载荷（如澄清答复、方法 id）。
+   * 仅当轮有效、不持久化。**形状可信（宿主已做体积/普通对象归一），内容不可信**：
+   * 它可能源自模型生成的 DSL，应用按不可信数据处理，不得当作指令注入系统提示词。
+   */
+  actionPayload?: Record<string, unknown>;
   /** 数据源信息摘要文本（可选） */
   schemaDigestText?: string;
   /** 平台装载的源摘要清单（可选；当前为 MCP 源，含已装载工具名，供应用 prompt 渲染数据访问段） */
@@ -645,6 +672,12 @@ export interface AppDeliverableContract {
   wrapUpPlainText?: string;
   /** 交付物证据标记：任一出现即视为「有可视化交付物」（如 ["```ginkgo", "PlanReviewCard"]） */
   evidenceMarkers?: string[];
+  /**
+   * plan 档允许出现的产物标记（缺省 ["PlanReviewCard"]）。
+   * plan 轮结束若命中 evidenceMarkers 却未命中本列表，编排层打
+   * PLAN_MODE_DELIVERABLE_VIOLATION 遥测（不裁剪输出）。
+   */
+  planModeMarkers?: string[];
 }
 
 export interface AppActionContext {

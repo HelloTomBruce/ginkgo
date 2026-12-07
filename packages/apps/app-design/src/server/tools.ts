@@ -2,7 +2,7 @@ import path from "node:path";
 import fs from "node:fs/promises";
 import { z } from "zod";
 import { zodTool } from "@ginkgolab/harness-core";
-import { createSandboxTools } from "@ginkgolab/sandbox";
+import { createSandboxTools, permissionForMode } from "@ginkgolab/sandbox";
 import type { AppServerContext } from "@ginkgolab/app-sdk";
 import { CliBridge } from "./cliBridge";
 
@@ -227,6 +227,6 @@ export function getDesignTools(ctx: AppServerContext) {
     ctx.workspace?.sandboxDir ||
     path.join(resolveWorkspaceRoot("design"), ctx.sessionId || "default");
   // 严格安全防御：与通用助手及平台机制一致，仅在显式 plan 模式下装配只读工具与提权审批；execute / direct 均拥有完整构建写权限
-  const isReadonly = ctx.mode === "plan";
+  const isReadonly = permissionForMode(ctx.mode) === "readonly";
   return createDesignTools(workspaceDir, isReadonly);
 }

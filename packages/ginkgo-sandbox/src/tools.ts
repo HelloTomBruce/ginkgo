@@ -4,13 +4,18 @@ import { exec } from "node:child_process";
 import { promisify } from "node:util";
 import { z } from "zod";
 import type { CoreTool } from "ai";
-import { zodTool } from "@ginkgolab/harness-core";
+import { zodTool, type ToolModeCapability } from "@ginkgolab/harness-core";
+import type { SandboxPermission } from "./permission";
 import {
   recordFileCheckpoint,
   listFileCheckpoints,
   restoreFileCheckpoint,
   CHECKPOINT_RING_LIMIT,
 } from "./checkpoints";
+
+// 兼容既有 `from "./tools"` 的消费方（沙箱包内部与测试）
+export { permissionForMode } from "./permission";
+export type { SandboxPermission };
 
 const execAsync = promisify(exec);
 
@@ -42,17 +47,13 @@ const DEFAULT_IGNORE_PATTERNS = new Set([
  * 无需为每类操作造一把专用工具。
  */
 
-/**
- * 权限档位：
- * - "full"：全量工具（缺省）。
- * - "readonly"：只读——仅装配无副作用的工具（read_file / list_dir），
- *   不装配写文件与 shell 执行。工具集即能力边界（不装配而非装配后拒绝）：
- *   模型幻调未装配工具会收到「工具不存在 + 可用工具列表」反馈（编排层
- *   repairToolCallToFeedback 链路）并自我调整；prompt 侧配套说明解锁路径。
- *   「会话阶段 → 权限档位」的映射属应用策略（如 plan → readonly），
- *   能力包不感知具体语义。
- */
-export type SandboxPermission = "full" | "readonly";
+/** CoreTool + 模式能力标记（类型定义在 harness-core，此处仅做交叉） */
+export type ModeScopedCoreTool = CoreTool & ToolModeCapability;
+
+/** 在原子工具上标注模式能力（结构化字段，plan 档守卫读取） */
+function withMutating(tool: CoreTool, mutating: boolean): CoreTool {
+  return { ...tool, mutating } as ModeScopedCoreTool;
+}
 
 /**
  * 校验并解析目标路径，必须严格在 sandboxDir 范围内
@@ -456,18 +457,21 @@ export function createSandboxTools(opts: {
     extraEnv: opts.env,
   };
   const tools: Record<string, CoreTool> = {
-    read_file: buildReadFileTool(deps),
+    read_file: withMutating(buildReadFileTool(deps), false),
     // 只读目录浏览：无副作用，readonly 档同样装配（规划期看目录结构是刚需）
-    list_dir: buildListDirTool(deps),
+    list_dir: withMutating(buildListDirTool(deps), false),
   };
   if (opts.permission !== "readonly") {
-    tools.write_file = buildWriteFileTool(deps);
-    tools.edit_file = buildEditFileTool(deps);
-    tools.run_command = buildRunCommandTool(deps);
-    tools.checkpoint = buildCheckpointTool(deps);
+    tools.write_file = withMutating(buildWriteFileTool(deps), true);
+    tools.edit_file = withMutating(buildEditFileTool(deps), true);
+    tools.run_command = withMutating(buildRunCommandTool(deps), true);
+    tools.checkpoint = withMutating(buildCheckpointTool(deps), true);
   } else {
     // 只读规划模式下，装配模式提权审批工具供模型主动申请构建权限
-    tools.request_build_permission = buildRequestBuildPermissionTool();
+    tools.request_build_permission = withMutating(
+      buildRequestBuildPermissionTool(),
+      false
+    );
   }
   return tools;
 }

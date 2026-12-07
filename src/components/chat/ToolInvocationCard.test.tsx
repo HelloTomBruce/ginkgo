@@ -114,8 +114,8 @@ describe("ToolInvocationCard 跨应用工具调用渲染调度器", () => {
             condition: (args) => String(args.command).includes("rm -rf"),
           },
         ]}
-        onRendererAction={(prompt) => {
-          dispatchedAction = prompt;
+        onRendererAction={(action) => {
+          dispatchedAction = action.prompt;
         }}
       />
     );
@@ -131,7 +131,7 @@ describe("ToolInvocationCard 跨应用工具调用渲染调度器", () => {
     expect(dispatchedAction).toContain("高危终端命令审批");
   });
 
-  it("当工具为 request_build_permission 时渲染 ModeApprovalCard，点击批准触发 onApproveEscalation", () => {
+  it("当工具为 request_build_permission 时渲染 ModeApprovalCard，点击批准产出确认类动作", () => {
     const tool: ToolInvocationState = {
       state: "call",
       toolCallId: "call-escalation",
@@ -146,12 +146,12 @@ describe("ToolInvocationCard 跨应用工具调用渲染调度器", () => {
       },
     };
 
-    let approvedPayload: unknown = null;
+    let approvedAction: { prompt: string; type?: string } | null = null;
     render(
       <ToolInvocationCard
         tool={tool}
-        onApproveEscalation={(p) => {
-          approvedPayload = p;
+        onRendererAction={(action) => {
+          approvedAction = action;
         }}
       />
     );
@@ -164,10 +164,11 @@ describe("ToolInvocationCard 跨应用工具调用渲染调度器", () => {
     const approveBtn = screen.getByText("批准并开始构建");
     fireEvent.click(approveBtn);
 
-    expect(approvedPayload).toMatchObject({
-      targetMode: "build",
-      summary: "方案已推演完毕，申请切换至 Build 模式创建画板",
-    });
+    // 批准 = 确认类动作：宿主据此切 Build；不再是独立回调（无独立写点）
+    expect(approvedAction).toMatchObject({ type: "ginkgo.approve-build" });
+    expect(approvedAction!.prompt).toContain(
+      "方案已推演完毕，申请切换至 Build 模式创建画板"
+    );
   });
 });
 
@@ -473,8 +474,8 @@ describe("审批卡完成态与提权载荷边界", () => {
             title: "发布操作确认",
           },
         ]}
-        onRendererAction={(prompt) => {
-          dispatchedAction = prompt;
+        onRendererAction={(action) => {
+          dispatchedAction = action.prompt;
         }}
       />
     );

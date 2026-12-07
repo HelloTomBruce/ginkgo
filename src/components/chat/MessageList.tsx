@@ -6,8 +6,9 @@ import type {
   AppMessageExtensions,
   AppToolRendererSpec,
   AppToolApprovalRule,
-  ModeEscalationPayload,
+  RendererAction,
 } from "@ginkgolab/app-sdk";
+import { PLAN_CONFIRM_ACTION_TYPE } from "@ginkgolab/app-sdk";
 import { ToolInvocationCard } from "./ToolInvocationCard";
 import { ArrowDown, ArrowUp, Loader2, Sparkles, Printer, Star, GitFork, RotateCcw, Square, Play, Brain, ListOrdered, X, Pin, CheckCircle2, AlertTriangle, CircleHelp } from "lucide-react";
 import { UiSpecRenderer } from "@/components/UiSpecRenderer";
@@ -98,7 +99,7 @@ interface MessageItemProps {
   isStreaming: boolean;
   /** 当前会话启用源（工具调用归因展示）；memo 靠引用稳定，由父层 useMemo 供给 */
   activeSources?: { id: string; name: string }[];
-  onRendererAction: (actionPrompt: string, opts?: { planConfirm?: boolean }) => void;
+  onRendererAction: (action: RendererAction) => void;
   /** 打印导出：目标消息标记与触发回调（见 MessageList 打印状态机） */
   isPrintTarget?: boolean;
   onPrintDashboard?: (id: string) => void;
@@ -123,8 +124,6 @@ interface MessageItemProps {
   /** 会话操作：从该消息分叉新会话；回滚到该用户消息重问（仅 user 消息展示） */
   onForkMessage?: (messageId: string) => void;
   onRewindMessage?: (messageId: string) => void;
-  /** 模式提权批准回调（Plan -> Build） */
-  onApproveEscalation?: (payload: ModeEscalationPayload) => void;
 }
 
 
@@ -268,7 +267,6 @@ const MessageItem = React.memo(function MessageItem({
   onPinDashboard,
   onForkMessage,
   onRewindMessage,
-  onApproveEscalation,
 }: MessageItemProps) {
   const rawContent = msg.content;
   const rawMsg = msg as unknown as {
@@ -522,7 +520,6 @@ const MessageItem = React.memo(function MessageItem({
                     approvalRules={approvalRules}
                     activeSources={activeSources}
                     onRendererAction={onRendererAction}
-                    onApproveEscalation={onApproveEscalation}
                   />
                 ))}
               </div>
@@ -577,7 +574,12 @@ const MessageItem = React.memo(function MessageItem({
                   </span>
                   <button
                     type="button"
-                    onClick={() => onRendererAction(messageExtensions.planConfirm!.actionPrompt, { planConfirm: true })}
+                    onClick={() =>
+                      onRendererAction({
+                        prompt: messageExtensions.planConfirm!.actionPrompt,
+                        type: PLAN_CONFIRM_ACTION_TYPE,
+                      })
+                    }
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-foreground text-background hover:bg-foreground-strong transition-colors shadow-2xs cursor-pointer select-none"
                   >
                     <Play className="w-3.5 h-3.5 fill-current" />
@@ -696,9 +698,10 @@ const MessageItem = React.memo(function MessageItem({
                         <button
                           type="button"
                           onClick={() =>
-                            onRendererAction(
-                              "上面的 ```ginkgo 看板代码由于达到长度上限被截断未闭合。请继续输出未完成的看板代码，确保完整闭合并渲染。"
-                            )
+                            onRendererAction({
+                              prompt:
+                                "上面的 ```ginkgo 看板代码由于达到长度上限被截断未闭合。请继续输出未完成的看板代码，确保完整闭合并渲染。",
+                            })
                           }
                           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-foreground text-background hover:bg-foreground-strong transition-colors shadow-2xs cursor-pointer select-none"
                         >
@@ -731,7 +734,7 @@ const MessageItem = React.memo(function MessageItem({
               </span>
               <button
                 type="button"
-                onClick={() => onRendererAction(messageExtensions.completion!.actionPrompt)}
+                onClick={() => onRendererAction({ prompt: messageExtensions.completion!.actionPrompt })}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-foreground text-background hover:bg-foreground-strong transition-colors shadow-2xs cursor-pointer select-none"
               >
                 <Sparkles className="w-3.5 h-3.5" />
@@ -834,7 +837,7 @@ interface MessageListProps {
   error: Error | undefined;
   /** 当前会话启用的数据源（加载提示与工具归因），由父层 useMemo 供给 */
   activeSources?: { id: string; name: string }[];
-  onRendererAction: (actionPrompt: string, opts?: { planConfirm?: boolean }) => void;
+  onRendererAction: (action: RendererAction) => void;
   onReload: () => void;
   /** 看板收藏：已收藏消息 id 集合（按收藏记录 origin.messageId 判定） */
   favoritedMessageIds?: Set<string>;
@@ -862,8 +865,6 @@ interface MessageListProps {
   onRewindMessage?: (messageId: string) => void;
   /** 中止/暂停当前生成 */
   onStop?: () => void;
-  /** 模式提权批准回调（Plan -> Build） */
-  onApproveEscalation?: (payload: ModeEscalationPayload) => void;
 }
 
 /** 距顶/底多远以内视为「已在顶/底」（阈值像素） */
@@ -890,7 +891,6 @@ export function MessageList({
   onForkMessage,
   onRewindMessage,
   onStop,
-  onApproveEscalation,
 }: MessageListProps) {
   // isLoading 与 status 同源，内部派生避免双重传参
   const isLoading = status === "submitted" || status === "streaming";
@@ -1171,7 +1171,6 @@ export function MessageList({
           }
           onForkMessage={onForkMessage}
           onRewindMessage={onRewindMessage}
-          onApproveEscalation={onApproveEscalation}
         />
       ))}
 

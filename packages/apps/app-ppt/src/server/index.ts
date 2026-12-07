@@ -7,7 +7,7 @@ import {
   type AppServerContext,
   type AppWorkspaceContext,
 } from "@ginkgolab/app-sdk";
-import { createSandboxTools } from "@ginkgolab/sandbox";
+import { createSandboxTools, permissionForMode } from "@ginkgolab/sandbox";
 import {
   checkDiagramHealth,
   createDiagramTools,
@@ -143,7 +143,7 @@ function buildCompileDeckTool(sandboxDir: string) {
 
 export async function getPptTools(ctx: AppServerContext) {
   const sandboxDir = resolveSandboxDir(ctx);
-  const permission = ctx.mode === "plan" ? "readonly" : "full";
+  const permission = permissionForMode(ctx.mode);
 
   const sandboxTools = createSandboxTools({
     sandboxDir,

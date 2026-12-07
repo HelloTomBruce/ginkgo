@@ -9,7 +9,7 @@ import {
   downloadDashboardSnapshot,
   parseDashboardSnapshot,
 } from "@ginkgolab/app-analytics/isomorphic";
-import type { AppCanvasData } from "@ginkgolab/app-sdk";
+import type { AppCanvasData, RendererAction } from "@ginkgolab/app-sdk";
 
 type ViewMode = "chat-only" | "split" | "canvas-only";
 
@@ -338,10 +338,10 @@ export function useDashboardActions(options: {
     },
     [favoriteDashboard]
   );
-  // 预览看板的交互动作：注入输入框（不自动发送），并关闭预览让用户看到输入区
+  // 预览看板的交互动作：注入输入框（不自动发送、不迁移模式），并关闭预览让用户看到输入区
   const handlePreviewAction = useCallback(
-    (actionPrompt: string) => {
-      setInput(actionPrompt);
+    (action: RendererAction) => {
+      setInput(action.prompt);
       setPreviewDashboard(null);
     },
     [setInput]

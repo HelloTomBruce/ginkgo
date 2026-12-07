@@ -74,7 +74,8 @@ describe("createDesignTools", () => {
     expect(planTools.read_file).toBeDefined();
 
     const executeTools = getDesignTools({
-      mode: "execute",
+      mode: "build",
+      confirm: true,
       sessionId: "sess_test",
       workspace: { sandboxDir: tempDir },
     } as unknown as AppServerContext);
@@ -82,7 +83,7 @@ describe("createDesignTools", () => {
     expect(executeTools.write_file).toBeDefined();
 
     const directTools = getDesignTools({
-      mode: "direct",
+      mode: "build",
       sessionId: "sess_test",
       workspace: { sandboxDir: tempDir },
     } as unknown as AppServerContext);

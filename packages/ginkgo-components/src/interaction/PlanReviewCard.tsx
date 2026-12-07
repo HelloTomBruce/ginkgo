@@ -6,6 +6,7 @@ import { ClipboardList, Database, HelpCircle, ListChecks, Play } from "lucide-re
 import { parseArrayProp } from "../internal/parseProp";
 import { ComponentSafeWrapper } from "../internal/ComponentSafeWrapper";
 import { planReviewCardProps, planReviewCardDescription } from "../props/interaction";
+import { PLAN_CONFIRM_ACTION_TYPE } from "@ginkgolab/app-sdk";
 
 export interface PlanStep {
   title: string;
@@ -26,6 +27,8 @@ export interface PlanReviewCardProps {
   steps: PlanStep[];
   clarifications?: PlanClarification[];
   confirmLabel?: string;
+  /** 本规划采用的方法卡 id（服务端据此注入方法详情；不渲染 UI） */
+  methods?: string[];
 }
 
 /**
@@ -65,6 +68,7 @@ export const PlanReviewCard: React.FC<PlanReviewCardProps> = ({
   steps = [],
   clarifications,
   confirmLabel = "按此思路开始分析",
+  methods,
 }) => {
   const triggerAction = useTriggerAction();
   const [confirming, setConfirming] = React.useState(false);
@@ -94,6 +98,19 @@ export const PlanReviewCard: React.FC<PlanReviewCardProps> = ({
       : [];
   })();
 
+  // methods：LLM 可能输出数组或 JSON 字符串（与 steps 同容错）
+  const safeMethods: string[] = (() => {
+    let raw: unknown = methods;
+    if (typeof raw === "string") {
+      try {
+        raw = JSON.parse(raw);
+      } catch {
+        raw = [];
+      }
+    }
+    return Array.isArray(raw) ? raw.map((m) => String(m)).filter(Boolean) : [];
+  })();
+
   const safeClarifications: PlanClarification[] = parseArrayProp(clarifications)
     .map((c) => {
       const options = Array.isArray(c.options)
@@ -116,7 +133,20 @@ export const PlanReviewCard: React.FC<PlanReviewCardProps> = ({
         .filter((x): x is PlanClarificationAnswer => Boolean(x.sel));
       const unansweredCount = safeClarifications.filter((_, i) => !selections[i]).length;
       const prompt = buildPlanExecutionPrompt(answered, unansweredCount);
-      await triggerAction(prompt);
+      // 第三参携带动作类型 + 结构化载荷：宿主据此把会话档位切到 Build，
+      // 并把澄清答复/方法 id 原样下发（服务端不再靠正则从散文里回捞）。
+      // type 是组件常量，不从 DSL props 读取——模型无法通过卡片参数改写模式迁移。
+      const answeredPayload = answered.map((a) => ({
+        question: a.question,
+        selection: a.sel,
+      }));
+      await triggerAction(prompt, undefined, {
+        type: PLAN_CONFIRM_ACTION_TYPE,
+        params: {
+          ...(answeredPayload.length ? { clarifications: answeredPayload } : {}),
+          ...(safeMethods.length ? { methods: safeMethods } : {}),
+        },
+      });
     } catch (e) {
       console.error("[PlanReviewCard confirm error]:", e);
     } finally {
@@ -264,6 +294,7 @@ export const PlanReviewCardDef = defineComponent({
         steps={props?.steps as React.ComponentProps<typeof PlanReviewCard>["steps"]}
         clarifications={props?.clarifications as React.ComponentProps<typeof PlanReviewCard>["clarifications"]}
         confirmLabel={props?.confirmLabel ? String(props.confirmLabel) : undefined}
+        methods={props?.methods as React.ComponentProps<typeof PlanReviewCard>["methods"]}
       />
     </ComponentSafeWrapper>
   ),

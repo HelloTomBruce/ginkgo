@@ -452,7 +452,7 @@ The user just sent a message while Plan Mode is active. First perform INTENT SCR
  * 执行模式系统提示词：base 提示词 + 「按已确认思路执行」增量约束。
  * 用户最新消息推翻原思路时，允许输出修订版 PlanReviewCard 而非硬套旧规划。
  */
-export function getExecuteSystemPrompt(
+export function getConfirmedExecutionPrompt(
   activeSources: ActiveSourceSummary[],
   schemaDigest?: string,
   methodDetails?: string,

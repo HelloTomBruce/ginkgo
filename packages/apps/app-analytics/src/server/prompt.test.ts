@@ -6,7 +6,7 @@ import path from "node:path";
 import {
   getUiSpecSystemPrompt,
   getUiSpecPlanPrompt,
-  getExecuteSystemPrompt,
+  getConfirmedExecutionPrompt,
 } from "./prompt";
 import { reloadCrossSourceMap } from "./crossSource";
 import type { ActiveSourceSummary } from "@ginkgolab/datasources";
@@ -105,8 +105,8 @@ describe("跨源联合分析条件注入（pair 配置 + 双侧源激活才出�
   it("plan/execute 提示词同样按 pair 配置条件注入", () => {
     expect(getUiSpecPlanPrompt(ACTIVE)).not.toContain("cross_source_link");
     expect(getUiSpecPlanPrompt(PAIRED)).toContain("cross_source_link");
-    expect(getExecuteSystemPrompt(ACTIVE)).not.toContain("Cross-Source Joint Analysis");
-    expect(getExecuteSystemPrompt(PAIRED)).toContain("Cross-Source Joint Analysis");
+    expect(getConfirmedExecutionPrompt(ACTIVE)).not.toContain("Cross-Source Joint Analysis");
+    expect(getConfirmedExecutionPrompt(PAIRED)).toContain("Cross-Source Joint Analysis");
   });
 });
 
@@ -131,9 +131,9 @@ describe("getUiSpecPlanPrompt 规划模式提示词", () => {
   });
 });
 
-describe("getExecuteSystemPrompt 执行模式提示词", () => {
+describe("getConfirmedExecutionPrompt 承接已确认方案提示词", () => {
   it("base 提示词完整保留 + 执行增量约束追加", () => {
-    const prompt = getExecuteSystemPrompt(ACTIVE);
+    const prompt = getConfirmedExecutionPrompt(ACTIVE);
     const base = getUiSpecSystemPrompt(ACTIVE);
 
     // base 全量保留（组件规范/数据源段/跨源规则）
@@ -162,7 +162,7 @@ describe("Data Binding Discipline（可刷新看板约束）", () => {
   });
 
   it("execute 继承同一套约束（base 包含）；plan 不含（规划轮不出看板）", () => {
-    expect(getExecuteSystemPrompt(ACTIVE)).toContain("Data Binding Discipline");
+    expect(getConfirmedExecutionPrompt(ACTIVE)).toContain("Data Binding Discipline");
     expect(getUiSpecPlanPrompt(ACTIVE)).not.toContain(
       "Data Binding Discipline"
     );
@@ -175,7 +175,7 @@ describe("Schema Card 摘要注入（三模式）", () => {
   it("direct / plan / execute 三种模式都携带同一结构卡段", () => {
     expect(getUiSpecSystemPrompt(ACTIVE, DIGEST)).toContain(DIGEST);
     expect(getUiSpecPlanPrompt(ACTIVE, DIGEST)).toContain(DIGEST);
-    expect(getExecuteSystemPrompt(ACTIVE, DIGEST)).toContain(DIGEST);
+    expect(getConfirmedExecutionPrompt(ACTIVE, DIGEST)).toContain(DIGEST);
   });
 
   it("注入段带「优先复用卡」引导语；缺省不注入（向后兼容）", () => {
@@ -229,7 +229,7 @@ describe("方法论注入（三模式）", () => {
     expect(plan).toContain("Method Selection");
     expect(plan).toContain("1-2 methods");
 
-    const exec = getExecuteSystemPrompt(ACTIVE, undefined, DETAILS);
+    const exec = getConfirmedExecutionPrompt(ACTIVE, undefined, DETAILS);
     expect(exec).toContain("### Method pareto");
     expect(exec).toContain("follow their detailed guidance strictly");
     // execute 不重复注入索引（按需详情替代全量索引）
@@ -239,7 +239,7 @@ describe("方法论注入（三模式）", () => {
   it("缺省不注入（向后兼容）", () => {
     expect(getUiSpecSystemPrompt(ACTIVE)).not.toContain("Analysis Method Index");
     expect(getUiSpecPlanPrompt(ACTIVE)).not.toContain("Method Selection");
-    expect(getExecuteSystemPrompt(ACTIVE)).not.toContain("Method pareto");
+    expect(getConfirmedExecutionPrompt(ACTIVE)).not.toContain("Method pareto");
   });
 
   it("索引预算常量契约快照（methodology 包）", async () => {

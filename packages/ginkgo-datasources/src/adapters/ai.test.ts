@@ -3,6 +3,27 @@ import { toAiTools } from "./ai";
 import type { McpToolBinding } from "../manager";
 
 describe("toAiTools", () => {
+  it("模式能力标记：数据源工具默认只读，binding 显式声明可写时才为 true", () => {
+    const readBinding: McpToolBinding = {
+      name: "pg_orders_execute_sql",
+      originalName: "execute_sql",
+      call: vi.fn(async () => []),
+    };
+    const writeBinding: McpToolBinding = {
+      name: "future_write_sink",
+      originalName: "write_sink",
+      mutating: true,
+      call: vi.fn(async () => null),
+    };
+
+    const tools = toAiTools([readBinding, writeBinding]) as Record<
+      string,
+      { mutating?: boolean }
+    >;
+    expect(tools.pg_orders_execute_sql.mutating).toBe(false);
+    expect(tools.future_write_sink.mutating).toBe(true);
+  });
+
   it("正常执行时返回 binding.call 结果", async () => {
     const binding: McpToolBinding = {
       name: "ds_execute_sql",

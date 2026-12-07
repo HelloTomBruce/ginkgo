@@ -19,13 +19,11 @@ export interface ChatInputAttachment {
 interface ChatInputProps {
   input: string;
   isLoading: boolean;
-  /** 通用交互模式（Plan 方案规划 / Build 直接构建）；兼容向后 planMode 布尔值 */
+  /** 会话档位（Plan 方案规划 / Build 直接构建）；唯一模式来源 */
   mode?: InteractionMode;
-  planMode?: boolean;
   onChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => void;
   onSubmit: (e: React.FormEvent<HTMLFormElement>, attachments: ChatInputAttachment[]) => void;
   onModeChange?: (mode: InteractionMode) => void;
-  onPlanModeChange?: (next: boolean) => void;
   /** 中止/暂停当前生成 */
   onStop?: () => void;
   /** 当前模型是否支持视觉输入（false 时附件入口禁用并引导勾选模型配置） */
@@ -93,12 +91,10 @@ const IMAGE_ACCEPT = "image/png,image/jpeg,image/webp,image/gif";
 export function ChatInput({
   input,
   isLoading,
-  mode,
-  planMode = true,
+  mode = "plan",
   onChange,
   onSubmit,
   onModeChange,
-  onPlanModeChange,
   onStop,
   visionSupported,
   attachmentsUploading,
@@ -111,7 +107,7 @@ export function ChatInput({
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const [attachments, setAttachments] = React.useState<ChatInputAttachment[]>([]);
   const [dragOver, setDragOver] = React.useState(false);
-  const currentMode: InteractionMode = mode ?? (planMode ? "plan" : "build");
+  const currentMode: InteractionMode = mode;
   const isPlan = currentMode === "plan";
   const visionEnabled = visionSupported === true;
 
@@ -157,8 +153,8 @@ export function ChatInput({
 
   const handleToggleMode = (targetMode?: InteractionMode) => {
     const nextMode = targetMode ?? (isPlan ? "build" : "plan");
+    if (nextMode === currentMode) return;
     onModeChange?.(nextMode);
-    onPlanModeChange?.(nextMode === "plan");
   };
 
   // 受控值变化（输入/清空/预设带入）后重算高度：先归零再取 scrollHeight 才会收缩

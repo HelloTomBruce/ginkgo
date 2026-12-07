@@ -24,6 +24,11 @@ const shared = {
 export default defineConfig([
   {
     ...shared,
-    entry: {"index": "./src/index.ts", "tools": "./src/tools.ts", "prompt": "./src/prompt.ts"},
+    entry: {
+      index: "./src/index.ts",
+      tools: "./src/tools.ts",
+      prompt: "./src/prompt.ts",
+      permission: "./src/permission.ts",
+    },
   },
 ]);

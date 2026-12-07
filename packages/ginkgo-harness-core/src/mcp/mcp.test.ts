@@ -84,6 +84,44 @@ describe("MCPClientManager & ToolAdapter", () => {
     expect(result.error).toContain("Repository not found: 404");
   });
 
+  it("按 MCP 注解映射模式能力：readOnlyHint → 只读，destructiveHint → 可变，缺失则未声明", () => {
+    const manager = new MCPClientManager();
+    const base = {
+      name: "do_thing",
+      inputSchema: { type: "object", properties: {} },
+    };
+
+    const readOnly = adaptMcpToolToCoreTool(
+      { ...base, annotations: { readOnlyHint: true } } as never,
+      "gh",
+      manager
+    ) as { mutating?: boolean };
+    expect(readOnly.mutating).toBe(false);
+
+    const destructive = adaptMcpToolToCoreTool(
+      { ...base, annotations: { destructiveHint: true } } as never,
+      "gh",
+      manager
+    ) as { mutating?: boolean };
+    expect(destructive.mutating).toBe(true);
+
+    // readOnlyHint:false 是"明确非只读"（规范语义），必须按可变处理，
+    // 否则写类 MCP 工具会落到名字启发式而被放行
+    const explicitWritable = adaptMcpToolToCoreTool(
+      { ...base, annotations: { readOnlyHint: false } } as never,
+      "gh",
+      manager
+    ) as { mutating?: boolean };
+    expect(explicitWritable.mutating).toBe(true);
+
+    const unknown = adaptMcpToolToCoreTool(
+      { ...base, annotations: { idempotentHint: true } } as never,
+      "gh",
+      manager
+    ) as { mutating?: boolean };
+    expect(unknown.mutating).toBeUndefined();
+  });
+
   it("MCP 工具传输层失败(网络/超时)时，结构化反馈错误而非抛异常终结流", async () => {
     const manager = new MCPClientManager();
     vi.spyOn(manager, "callTool").mockRejectedValueOnce(

@@ -669,6 +669,9 @@ importers:
 
   packages/ginkgo-components:
     dependencies:
+      '@ginkgolab/app-sdk':
+        specifier: workspace:*
+        version: link:../ginkgo-app-sdk
       '@ginkgolab/chart-spec':
         specifier: workspace:*
         version: link:../ginkgo-chart-spec

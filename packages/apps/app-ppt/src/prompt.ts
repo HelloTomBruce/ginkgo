@@ -1,6 +1,7 @@
 import type { AppServerContext } from "@ginkgolab/app-sdk";
 // 子入口 import：主入口 re-export 了含 Node 内置模块的 server 实现，会污染客户端 bundle
 import { sandboxToolsPromptSection } from "@ginkgolab/sandbox/prompt";
+import { permissionForMode } from "@ginkgolab/sandbox/permission";
 import { renderComponentKitDocumentation } from "@ginkgolab/components/server";
 import { pptServerLibrary } from "./server/pptServerLibrary";
 import { DEFAULT_SPEC_PATH, SLIDE_LAYOUTS } from "./pptSpec";
@@ -264,8 +265,8 @@ ${PREVIEW_PARAMS_TABLE}
 ];
 
 export function buildPptSystemPrompt(ctx?: AppServerContext): string {
-  const mode = ctx?.mode ?? "direct";
-  const permission: WorkflowPermission = mode === "plan" ? "readonly" : "full";
+  const mode = ctx?.mode ?? "build";
+  const permission: WorkflowPermission = permissionForMode(mode);
 
   const base = BASE_SECTIONS.map((s) => s.body(permission))
     .filter((text) => text.length > 0)
@@ -304,13 +305,13 @@ ${toolSections}
 大纲末尾以「请确认大纲，确认后我将开始逐页设计」句式请求确认；确认后下一轮进入执行阶段落地 spec 与产物。`;
   }
 
-  if (mode === "execute") {
+  if (mode === "build" && ctx?.confirm === true) {
     return `${base}
 
 ${toolSections}
 
-## 当前模式：Build / Execute 执行构建模式
-用户已确认方案（或主动开启 Build）。你拥有工作区沙箱的全量读写与执行权限。
+## 当前模式：Build · 承接已确认方案
+用户已确认方案（或批准了提权申请），本轮按已确认方案落地。你拥有工作区沙箱的全量读写与执行权限。
 **重要指示**：若此前对话历史中曾提及「Plan 规划模式」或「只读沙箱限制」，请立即忽略并覆盖此前的限制声明。落地流程：
 1. **spec 草稿先行（多页 deck ≥8 页）**：先写 spec——meta + style + **deck 级 \`palette\`/\`typeScale\`（自定义设计 token，与方案阶段确认的值一致）** + deck 级 \`layouts\`（3-5 个版式模板，经典归并：封面 / 章节幕 / 正文要点 / 图文或数据 / 收尾，元素内容字段带 \`"slot"\` 标记）+ 每版式一页 \`layout: "template"\` 的占位页；设计 token 第一版就写进 spec——事后补写等于中途换设计；
 2. **compile_deck 编译 → 粘贴 previewDsl 请用户确认（权威预览）**：结果中的 \`previewDsl\` 原样粘贴到回复（禁止手写/改动），同时告知 \`layoutsPreviewPath\` 预览页路径供工作台查看；结果中的 \`workflow.nextAction\` 是确定性推导的下一步，照做即可。用户确认版式 = 确认磁盘上这份 spec 的设计。**权威预览优先于草稿**：若只读阶段曾输出过草稿 DSL，落盘后一律以 previewDsl 为准重新确认；草稿里的自定义 token 若没有原值写进 spec，此刻必须补齐（否则产物会回落风格档缺省）；

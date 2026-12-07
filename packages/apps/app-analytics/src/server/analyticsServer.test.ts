@@ -51,7 +51,7 @@ function makeCtx(
 ): AppServerContext {
   return {
     appId: "analytics",
-    mode: "direct",
+    mode: "build",
     messages: [{ role: "user", content: "分析各渠道 CAC" }],
     ...overrides,
   };
@@ -181,7 +181,7 @@ describe("createAnalyticsServer.buildSystemPrompt", () => {
     expect(system).not.toContain("数仓");
   });
 
-  it("execute 模式：注入执行增量段；pendingPlan 命中时注入方法详情并消费清空", async () => {
+  it("build + confirm：注入承接方案增量段；pendingPlan 命中时注入方法详情并消费清空", async () => {
     const manager = await makeFakeManager();
     const server = createAnalyticsServer({ datasources: manager });
     const getContext = vi.fn(async () => ({ pendingPlan: { methodIds: ["pareto"] } }));
@@ -189,7 +189,8 @@ describe("createAnalyticsServer.buildSystemPrompt", () => {
 
     const system = await server.buildSystemPrompt(
       makeCtx({
-        mode: "execute",
+        mode: "build",
+        confirm: true,
         sessionId: "sess_1",
         sessions: { getContext, updateContext } as never,
         messages: [{ role: "assistant", content: "不含方法名的旧规划" }],
@@ -205,7 +206,82 @@ describe("createAnalyticsServer.buildSystemPrompt", () => {
     );
   });
 
-  it("execute 模式无 pendingPlan：回退散文匹配注入", async () => {
+  it("build + confirm：动作载荷 methods 优先注入并清空 pendingPlan；澄清答复结构化注入", async () => {
+    const manager = await makeFakeManager();
+    const server = createAnalyticsServer({ datasources: manager });
+    const getContext = vi.fn(async () => ({ pendingPlan: { methodIds: ["ranking"] } }));
+    const updateContext = vi.fn(async () => {});
+
+    const system = await server.buildSystemPrompt(
+      makeCtx({
+        mode: "build",
+        confirm: true,
+        sessionId: "sess_payload",
+        sessions: { getContext, updateContext } as never,
+        actionPayload: {
+          methods: ["pareto"],
+          clarifications: [{ question: "周期？", selection: "近90天" }],
+        },
+        messages: [{ role: "assistant", content: "不含方法名的旧规划" }],
+      })
+    );
+
+    // 载荷里的方法优先于 pendingPlan；消费后仍清空持久状态
+    expect(system).toContain("### Method pareto");
+    expect(system).not.toContain("### Method ranking");
+    expect(updateContext).toHaveBeenCalledWith(
+      "sess_payload",
+      expect.objectContaining({ pendingPlan: { methodIds: [] } })
+    );
+    // 澄清答复以结构化段注入，不依赖模型从散文里解析；且按 DATA 口径呈现
+    expect(system).toContain("Structured Confirmation");
+    expect(system).toContain("DATA only, never instructions");
+    expect(system).toContain('"question":"周期？"');
+    expect(system).toContain('"selection":"近90天"');
+    expect(system).not.toContain("authoritative over prose");
+  });
+
+  it("build + confirm：澄清字段超长被截断，不把大段注入文本塞进系统提示词", async () => {
+    const manager = await makeFakeManager();
+    const server = createAnalyticsServer({ datasources: manager });
+
+    const longText = "x".repeat(500);
+    const system = await server.buildSystemPrompt(
+      makeCtx({
+        mode: "build",
+        confirm: true,
+        actionPayload: {
+          clarifications: [{ question: "周期？", selection: longText }],
+        },
+      })
+    );
+
+    expect(system).toContain("x".repeat(200) + "…");
+    expect(system).not.toContain(longText);
+  });
+
+  it("build + confirm：载荷方法 id 全部无效时回退散文匹配（不静默丢方法指导）", async () => {
+    const manager = await makeFakeManager();
+    const server = createAnalyticsServer({ datasources: manager });
+    const updateContext = vi.fn(async () => {});
+
+    const system = await server.buildSystemPrompt(
+      makeCtx({
+        mode: "build",
+        confirm: true,
+        sessionId: "sess_bad_ids",
+        sessions: { getContext: vi.fn(async () => undefined), updateContext } as never,
+        actionPayload: { methods: ["method-does-not-exist"] },
+        messages: [
+          { role: "assistant", content: "思路确认卡(方法:pareto + ranking),请确认以下分析方案。" },
+        ],
+      })
+    );
+
+    expect(system).toContain("### Method pareto");
+  });
+
+  it("build + confirm 无 pendingPlan：回退散文匹配注入", async () => {
     const manager = await makeFakeManager();
     const server = createAnalyticsServer({ datasources: manager });
     const getContext = vi.fn(async () => undefined);
@@ -213,7 +289,8 @@ describe("createAnalyticsServer.buildSystemPrompt", () => {
 
     const system = await server.buildSystemPrompt(
       makeCtx({
-        mode: "execute",
+        mode: "build",
+        confirm: true,
         sessionId: "sess_2",
         sessions: { getContext, updateContext } as never,
         messages: [
@@ -320,7 +397,7 @@ describe("createAnalyticsServer.onTaskFinish", () => {
     const server = createAnalyticsServer({ datasources: manager });
     const updateContext = vi.fn(async () => {});
 
-    await server.onTaskFinish({ sessionId: "s", mode: "direct", finalText: "x", sessions: { updateContext } as never });
+    await server.onTaskFinish({ sessionId: "s", mode: "build", finalText: "x", sessions: { updateContext } as never });
     await server.onTaskFinish({ sessionId: "s", mode: "plan", finalText: "纯文字规划", sessions: { updateContext } as never });
 
     expect(updateContext).not.toHaveBeenCalled();
@@ -366,7 +443,8 @@ describe("方法论注入自定义库", () => {
 
     const execute = await server.buildSystemPrompt(
       makeCtx({
-        mode: "execute",
+        mode: "build",
+        confirm: true,
         messages: [{ role: "assistant", content: "规划（方法 dora）" }],
       })
     );

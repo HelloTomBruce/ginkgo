@@ -5,7 +5,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./tools": "./src/tools.ts",
-    "./prompt": "./src/prompt.ts"
+    "./prompt": "./src/prompt.ts",
+    "./permission": "./src/permission.ts"
   },
   "scripts": {
     "test": "vitest run",
@@ -43,6 +44,10 @@
       "./prompt": {
         "types": "./dist/prompt.d.ts",
         "import": "./dist/prompt.js"
+      },
+      "./permission": {
+        "types": "./dist/permission.d.ts",
+        "import": "./dist/permission.js"
       }
     }
   },

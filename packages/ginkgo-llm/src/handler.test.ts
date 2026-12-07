@@ -2532,3 +2532,167 @@ describe("HITL 任务中挂起（request_human_input）", () => {
     expect(cleared![1].pendingHumanInput).toBeNull();
   });
 });
+
+describe("P2：模式能力声明、结构化载荷与一致性遥测", () => {
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  /** 让 streamText 返回一个会同步触发 onStepFinish/onFinish 的文本流 */
+  function mockTextStream(text: string) {
+    vi.mocked(streamText).mockImplementation((opts) =>
+      streamResult({
+        onStart: () => {
+          opts.onStepFinish?.({
+            stepType: "text",
+            toolCalls: [],
+            finishReason: "stop",
+            text,
+            usage: { promptTokens: 10, completionTokens: 5 },
+          } as never);
+          opts.onFinish?.({ usage: { promptTokens: 10 } } as never);
+        },
+      }) as never
+    );
+  }
+
+  it("plan 档以 mutating 声明为准：声明 true 拦截，声明 false 放行（覆盖名字启发式）", async () => {
+    type CapturedTool = { execute: (args: unknown, opts: unknown) => Promise<unknown> };
+    let tools: Record<string, CapturedTool> = {};
+    vi.mocked(streamText).mockImplementationOnce(((opts: {
+      tools: Record<string, CapturedTool>;
+    }) => {
+      tools = opts.tools;
+      return streamResult({ chunks: ['0:"ok"\n'] });
+    }) as never);
+
+    const declaredFalse = vi.fn(async () => ({ ok: true }));
+    const declaredTrue = vi.fn(async () => ({ ok: true }));
+    const POST = createAnalyzeHandler({
+      resolveAppTools: async () => ({
+        // 名字像写工具，但声明只读（如只读预览/导出到内存）
+        write_preview: {
+          description: "声明只读的写名工具",
+          parameters: {} as never,
+          execute: declaredFalse,
+          mutating: false,
+        } as never,
+        // 名字无害，但声明有副作用（如第三方 publish）
+        publish_deck: {
+          description: "声明有副作用的无害名工具",
+          parameters: {} as never,
+          execute: declaredTrue,
+          mutating: true,
+        } as never,
+      }),
+    });
+
+    await POST(makeRequest({ messages: [], apiKey: "k", mode: "plan" }));
+
+    await expect(
+      tools.write_preview.execute({}, { toolCallId: "call_a" })
+    ).resolves.toEqual({ ok: true });
+    const blocked = (await tools.publish_deck.execute({}, { toolCallId: "call_b" })) as {
+      isError?: boolean;
+    };
+    expect(blocked.isError).toBe(true);
+    expect(declaredTrue).not.toHaveBeenCalled();
+  });
+
+  it("未声明 mutating 的工具在 plan 档回落名字启发式并上报告警", async () => {
+    const events: Array<{ type: string; code?: string }> = [];
+    type CapturedTool = { execute: (args: unknown, opts: unknown) => Promise<unknown> };
+    let tools: Record<string, CapturedTool> = {};
+    vi.mocked(streamText).mockImplementationOnce(((opts: {
+      tools: Record<string, CapturedTool>;
+    }) => {
+      tools = opts.tools;
+      return streamResult({ chunks: ['0:"ok"\n'] });
+    }) as never);
+
+    const POST = createAnalyzeHandler({
+      telemetry: { emit: (e: never) => events.push(e) } as never,
+      resolveAppTools: async () => ({
+        write_something: {
+          description: "未声明能力",
+          parameters: {} as never,
+          execute: vi.fn(async () => ({ ok: true })),
+        } as never,
+      }),
+    });
+
+    await POST(makeRequest({ messages: [], apiKey: "k", mode: "plan" }));
+    const result = (await tools.write_something.execute({}, { toolCallId: "call_c" })) as {
+      isError?: boolean;
+    };
+
+    expect(result.isError).toBe(true);
+    expect(
+      events.some((e) => e.type === "warn" && e.code === "TOOL_MUTATING_UNDECLARED")
+    ).toBe(true);
+  });
+
+  it("请求体 actionPayload 透传给应用上下文；超限载荷被丢弃", async () => {
+    const captured: Array<Record<string, unknown> | undefined> = [];
+    const POST = createAnalyzeHandler({
+      resolveAppPrompt: async (_appId, ctx) => {
+        captured.push(ctx.actionPayload);
+        return undefined;
+      },
+    });
+
+    await POST(
+      makeRequest({
+        messages: [],
+        apiKey: "k",
+        actionPayload: { methods: ["pareto"], clarifications: [{ question: "周期？", selection: "近90天" }] },
+      })
+    );
+    expect(captured[0]).toEqual({
+      methods: ["pareto"],
+      clarifications: [{ question: "周期？", selection: "近90天" }],
+    });
+
+    // 超过 32KB 的载荷（协议层与编排层同源校验）→ 丢弃，不阻断本轮
+    await POST(
+      makeRequest({
+        messages: [],
+        apiKey: "k",
+        actionPayload: { blob: "x".repeat(40 * 1024) },
+      })
+    );
+    expect(captured[1]).toBeUndefined();
+  });
+
+  it("plan 轮产出非规划交付物时发 PLAN_MODE_DELIVERABLE_VIOLATION 遥测", async () => {
+    const events: Array<{ type: string; code?: string }> = [];
+    const sink = { emit: (e: never) => events.push(e) } as never;
+
+    mockTextStream("分析完成\n```ginkgo\nroot = Root([])\n```");
+    const POST = createAnalyzeHandler({ telemetry: sink });
+    const res = await POST(makeRequest({ messages: [], apiKey: "k", mode: "plan" }));
+    await res.text();
+
+    expect(
+      events.some(
+        (e) => e.type === "warn" && e.code === "PLAN_MODE_DELIVERABLE_VIOLATION"
+      )
+    ).toBe(true);
+  });
+
+  it("plan 轮产出合规的 PlanReviewCard 时不告警", async () => {
+    const events: Array<{ type: string; code?: string }> = [];
+    const sink = { emit: (e: never) => events.push(e) } as never;
+
+    mockTextStream('```ginkgo\nroot = Root([plan])\nplan = PlanReviewCard("思路", undefined, undefined, [], undefined, "确认", ["pareto"])\n```');
+    const POST = createAnalyzeHandler({ telemetry: sink });
+    const res = await POST(makeRequest({ messages: [], apiKey: "k", mode: "plan" }));
+    await res.text();
+
+    expect(
+      events.some(
+        (e) => e.type === "warn" && e.code === "PLAN_MODE_DELIVERABLE_VIOLATION"
+      )
+    ).toBe(false);
+  });
+});

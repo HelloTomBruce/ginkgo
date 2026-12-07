@@ -911,7 +911,7 @@ describe("消息内容与工具执行按顺序交错渲染", () => {
     expect(screen.queryByTestId("reasoning-tail-note")).not.toBeInTheDocument();
   });
 
-  it("声明 planConfirm 的应用：模型遗漏 PlanReviewCard 时按声明渲染确认按钮并可点击触发", () => {
+  it("声明 planConfirm 的应用：模型遗漏 PlanReviewCard 时按声明渲染确认按钮并产出确认动作", () => {
     const onRendererAction = vi.fn();
     const textPlanMsg = {
       id: "a-text-plan",
@@ -949,10 +949,11 @@ describe("消息内容与工具执行按顺序交错渲染", () => {
     const btn = screen.getByRole("button", { name: "按此思路开始分析" });
     expect(btn).toBeInTheDocument();
     fireEvent.click(btn);
-    expect(onRendererAction).toHaveBeenCalledWith(
-      "请按上述已确认的分析思路开始执行，产出完整的分析报告与看板。",
-      { planConfirm: true }
-    );
+    // 兜底按钮与卡内确认走同一动作契约：type 携带"确认"语义，宿主据此切档
+    expect(onRendererAction).toHaveBeenCalledWith({
+      prompt: "请按上述已确认的分析思路开始执行，产出完整的分析报告与看板。",
+      type: "ginkgo.confirm-plan",
+    });
   });
 
   it("就绪看板提供钉选画布按钮，点击触发 onPinDashboard 回调", () => {
@@ -1017,9 +1018,10 @@ describe("消息内容与工具执行按顺序交错渲染", () => {
     const generateBtn = screen.getByRole("button", { name: "立即生成报告与看板" });
     expect(generateBtn).toBeInTheDocument();
     fireEvent.click(generateBtn);
-    expect(onRendererAction).toHaveBeenCalledWith(
-      "数据取数与计算已全部完成。请立即基于上述结果，输出完整的 Markdown 深度分析报告以及 ```ginkgo 可视化动态看板代码块。"
-    );
+    expect(onRendererAction).toHaveBeenCalledWith({
+      prompt:
+        "数据取数与计算已全部完成。请立即基于上述结果，输出完整的 Markdown 深度分析报告以及 ```ginkgo 可视化动态看板代码块。",
+    });
   });
 
   it("当模型输出由于 Token 上限截断未闭合时，展示输出已截断状态与继续生成按钮并可点击触发", () => {
@@ -1047,9 +1049,10 @@ describe("消息内容与工具执行按顺序交错渲染", () => {
     const resumeBtn = screen.getByRole("button", { name: "继续生成完整看板" });
     expect(resumeBtn).toBeInTheDocument();
     fireEvent.click(resumeBtn);
-    expect(onRendererAction).toHaveBeenCalledWith(
-      "上面的 ```ginkgo 看板代码由于达到长度上限被截断未闭合。请继续输出未完成的看板代码，确保完整闭合并渲染。"
-    );
+    expect(onRendererAction).toHaveBeenCalledWith({
+      prompt:
+        "上面的 ```ginkgo 看板代码由于达到长度上限被截断未闭合。请继续输出未完成的看板代码，确保完整闭合并渲染。",
+    });
   });
 
   it("当同一条消息的多个 parts 重复输出相同看板与相同大标题报告时，自动去重仅渲染单个看板", () => {

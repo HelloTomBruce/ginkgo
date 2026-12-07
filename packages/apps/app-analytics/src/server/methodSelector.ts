@@ -4,7 +4,7 @@ import {
 } from "../methodology";
 
 /**
- * execute 模式方法提取（WS-4 结构化交接的降级兜底）：从消息历史**最近一条 assistant 消息**（即待执行的
+ * 承接已确认方案时的方法提取（WS-4 结构化交接的降级兜底）：从消息历史**最近一条 assistant 消息**（即待执行的
  * PlanReviewCard 规划）中匹配方法 id（词边界）或卡名（中文语境兜底），
  * 命中卡按需注入详情（≤2 张，与 plan 阶段「选 1~2 个方法」契约一致）。
  * 未命中返回 undefined（execute prompt 回落到无详情的增量约束）。

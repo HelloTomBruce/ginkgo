@@ -21,11 +21,15 @@ const PLAN_BASELINE = [
 const PLAN_DIAGRAM_READONLY = ["diagram_check", "diagram_get_spec", "diagram_list_types"] as const;
 const PLAN_ALLOWED = new Set<string>([...PLAN_BASELINE, ...PLAN_DIAGRAM_READONLY, "diagram_import"]);
 
-function ctxOf(mode: AppServerContext["mode"]): AppServerContext {
+function ctxOf(
+  mode: AppServerContext["mode"],
+  confirm?: boolean
+): AppServerContext {
   return {
     appId: "ppt",
     sessionId: "test-sess-ppt-1",
     mode,
+    ...(confirm ? { confirm } : {}),
     workspace: { appId: "ppt", sandboxDir: "/tmp/ginkgo-ppt-tools-test" },
   };
 }
@@ -74,8 +78,8 @@ describe("getPptTools 沙箱与编译工具装配", () => {
     expect(result.nextAction).not.toContain("previewDsl");
   });
 
-  it("execute 模式装配全量沙箱工具与 compile_deck / generate_image / diagram 面板", async () => {
-    const tools = (await getPptTools(ctxOf("execute"))) as Record<string, unknown>;
+  it("build + confirm 装配全量沙箱工具与 compile_deck / generate_image / diagram 面板", async () => {
+    const tools = (await getPptTools(ctxOf("build", true))) as Record<string, unknown>;
 
     expect(tools.read_file).toBeDefined();
     expect(tools.write_file).toBeDefined();
@@ -91,8 +95,8 @@ describe("getPptTools 沙箱与编译工具装配", () => {
     expect(tools.validate_deck).toBeDefined();
   });
 
-  it("direct 模式与 execute 同档（全量）", async () => {
-    const tools = (await getPptTools(ctxOf("direct"))) as Record<string, unknown>;
+  it("build 直接轮与确认轮同档（全量）", async () => {
+    const tools = (await getPptTools(ctxOf("build"))) as Record<string, unknown>;
     expect(tools.compile_deck).toBeDefined();
     expect(tools.write_file).toBeDefined();
   });
@@ -101,7 +105,7 @@ describe("getPptTools 沙箱与编译工具装配", () => {
     const tools = (await getPptTools({
       appId: "ppt",
       sessionId: "fallback-sess",
-      mode: "direct",
+      mode: "build",
     })) as Record<string, unknown>;
     expect(tools.read_file).toBeDefined();
   });

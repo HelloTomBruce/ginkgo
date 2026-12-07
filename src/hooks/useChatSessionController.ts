@@ -58,9 +58,20 @@ async function uploadChatAttachment(
     return null;
   }
 }
-import type { ModeEscalationPayload } from "@ginkgolab/app-sdk";
+import { isConfirmAction, normalizeRendererAction, type RendererAction } from "@ginkgolab/app-sdk";
 
 type SessionId = string | null;
+
+/**
+ * 单轮请求体：会话档位 + 确认来源标记。
+ * `confirm` 不是第三个模式——它表示"本轮由用户确认动作发起"，由应用自行解释。
+ */
+type TurnBody = {
+  mode: "plan" | "build";
+  confirm?: boolean;
+  /** 渲染动作携带的结构化载荷（澄清答复 / 方法 id），仅当轮有效 */
+  actionPayload?: Record<string, unknown>;
+};
 
 /**
  * 会话流控制器（宿主组合层）：useChat 实例 + 流式生命周期 + 会话动作的整体封装。
@@ -80,8 +91,6 @@ type SessionId = string | null;
 export function useChatSessionController(options: {
   /** 应用 ID（流错误诊断归因） */
   appId: string;
-  /** 应用声明的方案确认话术 patterns（Plan-first 状态机判定，未声明用平台兜底） */
-  planConfirmPatterns?: string[];
   model: string;
   contextWindow: string | number;
   authHeaders: () => Record<string, string>;
@@ -112,7 +121,6 @@ export function useChatSessionController(options: {
 }) {
   const {
     appId,
-    planConfirmPatterns,
     model,
     contextWindow,
     authHeaders,
@@ -372,33 +380,13 @@ export function useChatSessionController(options: {
   }, [isLoading, getMessages, saveCurrentSessionMessages]);
   // 会话开始（存在用户消息）即锁定数据源选择：仅初始会话（只有欢迎语）可勾选
   const sourcesLocked = messages.some((m) => m.role === "user");
-  // Plan-first 状态机：最近一条 assistant 消息含 PlanReviewCard 或命中应用声明的 planConfirm patterns ⇒ 规划待确认，
-  // 下一条消息按 execute 发送；若用户底栏主动切为 build 模式，同样按 execute 发送；否则开启时按 plan 发送。
-  const awaitingPlanConfirm = useMemo(() => {
-    const lastAssistant = [...messages]
-      .reverse()
-      .find((m) => m.role === "assistant");
-    if (!lastAssistant) return false;
-    const content = String(lastAssistant.content ?? "");
-    if (/PlanReviewCard\s*\(/.test(content)) return true;
-    const patterns = planConfirmPatterns;
-    if (Array.isArray(patterns) && patterns.some((p) => content.includes(p))) {
-      return true;
-    }
-    return /(?:分析思路|分析规划|请确认以下分析方案|澄清点说明)/.test(content);
-  }, [messages, planConfirmPatterns]);
-
-  // 方案确认状态机（全应用统一语义）：方案就绪（awaitingPlanConfirm）后，
-  // **键入回复一律保持 Plan**（agent 修订方案并重新请求确认——修订意见不是确认）；
-  // 唯一的升级路径是点击确认按钮（显式 planConfirm 动作 → Execute）
-  const nextModeBody = useCallback(
-    (opts?: { planConfirm?: boolean }): { mode?: "plan" | "execute" } => {
-      if (awaitingPlanConfirm && opts?.planConfirm) return { mode: "execute" };
-      if (planMode) return { mode: "plan" };
-      return {};
-    },
-    [awaitingPlanConfirm, planMode]
-  );
+  // 方案确认状态机（全应用统一语义）：**键入回复一律保持 Plan**（agent 修订方案并重新
+  // 请求确认——修订意见不是确认）；唯一的升级路径是「确认类动作」
+  // （type 命中 ginkgo.confirm-plan / ginkgo.approve-build），由 handleRendererAction
+  // 统一处理。卡片/兜底的识别都在 MessageList，控制器不做第二套文案匹配。
+  const turnBody = useCallback((): TurnBody => {
+    return planMode ? { mode: "plan" } : { mode: "build" };
+  }, [planMode]);
   // 页面刷新 / 会话挂载后无缝重连：
   // 若服务端当前会话仍有在途后台流式任务，自动发起 reload 重连，无缝续接输出
   // isLoadingRef：探测回调里复查最新流式状态。闭包捕获的 isLoading 可能已过期
@@ -412,19 +400,31 @@ export function useChatSessionController(options: {
     isLoadingRef.current = isLoading;
     if (isLoading) pendingSubmitRef.current = false;
   }, [isLoading]);
-  // 探测所需的最新回调快照：reload/nextModeBody/authHeaders 的 identity 在流式期间
+  // 本轮语义冻结：重连必须复用「发起该任务时的 mode」，不能用实时 turnBody() 重算
+  // （流在途时用户切档会让重连请求体与在跑任务错配，进而把 mode 错配进 onTaskFinish）
+  const streamTurnRef = useRef<{
+    sessionId: string | null;
+    body: TurnBody;
+  } | null>(null);
+  const rememberTurn = useCallback(
+    (body: TurnBody) => {
+      streamTurnRef.current = { sessionId: currentSessionId, body };
+    },
+    [currentSessionId]
+  );
+  // 探测所需的最新回调快照：reload/turnBody/authHeaders 的 identity 在流式期间
   // 随 messages 高频变化，若直接放进下方 effect 的 deps，每次重渲染都会重跑探测
   // → GET /api/analyze 刷屏。探测只需在「会话装载完成」时执行一次，回调经 ref 取最新。
-  const probeDepsRef = useRef({ reload, nextModeBody, authHeaders, getMessages });
+  const probeDepsRef = useRef({ reload, turnBody, authHeaders, getMessages });
   useEffect(() => {
-    probeDepsRef.current = { reload, nextModeBody, authHeaders, getMessages };
+    probeDepsRef.current = { reload, turnBody, authHeaders, getMessages };
   });
   useEffect(() => {
     if (!sessionsLoaded || !currentSessionId) return;
     let cancelled = false;
     (async () => {
       try {
-        const { reload, nextModeBody, authHeaders, getMessages } = probeDepsRef.current;
+        const { reload, turnBody, authHeaders, getMessages } = probeDepsRef.current;
         const res = await fetch(
           `/api/analyze?sessionId=${encodeURIComponent(currentSessionId)}`,
           { headers: { ...authHeaders() } }
@@ -449,7 +449,11 @@ export function useChatSessionController(options: {
         }
         streamingSessionIdRef.current = currentSessionId;
         markStreamStart(currentSessionId);
-        const reloadPromise = reload({ body: { ...nextModeBody(), reconnect: true } });
+        const frozen =
+          streamTurnRef.current && streamTurnRef.current.sessionId === currentSessionId
+            ? streamTurnRef.current.body
+            : turnBody();
+        const reloadPromise = reload({ body: { ...frozen, reconnect: true } });
         if (reloadPromise && typeof (reloadPromise as Promise<unknown>).catch === "function") {
           (reloadPromise as Promise<unknown>).catch((err: unknown) => {
             if (process.env.NODE_ENV !== "test") {
@@ -498,48 +502,77 @@ export function useChatSessionController(options: {
       // 纯图片发送（无文字）：useChat 默认 !input 即吞掉提交，需显式 allowEmptySubmit 放行；
       // 仅当至少一张图片上传成功时放行，避免附件全部失败时发出空消息
       const allowEmptySubmit = !input.trim() && !!experimentalAttachments?.length;
+      // 发送与冻结同源：重连时复用同一 body，避免在途切档导致语义漂移
+      const body = turnBody();
+      rememberTurn(body);
       handleSubmit(
         e,
         experimentalAttachments
           ? {
-              body: nextModeBody(),
+              body,
               experimental_attachments: experimentalAttachments,
               ...(allowEmptySubmit ? { allowEmptySubmit: true } : {}),
             }
-          : { body: nextModeBody() }
+          : { body }
       );
     },
-    [handleSubmit, currentSessionId, nextModeBody, markStreamStart, appId, input]
+    [handleSubmit, currentSessionId, turnBody, markStreamStart, rememberTurn, appId, input]
+  );
+  // ===== 交互模式：唯一写点 =====
+  // 任何通道（用户开关 / 渲染动作 / 提权审批）都只经此函数改档，避免多处 setPlanMode
+  // 造成状态分叉——此前"卡内确认不切模式"正是通道各自为政的产物。
+  // 幂等比较用 ref 而非 props：快速双击确认时两次调用发生在同一渲染帧内，
+  // 闭包里的 planMode 尚未更新，会重复 PUT。
+  const appliedModeRef = useRef<"plan" | "build">(planMode ? "plan" : "build");
+  useEffect(() => {
+    appliedModeRef.current = planMode ? "plan" : "build";
+  }, [planMode]);
+  const applyMode = useCallback(
+    (next: "plan" | "build") => {
+      if (appliedModeRef.current === next) return; // 幂等：同档位不重复落盘
+      appliedModeRef.current = next;
+      setPlanMode(next === "plan");
+    },
+    [setPlanMode]
+  );
+  // 确认类动作的唯一执行路径：档位切 Build + 本轮带 confirm（承接已确认方案）
+  const confirmAndSend = useCallback(
+    (action: RendererAction) => {
+      applyMode("build");
+      const body: TurnBody = {
+        mode: "build",
+        confirm: true,
+        ...(action.params ? { actionPayload: action.params } : {}),
+      };
+      rememberTurn(body);
+      append({ role: "user", content: action.prompt }, { body });
+    },
+    [applyMode, append, rememberTurn]
   );
   const handleRendererAction = useCallback(
-    (actionPrompt: string, opts?: { planConfirm?: boolean }) => {
-      streamingSessionIdRef.current = currentSessionId;
-      markStreamStart(currentSessionId || null);
-      if (opts?.planConfirm) {
-        // 显式确认动作：翻转 UI 模式开关（与请求体 mode=execute 一致）
-        setPlanMode(false);
+    (input: RendererAction | string) => {
+      const action = normalizeRendererAction(input);
+      const confirm = isConfirmAction(action);
+      // 无可读文案的动作（如 open_url）不进入对话流，也不拉起流状态；
+      // 但确认类动作即便无文案，其"确认"语义仍应落到档位上。
+      if (!action.prompt.trim()) {
+        if (confirm) applyMode("build");
+        return;
       }
-      append({ role: "user", content: actionPrompt }, { body: nextModeBody(opts) });
-    },
-    [append, currentSessionId, nextModeBody, setPlanMode, markStreamStart]
-  );
-  // 模式提权主动审批处理（Plan -> Build 一键切换并无缝启动执行）
-  const handleApproveEscalation = useCallback(
-    (payload: ModeEscalationPayload) => {
-      // 1. 原子持久化：切换当前会话为 build 模式
-      setPlanMode(false);
-      // 2. 自动启动执行流：指定 mode="execute"，发送启动指令
-      const actionPrompt =
-        payload.actionPrompt ||
-        `我已确认并批准权限申请，请切换至 Build 模式并严格按照规划方案执行落地：${payload.summary}`;
       streamingSessionIdRef.current = currentSessionId;
       markStreamStart(currentSessionId || null);
-      append(
-        { role: "user", content: actionPrompt },
-        { body: { mode: "execute" } }
-      );
+      // 确认类动作：切换会话档位并承接已确认方案（不再依赖调用方传 flag）
+      if (confirm) {
+        confirmAndSend(action);
+        return;
+      }
+      // 普通交互动作：仅发送消息，不改变档位。结构化载荷只随"确认类动作"上行
+      // （非确认动作的 DSL params 无服务端消费方，不上行可减小不可信载荷面）。
+      const body = turnBody();
+      rememberTurn(body);
+      append({ role: "user", content: action.prompt }, { body });
     },
-    [setPlanMode, append, currentSessionId, markStreamStart]
+    [append, currentSessionId, turnBody, confirmAndSend, markStreamStart, rememberTurn, applyMode]
   );
   // 在途流的两种处置：
   // - 脱钩（切换/新建会话，默认）：仅中止客户端订阅并落盘进度——服务端 StreamHub
@@ -665,7 +698,6 @@ export function useChatSessionController(options: {
     handleChatSubmit,
     attachmentsUploading,
     handleRendererAction,
-    handleApproveEscalation,
     stopActiveStream,
     handleStop,
     handleSelectSessionSafe,

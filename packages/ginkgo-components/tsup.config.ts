@@ -30,7 +30,15 @@ const shared = {
 export default defineConfig([
   {
     ...shared,
-    entry: {"index": "./src/index.ts", "ui/button": "./src/ui/button.tsx", "ui/copy-button": "./src/ui/copy-button.tsx", "ui/dialog": "./src/ui/dialog.tsx"},
+    entry: {
+      index: "./src/index.ts",
+      "ui/button": "./src/ui/button.tsx",
+      "ui/copy-button": "./src/ui/copy-button.tsx",
+      "ui/dialog": "./src/ui/dialog.tsx",
+      // app-ppt 客户端直接引用的子路径（历史遗漏：源码引用了但发布清单没有）
+      "layout/Root": "./src/layout/Root.tsx",
+      "primitives/slideThumbnailsProps": "./src/primitives/slideThumbnailsProps.ts",
+    },
     banner: { js: '"use client";' },
   },
   {

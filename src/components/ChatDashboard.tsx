@@ -217,7 +217,6 @@ export default function ChatDashboard() {
     handleChatSubmit,
     attachmentsUploading,
     handleRendererAction,
-    handleApproveEscalation,
     stopActiveStream,
     handleStop,
     handleSelectSessionSafe,
@@ -234,7 +233,6 @@ export default function ChatDashboard() {
     cumulativeStats,
   } = useChatSessionController({
     appId: activeAppId,
-    planConfirmPatterns: effectiveClient.messageExtensions?.planConfirm?.patterns,
     model,
     contextWindow,
     authHeaders,
@@ -427,7 +425,6 @@ export default function ChatDashboard() {
                   error={error}
                             activeSources={sessionSources}
                   onRendererAction={handleRendererAction}
-                  onApproveEscalation={handleApproveEscalation}
                   onReload={reload}
                   onStop={handleStop}
                   // 看板工具条能力注入：操作项与标题由当前应用声明（未声明则全部不出现）
@@ -468,7 +465,6 @@ export default function ChatDashboard() {
                 isLoading={isLoading || !sessionsLoaded}
                 mode={interactionMode}
                 onModeChange={setInteractionMode}
-                planMode={planMode}
                 // 视觉能力：显式勾选优先，未声明时按模型名保守推断（与 ReasoningEffortSwitcher 同构）
                 visionSupported={
                   typeof activeModelConfig?.supportsVision === "boolean"
@@ -481,7 +477,6 @@ export default function ChatDashboard() {
                   handleInputChange(e as unknown as React.ChangeEvent<HTMLInputElement>)
                 }
                 onSubmit={handleChatSubmit}
-                onPlanModeChange={setPlanMode}
                 onStop={handleStop}
                 modelSwitcherNode={
                   <ModelSwitcher

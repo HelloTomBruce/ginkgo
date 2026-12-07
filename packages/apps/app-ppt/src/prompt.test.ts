@@ -3,8 +3,16 @@ import type { AppServerContext } from "@ginkgolab/app-sdk";
 import { buildPptSystemPrompt } from "./prompt";
 import { SLIDE_LAYOUTS } from "./pptSpec";
 
-function ctxOf(mode: AppServerContext["mode"]): AppServerContext {
-  return { appId: "ppt", sessionId: "test-sess-ppt-2", mode };
+function ctxOf(
+  mode: AppServerContext["mode"],
+  confirm?: boolean
+): AppServerContext {
+  return {
+    appId: "ppt",
+    sessionId: "test-sess-ppt-2",
+    mode,
+    ...(confirm ? { confirm } : {}),
+  };
 }
 
 /**
@@ -13,7 +21,7 @@ function ctxOf(mode: AppServerContext["mode"]): AppServerContext {
  */
 describe("buildPptSystemPrompt 演示工坊系统提示词", () => {
   it("包含演示设计方法论与 slide-spec 规范段", () => {
-    const prompt = buildPptSystemPrompt(ctxOf("direct"));
+    const prompt = buildPptSystemPrompt(ctxOf("build"));
 
     expect(prompt).toContain("演示设计智能体");
     expect(prompt).toContain("受众先行");
@@ -27,7 +35,7 @@ describe("buildPptSystemPrompt 演示工坊系统提示词", () => {
   });
 
   it("修订纪律：页级编辑、改完必编译、PPTX 主交付物", () => {
-    const prompt = buildPptSystemPrompt(ctxOf("execute"));
+    const prompt = buildPptSystemPrompt(ctxOf("build", true));
 
     expect(prompt).toContain("页级编辑");
     expect(prompt).toContain("严禁全档重写");
@@ -81,14 +89,14 @@ describe("buildPptSystemPrompt 演示工坊系统提示词", () => {
     // Plan 档裁剪执行期细则，显著瘦身
     expect(prompt).not.toContain("## 修订纪律");
     expect(prompt).not.toContain("玻璃拟态配方");
-    expect(prompt.length).toBeLessThan(buildPptSystemPrompt(ctxOf("execute")).length);
+    expect(prompt.length).toBeLessThan(buildPptSystemPrompt(ctxOf("build", true)).length);
     // 注意：配图色板表（hex 事实）只在 full 档工具段出现——plan 档不宣称不出现
   });
 
-  it("execute 模式：宣称 compile_deck 与全量沙箱工具（与装配同源）", () => {
-    const prompt = buildPptSystemPrompt(ctxOf("execute"));
+  it("build + confirm：宣称 compile_deck 与全量沙箱工具（与装配同源）", () => {
+    const prompt = buildPptSystemPrompt(ctxOf("build", true));
 
-    expect(prompt).toContain("Build / Execute");
+    expect(prompt).toContain("Build · 承接已确认方案");
     expect(prompt).toContain("compile_deck");
     expect(prompt).toContain("write_file");
     expect(prompt).toContain("list_dir");
@@ -113,8 +121,8 @@ describe("buildPptSystemPrompt 演示工坊系统提示词", () => {
     expect(prompt).toContain("不能逐节点编辑"); // PPTX 位图嵌图语义如实宣称
   });
 
-  it("direct 模式：全功能交付语义，并包含外部/粘贴风格提示词解析规则", () => {
-    const prompt = buildPptSystemPrompt(ctxOf("direct"));
+  it("build 直接轮：全功能交付语义，并包含外部/粘贴风格提示词解析规则", () => {
+    const prompt = buildPptSystemPrompt(ctxOf("build"));
 
     expect(prompt).toContain("Direct 交互模式");
     expect(prompt).toContain("compile_deck");

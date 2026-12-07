@@ -26,8 +26,8 @@ import {
 } from "./deadlockGuard";
 import { withCacheBreakpointWrapper } from "./cacheBreakpoints";
 import { inlineChatAttachments } from "./attachments";
-import type { AppDeliverableContract } from "@ginkgolab/app-sdk";
-import { toolFailure } from "@ginkgolab/app-sdk";
+import type { AppDeliverableContract, TurnMode } from "@ginkgolab/app-sdk";
+import { readActionParams, toolFailure } from "@ginkgolab/app-sdk";
 import {
   withPlatformGuardrails,
   getPlatformBasePrompt,
@@ -103,27 +103,54 @@ function envPositiveNumber(name: string): number | undefined {
   return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
-/** 平台内核只读守卫切面：Plan 模式下拦截副作用写工具 */
-function createReadonlyGuardInterceptor(mode?: string): ToolInterceptor {
-  return async (args, ctx, next) => {
-    if (mode === "plan") {
-      const name = ctx.toolName.toLowerCase();
-      const isWriteLike =
-        name.startsWith("write_") ||
-        name.startsWith("edit_") ||
-        name.startsWith("delete_") ||
-        name.startsWith("drop_") ||
-        name.startsWith("init_") ||
-        name.includes("_init") ||
-        name === "bash" ||
-        name === "run_command";
+/** 工具上的模式能力标记（结构化字段，由能力包/MCP 适配器/应用声明） */
+function readToolMutating(tool: unknown): boolean | undefined {
+  const raw = (tool as { mutating?: unknown } | null)?.mutating;
+  return typeof raw === "boolean" ? raw : undefined;
+}
 
-      if (isWriteLike) {
-        return {
-          isError: true,
-          error: `【平台只读安全守卫拦截】当前处于 Plan 规划模式（只读），严禁执行修改或执行类工具 [${ctx.toolName}]。若任务需要写文件或执行命令，请调用 request_build_permission 工具向用户展示拟修改清单并申请切换至 Build 模式。`,
-        };
-      }
+/** plan 档拦截的统一反馈（提示模型走提权路径，而不是硬试） */
+function blockedInPlanMode(toolName: string) {
+  return {
+    isError: true as const,
+    error: `【平台只读安全守卫拦截】当前处于 Plan 规划模式（只读），严禁执行修改或执行类工具 [${toolName}]。若任务需要写文件或执行命令，请调用 request_build_permission 工具向用户展示拟修改清单并申请切换至 Build 模式。`,
+  };
+}
+
+/** 兼容期名字启发式（仅在工具未声明 mutating 时使用） */
+function isWriteLikeToolName(toolName: string): boolean {
+  const name = toolName.toLowerCase();
+  return (
+    name.startsWith("write_") ||
+    name.startsWith("edit_") ||
+    name.startsWith("delete_") ||
+    name.startsWith("drop_") ||
+    name.startsWith("init_") ||
+    name.includes("_init") ||
+    name === "bash" ||
+    name === "run_command"
+  );
+}
+
+/**
+ * 平台内核模式守卫切面：Plan 档只拦截声明为 mutating 的工具。
+ * 判定顺序：声明优先（`mutating === false` 直接放行，`true` 直接拦截）；
+ * 未声明时回落名字启发式并上报 TOOL_MUTATING_UNDECLARED，推动能力声明补齐。
+ */
+function createReadonlyGuardInterceptor(
+  mode?: string,
+  onUndeclared?: (toolName: string) => void
+): ToolInterceptor {
+  return async (args, ctx, next) => {
+    if (mode !== "plan") return next(args);
+    const mutating = ctx.metadata?.mutating;
+    if (mutating === true) {
+      return blockedInPlanMode(ctx.toolName);
+    }
+    if (mutating === false) return next(args);
+    if (isWriteLikeToolName(ctx.toolName)) {
+      onUndeclared?.(ctx.toolName);
+      return blockedInPlanMode(ctx.toolName);
     }
     return next(args);
   };
@@ -141,7 +168,15 @@ function instrumentTools(
   }
 ): Record<string, CoreTool> {
   const telemetryAspect = createTelemetryInterceptor(ctx);
-  const readonlyAspect = createReadonlyGuardInterceptor(ctx.mode);
+  const readonlyAspect = createReadonlyGuardInterceptor(ctx.mode, (toolName) => {
+    ctx.telemetry.emit({
+      type: "warn",
+      runId: ctx.runId,
+      sessionId: ctx.sessionId,
+      code: "TOOL_MUTATING_UNDECLARED",
+      detail: toolName,
+    });
+  });
   // 稳健异常捕获切面：避免未捕获的工具异常导致整个流式生成崩溃
   const safeExecutionAspect: ToolInterceptor = async (args, toolCtx, next) => {
     try {
@@ -153,7 +188,14 @@ function instrumentTools(
       return toolFailure(toolCtx.toolName, `执行出错: ${message}`);
     }
   };
-  return composeToolInterceptors(tools, [telemetryAspect, readonlyAspect, safeExecutionAspect]);
+  return composeToolInterceptors(
+    tools,
+    [telemetryAspect, readonlyAspect, safeExecutionAspect],
+    (toolName) => {
+      const mutating = readToolMutating(tools[toolName]);
+      return mutating === undefined ? {} : { metadata: { mutating } };
+    }
+  );
 }
 
 /**
@@ -414,13 +456,44 @@ export interface AppSourceSummary {
   tools: string[];
 }
 
+// 轮次语义的第一性定义在协议层（@ginkgolab/app-sdk）：只有 plan / build 两个档位；
+// `confirm` 不是模式，而是"本轮由用户确认动作发起"的来源标记。
+
+export interface NormalizedTurn {
+  mode: TurnMode;
+  confirm: boolean;
+}
+
+/**
+ * 请求体 → 轮次语义（纯函数，单点归一）：
+ * - `plan` → plan
+ * - `execute`（旧客户端的确认轮）→ build + confirm
+ * - `build` / `direct`（旧值）/ 缺省 / 非法值 → build，confirm 取 body.confirm
+ * - `plan` + `confirm:true` 互斥：confirm 蕴含 build，按 build+confirm 处理
+ */
+export function normalizeTurn(
+  rawMode: unknown,
+  rawConfirm: unknown
+): NormalizedTurn {
+  const confirm = rawConfirm === true;
+  if (rawMode === "plan") {
+    return confirm ? { mode: "build", confirm: true } : { mode: "plan", confirm: false };
+  }
+  if (rawMode === "execute") return { mode: "build", confirm: true };
+  return { mode: "build", confirm };
+}
+
 /**
  * 应用解析上下文：注入 resolveAppPrompt / resolveAppTools / onTaskFinish 时
  * 平台向应用开放的请求级信息（结构与 app-sdk 的 AppServerContext 对齐，
  * 宿主组合根负责两者间的映射）。
  */
 export interface AppResolutionContext {
-  mode: "direct" | "plan" | "execute";
+  mode: TurnMode;
+  /** 本轮由确认动作发起（承接已确认方案） */
+  confirm: boolean;
+  /** 渲染动作携带的结构化载荷（宿主已校验形状与体积） */
+  actionPayload?: Record<string, unknown>;
   sessionId?: string;
   messages: unknown[];
   /** 最新用户提问文本 */
@@ -549,7 +622,8 @@ export interface AnalyzeHandlerOptions {
   onTaskFinish?: (event: {
     appId: string;
     sessionId?: string;
-    mode: "direct" | "plan" | "execute";
+    mode: TurnMode;
+    confirm: boolean;
     finalText?: string;
     sessions?: SessionContextStore;
   }) => Promise<void> | void;
@@ -595,12 +669,16 @@ export interface AnalyzeRequestBody {
    */
   headers?: unknown;
   /**
-   * 交互阶段（两阶段编排，语义由应用定义）：
-   * - direct（缺省）：直接回复/产出
+   * 会话档位：
    * - plan：规划阶段——先探查与澄清，产出供用户确认的规划
-   * - execute：执行阶段——按已确认的规划产出最终交付物
+   * - build（缺省）：直接产出最终交付物
+   * 旧值 `direct`（= build）与 `execute`（= build + confirm）仍被接受一个版本。
    */
-  mode?: "direct" | "plan" | "execute";
+  mode?: "plan" | "build" | "direct" | "execute";
+  /** 本轮由用户确认动作发起（承接已确认方案）；不持久化，仅当轮有效 */
+  confirm?: boolean;
+  /** 渲染动作的结构化载荷（如澄清答复、方法 id）；不持久化，仅当轮有效 */
+  actionPayload?: Record<string, unknown>;
   /** 会话 id（上下文治理：读取/回写计量锚点与摘要缓存；缺省则治理降级） */
   sessionId?: string;
   /** 客户端提供的模型窗口 hint（provider catalog 值；缺省服务端查表） */
@@ -714,6 +792,7 @@ export function resolveAppDeliverable(
   appId: string
 ): {
   evidenceMarkers: string[];
+  planModeMarkers: string[];
   toolDescription: string;
   rejectReason: string;
   wrapUpWithArtifact: string;
@@ -722,6 +801,7 @@ export function resolveAppDeliverable(
   const d = typeof deliverable === "function" ? deliverable(appId) : deliverable;
   return {
     evidenceMarkers: d?.evidenceMarkers ?? ["```ginkgo"],
+    planModeMarkers: d?.planModeMarkers ?? ["PlanReviewCard"],
     toolDescription:
       d?.toolDescription ??
       "显式宣告任务已达成终态并闭环。当所需信息获取完毕、交付物（结论/报告/产物）已就绪时调用。调用此工具表示本轮工作全部结束，无需再发起其他查询。",
@@ -835,6 +915,8 @@ export function createAnalyzeHandler(
         protocol: clientProtocol,
         headers: rawClientHeaders,
         mode: clientMode,
+        confirm: clientConfirm,
+        actionPayload: clientActionPayload,
         sessionId: clientSessionId,
         contextWindow: clientContextWindow,
         maxSteps: clientMaxSteps,
@@ -1006,12 +1088,13 @@ export function createAnalyzeHandler(
           )
         : maxOutputTokens;
 
-      // 交互阶段归一化：非法值回落 direct，保持向后兼容
-      const mode =
-        clientMode === "plan" || clientMode === "execute" ? clientMode : "direct";
+      // 轮次语义归一化（单点）：plan | build + confirm；旧值 direct/execute 在此收敛
+      const { mode, confirm } = normalizeTurn(clientMode, clientConfirm);
+      // 结构化动作载荷：只接受普通对象且 ≤32KB（校验在协议层，与客户端同源）
+      const actionPayload = readActionParams(clientActionPayload);
 
       // 步数预算（maxSteps 熔断上限）：客户端透传优先，其次环境变量 LLM_PLAN_MAX_STEPS / LLM_BUILD_MAX_STEPS / LLM_MAX_STEPS，
-      // 缺省时默认：execute/direct 为 50 步，plan 为 25 步（防死循环熔断上限；双重终态机制保证模型在目标达成时通过 finish_task 或自然 stop 主动提前结束）
+      // 缺省时默认：build 为 50 步，plan 为 25 步（防死循环熔断上限；双重终态机制保证模型在目标达成时通过 finish_task 或自然 stop 主动提前结束）
       const parsedClientMaxSteps = Number(clientMaxSteps);
       const envMaxSteps = Number(process.env.LLM_MAX_STEPS);
       const envPlanMaxSteps = Number(process.env.LLM_PLAN_MAX_STEPS);
@@ -1275,6 +1358,8 @@ export function createAnalyzeHandler(
       // 应用解析上下文（平台向应用开放的请求级信息）
       const appCtx: AppResolutionContext = {
         mode,
+        confirm,
+        ...(actionPayload ? { actionPayload } : {}),
         sessionId: typeof clientSessionId === "string" && clientSessionId ? clientSessionId : undefined,
         messages,
         userQuery: extractLatestUserQuery(messages),
@@ -1502,6 +1587,8 @@ export function createAnalyzeHandler(
       let lastStepText: string | undefined;
       // 交付物证据:跨步骤累计（证据标记命中或实质性文本产出）
       let hasArtifactEvidence = false;
+      // plan 档允许的产物标记是否出现（用于模式—产物一致性遥测）
+      let hasPlanModeMarker = false;
       let totalTextChars = 0;
       // 任务级中止控制器:abortTask(用户停止/看门狗超时)经 hub 触发后传导进
       // streamText 并以 error 语义终止订阅;预算熔断走独立 controller——只取消
@@ -1744,6 +1831,9 @@ export function createAnalyzeHandler(
                     if (deliverable.evidenceMarkers.some((m) => text.includes(m))) {
                       hasArtifactEvidence = true;
                     }
+                    if (deliverable.planModeMarkers.some((m) => text.includes(m))) {
+                      hasPlanModeMarker = true;
+                    }
                   }
                   lastStepFinishReason = finishReason;
                   const stepDurationMs = Date.now() - prevStepTs;
@@ -1928,6 +2018,18 @@ export function createAnalyzeHandler(
                       .catch(() => {});
                   }
 
+                  // 模式—产物一致性：plan 轮产出了交付物却没有 plan 档允许的标记
+                  // （典型：规划轮直接吐完整看板）。不裁剪输出，只留痕。
+                  if (mode === "plan" && hasArtifactEvidence && !hasPlanModeMarker) {
+                    telemetry.emit({
+                      type: "warn",
+                      runId,
+                      sessionId: sessionIdForEvents,
+                      code: "PLAN_MODE_DELIVERABLE_VIOLATION",
+                      detail: `app=${clientAppId} markers=${deliverable.evidenceMarkers.join(",")}`,
+                    });
+                  }
+
                   // 应用收尾钩子（fire-and-forget）：登记编排状态（如 plan 阶段提取规划）
                   if (opts.onTaskFinish) {
                     void Promise.resolve(
@@ -1938,6 +2040,7 @@ export function createAnalyzeHandler(
                             ? clientSessionId
                             : undefined,
                         mode,
+                        confirm,
                         finalText: lastStepText,
                         sessions,
                       })

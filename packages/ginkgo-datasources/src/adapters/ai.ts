@@ -63,7 +63,7 @@ export function toAiTools(
   const aiTools: Record<string, CoreTool> = {};
   const maxBytes = opts?.maxOutputBytes ?? resolveToolOutputMaxBytes();
   for (const binding of bindings) {
-    aiTools[binding.name] = tool({
+    const aiTool = tool({
       description: binding.description || binding.originalName,
       parameters: jsonSchema<Record<string, unknown>>(
         (binding.inputSchema as Record<string, unknown>) || {
@@ -87,6 +87,11 @@ export function toAiTools(
         }
       },
     });
+    // 模式能力标记：默认只读（数据源查询经只读 SQL 守卫），可写源须显式声明
+    aiTools[binding.name] = {
+      ...aiTool,
+      mutating: binding.mutating === true,
+    } as CoreTool & { mutating: boolean };
   }
   return aiTools;
 }

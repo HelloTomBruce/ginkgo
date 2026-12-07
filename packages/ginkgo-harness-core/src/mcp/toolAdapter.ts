@@ -16,7 +16,7 @@ export function adaptMcpToolToCoreTool(
   const shouldPrefix = config?.prefixToolName ?? true;
   const toolName = shouldPrefix ? `${serverId}_${tool.name}` : tool.name;
 
-  return {
+  const coreTool: CoreTool = {
     description: tool.description ?? `MCP Tool: ${tool.name} (from ${serverId})`,
     parameters: tool.inputSchema
       ? jsonSchema<Record<string, unknown>>(
@@ -67,6 +67,21 @@ export function adaptMcpToolToCoreTool(
       }
     },
   };
+  // 模式能力：按 MCP 规范注解映射——
+  // - readOnlyHint:true  ⇒ 明确只读
+  // - readOnlyHint:false ⇒ 明确"非只读"（可能是写），按可变处理
+  // - destructiveHint:true ⇒ 破坏性写
+  // 两者皆缺才保持未声明，由编排层回落名字启发式并留遥测。
+  const annotations = tool.annotations;
+  const mutating =
+    annotations?.readOnlyHint === true
+      ? false
+      : annotations?.readOnlyHint === false || annotations?.destructiveHint === true
+        ? true
+        : undefined;
+  return mutating === undefined
+    ? coreTool
+    : ({ ...coreTool, mutating } as CoreTool);
 }
 
 /**

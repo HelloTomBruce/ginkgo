@@ -1,7 +1,7 @@
 import path from "node:path";
 import fs from "node:fs/promises";
 import { toolFailure, type AppActionContext, type AppServerContext } from "@ginkgolab/app-sdk";
-import { createSandboxTools } from "@ginkgolab/sandbox";
+import { createSandboxTools, permissionForMode } from "@ginkgolab/sandbox";
 import { createBrowserTools } from "@ginkgolab/browser";
 import type { BrowserToolsPackage } from "@ginkgolab/browser";
 import { createDiagramTools, checkDiagramHealth, type DiagramToolsPackage } from "@ginkgolab/diagram";
@@ -64,7 +64,7 @@ export async function getGeneralTools(ctx: AppServerContext) {
   const sandboxDir =
     ctx.workspace?.sandboxDir ||
     path.join(resolveWorkspaceRoot("general"), ctx.sessionId || "default");
-  const permission = ctx.mode === "plan" ? "readonly" : "full";
+  const permission = permissionForMode(ctx.mode);
 
   const sandboxTools = createSandboxTools({
     sandboxDir,

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { createSandboxTools, assertSafePath } from "./tools";
+import { createSandboxTools, assertSafePath, permissionForMode } from "./tools";
 import { sandboxToolsPromptSection } from "./prompt";
 
 describe("createSandboxTools", () => {
@@ -134,6 +134,31 @@ describe("createSandboxTools", () => {
     expect(readonlySection).toContain("request_build_permission");
     expect(readonlySection).not.toContain("run_command");
     expect(readonlySection).not.toContain("checkpoint");
+  });
+
+  it("permissionForMode：plan → readonly，build/缺省 → full", () => {
+    expect(permissionForMode("plan")).toBe("readonly");
+    expect(permissionForMode("build")).toBe("full");
+    expect(permissionForMode(undefined)).toBe("full");
+  });
+
+  it("工具带模式能力标记：只读工具 mutating=false，写/命令类 mutating=true", () => {
+    const full = createSandboxTools({ sandboxDir: tempDir, permission: "full" }) as Record<
+      string,
+      { mutating?: boolean }
+    >;
+    expect(full.read_file.mutating).toBe(false);
+    expect(full.list_dir.mutating).toBe(false);
+    expect(full.write_file.mutating).toBe(true);
+    expect(full.edit_file.mutating).toBe(true);
+    expect(full.run_command.mutating).toBe(true);
+    expect(full.checkpoint.mutating).toBe(true);
+
+    const readonly = createSandboxTools({ sandboxDir: tempDir, permission: "readonly" }) as Record<
+      string,
+      { mutating?: boolean }
+    >;
+    expect(readonly.request_build_permission.mutating).toBe(false);
   });
 
   it("readonly 权限档：只装配只读工具（写/shell 不出现），双档断言", () => {

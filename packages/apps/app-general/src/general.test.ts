@@ -19,7 +19,7 @@ describe("app-general 通用助手浏览器与沙箱能力集成", () => {
     it("包含沙箱工具与浏览器自动化规范段落", () => {
       const prompt = buildGeneralSystemPrompt({
         ...mockCtx,
-        mode: "direct",
+        mode: "build",
       });
 
       expect(prompt).toContain("通用智能助手");
@@ -41,22 +41,23 @@ describe("app-general 通用助手浏览器与沙箱能力集成", () => {
       expect(prompt).toContain("严禁执行点击、输入");
     });
 
-    it("Execute / Direct 模式下输出全功能交互提示", () => {
+    it("build 档：确认轮输出承接方案提示，直接轮输出全功能提示", () => {
       const prompt = buildGeneralSystemPrompt({
         ...mockCtx,
-        mode: "execute",
+        mode: "build",
+        confirm: true,
       });
 
-      expect(prompt).toContain("Build / Execute 执行构建模式");
+      expect(prompt).toContain("Build · 承接已确认方案");
       expect(prompt).toContain("全功能交互模式");
     });
   });
 
   describe("工具装配 (getGeneralTools)", () => {
-    it("Direct 模式导出沙箱与全功能浏览器核心工具集", async () => {
+    it("build 档导出沙箱与全功能浏览器核心工具集", async () => {
       const tools = await getGeneralTools({
         ...mockCtx,
-        mode: "direct",
+        mode: "build",
       });
 
       // 验证沙箱原子四工具

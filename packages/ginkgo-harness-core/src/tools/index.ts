@@ -1,4 +1,5 @@
 export {
+  type ToolModeCapability,
   type ToolExecutionContext,
   type ToolInterceptor,
 } from "./types";

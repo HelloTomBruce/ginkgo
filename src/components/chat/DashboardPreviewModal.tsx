@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Hint } from "@/components/ui/hint";
 // 仅取类型（编译期擦除）
 import type { DashboardRecord } from "@ginkgolab/app-analytics/server";
+import type { RendererAction } from "@ginkgolab/app-sdk";
 import { toast } from "@/lib/toast";
 import { downloadDashboardSnapshot } from "@ginkgolab/app-analytics/isomorphic";
 import { formatSessionTime } from "./SessionListItem";
@@ -24,8 +25,8 @@ interface DashboardPreviewModalProps {
   onReanalyze: (prompt?: string, originSessionId?: string) => void;
   onRename: (id: string, title: string) => void;
   onDelete: (id: string) => void;
-  /** 交互组件动作：注入 ChatInput（不自动发送），由父层接线 */
-  onAction: (actionPrompt: string) => void;
+  /** 交互组件动作：注入 ChatInput（不自动发送、不迁移模式），由父层接线 */
+  onAction: (action: RendererAction) => void;
   /** 活看板数据刷新（零 LLM 重放 queries）；父层负责回写最新记录到 dashboard prop */
   onRefresh: (id: string) => Promise<PreviewRefreshResult>;
   /** 钉选到协同画布 */
