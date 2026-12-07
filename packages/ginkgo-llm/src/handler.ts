@@ -2,8 +2,6 @@ import {
   streamText,
   generateText,
   createDataStreamResponse,
-  InvalidToolArgumentsError,
-  NoSuchToolError,
   type CoreMessage,
   type CoreTool,
   type LanguageModel,
@@ -26,8 +24,7 @@ import {
 } from "./deadlockGuard";
 import { withCacheBreakpointWrapper } from "./cacheBreakpoints";
 import { inlineChatAttachments } from "./attachments";
-import type { AppDeliverableContract, TurnMode } from "@ginkgolab/app-sdk";
-import { readActionParams, toolFailure } from "@ginkgolab/app-sdk";
+import { readActionParams } from "@ginkgolab/app-sdk";
 import {
   withPlatformGuardrails,
   getPlatformBasePrompt,
@@ -38,7 +35,6 @@ import {
 } from "./platformPrompt";
 import {
   defaultModelCatalog,
-  type ModelCatalog,
   DEFAULT_TENANT_ID,
   SessionStreamHub,
   defaultStreamHub,
@@ -48,32 +44,55 @@ import {
   classifyProviderError,
   isRetriableErrorClass,
   resolveResiliencePolicy,
-  type ResiliencePolicy,
   type ResolvedModelSpec,
   buildLanguageModel as createConfiguredModel,
-  type TelemetrySink,
-  normalizeHeaderEntries,
   resolveSessionHeaderPlaceholders,
   computeCostUsd,
   DEFAULT_QUOTA_WINDOW_MS,
   InMemoryCostLedger,
   ModelPricingTable,
-  type CostLedger,
-  type QuotaPolicy,
   createConsoleSink,
   newRunId,
   isReasoningModel,
   isVisionModel,
   getCoreToolsFromMcp,
   createTerminationTool,
-  composeToolInterceptors,
-  createTelemetryInterceptor,
-  type ToolInterceptor,
   zodTool,
-  type RunId,
-  type MCPClientManager,
-  type MCPServerConfig,
 } from "@ginkgolab/harness-core";
+
+import {
+  type AnalyzeHandler,
+  type AnalyzeHandlerOptions,
+  type AnalyzeRequestBody,
+  type AppResolutionContext,
+  type AppSourceSummary,
+} from "./contracts";
+import { normalizeTurn } from "./turnMode";
+import { resolveAppDeliverable } from "./deliverable";
+import { normalizeCustomHeaders } from "./customHeaders";
+import { instrumentTools, mergeToolSets } from "./toolCapability";
+import {
+  repairToolCallToFeedback,
+  toolCallFeedbackTool,
+  TOOL_CALL_FEEDBACK_NAME,
+} from "./toolFeedback";
+
+// 公共 API 面保持不变：既有 `from "./handler"` 的导入（index.ts / 测试）继续可用
+export type {
+  AnalyzeHandler,
+  AnalyzeHandlerOptions,
+  AnalyzeRequestBody,
+  AppResolutionContext,
+  AppSourceSummary,
+  AuthContext,
+  McpOptions,
+  SessionContextMeta,
+  SessionContextStore,
+} from "./contracts";
+export { resolveAppDeliverable } from "./deliverable";
+export { normalizeCustomHeaders } from "./customHeaders";
+export { normalizeTurn, type NormalizedTurn } from "./turnMode";
+export { repairToolCallToFeedback } from "./toolFeedback";
 
 /**
  * env → TaskStore（显式注入 opts.taskStore 时本函数不被调用——注入优先于 env，
@@ -101,101 +120,6 @@ function resolveTaskStoreFromEnv(): TaskStore | undefined {
 function envPositiveNumber(name: string): number | undefined {
   const n = Number(process.env[name]);
   return Number.isFinite(n) && n > 0 ? n : undefined;
-}
-
-/** 工具上的模式能力标记（结构化字段，由能力包/MCP 适配器/应用声明） */
-function readToolMutating(tool: unknown): boolean | undefined {
-  const raw = (tool as { mutating?: unknown } | null)?.mutating;
-  return typeof raw === "boolean" ? raw : undefined;
-}
-
-/** plan 档拦截的统一反馈（提示模型走提权路径，而不是硬试） */
-function blockedInPlanMode(toolName: string) {
-  return {
-    isError: true as const,
-    error: `【平台只读安全守卫拦截】当前处于 Plan 规划模式（只读），严禁执行修改或执行类工具 [${toolName}]。若任务需要写文件或执行命令，请调用 request_build_permission 工具向用户展示拟修改清单并申请切换至 Build 模式。`,
-  };
-}
-
-/** 兼容期名字启发式（仅在工具未声明 mutating 时使用） */
-function isWriteLikeToolName(toolName: string): boolean {
-  const name = toolName.toLowerCase();
-  return (
-    name.startsWith("write_") ||
-    name.startsWith("edit_") ||
-    name.startsWith("delete_") ||
-    name.startsWith("drop_") ||
-    name.startsWith("init_") ||
-    name.includes("_init") ||
-    name === "bash" ||
-    name === "run_command"
-  );
-}
-
-/**
- * 平台内核模式守卫切面：Plan 档只拦截声明为 mutating 的工具。
- * 判定顺序：声明优先（`mutating === false` 直接放行，`true` 直接拦截）；
- * 未声明时回落名字启发式并上报 TOOL_MUTATING_UNDECLARED，推动能力声明补齐。
- */
-function createReadonlyGuardInterceptor(
-  mode?: string,
-  onUndeclared?: (toolName: string) => void
-): ToolInterceptor {
-  return async (args, ctx, next) => {
-    if (mode !== "plan") return next(args);
-    const mutating = ctx.metadata?.mutating;
-    if (mutating === true) {
-      return blockedInPlanMode(ctx.toolName);
-    }
-    if (mutating === false) return next(args);
-    if (isWriteLikeToolName(ctx.toolName)) {
-      onUndeclared?.(ctx.toolName);
-      return blockedInPlanMode(ctx.toolName);
-    }
-    return next(args);
-  };
-}
-
-/** 工具执行遥测切面与只读守卫包装 */
-function instrumentTools(
-  tools: Record<string, CoreTool>,
-  ctx: {
-    runId: RunId;
-    sessionId?: string;
-    sourceId?: string;
-    telemetry: TelemetrySink;
-    mode?: string;
-  }
-): Record<string, CoreTool> {
-  const telemetryAspect = createTelemetryInterceptor(ctx);
-  const readonlyAspect = createReadonlyGuardInterceptor(ctx.mode, (toolName) => {
-    ctx.telemetry.emit({
-      type: "warn",
-      runId: ctx.runId,
-      sessionId: ctx.sessionId,
-      code: "TOOL_MUTATING_UNDECLARED",
-      detail: toolName,
-    });
-  });
-  // 稳健异常捕获切面：避免未捕获的工具异常导致整个流式生成崩溃
-  const safeExecutionAspect: ToolInterceptor = async (args, toolCtx, next) => {
-    try {
-      return await next(args);
-    } catch (err) {
-      // 取消语义不可吞：用户中止/超时中断必须继续向上传播，由流式管道按取消处理
-      if (err instanceof Error && err.name === "AbortError") throw err;
-      const message = err instanceof Error ? err.message : String(err);
-      return toolFailure(toolCtx.toolName, `执行出错: ${message}`);
-    }
-  };
-  return composeToolInterceptors(
-    tools,
-    [telemetryAspect, readonlyAspect, safeExecutionAspect],
-    (toolName) => {
-      const mutating = readToolMutating(tools[toolName]);
-      return mutating === undefined ? {} : { metadata: { mutating } };
-    }
-  );
 }
 
 /**
@@ -258,21 +182,6 @@ function extractLatestUserQuery(messages: unknown[]): string | undefined {
   return undefined;
 }
 
-/** 合并工具集（同名冲突跳过并告警；语义与 datasources 包的 mergeToolSets 一致） */
-function mergeToolSets(
-  target: Record<string, unknown>,
-  incoming: Record<string, unknown>,
-  sourceId: string
-): void {
-  for (const [name, t] of Object.entries(incoming)) {
-    if (name in target) {
-      console.warn(`[llm] 工具名冲突，跳过 ${name}（来自 ${sourceId}）`);
-      continue;
-    }
-    target[name] = t;
-  }
-}
-
 /**
  * 解析 data stream 错误分块（`3:"..."`）的正文；非法 JSON 回退 SDK 缺省文案
  * （真实管线中正文由 toDataStream 的 getErrorMessage 还原为原始错误消息）
@@ -287,96 +196,6 @@ function parseErrorChunk(line: string): string {
   return "An error occurred.";
 }
 
-/** 坏工具调用兜底反馈工具名（经 activeTools 对模型隐藏，仅 repair 重定向可达） */
-const TOOL_CALL_FEEDBACK_NAME = "__tool_call_feedback__";
-
-/** 反馈中附带的工具 schema 序列化上限（防病态 schema 撑爆上下文） */
-const FEEDBACK_SCHEMA_MAX_CHARS = 2048;
-
-/** 坏工具调用兜底反馈工具：repairToolCall 的重定向目标（见 repairToolCallToFeedback） */
-const toolCallFeedbackTool = zodTool({
-  description:
-    "系统内部兜底工具：承载上一次失败工具调用的错误详情。请勿主动调用；收到本工具的结果时，请按错误提示修正参数或改用真实存在的工具后重试。",
-  parameters: z.object({
-    toolName: z.string(),
-    argsText: z.string(),
-    reason: z.string(),
-    schemaText: z.string().optional(),
-  }),
-  execute: async ({ toolName, argsText, reason, schemaText }) => ({
-    error: `上一次对工具 "${toolName}" 的调用未执行：${reason}。原始参数：${argsText || "(空)"}。${
-      schemaText ? `该工具的参数 JSON Schema：${schemaText}。` : ""
-    }请按 schema 修正必填参数与类型后重新调用。`,
-  }),
-});
-
-/**
- * 坏工具调用兜底重定向：模型输出空参数/类型错误参数（InvalidToolArgumentsError）
- * 或幻觉工具名（NoSuchToolError）时，错误会作为流内 error 终结整个会话——单次
- * 手误不应杀死整条流。这里把坏调用重定向到兜底反馈工具，错误详情（参数校验
- * 失败时附目标工具 JSON Schema，帮模型一次纠正成功）以 tool result 形式反馈
- * 给模型，由其在后续 step 按提示自我纠正。
- * 其他错误返回 null，维持 SDK 原生抛错路径。独立导出以便单测
- * （streamText 被上层 mock 时 experimental_repairToolCall 分支不可达）。
- */
-export async function repairToolCallToFeedback(input: {
-  toolCall: { toolCallId: string; toolName: string; args?: unknown };
-  error: unknown;
-  /** 目标工具 JSON Schema 提取（NoSuchTool 场景勿传：工具不存在，提取会崩） */
-  parameterSchema?: (input: { toolName: string }) => unknown;
-}): Promise<{
-  toolCallType: "function";
-  toolCallId: string;
-  toolName: string;
-  args: string;
-} | null> {
-  const { toolCall, error, parameterSchema } = input;
-  const isInvalidArgs = InvalidToolArgumentsError.isInstance(error);
-  const isNoSuch = NoSuchToolError.isInstance(error);
-  if (!isInvalidArgs && !isNoSuch) return null;
-  let reason: string;
-  let schemaText: string | undefined;
-  if (isNoSuch) {
-    const available = (error as { availableTools?: unknown }).availableTools;
-    const availableText = Array.isArray(available)
-      ? (available as unknown[]).join(", ")
-      : "";
-    reason = `工具 "${toolCall.toolName}" 不存在${
-      availableText ? `（可用工具：${availableText}）` : ""
-    }`;
-  } else {
-    reason = error instanceof Error ? error.message : String(error);
-    if (parameterSchema) {
-      try {
-        const serialized = JSON.stringify(
-          parameterSchema({ toolName: toolCall.toolName })
-        );
-        if (typeof serialized === "string" && serialized.length > 0) {
-          schemaText = serialized.slice(0, FEEDBACK_SCHEMA_MAX_CHARS);
-        }
-      } catch {
-        // schema 提取失败不影响主反馈（错误详情已足够模型纠正）
-      }
-    }
-  }
-  const argsRaw = toolCall.args;
-  const argsText =
-    typeof argsRaw === "string" ? argsRaw : JSON.stringify(argsRaw ?? {});
-  // LanguageModelV1FunctionToolCall 契约：args 为 JSON 文本（doParseToolCall 会
-  // 重新按兜底工具 schema 校验），兜底工具必填字段在 JSON 内
-  return {
-    toolCallType: "function",
-    toolCallId: toolCall.toolCallId,
-    toolName: TOOL_CALL_FEEDBACK_NAME,
-    args: JSON.stringify({
-      toolName: toolCall.toolName,
-      argsText,
-      reason,
-      ...(schemaText !== undefined ? { schemaText } : {}),
-    }),
-  };
-}
-
 /** 组合多个 abort signal:任一触发即触发(Node 原生 AbortSignal.any 的类型安全替代) */
 function anySignal(signals: AbortSignal[]): AbortSignal {
   const combined = new AbortController();
@@ -388,432 +207,6 @@ function anySignal(signals: AbortSignal[]): AbortSignal {
     s.addEventListener("abort", () => combined.abort(s.reason), { once: true });
   }
   return combined.signal;
-}
-
-/** 会话上下文元数据（投影式压缩的锚点与摘要缓存；与应用层会话存储同构） */
-export interface SessionContextMeta {
-  lastPromptTokens?: number;
-  summary?: string;
-  summaryUptoMessageId?: string;
-  /**
-   * 应用编排待执行状态（应用经 sessions 通道读写：如规划确认后待执行的
-   * 方法/步骤标识；消费方负责消费后清空，防陈旧状态被复用）。
-   */
-  pendingPlan?: { methodIds: string[] } & Record<string, unknown>;
-  /**
-   * 断点续跑标记（宿主读写）：run 以非正常终态结束（预算熔断/步数截断/中止）时
-   * 写入 { runId, reason, at }；正常终态（explicit/natural/completed）写 null 清除。
-   * 客户端据此渲染「继续」入口；llm resume 请求消费后于正常终态清除。
-   */
-  resumable?: { runId: string; reason: string; at: string } | null;
-  /**
-   * HITL 挂起标记：模型发起 request_human_input 后写入（llm 读写）；用户回应后的
-   * 下一 run 消费（注入系统段）并清除。卡片渲染数据经时间线注解并行下发。
-   */
-  pendingHumanInput?: {
-    id: string;
-    purpose: string;
-    instruction: string;
-    askedAt: string;
-  } | null;
-  [key: string]: unknown;
-}
-
-/**
- * 会话上下文存取（可选注入）：缺省时上下文治理退化为「仅当次启发式估算」
- * （无跨轮锚点、无摘要缓存；pruning 仍生效）。
- */
-export interface SessionContextStore {
-  getContext(sessionId: string): Promise<SessionContextMeta | undefined>;
-  /** 增量合并语义（只更新 patch 中出现的字段） */
-  updateContext(sessionId: string, patch: SessionContextMeta): Promise<void>;
-}
-
-/**
- * WS-10 鉴权上下文：authenticate 钩子的返回类型。
- * principal 必填（API key id / user id），tenantId 缺省以 principal 作为租户命名空间。
- */
-export interface AuthContext {
-  /** 调用方标识（API key id / user id），必填 */
-  principal: string;
-  /** 租户隔离命名空间；缺省 = principal。契约：不得含冒号（':' 是存储键分隔符）。 */
-  tenantId?: string;
-  /** 供配额/审计透传的自定义声明（如 allowEnvCredentials） */
-  claims?: Record<string, unknown>;
-}
-
-export interface McpOptions {
-  manager: MCPClientManager;
-  getServers: () => Promise<MCPServerConfig[]> | MCPServerConfig[];
-}
-
-/** 平台装载的源摘要（结构兼容 datasources 包的 ActiveSourceSummary） */
-export interface AppSourceSummary {
-  id: string;
-  name: string;
-  kind?: string;
-  dbType?: string;
-  tools: string[];
-}
-
-// 轮次语义的第一性定义在协议层（@ginkgolab/app-sdk）：只有 plan / build 两个档位；
-// `confirm` 不是模式，而是"本轮由用户确认动作发起"的来源标记。
-
-export interface NormalizedTurn {
-  mode: TurnMode;
-  confirm: boolean;
-}
-
-/**
- * 请求体 → 轮次语义（纯函数，单点归一）：
- * - `plan` → plan
- * - `execute`（旧客户端的确认轮）→ build + confirm
- * - `build` / `direct`（旧值）/ 缺省 / 非法值 → build，confirm 取 body.confirm
- * - `plan` + `confirm:true` 互斥：confirm 蕴含 build，按 build+confirm 处理
- */
-export function normalizeTurn(
-  rawMode: unknown,
-  rawConfirm: unknown
-): NormalizedTurn {
-  const confirm = rawConfirm === true;
-  if (rawMode === "plan") {
-    return confirm ? { mode: "build", confirm: true } : { mode: "plan", confirm: false };
-  }
-  if (rawMode === "execute") return { mode: "build", confirm: true };
-  return { mode: "build", confirm };
-}
-
-/**
- * 应用解析上下文：注入 resolveAppPrompt / resolveAppTools / onTaskFinish 时
- * 平台向应用开放的请求级信息（结构与 app-sdk 的 AppServerContext 对齐，
- * 宿主组合根负责两者间的映射）。
- */
-export interface AppResolutionContext {
-  mode: TurnMode;
-  /** 本轮由确认动作发起（承接已确认方案） */
-  confirm: boolean;
-  /** 渲染动作携带的结构化载荷（宿主已校验形状与体积） */
-  actionPayload?: Record<string, unknown>;
-  sessionId?: string;
-  messages: unknown[];
-  /** 最新用户提问文本 */
-  userQuery?: string;
-  /** 请求体透传的数据源选择 */
-  enabledSources?: string[];
-  /** 平台装载的源摘要（当前为 MCP 源，含工具名） */
-  activeSources: AppSourceSummary[];
-  /** 会话上下文通道（应用编排状态如 pendingPlan 的持久化） */
-  sessions?: SessionContextStore;
-  /** 平台遥测告警出口（应用侧装配失败等经此入遥测事件流） */
-  warn?: (code: string, detail: string) => void;
-}
-
-export interface AnalyzeHandlerOptions {
-  /** MCP 扩展客户端与服务清单（可选注入） */
-  mcp?: McpOptions;
-  /** 会话上下文存取（可选注入；应用层为 src/lib/sessionStore 的适配器） */
-  sessions?: SessionContextStore;
-  /** 会话流中继中枢（可选注入；缺省全局单例 defaultStreamHub） */
-  streamHub?: SessionStreamHub;
-  /** 共享任务存储（可选注入；仅在未注入 streamHub 时生效，优先于 env） */
-  taskStore?: TaskStore;
-  /** owner 实例标识（可选注入；缺省 hostname:pid） */
-  instanceId?: string;
-  /**
-   * 鉴权钩子（WS-10，可选注入）：返回 null/undefined 即 401。
-   * 不注入时保持现状（包不鉴权）——所有请求视为同一匿名租户 "anon"，
-   * 行为与今天完全一致。
-   */
-  authenticate?: (req: Request) => Promise<AuthContext | null>;
-  /**
-   * 结构化遥测 sink（可选注入；缺省 NDJSON console）。
-   * 注意：注入自建 SessionStreamHub 时需在 hub 构造函数传入同一 sink，
-   * hub 内部事件（abort/reader error）才会汇入同一事件流。
-   */
-  telemetry?: TelemetrySink;
-  /**
-   * 成本台账（可选注入；缺省不启用——未注入且未配置配额时零行为变化）。
-   * 多副本部署必须注入 RedisCostLedger：进程内实现等于每实例一份额度，语义错误。
-   */
-  costLedger?: CostLedger;
-  /**
-   * 租户配额策略（可选注入；缺省读 env LLM_TENANT_TOKEN_LIMIT，未配置则零拦截）。
-   * 与 LLM_TASK_TOKEN_BUDGET 正交：一个管单次敞口、一个管租户累计。
-   */
-  quota?: QuotaPolicy;
-  /** 模型计价表（可选注入；缺省读 config/model-pricing.json，缺表只记量不记钱） */
-  pricing?: ModelPricingTable;
-  /**
-   * tokenizer 映射表路径（可选注入）：仅在 `LLM_TOKENIZER=tiktoken` 时生效。
-   * 缺省 `${cwd}/config/model-tokenizer.json`；宿主应注入存储根下的真实路径，
-   * 避免存储根外移后仍读 cwd 造成配置分裂。
-   */
-  tokenizerConfigPath?: string;
-  /**
-   * 真实 tokenizer（可选注入，WS-12）：只影响投影预判定；usage.promptTokens
-   * 实测锚点仍是最高优先级。缺省 CJK 启发式，行为不变；env LLM_TOKENIZER=tiktoken
-   * 时按 config/model-tokenizer.json 映射动态加载 js-tiktoken（未安装回退启发式）。
-   */
-  tokenizer?: { encode(text: string): number };
-  /** 模型元数据注册表（可选注入；缺省全局单例 defaultModelCatalog） */
-  modelCatalog?: ModelCatalog;
-  /**
-   * 缺省应用 ID（可选注入）：请求体未携带 appId 时的归一值。
-   * 宿主应注入其默认应用（如 DEFAULT_APP_ID）。
-   */
-  defaultAppId?: string;
-  /**
-   * 应用级系统提示词解析器（应用自治 prompt 的唯一来源）：
-   * 返回 undefined 时使用平台中立兜底提示词（getPlatformBasePrompt）。
-   */
-  resolveAppPrompt?: (
-    appId: string,
-    ctx: AppResolutionContext
-  ) => Promise<string | undefined> | string | undefined;
-  /**
-   * 应用级自主工具解析器：应用自治装配专属工具集（数据源工具、文件/命令行工具等），
-   * 解析出的工具会经遥测切面包装后合并挂载给模型。
-   */
-  resolveAppTools?: (
-    appId: string,
-    ctx: AppResolutionContext
-  ) =>
-    | Promise<Record<string, CoreTool> | undefined>
-    | Record<string, CoreTool>
-    | undefined;
-  /**
-   * 聊天附件供文接缝（可选注入）：按会话 + 沙箱相对路径读取用户上传的图片，
-   * 返回 dataUri 供内联进消息（存储根与路径安全归宿主薄壳）。
-   * 未注入时视为应用无工作区，图片附件被剥图并注记。
-   */
-  resolveWorkspaceAttachment?: (ref: {
-    appId: string;
-    sessionId: string;
-    filePath: string;
-  }) => Promise<import("./attachments").WorkspaceAttachmentBlob | null>;
-  /**
-   * 应用交付物契约（可选注入，见 app-sdk AppDeliverableContract）：
-   * finish_task 终态语义文案与交付物证据标记；未注入使用中立缺省。
-   */
-  /**
-   * 应用交付物契约（finish_task 终态语义与证据标记）。
-   * 支持两种形态：
-   * - 静态契约（单应用组合根，向后兼容）；
-   * - 按 appId 解析的函数（多应用共享编排：组合根按应用分发各自领域文案，
-   *   缺失字段回落中立缺省——机制零领域语义，文案全由应用供给）。
-   */
-  deliverable?:
-    | AppDeliverableContract
-    | ((appId: string) => AppDeliverableContract | undefined);
-  /** 无 API Key 降级流的消息文案（可选注入；缺省中立引导文案） */
-  noApiKeyMessage?: string;
-  /**
-   * 会话摘要提示词构造器（可选注入；缺省 harness-core 通用摘要提示词）。
-   * 领域应用可注入保留领域要素（如指标/表名/已确认方案）的摘要指导。
-   */
-  summaryPromptBuilder?: (opts: {
-    covered: CoreMessage[];
-    previousSummary?: string;
-  }) => string;
-  /**
-   * 任务收尾钩子（可选注入）：onFinish 后异步触发（fire-and-forget），
-   * 应用用于登记编排状态（如 plan 阶段提取规划写入 pendingPlan）。
-   */
-  onTaskFinish?: (event: {
-    appId: string;
-    sessionId?: string;
-    mode: TurnMode;
-    confirm: boolean;
-    finalText?: string;
-    sessions?: SessionContextStore;
-  }) => Promise<void> | void;
-}
-
-export interface AnalyzeRequestBody {
-  action?: string;
-  /** 所属应用 ID，缺省归一为 defaultAppId 选项值 */
-  appId?: string;
-  reconnect?: boolean;
-  /**
-   * 断点续跑：恢复被预算/中止/步数截断暂停的任务。历史中已落结果的工具调用
-   * 不重做（系统段追加续跑说明）；执行预算重置；正常终态后清除 resumable 标记。
-   */
-  resume?: boolean;
-  messages?: unknown[];
-  apiKey?: string;
-  baseURL?: string;
-  model?: string;
-  temperature?: number | string;
-  reasoningEffort?: "low" | "medium" | "high";
-  /** 显式声明该模型是否支持深度思考 / 推理（若不传则基于模型名智能推断） */
-  supportsReasoning?: boolean;
-  /** 显式声明该模型是否支持视觉输入（若不传则基于模型名保守推断；非视觉模型的图片附件会被剥图并注记） */
-  supportsVision?: boolean;
-  /**
-   * 输出 token 上限（每个生成步）：
-   * - Anthropic 协议端点强制要求 max_tokens，provider 缺省仅 4096，推理型模型思考阶段即烧尽，
-   *   造成 finishReason=length 的静默截断（无文本、无后续工具调用）
-   * - 可选，钳制 1024–65536；缺省 16384（可由环境变量 LLM_MAX_OUTPUT_TOKENS 覆盖默认值）
-   */
-  maxTokens?: number | string;
-  sources?: string[];
-  /** 接口协议：anthropic（如 Kimi Coding 的 /v1/messages）或缺省 openai 兼容（/chat/completions） */
-  protocol?: "openai" | "anthropic";
-  /**
-   * Provider 级自定义请求头（键值对）。
-   *
-   * 用途：网关要求额外头才能路由的场景，例如 OpenCode Go 要求
-   * `x-opencode-session`（每会话稳定 ID，用于路由与 prompt caching）与自有
-   * `User-Agent`。服务端经 normalizeCustomHeaders 做敏感头护栏后才透传，
-   * 禁止覆盖 Authorization/Content-Type/Cookie 等传输与鉴权相关头。
-   */
-  headers?: unknown;
-  /**
-   * 会话档位：
-   * - plan：规划阶段——先探查与澄清，产出供用户确认的规划
-   * - build（缺省）：直接产出最终交付物
-   * 旧值 `direct`（= build）与 `execute`（= build + confirm）仍被接受一个版本。
-   */
-  mode?: "plan" | "build" | "direct" | "execute";
-  /** 本轮由用户确认动作发起（承接已确认方案）；不持久化，仅当轮有效 */
-  confirm?: boolean;
-  /** 渲染动作的结构化载荷（如澄清答复、方法 id）；不持久化，仅当轮有效 */
-  actionPayload?: Record<string, unknown>;
-  /** 会话 id（上下文治理：读取/回写计量锚点与摘要缓存；缺省则治理降级） */
-  sessionId?: string;
-  /** 客户端提供的模型窗口 hint（provider catalog 值；缺省服务端查表） */
-  contextWindow?: number | string;
-  /** 步数上限（Agent 循环熔断兜底），缺省读 env 或 25 */
-  maxSteps?: number | string;
-  /**
-   * 任务累计 token 预算（prompt+completion 总和）：
-   * 超限时立即写入 budget_exhausted 终态并中止 provider 生成，防成本敞口失控。
-   * 缺省不限制；读 env LLM_TASK_TOKEN_BUDGET，显式给 >0 值启用（钳制 10k–5M），≤0 视为不限制。
-   */
-  budgetTokens?: number | string;
-  /**
-   * WS-9 韧性策略（可选注入）：maxRetries/backoffBaseMs/requestTimeoutMs/fallbacks。
-   * 请求体优先于环境变量（LLM_MAX_RETRIES / LLM_REQUEST_TIMEOUT_MS / LLM_FALLBACK_MODELS）；
-   * 缺省 maxRetries=2、requestTimeoutMs=60s、无 fallback（不切换模型）。
-   */
-  resilience?: ResiliencePolicy;
-  /** 历史透传字段（如 gitlabUrl/gitlabToken）被忽略的现状保持 */
-  [key: string]: unknown;
-}
-
-/**
- * `createAnalyzeHandler` 的返回面：可调用的 POST 处理函数 + 运行时观测/控制出口。
- *
- * 显式声明（而非依赖推断）的两个理由：
- *   1. 发布 dts 可移植性——推断会把 `@types/node` 的 undici fetch 类型族带进产物（TS2742）；
- *   2. 契约可见性——宿主经这些字段做探针（isSessionRunning）、指标（streamHub）、
- *      账本读取（costLedger），属于公共 API 面。
- */
-export interface AnalyzeHandler {
-  (req: Request): Promise<Response>;
-  /** 会话是否有运行中的任务（GET /api/analyze 探针） */
-  isSessionRunning(sessionId: string, tenantId?: string): Promise<boolean>;
-  /** 主动中止会话任务（用户停止） */
-  abortSession(sessionId: string, tenantId?: string): Promise<unknown>;
-  /** 会话流中继（指标聚合、探针） */
-  streamHub: SessionStreamHub;
-  /** 成本台账（未启用时为 undefined，GET /api/usage 经此读取） */
-  costLedger?: CostLedger;
-}
-
-/**
- * 禁止客户端自定义的请求头（大小写不敏感）。
- *
- * 这些头决定「请求发到哪、以谁的身份、用什么编码」——由 SDK/运行时掌控。
- * 允许客户端覆盖会造成：
- *   - Authorization：绕过 apiKey 凭证护栏，把环境凭证改投到别处；
- *   - Content-Type/Content-Length/Transfer-Encoding：破坏请求体编码；
- *   - Host/Connection/Upgrade：请求走私与连接劫持面；
- *   - Cookie/Set-Cookie：把平台会话凭证带给第三方端点。
- * `user-agent` 刻意不在列表内——OpenCode Go 等网关要求客户端自报身份。
- */
-const FORBIDDEN_CUSTOM_HEADERS = new Set([
-  "authorization",
-  "proxy-authorization",
-  "content-type",
-  "content-length",
-  "transfer-encoding",
-  "connection",
-  "keep-alive",
-  "upgrade",
-  "host",
-  "cookie",
-  "set-cookie",
-]);
-
-/** RFC 7230 token 形式：1*tchar */
-const HEADER_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
-
-const MAX_CUSTOM_HEADERS = 20;
-const MAX_HEADER_VALUE_LEN = 4096;
-
-/**
- * 归一化并校验客户端自定义请求头。
- *
- * 接受两种形态：`Record<string, string>` 或 `{ name, value }[]`（设置页用数组编辑）。
- * 非法条目静默丢弃（不因个别坏行让整次对话失败），但敏感头一律拒绝。
- */
-export function normalizeCustomHeaders(raw: unknown): Record<string, string> | undefined {
-  // 基础形态归一化复用 models 包（与客户端同一份实现，避免两套规则漂移）；
-  // 安全判定**只能在这里**做——客户端代码可被绕过
-  const base = normalizeHeaderEntries(raw);
-  if (!base) return undefined;
-
-  const out: Record<string, string> = {};
-  let count = 0;
-  for (const [name, value] of Object.entries(base)) {
-    if (count >= MAX_CUSTOM_HEADERS) break;
-    if (!HEADER_NAME_RE.test(name)) continue;
-    if (FORBIDDEN_CUSTOM_HEADERS.has(name.toLowerCase())) continue;
-    // 头值不得含换行（防 header 注入）
-    if (/[\r\n]/.test(value) || value.length > MAX_HEADER_VALUE_LEN) continue;
-    out[name] = value;
-    count++;
-  }
-  return Object.keys(out).length > 0 ? out : undefined;
-}
-
-/**
- * 应用交付物契约解析（领域中立机制）：
- * - 静态契约：单应用组合根，行为与历史上完全一致（零回归）；
- * - 按 appId 解析器函数：多应用共享编排——组合根按应用分发各自领域文案；
- * - 缺失/未注入：回落中立缺省文案 + 平台 DSL 证据标记。
- */
-export function resolveAppDeliverable(
-  deliverable:
-    | AppDeliverableContract
-    | ((appId: string) => AppDeliverableContract | undefined)
-    | undefined,
-  appId: string
-): {
-  evidenceMarkers: string[];
-  planModeMarkers: string[];
-  toolDescription: string;
-  rejectReason: string;
-  wrapUpWithArtifact: string;
-  wrapUpPlainText: string;
-} {
-  const d = typeof deliverable === "function" ? deliverable(appId) : deliverable;
-  return {
-    evidenceMarkers: d?.evidenceMarkers ?? ["```ginkgo"],
-    planModeMarkers: d?.planModeMarkers ?? ["PlanReviewCard"],
-    toolDescription:
-      d?.toolDescription ??
-      "显式宣告任务已达成终态并闭环。当所需信息获取完毕、交付物（结论/报告/产物）已就绪时调用。调用此工具表示本轮工作全部结束，无需再发起其他查询。",
-    rejectReason:
-      d?.rejectReason ??
-      "尚未输出任何实质性内容，不能宣告 completed。请先完成正式输出；若确属信息缺失或遇到阻塞，请改用 status=insufficient_data 或 status=blocked。",
-    wrapUpWithArtifact:
-      d?.wrapUpWithArtifact ??
-      "任务已确认闭环。若交付物已输出，严禁重复输出，直接输出一句简要闭环致辞即可自然结束；若尚未输出，请基于已获取的信息完成正式交付。",
-    wrapUpPlainText:
-      d?.wrapUpPlainText ?? "任务已确认闭环。请直接自然结束当前回复，无需重复输出。",
-  };
 }
 
 /**

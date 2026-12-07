@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { normalizeCustomHeaders } from "./handler";
+import { normalizeCustomHeaders } from "./customHeaders";
 
 /**
  * Provider 自定义请求头的安全护栏。

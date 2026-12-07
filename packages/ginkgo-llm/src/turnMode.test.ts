@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeTurn } from "./handler";
+import { normalizeTurn } from "./turnMode";
 
 /**
  * 轮次语义归一契约（P1）：
