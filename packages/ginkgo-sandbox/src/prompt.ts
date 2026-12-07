@@ -19,6 +19,7 @@ export function sandboxToolsPromptSection(permission: SandboxPermission = "full"
     "你拥有当前会话的专属工作区沙箱，配备了以下原子工具：",
     "- `read_file` / `write_file` / `edit_file`：沙箱内文件的读取、写入与精准替换（大文件用 startLine/endLine 切片）；",
     "- `list_dir`：目录树只读浏览（自动过滤 node_modules 等无关目录）；",
+    "- `checkpoint`：文件变更安全网——`write_file`/`edit_file` 落盘前自动快照（保留最近 10 次），误写后 `action=\"restore\"` 按序号一键回滚（`action=\"list\"` 查看可用序号）；",
     "- `run_command`：在沙箱目录执行 Shell 命令（ls / find / rg / git / 测试与构建等皆经它组合完成）。"
   );
   lines.push("需要产出或验证文件时主动使用这些工具；完成后向用户简要总结交付成果。");

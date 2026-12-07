@@ -22,9 +22,10 @@ describe("createSandboxTools", () => {
     expect(assertSafePath(tempDir, "src/index.ts")).toBe(path.join(tempDir, "src", "index.ts"));
   });
 
-  it("默认装配五件套：四把原子工具 + 只读 list_dir", () => {
+  it("默认装配六件套：四把原子工具 + list_dir + checkpoint", () => {
     const tools = createSandboxTools({ sandboxDir: tempDir });
     expect(Object.keys(tools).sort()).toEqual([
+      "checkpoint",
       "edit_file",
       "list_dir",
       "read_file",
@@ -125,17 +126,19 @@ describe("createSandboxTools", () => {
     const full = sandboxToolsPromptSection("full");
     expect(full).toContain("list_dir");
     expect(full).toContain("run_command");
+    expect(full).toContain("checkpoint");
     expect(full).not.toContain("request_build_permission");
 
     const readonlySection = sandboxToolsPromptSection("readonly");
     expect(readonlySection).toContain("list_dir");
     expect(readonlySection).toContain("request_build_permission");
     expect(readonlySection).not.toContain("run_command");
+    expect(readonlySection).not.toContain("checkpoint");
   });
 
   it("readonly 权限档：只装配只读工具（写/shell 不出现），双档断言", () => {
     expect(Object.keys(createSandboxTools({ sandboxDir: tempDir, permission: "full" })).sort())
-      .toEqual(["edit_file", "list_dir", "read_file", "run_command", "write_file"]);
+      .toEqual(["checkpoint", "edit_file", "list_dir", "read_file", "run_command", "write_file"]);
     expect(
       Object.keys(createSandboxTools({ sandboxDir: tempDir, permission: "readonly" })).sort()
     ).toEqual(["list_dir", "read_file", "request_build_permission"]);
@@ -196,5 +199,149 @@ describe("createSandboxTools", () => {
     } finally {
       delete process.env.SANDBOX_TEST_SECRET;
     }
+  });
+});
+
+describe("checkpoint 文件变更检查点", () => {
+  let tempDir: string;
+
+  beforeEach(async () => {
+    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "ginkgo-sandbox-cp-"));
+  });
+
+  afterEach(async () => {
+    await fs.rm(tempDir, { recursive: true, force: true });
+  });
+
+  it("write/edit 落盘前自动快照；restore 回滚 edit；checkpointed 字段如实标注", async () => {
+    const tools = createSandboxTools({ sandboxDir: tempDir });
+    await tools.write_file.execute!({ path: "docs/a.md", content: "v1 原始内容" }, {} as never);
+    const editRes = (await tools.edit_file.execute!(
+      { path: "docs/a.md", target: "v1", replacement: "v2 误写" },
+      {} as never
+    )) as { success: boolean; checkpointed: boolean };
+    expect(editRes.success).toBe(true);
+    expect(editRes.checkpointed).toBe(true);
+
+    const listRes = (await tools.checkpoint.execute!({ action: "list" }, {} as never)) as {
+      success: boolean;
+      checkpoints: Array<{ seq: string; op: string; path: string; existed: boolean }>;
+    };
+    // write(新建) + edit 两次快照，最新在前
+    expect(listRes.checkpoints.length).toBe(2);
+    expect(listRes.checkpoints[0].op).toBe("edit");
+    expect(listRes.checkpoints[0].existed).toBe(true);
+    expect(listRes.checkpoints[1].op).toBe("write");
+    expect(listRes.checkpoints[1].existed).toBe(false);
+
+    // 恢复 edit 检查点 → 内容回到 v1
+    const restoreRes = (await tools.checkpoint.execute!(
+      { action: "restore", seq: listRes.checkpoints[0].seq },
+      {} as never
+    )) as { success: boolean; path: string; deleted: boolean; message: string };
+    expect(restoreRes.success).toBe(true);
+    expect(restoreRes.deleted).toBe(false);
+    const back = (await tools.read_file.execute!({ path: "docs/a.md" }, {} as never)) as {
+      content?: string;
+    };
+    expect(back.content).toContain("v1 原始内容");
+    expect(back.content).not.toContain("误写");
+  });
+
+  it("恢复「新建」类快照回删文件（撤销创建）", async () => {
+    const tools = createSandboxTools({ sandboxDir: tempDir });
+    const writeRes = (await tools.write_file.execute!(
+      { path: "temp/created.txt", content: "临时" },
+      {} as never
+    )) as { success: boolean };
+    expect(writeRes.success).toBe(true);
+    const listRes = (await tools.checkpoint.execute!({ action: "list" }, {} as never)) as {
+      checkpoints: Array<{ seq: string; existed: boolean }>;
+    };
+    const created = listRes.checkpoints.find((c) => c.existed === false);
+    expect(created).toBeDefined();
+    const restoreRes = (await tools.checkpoint.execute!(
+      { action: "restore", seq: created!.seq },
+      {} as never
+    )) as { success: boolean; deleted: boolean };
+    expect(restoreRes.success).toBe(true);
+    expect(restoreRes.deleted).toBe(true);
+    const readBack = (await tools.read_file.execute!(
+      { path: "temp/created.txt" },
+      {} as never
+    )) as { error?: string };
+    expect(readBack.error).toBeDefined();
+  });
+
+  it("环形淘汰：超出上限 10 份时最旧快照被清掉", async () => {
+    const tools = createSandboxTools({ sandboxDir: tempDir });
+    for (let i = 0; i < 12; i++) {
+      await tools.write_file.execute!(
+        { path: `ring/file-${i}.txt`, content: `内容 ${i}` },
+        {} as never
+      );
+    }
+    const listRes = (await tools.checkpoint.execute!({ action: "list" }, {} as never)) as {
+      ringLimit: number;
+      checkpoints: Array<{ seq: string; path: string }>;
+    };
+    expect(listRes.ringLimit).toBe(10);
+    expect(listRes.checkpoints.length).toBe(10);
+    // 最旧的 file-0/file-1 快照已被淘汰
+    expect(listRes.checkpoints.some((c) => c.path.includes("file-0"))).toBe(false);
+    expect(listRes.checkpoints.some((c) => c.path.includes("file-11"))).toBe(true);
+  });
+
+  it("list_dir 隐藏 .checkpoints 目录（不污染模型视图）", async () => {
+    const tools = createSandboxTools({ sandboxDir: tempDir });
+    const listRes = (await tools.list_dir.execute!({ path: "", depth: 3 }, {} as never)) as {
+      entries: Array<{ name: string }>;
+    };
+    const names = JSON.stringify(listRes.entries);
+    expect(names).not.toContain(".checkpoints");
+  });
+
+  it("restore 缺 seq / 序号不存在给可自修文案", async () => {
+    const tools = createSandboxTools({ sandboxDir: tempDir });
+    const noSeq = (await tools.checkpoint.execute!({ action: "restore" }, {} as never)) as {
+      error?: string;
+    };
+    expect(noSeq.error).toContain("seq");
+    const bad = (await tools.checkpoint.execute!(
+      { action: "restore", seq: "9999999999999" },
+      {} as never
+    )) as { error?: string };
+    expect(bad.error).toContain("检查点不存在");
+  });
+
+  it("restore 遇伪造/损坏快照：schema 校验失败拒绝恢复（不写脏数据回目标文件）", async () => {
+    const tools = createSandboxTools({ sandboxDir: tempDir });
+    await tools.write_file.execute!({ path: "doc.txt", content: "正文" }, {} as never);
+    const listRes = (await tools.checkpoint.execute!({ action: "list" }, {} as never)) as {
+      checkpoints: Array<{ seq: string }>;
+    };
+    expect(listRes.checkpoints.length).toBeGreaterThan(0);
+
+    // 模型经 write_file 伪造快照：改写最新快照记录，op/existed 非法
+    const fsMod = await import("node:fs/promises");
+    const cpDir = path.join(tempDir, ".checkpoints");
+    const files = (await fsMod.readdir(cpDir)).filter((n) => n.endsWith(".json"));
+    const forged = JSON.parse(await fsMod.readFile(path.join(cpDir, files[0]), "utf-8"));
+    forged.op = "rm-rf";
+    forged.existed = "yes";
+    forged.path = "../../etc/passwd";
+    await fsMod.writeFile(path.join(cpDir, files[0]), JSON.stringify(forged), "utf-8");
+
+    const restoreRes = (await tools.checkpoint.execute!(
+      { action: "restore", seq: listRes.checkpoints[0].seq },
+      {} as never
+    )) as { error?: string };
+    expect(restoreRes.error).toContain("损坏");
+
+    // 目标文件未被伪造路径/脏内容波及
+    const doc = (await tools.read_file.execute!({ path: "doc.txt" }, {} as never)) as {
+      content?: string;
+    };
+    expect(doc.content).toBe("正文");
   });
 });

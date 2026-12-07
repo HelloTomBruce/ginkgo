@@ -5,6 +5,12 @@ import { promisify } from "node:util";
 import { z } from "zod";
 import type { CoreTool } from "ai";
 import { zodTool } from "@ginkgolab/harness-core";
+import {
+  recordFileCheckpoint,
+  listFileCheckpoints,
+  restoreFileCheckpoint,
+  CHECKPOINT_RING_LIMIT,
+} from "./checkpoints";
 
 const execAsync = promisify(exec);
 
@@ -19,6 +25,7 @@ const DANGEROUS_COMMAND_PATTERNS = [
 
 const DEFAULT_IGNORE_PATTERNS = new Set([
   ".git",
+  ".checkpoints",
   "node_modules",
   ".next",
   "dist",
@@ -163,12 +170,20 @@ function buildWriteFileTool({ workspaceDir }: SandboxToolDeps) {
     execute: async ({ path: targetPath, content }) => {
       try {
         const safePath = assertSafePath(workspaceDir, targetPath);
+        // 变更前快照（尽力而为的安全网；失败不阻断写入，结果如实标注）
+        const checkpointed = await recordFileCheckpoint(
+          workspaceDir,
+          safePath,
+          targetPath,
+          "write"
+        );
         await fs.mkdir(path.dirname(safePath), { recursive: true });
         await fs.writeFile(safePath, content, "utf-8");
         return {
           success: true,
           path: targetPath,
           bytesWritten: Buffer.byteLength(content, "utf-8"),
+          checkpointed,
         };
       } catch (err) {
         return {
@@ -200,11 +215,20 @@ function buildEditFileTool({ workspaceDir }: SandboxToolDeps) {
         }
 
         const updated = original.replace(target, replacement);
+        // 变更前快照（原文已在手，免二次读盘）
+        const checkpointed = await recordFileCheckpoint(
+          workspaceDir,
+          safePath,
+          targetPath,
+          "edit",
+          original
+        );
         await fs.writeFile(safePath, updated, "utf-8");
         return {
           success: true,
           path: targetPath,
           message: "文件文本块替换成功",
+          checkpointed,
         };
       } catch (err) {
         return {
@@ -215,8 +239,46 @@ function buildEditFileTool({ workspaceDir }: SandboxToolDeps) {
   });
 }
 
-function buildRunCommandTool({ workspaceDir, extraEnv }: SandboxToolDeps) {
+/** 文件变更检查点工具（write/edit 落盘前自动快照；列出/按序号恢复）——仅 full 档装配 */
+function buildCheckpointTool({ workspaceDir }: SandboxToolDeps) {
   return zodTool({
+    description:
+      "文件变更检查点：write_file/edit_file 在落盘前自动快照（保留最近 10 次）。" +
+      "action=\"list\" 列出全部（序号/操作/路径/时间）；action=\"restore\" 按序号恢复到变更前状态——撤销误写" +
+      "（恢复「新建」类快照会删除该文件）。仅覆盖 write_file/edit_file 入口，shell 命令产生的文件改动不在快照范围。",
+    parameters: z.object({
+      action: z.enum(["list", "restore"]).describe("list=列出可用检查点；restore=按 seq 恢复"),
+      seq: z
+        .string()
+        .optional()
+        .describe("restore 时必填：检查点序号（action=list 输出中的 seq 字段）"),
+    }),
+    execute: async ({ action, seq }) => {
+      if (action === "list") {
+        const checkpoints = await listFileCheckpoints(workspaceDir);
+        return { success: true, ringLimit: CHECKPOINT_RING_LIMIT, checkpoints };
+      }
+      if (!seq) {
+        return { error: 'restore 需要 seq 参数（先 action="list" 查看可用序号）' };
+      }
+      try {
+        const r = await restoreFileCheckpoint(workspaceDir, seq);
+        return {
+          success: true,
+          path: r.path,
+          deleted: r.deleted,
+          message: r.deleted
+            ? `已撤销创建并删除文件 ${r.path}`
+            : `已恢复 ${r.path} 到 ${r.op} 变更前内容`,
+        };
+      } catch (err) {
+        return { error: `恢复失败: ${err instanceof Error ? err.message : String(err)}` };
+      }
+    },
+  });
+}
+
+function buildRunCommandTool({ workspaceDir, extraEnv }: SandboxToolDeps) {  return zodTool({
     description:
       "在当前工作区目录下执行终端 Shell 命令（如构建、安装、代码检查、运行脚本等）。具有命令安全拦截与 30s 超时防护。读写文件内容请优先用 read_file/write_file/edit_file 工具，不要借 shell 命令绕行；高危破坏性命令会被安全策略拦截。",
     parameters: z.object({
@@ -402,6 +464,7 @@ export function createSandboxTools(opts: {
     tools.write_file = buildWriteFileTool(deps);
     tools.edit_file = buildEditFileTool(deps);
     tools.run_command = buildRunCommandTool(deps);
+    tools.checkpoint = buildCheckpointTool(deps);
   } else {
     // 只读规划模式下，装配模式提权审批工具供模型主动申请构建权限
     tools.request_build_permission = buildRequestBuildPermissionTool();
