@@ -16,7 +16,12 @@ export const PUBLISH_LAYERS = [
     "packages/ginkgo-datasources",
   ],
   ["packages/ginkgo-components", "packages/ginkgo-harness-core"],
-  ["packages/ginkgo-sandbox", "packages/ginkgo-llm", "packages/ginkgo-diagram"],
+  [
+    "packages/ginkgo-sandbox",
+    "packages/ginkgo-llm",
+    "packages/ginkgo-diagram",
+    "packages/ginkgo-web",
+  ],
   [
     "packages/apps/app-analytics",
     "packages/apps/app-design",

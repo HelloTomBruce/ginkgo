@@ -436,6 +436,9 @@ importers:
       '@ginkgolab/sandbox':
         specifier: workspace:*
         version: link:../../ginkgo-sandbox
+      '@ginkgolab/web':
+        specifier: workspace:*
+        version: link:../../ginkgo-web
       lucide-react:
         specifier: ^1.73.0
         version: 1.73.0(@types/react@19.3.0)(react@19.3.1)
@@ -912,6 +915,34 @@ importers:
 
   packages/ginkgo-sandbox:
     dependencies:
+      '@ginkgolab/harness-core':
+        specifier: workspace:*
+        version: link:../ginkgo-harness-core
+      ai:
+        specifier: 4.3.19
+        version: 4.3.19(react@19.3.1)(zod@4.6.7)
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: ^22
+        version: 22.20.5
+      tsup:
+        specifier: ^9.0.0
+        version: 9.0.0(jiti@2.7.0)(postcss@8.5.33)(typescript@5.9.3)
+      typescript:
+        specifier: ^5
+        version: 5.9.3
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@opentelemetry/api@1.9.0)(@types/node@22.20.5)(@vitest/coverage-v8@5.1.0)(jsdom@30.1.3)(vite@8.3.4(@types/node@22.20.5)(esbuild@0.28.2)(jiti@2.7.0))
+
+  packages/ginkgo-web:
+    dependencies:
+      '@ginkgolab/app-sdk':
+        specifier: workspace:*
+        version: link:../ginkgo-app-sdk
       '@ginkgolab/harness-core':
         specifier: workspace:*
         version: link:../ginkgo-harness-core

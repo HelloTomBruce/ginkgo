@@ -1,0 +1,49 @@
+{
+  "name": "@ginkgolab/web",
+  "version": "0.1.9",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./prompt": "./src/prompt.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "build": "tsup",
+    "prepublishOnly": "pnpm build"
+  },
+  "dependencies": {
+    "@ginkgolab/app-sdk": "workspace:*",
+    "@ginkgolab/harness-core": "workspace:*",
+    "ai": "4.3.19",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "tsup": "^9.0.0",
+    "typescript": "^5",
+    "vitest": "^5.1.0"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "./prompt": {
+        "types": "./dist/prompt.d.ts",
+        "import": "./dist/prompt.js"
+      }
+    }
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "license": "MIT"
+}

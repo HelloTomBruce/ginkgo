@@ -22,6 +22,7 @@ export default defineConfig({
       "packages/ginkgo-llm",
       "packages/ginkgo-models",
       "packages/ginkgo-sandbox",
+      "packages/ginkgo-web",
       "packages/apps/*",
     ],
     environment: "jsdom",

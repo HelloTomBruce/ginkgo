@@ -5,6 +5,7 @@ import { createSandboxTools } from "@ginkgolab/sandbox";
 import { createBrowserTools } from "@ginkgolab/browser";
 import type { BrowserToolsPackage } from "@ginkgolab/browser";
 import { createDiagramTools, checkDiagramHealth, type DiagramToolsPackage } from "@ginkgolab/diagram";
+import { createWebTools, type WebSearchConfig } from "@ginkgolab/web";
 import type { AppHealthCheckResult } from "@ginkgolab/app-sdk";
 
 /**
@@ -33,6 +34,30 @@ function resolveWorkspaceRoot(appDir: string): string {
   const resolved = process.env.GINKGO_RESOLVED_HOME?.trim();
   if (resolved) return path.join(path.resolve(resolved), "data", "workspaces", appDir);
   return path.join(process.cwd(), "data", "workspaces", appDir);
+}
+
+/**
+ * web 搜索后端配置（config/web.json，端点全配置驱动——数据源零硬编码红线；
+ * 文件缺省不存在 → 只装配 web_fetch）。凭据不落文件：配置里只给 apiKeyEnv
+ * 环境变量名，执行期从宿主环境读取（@ginkgolab/web 适配契约见其 README）。
+ */
+async function loadWebSearchConfig(): Promise<WebSearchConfig | undefined> {
+  const explicit = process.env.GINKGO_HOME?.trim() || process.env.GINKGO_DATA_DIR?.trim();
+  const resolved = process.env.GINKGO_RESOLVED_HOME?.trim();
+  const roots = [explicit, resolved, process.cwd()].filter(Boolean) as string[];
+  for (const root of roots) {
+    try {
+      const raw = await fs.readFile(
+        path.join(path.resolve(root), "config", "web.json"),
+        "utf-8"
+      );
+      const parsed = JSON.parse(raw) as { search?: WebSearchConfig };
+      if (parsed?.search?.endpoint) return parsed.search;
+    } catch {
+      // 文件不存在/解析失败 → 视为未配置搜索后端（不静默吞错误日志：本就是可选态）
+    }
+  }
+  return undefined;
 }
 
 export async function getGeneralTools(ctx: AppServerContext) {
@@ -75,10 +100,16 @@ export async function getGeneralTools(ctx: AppServerContext) {
     diagramPkg = null;
   }
 
+  const webSearchConfig = await loadWebSearchConfig();
+  const webTools = createWebTools(
+    webSearchConfig ? { search: webSearchConfig } : {}
+  );
+
   return {
     ...sandboxTools,
     ...browserPkg.tools,
     ...(diagramPkg?.tools ?? {}),
+    ...webTools,
   };
 }
 
