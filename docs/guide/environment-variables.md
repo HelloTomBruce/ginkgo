@@ -23,7 +23,7 @@
 | `LLM_BUILD_MAX_STEPS` | execute/build 模式独立步数预算 | 50 |
 | `LLM_PLAN_MAX_STEPS` | plan 模式独立步数预算 | 25 |
 
-| `LLM_TENANT_TOKEN_LIMIT` | 租户 token 配额（跨任务累计；未设置则零拦截） | 无 |
+| `LLM_TENANT_TOKEN_LIMIT` | 租户 token 配额（跨任务累计；未设置则零拦截）。**软上限**：按已完成任务记账，不预留在途用量 | 无 |
 | `LLM_EXECUTE_MAX_STEPS` | execute 模式的旧名称，等价 `LLM_BUILD_MAX_STEPS`（保留兼容） | 50 |
 
 ::: tip 部署建议

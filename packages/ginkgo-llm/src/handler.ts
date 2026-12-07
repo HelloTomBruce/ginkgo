@@ -3,6 +3,8 @@ import { computeBudget, estimateTextTokens, projectMessages, resolveContextWindo
 import { withDeadlockGuard, createToolDeadlockState } from "./deadlockGuard";
 import { withCacheBreakpointWrapper } from "./cacheBreakpoints";
 import { buildLanguageModel as createConfiguredModel, defaultModelCatalog, SessionStreamHub, defaultStreamHub, FileTaskStore, RedisTaskStore, type TaskStore, type ResolvedModelSpec, DEFAULT_QUOTA_WINDOW_MS, InMemoryCostLedger, ModelPricingTable, createConsoleSink, newRunId } from "@ginkgolab/harness-core";
+import { createAdmissionGate } from "./admission";
+import { createResumableWriter } from "./resumable";
 import { prepareTurn } from "./requestPrep";
 import { resolveTurnParams } from "./modelParams";
 import { assembleTurn } from "./turnAssembly";
@@ -123,6 +125,11 @@ export function createAnalyzeHandler(
     Math.max(Number.isFinite(envConcurrent) && envConcurrent > 0 ? envConcurrent : 8, 1),
     64
   );
+  // 进程级准入闸门：把「查 runningCount + 占位」收敛为原子操作（占位持有到任务注册成功）
+  const admission = createAdmissionGate({
+    limit: maxConcurrentTasks,
+    runningCount: () => streamHub.runningCount(),
+  });
 
   // WS-11 成本台账与配额：env 兜底（注入优先）。未配置配额且未注入台账时不建台账，
   // 记账与准入零行为变化；配置了配额但未注入台账则缺省内存台账（多副本部署必须
@@ -147,6 +154,7 @@ export function createAnalyzeHandler(
 
   const POST = async function (req: Request) {
     const runId = newRunId();
+    let releaseAdmission: (() => void) | undefined;
     try {
       const prepared = await prepareTurn({
         req,
@@ -155,10 +163,15 @@ export function createAnalyzeHandler(
         runId,
         streamHub,
         maxConcurrentTasks,
+        admission,
         quota,
         costLedger,
       });
       if (prepared.kind === "response") return prepared.response;
+      if (prepared.turn.lease) {
+        const lease = prepared.turn.lease;
+        releaseAdmission = () => lease.release();
+      }
       const {
         rawBody,
         auth,
@@ -253,8 +266,7 @@ export function createAnalyzeHandler(
 
       const languageModel = buildLanguageModel(modelChain[0]);
 
-      const { loadedTools, systemPrompt: systemFinal, sessionCtx, persistResumable } =
-        await assembleTurn({
+      const { loadedTools, systemPrompt: systemFinal, sessionCtx } = await assembleTurn({
           opts,
           sessions,
           runId,
@@ -269,6 +281,14 @@ export function createAnalyzeHandler(
           messages,
           clientResume,
         });
+
+      // 断点续跑写入器：归属终态语义（finishPipeline 判定 termination 后调用；
+      // onError 的 aborted 兜底也用它），不再由装配阶段持有。
+      const persistResumable = createResumableWriter({
+        sessions,
+        sessionId: typeof clientSessionId === "string" ? clientSessionId : undefined,
+        runId,
+      });
 
       // ========== 上下文治理（投影式压缩，设计见 context.ts） ==========
       // sessionCtx 已在上方提前读取(投影锚点)
@@ -561,7 +581,7 @@ export function createAnalyzeHandler(
               await pumpDataStream(result, dataStream);
               return;
             } catch (err) {
-              const action = await handleAttemptFailure({
+              const outcome = await handleAttemptFailure({
                 err,
                 spec,
                 chainIndex,
@@ -574,20 +594,19 @@ export function createAnalyzeHandler(
                 runId,
                 sessionIdForEvents,
                 dataStream,
-                onFallback: async (nextIndex) => {
-                  chainIndex = nextIndex;
-                  const next = modelChain[nextIndex];
-                  const nextProjection = await projectForModel(
-                    next.model,
-                    undefined,
-                    buildLanguageModel(next)
-                  );
-                  attemptSystem = nextProjection.system;
-                  attemptMessages = nextProjection.messages;
-                },
               });
-              if (action === "rethrow") throw err;
-              if (action === "return") return;
+              if (outcome.kind === "rethrow") throw err;
+              if (outcome.kind === "return") return;
+              // 切换 fallback：重解析上下文窗口并按新模型重算投影
+              chainIndex = outcome.nextIndex;
+              const next = modelChain[chainIndex];
+              const nextProjection = await projectForModel(
+                next.model,
+                undefined,
+                buildLanguageModel(next)
+              );
+              attemptSystem = nextProjection.system;
+              attemptMessages = nextProjection.messages;
             }
           }
           } finally {
@@ -641,6 +660,9 @@ export function createAnalyzeHandler(
           },
         }
       );
+    } finally {
+      releaseAdmission?.();
+      releaseAdmission = undefined;
     }
   };
 

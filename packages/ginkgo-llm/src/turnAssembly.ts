@@ -38,20 +38,11 @@ function extractLatestUserQuery(messages: unknown[]): string | undefined {
 }
 
 
-/** 可续跑的非正常终态（写入 resumable；正常终态写 null 清除） */
-export const RESUMABLE_TERMINATIONS = new Set([
-  "budget_exhausted",
-  "step_limit_reached",
-  "aborted",
-  "mid_stream_failure",
-]);
-
-/** 本轮装配结果：工具表、最终系统提示词、会话上下文与断点续跑写入器 */
+/** 本轮装配结果：工具表、最终系统提示词与会话上下文（续跑语义归收尾阶段） */
 export interface AssembledTurn {
   loadedTools: Record<string, CoreTool>;
   systemPrompt: string;
   sessionCtx?: SessionContextMeta;
-  persistResumable: (termination: string, status: string) => void;
 }
 
 export interface AssembleTurnDeps {
@@ -266,21 +257,9 @@ export async function assembleTurn(deps: AssembleTurnDeps): Promise<AssembledTur
       : ""
   }`;
 
-  // 断点续跑标记（宿主读写）：非正常终态（预算熔断/步数截断/中止/流失败）
-  // 写入 resumable；正常终态写 null 清除——与会话 lastPromptTokens 同一守卫。
-  const persistResumable = (termination: string, status: string): void => {
-    if (!sessions || typeof clientSessionId !== "string" || !clientSessionId) return;
-    const resumable =
-      RESUMABLE_TERMINATIONS.has(termination) && status !== "completed"
-        ? { runId, reason: termination, at: new Date().toISOString() }
-        : null;
-    void sessions.updateContext(clientSessionId, { resumable }).catch(() => {});
-  };
-
   return {
     loadedTools,
     systemPrompt: systemFinal,
     sessionCtx,
-    persistResumable,
   };
 }

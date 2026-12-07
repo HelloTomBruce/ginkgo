@@ -9,7 +9,7 @@ import {
 } from "@ginkgolab/harness-core";
 import type { TurnMode } from "@ginkgolab/app-sdk";
 import type { SessionContextStore } from "./contracts";
-import { RESUMABLE_TERMINATIONS } from "./turnAssembly";
+import { RESUMABLE_TERMINATIONS } from "./resumable";
 
 /** 从 step 结果的 providerMetadata 提取缓存命中的 prompt token 数。 */
 function extractCachedPromptTokens(providerMetadata: unknown): number | undefined {

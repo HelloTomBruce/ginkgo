@@ -93,11 +93,17 @@ export interface AttemptFailureDeps {
   runId: RunId;
   sessionIdForEvents?: string;
   dataStream: DataStreamWriter;
-  /** 切换 fallback：调用方负责重投影并更新 attempt 上下文 */
-  onFallback: (nextIndex: number) => Promise<void>;
 }
 
-export type AttemptFailureAction = "rethrow" | "return" | "continue";
+/**
+ * 失败处置结果（判别联合）：调用方按 kind 决定抛错 / 结束本轮 / 切换下一链。
+ * `fallback` 只声明「下一条链的索引」，context 变更由调用方执行——避免"返回
+ * continue 但要求调用方已偷偷改过状态"的隐式契约。
+ */
+export type AttemptFailureOutcome =
+  | { kind: "rethrow" }
+  | { kind: "return" }
+  | { kind: "fallback"; nextIndex: number };
 
 /**
  * 单次模型尝试失败后的处置（顺序即语义）：
@@ -108,7 +114,7 @@ export type AttemptFailureAction = "rethrow" | "return" | "continue";
  */
 export async function handleAttemptFailure(
   deps: AttemptFailureDeps
-): Promise<AttemptFailureAction> {
+): Promise<AttemptFailureOutcome> {
   const {
     err,
     spec,
@@ -120,7 +126,6 @@ export async function handleAttemptFailure(
     runId,
     sessionIdForEvents,
     dataStream,
-    onFallback,
   } = deps;
 
 
@@ -128,7 +133,7 @@ export async function handleAttemptFailure(
     // 路径」语义（错误分块 + STREAM_ERROR 遥测），不得 fallback 或误报
     // MID_STREAM_FAILURE
     if (aborted) {
-      return "rethrow";
+      return { kind: "rethrow" };
     }
     const errorClass = classifyProviderError(err);
     // 切换前提:未产出任何 content 分块,且链上还有 fallback,且错误类别允许
@@ -149,7 +154,7 @@ export async function handleAttemptFailure(
             err instanceof Error ? err.message : String(err)
           }`,
         });
-        return "rethrow";
+        return { kind: "rethrow" };
       }
       const rawErrMsg = err instanceof Error ? err.message : String(err);
       telemetry.emit({
@@ -162,7 +167,7 @@ export async function handleAttemptFailure(
       const friendlyMsg = `⚠️ **大模型服务响应异常**\n\n- **所用模型**：\`${spec.model}\`\n- **异常详情**：\`${rawErrMsg}\`\n\n> **排查建议**：\n> 1. 请点击右上角「设置」进入「模型配置」，检查所填写的 **模型名称**（如 \`${spec.model}\` 是否支持）、**API Key** 和 **Base URL**；\n> 2. 若使用 DeepSeek 官方服务，常用模型名为 \`deepseek-chat\` 或 \`deepseek-reasoner\`；\n> 3. 检查网络、代理或中转平台额度是否充足。修改配置后，您可以直接在下方继续提问。`;
       dataStream.write(`0:${JSON.stringify(friendlyMsg)}\n`);
       dataStream.write(`d:{"finishReason":"stop","usage":{"promptTokens":0,"completionTokens":0}}\n`);
-      return "return";
+      return { kind: "return" };
     }
     const next = modelChain[chainIndex + 1];
     telemetry.emit({
@@ -181,6 +186,5 @@ export async function handleAttemptFailure(
     };
     dataStream.writeData(fallbackPayload);
     dataStream.writeMessageAnnotation(fallbackPayload);
-    await onFallback(chainIndex + 1);
-    return "continue";
+    return { kind: "fallback", nextIndex: chainIndex + 1 };
 }
