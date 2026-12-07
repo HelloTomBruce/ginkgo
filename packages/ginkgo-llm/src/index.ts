@@ -29,5 +29,8 @@ export {
   withPlatformGuardrails,
   getPlatformBasePrompt,
   runtimeEnvironmentSection,
+  resumedRunSection,
+  resolveHostTimeZone,
+  RESUMED_RUN_SECTION_MARKER,
   type RuntimeEnvironmentInput,
 } from "./platformPrompt";

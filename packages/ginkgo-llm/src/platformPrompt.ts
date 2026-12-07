@@ -75,6 +75,45 @@ export interface RuntimeEnvironmentInput {
 
 export const RUNTIME_ENV_SECTION_MARKER = "## Runtime Environment:";
 
+/** 断点续跑说明段标记（幂等判定用） */
+export const RESUMED_RUN_SECTION_MARKER = "## Resumed Run:";
+
+/** HITL 待回应段标记（幂等判定用） */
+export const HUMAN_INPUT_PENDING_MARKER = "## Pending Human Input:";
+
+/**
+ * HITL 待回应段（上一轮 request_human_input 的消费说明；下一 run 组装时由
+ * handler 追加并清除会话标记）。用户回应在消息流里，模型自然读取。
+ */
+export function humanInputPendingSection(input: {
+  purpose: string;
+  instruction: string;
+  askedAt: string;
+}): string {
+  return `
+
+${HUMAN_INPUT_PENDING_MARKER}
+- 你在上一轮发起了人工输入请求（purpose: ${input.purpose}，发起于 ${input.askedAt}）：
+  「${input.instruction}」
+- 用户本轮的最新消息即为回应（提供了所需内容，或表示取消/无法提供）。
+- 若已提供：据此继续推进任务；若取消/无法提供：调用 finish_task（status: "insufficient_data"）
+  如实收尾，不要虚构缺失的信息。`;
+}
+
+/**
+ * 断点续跑说明段（resume 请求时由 handler 追加，非环境事实、属 run 状态注记）。
+ * 关键措辞区分两类历史：已落结果的工具调用 = 已生效不重做；被标记中断/无结果的
+ * 悬空调用（平台 sanitizeUiMessages 合成的 aborted 结果）= 未完成、按需重做。
+ */
+export function resumedRunSection(): string {
+  return `
+
+${RESUMED_RUN_SECTION_MARKER}
+- This run resumes a previously interrupted execution. Tool calls that already have results in the conversation history took effect — do NOT redo completed steps or re-fetch the same data.
+- If a tool call in history was marked interrupted/aborted with no usable result, treat it as NOT completed and redo it only if still relevant.
+- Continue from the latest state and drive the task to finish_task or natural completion.`;
+}
+
 /**
  * 宿主 IANA 时区名（如 Asia/Shanghai）。
  * 宿主 ICU/时区数据损坏时 resolvedOptions 可能抛错——analyze 热路径裸奔会放大

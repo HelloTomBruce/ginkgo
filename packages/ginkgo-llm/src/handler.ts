@@ -8,6 +8,7 @@ import {
   type CoreTool,
   type LanguageModel,
 } from "ai";
+import { randomUUID } from "node:crypto";
 import { sanitizeUiMessages } from "./toolHistorySanitize";
 import { z } from "zod";
 import {
@@ -32,6 +33,8 @@ import {
   getPlatformBasePrompt,
   runtimeEnvironmentSection,
   resolveHostTimeZone,
+  resumedRunSection,
+  humanInputPendingSection,
 } from "./platformPrompt";
 import {
   defaultModelCatalog,
@@ -355,6 +358,22 @@ export interface SessionContextMeta {
    * 方法/步骤标识；消费方负责消费后清空，防陈旧状态被复用）。
    */
   pendingPlan?: { methodIds: string[] } & Record<string, unknown>;
+  /**
+   * 断点续跑标记（宿主读写）：run 以非正常终态结束（预算熔断/步数截断/中止）时
+   * 写入 { runId, reason, at }；正常终态（explicit/natural/completed）写 null 清除。
+   * 客户端据此渲染「继续」入口；llm resume 请求消费后于正常终态清除。
+   */
+  resumable?: { runId: string; reason: string; at: string } | null;
+  /**
+   * HITL 挂起标记：模型发起 request_human_input 后写入（llm 读写）；用户回应后的
+   * 下一 run 消费（注入系统段）并清除。卡片渲染数据经时间线注解并行下发。
+   */
+  pendingHumanInput?: {
+    id: string;
+    purpose: string;
+    instruction: string;
+    askedAt: string;
+  } | null;
   [key: string]: unknown;
 }
 
@@ -541,6 +560,11 @@ export interface AnalyzeRequestBody {
   /** 所属应用 ID，缺省归一为 defaultAppId 选项值 */
   appId?: string;
   reconnect?: boolean;
+  /**
+   * 断点续跑：恢复被预算/中止/步数截断暂停的任务。历史中已落结果的工具调用
+   * 不重做（系统段追加续跑说明）；执行预算重置；正常终态后清除 resumable 标记。
+   */
+  resume?: boolean;
   messages?: unknown[];
   apiKey?: string;
   baseURL?: string;
@@ -816,6 +840,7 @@ export function createAnalyzeHandler(
         maxSteps: clientMaxSteps,
         budgetTokens: clientBudgetTokens,
         appId: rawClientAppId,
+        resume: clientResume,
       } = rawBody;
 
       // 韧性净化（provider 边界）：悬空工具调用（上轮任务中止遗留的 state:"call"）
@@ -1316,7 +1341,44 @@ export function createAnalyzeHandler(
         timeZone: resolveHostTimeZone(),
         platform: process.platform,
         hasFileWorkspace: loadedTools.read_file !== undefined,
-      })}`;
+      })}${clientResume ? resumedRunSection() : ""}`;
+
+      // HITL 挂起消费：上一轮 request_human_input 的待回应请求 → 系统段注入 +
+      // 清除会话标记（用户回应已在消息流里；此刻清除防陈旧复用，同 pendingPlan 纪律）
+      const pendingHuman = sessionCtx?.pendingHumanInput;
+      if (pendingHuman) {
+        if (sessions && typeof clientSessionId === "string" && clientSessionId) {
+          void sessions
+            .updateContext(clientSessionId, { pendingHumanInput: null })
+            .catch(() => {});
+        }
+      }
+      const systemFinal = `${systemWithEnv}${
+        pendingHuman
+          ? humanInputPendingSection({
+              purpose: pendingHuman.purpose,
+              instruction: pendingHuman.instruction,
+              askedAt: pendingHuman.askedAt,
+            })
+          : ""
+      }`;
+
+      // 断点续跑标记（宿主读写）：非正常终态（预算熔断/步数截断/中止/流失败）
+      // 写入 resumable；正常终态写 null 清除——与会话 lastPromptTokens 同一守卫。
+      const RESUMABLE_TERMINATIONS = new Set([
+        "budget_exhausted",
+        "step_limit_reached",
+        "aborted",
+        "mid_stream_failure",
+      ]);
+      const persistResumable = (termination: string, status: string): void => {
+        if (!sessions || typeof clientSessionId !== "string" || !clientSessionId) return;
+        const resumable =
+          RESUMABLE_TERMINATIONS.has(termination) && status !== "completed"
+            ? { runId, reason: termination, at: new Date().toISOString() }
+            : null;
+        void sessions.updateContext(clientSessionId, { resumable }).catch(() => {});
+      };
 
       // ========== 上下文治理（投影式压缩，设计见 context.ts） ==========
       // sessionCtx 已在上方提前读取(投影锚点)
@@ -1336,7 +1398,7 @@ export function createAnalyzeHandler(
           messages: messages as CoreMessage[],
           budget,
           anchorTokens: sessionCtx?.lastPromptTokens,
-          systemTokens: estimateTextTokens(systemWithEnv),
+          systemTokens: estimateTextTokens(systemFinal),
           tokenizer: await resolveRequestTokenizer(
             opts.tokenizer,
             model,
@@ -1345,7 +1407,7 @@ export function createAnalyzeHandler(
           ),
         });
 
-        let systemOut = systemWithEnv;
+        let systemOut = systemFinal;
         let messagesOut = projection.messages;
         if (projection.summarizeUpToIndex >= 0) {
           const covered = projection.messages.slice(
@@ -1401,7 +1463,7 @@ export function createAnalyzeHandler(
             }
           }
           if (summary) {
-            systemOut = `${systemWithEnv}\n\n## 此前会话摘要\n${summary}`;
+            systemOut = `${systemFinal}\n\n## 此前会话摘要\n${summary}`;
             messagesOut = trimAfterSummaryCut(
               projection.messages.slice(projection.summarizeUpToIndex + 1)
             );
@@ -1501,12 +1563,62 @@ export function createAnalyzeHandler(
                 termination: "explicit",
                 status: sig.status,
                 summary: sig.deliverableSummary ?? "",
+                resumable: false,
               });
             },
             resolveMessage: () => {
               return hasArtifactEvidence
                 ? deliverable.wrapUpWithArtifact
                 : deliverable.wrapUpPlainText;
+            },
+          });
+
+          // HITL 任务中挂起（平台级，full 档装配；plan 档模型本就以文本提问）：
+          // 模型发起 request_human_input → 挂起态持久化到会话通道（循 pendingPlan
+          // 先例）+ 时间线注解并行下发（宿主卡片渲染数据）；用户回应后的下一 run
+          // 注入 Pending Human Input 系统段并清除标记——从对话流自然恢复。
+          const requestHumanInputTool = zodTool({
+            description:
+              "任务执行中需要用户补充信息/凭证/二次确认时，发起人工输入请求。发起后本轮任务暂停：" +
+              "请求以卡片形式呈现在时间线，用户在对话中直接回应即可继续。用户表示取消或无法提供时，" +
+              "下一轮调用 finish_task(status: insufficient_data) 如实收尾，不要虚构缺失信息。" +
+              "非必要不滥用——能自行推进的部分先推进完再问。",
+            parameters: z.object({
+              purpose: z
+                .enum(["question", "credentials", "confirmation", "external_action"])
+                .describe("请求类别：提问 / 凭证 / 二次确认 / 需用户线下操作"),
+              instruction: z.string().min(1).describe("给用户的具体指引（需要什么、如何提供）"),
+            }),
+            execute: async ({ purpose, instruction }) => {
+              const id = randomUUID();
+              const askedAt = new Date().toISOString();
+              // 持久化通道优先（流可能已随客户端断开而关闭——会话标记是可靠面）
+              if (sessions && typeof clientSessionId === "string" && clientSessionId) {
+                await sessions.updateContext(clientSessionId, {
+                  pendingHumanInput: { id, purpose, instruction, askedAt },
+                });
+              }
+              const payload = { type: "human_input_requested", id, purpose, instruction, askedAt };
+              try {
+                dataStream.writeData(payload);
+                dataStream.writeMessageAnnotation(payload);
+              } catch {
+                // 流已关闭：跳过时间线下发，持久化标记仍保证下一 run 消费
+              }
+              telemetry.emit({
+                type: "hitl_request",
+                runId,
+                sessionId: sessionIdForEvents,
+                purpose,
+              });
+              return {
+                success: true,
+                pending: true,
+                id,
+                message:
+                  "已向用户发起人工输入请求，本轮任务暂停。用户回应后将自动继续；" +
+                  "若用户取消或无法提供，下一轮请调用 finish_task(status: insufficient_data) 如实收尾。",
+              };
             },
           });
 
@@ -1562,6 +1674,10 @@ export function createAnalyzeHandler(
                     },
                   }),
                   finish_task: finishTaskTool,
+                  // HITL 任务中挂起（plan 档不装配：规划期模型本就以文本提问）
+                  ...(mode !== "plan"
+                    ? { request_human_input: requestHumanInputTool }
+                    : {}),
                   // 坏工具调用兜底：experimental_repairToolCall 的重定向目标
                   [TOOL_CALL_FEEDBACK_NAME]: toolCallFeedbackTool,
                 } as Record<string, CoreTool>,
@@ -1571,6 +1687,7 @@ export function createAnalyzeHandler(
                 experimental_activeTools: [
                   ...Object.keys(loadedTools),
                   "finish_task",
+                  ...(mode !== "plan" ? ["request_human_input"] : []),
                 ],
                 maxSteps,
                 // 坏工具调用（参数校验失败/工具名不存在）不终结流：重定向到兜底
@@ -1678,6 +1795,7 @@ export function createAnalyzeHandler(
                         type: "task_finish",
                         termination: "budget_exhausted",
                         status: "truncated",
+                        resumable: true,
                       });
                       // 仅取消 provider(独立 controller),不触发 hub 的 error 语义——
                       // 流随后自然关闭,订阅者正常收到已写入的终态分块
@@ -1741,12 +1859,14 @@ export function createAnalyzeHandler(
                         type: "task_finish",
                         termination,
                         status,
+                        resumable: RESUMABLE_TERMINATIONS.has(termination),
                       });
                     }
                   } else {
                     termination = "explicit";
                     status = explicitFinishDetails.status;
                   }
+                  persistResumable(termination, status);
                   const runDurationMs = Date.now() - runStartTs;
                   telemetry.emit({
                     type: "task_finish",
@@ -1965,6 +2085,15 @@ export function createAnalyzeHandler(
           }
         },
         onError: (err: unknown) => {
+          // 用户停止/中止类流错误：onFinish 不再触发，resumable 标记在此持久化
+          // （预算/步数类终态已由 onFinish persistResumable 覆盖，此处去重无害——
+          // 同值增量合并）
+          if (
+            taskAbortController.signal.aborted ||
+            budgetAbortController.signal.aborted
+          ) {
+            persistResumable("aborted", "truncated");
+          }
           telemetry.emit({
             type: "error",
             runId,

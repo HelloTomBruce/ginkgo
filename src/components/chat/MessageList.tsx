@@ -9,7 +9,7 @@ import type {
   ModeEscalationPayload,
 } from "@ginkgolab/app-sdk";
 import { ToolInvocationCard } from "./ToolInvocationCard";
-import { ArrowDown, ArrowUp, Loader2, Sparkles, Printer, Star, GitFork, RotateCcw, Square, Play, Brain, ListOrdered, X, Pin, CheckCircle2, AlertTriangle } from "lucide-react";
+import { ArrowDown, ArrowUp, Loader2, Sparkles, Printer, Star, GitFork, RotateCcw, Square, Play, Brain, ListOrdered, X, Pin, CheckCircle2, AlertTriangle, CircleHelp } from "lucide-react";
 import { UiSpecRenderer } from "@/components/UiSpecRenderer";
 import {
   dedupeContentBlocks,
@@ -38,6 +38,15 @@ export interface FinopsCostAnnotation {
   [key: string]: unknown;
 }
 
+export interface HumanInputRequestedAnnotation {
+  type: "human_input_requested";
+  id: string;
+  purpose: string;
+  instruction: string;
+  askedAt: string;
+  [key: string]: unknown;
+}
+
 export interface ModelFallbackAnnotation {
   type: "model_fallback";
   from: string;
@@ -51,6 +60,16 @@ function extractFinopsAnnotation(annotations?: unknown[]): FinopsCostAnnotation 
   for (const a of annotations) {
     if (typeof a === "object" && a !== null && "type" in a && (a as { type: unknown }).type === "finops_cost") {
       return a as FinopsCostAnnotation;
+    }
+  }
+  return undefined;
+}
+
+function extractHumanInputAnnotation(annotations?: unknown[]): HumanInputRequestedAnnotation | undefined {
+  if (!Array.isArray(annotations)) return undefined;
+  for (const a of annotations) {
+    if (typeof a === "object" && a !== null && "type" in a && (a as { type: unknown }).type === "human_input_requested") {
+      return a as HumanInputRequestedAnnotation;
     }
   }
   return undefined;
@@ -266,6 +285,10 @@ const MessageItem = React.memo(function MessageItem({
 
   const fallbackAnnotation = useMemo(() => {
     return extractFallbackAnnotation(msg.annotations as unknown[]);
+  }, [msg.annotations]);
+
+  const hitlAnnotation = useMemo(() => {
+    return extractHumanInputAnnotation(msg.annotations as unknown[]);
   }, [msg.annotations]);
 
   // 将消息解析为按真实执行顺序排列的内容块（文本/工具/思考）
@@ -725,6 +748,23 @@ const MessageItem = React.memo(function MessageItem({
             <span>
               {messageExtensions?.toolSettledHint ?? "工具执行完成，正在组织回复..."}
             </span>
+          </div>
+        )}
+
+        {/* HITL 人工输入请求卡片（任务中「人补一步」的挂起提示） */}
+        {hitlAnnotation && (
+          <div
+            data-testid="human-input-card"
+            className="no-print mt-2 p-3 rounded-xl bg-info-soft text-info-fg-strong border border-info-border text-xs"
+          >
+            <div className="flex items-center gap-2 font-medium mb-1">
+              <CircleHelp className="w-4 h-4 shrink-0" />
+              需要你补充信息（{hitlAnnotation.purpose}）
+            </div>
+            <div className="leading-relaxed">{hitlAnnotation.instruction}</div>
+            <div className="mt-1.5 text-[10px] text-info-fg opacity-90">
+              在对话中直接回复即可继续任务；如无法提供请明确说明，任务将如实收尾不虚构。
+            </div>
           </div>
         )}
 

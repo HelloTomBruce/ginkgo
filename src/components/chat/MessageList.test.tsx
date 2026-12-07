@@ -1155,6 +1155,37 @@ describe("消息内容与工具执行按顺序交错渲染", () => {
     expect(fallbackBadge).toHaveTextContent("rate_limit");
     expect(fallbackBadge).toHaveTextContent("deepseek-chat");
   });
+
+  it("HITL 人工输入请求注解渲染时间线卡片（提示语 + 回复指引）", async () => {
+    const hitlMsg = {
+      id: "a-hitl",
+      role: "assistant",
+      content: "",
+      annotations: [
+        {
+          type: "human_input_requested",
+          id: "hitl-1",
+          purpose: "credentials",
+          instruction: "请在对话中粘贴部署所需的 API Key",
+          askedAt: "2026-12-06T10:00:00Z",
+        },
+      ],
+    } as unknown as Message;
+
+    render(
+      <MessageList
+        {...baseProps}
+        messages={[userMsg, hitlMsg]}
+        onRendererAction={vi.fn()}
+      />
+    );
+
+    const card = screen.getByTestId("human-input-card");
+    expect(card).toBeInTheDocument();
+    expect(card).toHaveTextContent("credentials");
+    expect(card).toHaveTextContent("请在对话中粘贴部署所需的 API Key");
+    expect(card).toHaveTextContent("直接回复即可继续任务");
+  });
 });
 
 

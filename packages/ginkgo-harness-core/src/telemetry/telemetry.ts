@@ -77,6 +77,13 @@ export type HarnessEvent =
       /** 重连时瞬时重放的既有分块数 */
       replayedChunks: number;
     }
+  | {
+      type: "hitl_request";
+      runId: RunId;
+      sessionId?: string;
+      /** 请求类别：question / credentials / confirmation / external_action */
+      purpose: string;
+    }
   | { type: "abort"; runId?: RunId; sessionId: string; reason: AbortReason }
   | { type: "warn"; runId?: RunId; sessionId?: string; code: string; detail?: string }
   | { type: "error"; runId?: RunId; sessionId?: string; code: string; detail?: string };

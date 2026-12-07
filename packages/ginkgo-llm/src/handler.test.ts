@@ -2361,3 +2361,174 @@ describe("resolveAppDeliverable 应用交付物契约解析（多应用共享编
     expect(resolved.rejectReason).toBe(neutralDefault.rejectReason);
   });
 });
+
+describe("断点续跑（resume）", () => {
+  /** async onStart 夹具：显式 finish 需要在流启动时先执行 finish_task 再收流 */
+  function streamResultAsync(handlers: {
+    onStart?: () => Promise<void> | void;
+  }): ReturnType<typeof streamText> {
+    return {
+      toDataStream: () =>
+        new ReadableStream<Uint8Array>({
+          async start(controller) {
+            await handlers.onStart?.();
+            controller.close();
+          },
+        }),
+    } as unknown as ReturnType<typeof streamText>;
+  }
+
+  function makeSessions() {
+    const getContext = vi.fn(async () => undefined);
+    const updateContext = vi.fn(async () => {});
+    return { getContext, updateContext, sessions: { getContext, updateContext } };
+  }
+
+  it("resume 请求：system 追加 Resumed Run 段；非 resume 请求不含", async () => {
+    const POST = createAnalyzeHandler({ resolveAppTools: async () => ({}) });
+    await POST(makeRequest({ messages: [], apiKey: "k", resume: true }));
+    const sys = vi.mocked(streamText).mock.calls.at(-1)?.[0].system as string;
+    expect(sys).toContain("## Resumed Run:");
+    expect(sys).toContain("do NOT redo completed steps");
+    // 悬空中断的工具调用按「未完成」对待的措辞在场（sanitizeUiMessages 合成 aborted 结果的语义对齐）
+    expect(sys).toContain("marked interrupted/aborted");
+
+    await POST(makeRequest({ messages: [], apiKey: "k" }));
+    const sys2 = vi.mocked(streamText).mock.calls.at(-1)?.[0].system as string;
+    expect(sys2).not.toContain("## Resumed Run:");
+  });
+
+  it("预算熔断：task_finish 载荷带 resumable:true；标记持久化到会话上下文", async () => {
+    const { sessions, updateContext } = makeSessions();
+    vi.mocked(streamText).mockImplementation((opts) =>
+      streamResultAsync({
+        onStart: async () => {
+          opts.onStepFinish?.({
+            stepType: "tool-result",
+            toolCalls: [],
+            finishReason: "tool-calls",
+            text: "",
+            usage: { promptTokens: 400_000, completionTokens: 200_000 },
+          } as never);
+          opts.onFinish?.({
+            usage: { promptTokens: 800_000, completionTokens: 400_000 },
+          } as never);
+        },
+      })
+    );
+    const POST = createAnalyzeHandler({ resolveAppTools: async () => ({}), sessions });
+    const res = await POST(
+      makeRequest({ messages: [], apiKey: "k", sessionId: "sess_resume", budgetTokens: 10_000 })
+    );
+    const text = await res.text();
+    expect(text).toContain('"resumable":true');
+
+    const calls = updateContext.mock.calls as unknown as Array<
+      [string, { resumable?: { reason: string; runId: string } | null }]
+    >;
+    const recorded = calls.find(([, patch]) => patch && "resumable" in patch);
+    expect(recorded).toBeDefined();
+    expect(recorded![1].resumable).toMatchObject({ reason: "budget_exhausted" });
+    expect(typeof recorded![1].resumable?.runId).toBe("string");
+  });
+
+  it("显式 finish_task 正常闭环：resumable 清除（null）且载荷 resumable:false", async () => {
+    const { sessions, updateContext } = makeSessions();
+    vi.mocked(streamText).mockImplementation((opts) => {
+      const finishTool = (
+        opts.tools as unknown as Record<string, { execute: (a: unknown) => Promise<unknown> }>
+      ).finish_task;
+      return streamResultAsync({
+        onStart: async () => {
+          // insufficient_data 不受 finish 产出门禁限制（completed 需要证据标记）
+          await finishTool.execute({ status: "insufficient_data", summary: "数据不足" });
+          opts.onFinish?.({ usage: { promptTokens: 1000, completionTokens: 50 } } as never);
+        },
+      });
+    });
+    const POST = createAnalyzeHandler({ resolveAppTools: async () => ({}), sessions });
+    const res = await POST(makeRequest({ messages: [], apiKey: "k", sessionId: "sess_done" }));
+    const text = await res.text();
+    expect(text).toContain('"termination":"explicit"');
+    expect(text).toContain('"resumable":false');
+
+    const calls = updateContext.mock.calls as unknown as Array<
+      [string, { resumable?: unknown }]
+    >;
+    const recorded = calls.find(([, patch]) => patch && "resumable" in patch);
+    expect(recorded).toBeDefined();
+    expect(recorded![1].resumable).toBeNull();
+  });
+});
+
+describe("HITL 任务中挂起（request_human_input）", () => {
+  it("full 档装配 request_human_input；plan 档不装配", async () => {
+    const POST = createAnalyzeHandler({ resolveAppTools: async () => ({}) });
+    await POST(makeRequest({ messages: [], apiKey: "k" }));
+    let arg = vi.mocked(streamText).mock.calls.at(-1)?.[0];
+    expect(Object.keys(arg?.tools ?? {})).toContain("request_human_input");
+
+    await POST(makeRequest({ messages: [], apiKey: "k", mode: "plan" }));
+    arg = vi.mocked(streamText).mock.calls.at(-1)?.[0];
+    expect(Object.keys(arg?.tools ?? {})).not.toContain("request_human_input");
+  });
+
+  it("execute：挂起态持久化到会话通道 + pending 结果（流关闭也不阻断）", async () => {
+    const updateContext = vi.fn(async () => {});
+    const sessions = { getContext: vi.fn(async () => undefined), updateContext };
+    const POST = createAnalyzeHandler({ resolveAppTools: async () => ({}), sessions });
+    // 先跑一轮让 dataStream 存在，再取工具手动执行（流此刻已关——持久化通道不受影响）
+    await POST(makeRequest({ messages: [], apiKey: "k", sessionId: "sess_hitl" }));
+    const arg = vi.mocked(streamText).mock.calls.at(-1)?.[0];
+    const hitlTool = (
+      arg?.tools as unknown as Record<string, { execute: (a: unknown) => Promise<unknown> }>
+    ).request_human_input;
+
+    const result = (await hitlTool.execute({
+      purpose: "credentials",
+      instruction: "请提供部署所需的 API Key",
+    })) as { success: boolean; pending: boolean; id: string; message: string };
+
+    expect(result.success).toBe(true);
+    expect(result.pending).toBe(true);
+    expect(typeof result.id).toBe("string");
+
+    const calls = updateContext.mock.calls as unknown as Array<
+      [string, { pendingHumanInput?: { purpose: string; instruction: string } | null }]
+    >;
+    const persisted = calls.find(([, patch]) => patch.pendingHumanInput);
+    expect(persisted).toBeDefined();
+    expect(persisted![1].pendingHumanInput).toMatchObject({
+      purpose: "credentials",
+      instruction: "请提供部署所需的 API Key",
+    });
+  });
+
+  it("下一 run 消费挂起标记：系统段注入 Pending Human Input 并清除标记", async () => {
+    const updateContext = vi.fn(async () => {});
+    const sessions = {
+      getContext: vi.fn(async () => ({
+        pendingHumanInput: {
+          id: "hitl-1",
+          purpose: "confirmation",
+          instruction: "确认发布到生产环境？",
+          askedAt: "2026-12-06T10:00:00.000Z",
+        },
+      })),
+      updateContext,
+    };
+    const POST = createAnalyzeHandler({ resolveAppTools: async () => ({}), sessions });
+    await POST(makeRequest({ messages: [], apiKey: "k", sessionId: "sess_hitl2" }));
+    const sys = vi.mocked(streamText).mock.calls.at(-1)?.[0].system as string;
+    expect(sys).toContain("## Pending Human Input:");
+    expect(sys).toContain("确认发布到生产环境？");
+    expect(sys).toContain("insufficient_data");
+
+    const calls = updateContext.mock.calls as unknown as Array<
+      [string, { pendingHumanInput?: unknown }]
+    >;
+    const cleared = calls.find(([, patch]) => patch && "pendingHumanInput" in patch);
+    expect(cleared).toBeDefined();
+    expect(cleared![1].pendingHumanInput).toBeNull();
+  });
+});

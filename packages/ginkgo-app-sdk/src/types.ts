@@ -583,6 +583,16 @@ export interface AppSessionContextMeta {
   summary?: string;
   /** 规划待执行状态：plan 阶段产出、execute 阶段消费（应用读写，如方法卡 id 列表） */
   pendingPlan?: { methodIds?: string[] } & Record<string, unknown>;
+  /**
+   * HITL 挂起标记：模型发起 request_human_input 后写入（llm 读写）；用户回应后的
+   * 下一 run 消费（注入系统段）并清除。卡片渲染数据经时间线注解并行下发。
+   */
+  pendingHumanInput?: {
+    id: string;
+    purpose: string;
+    instruction: string;
+    askedAt: string;
+  } | null;
   [key: string]: unknown;
 }
 
