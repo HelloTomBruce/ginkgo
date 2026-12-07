@@ -73,6 +73,92 @@ describe("打包/分发守卫", () => {
     }
   });
 
+  it("源码引用的 @ginkgolab/<pkg>/<sub> 必须在目标包的发布出口中（防安装后 ERR_PACKAGE_PATH_NOT_EXPORTED）", async () => {
+    // 背景：workspace 开发期吃 package.json 的 root exports（含全部子路径），
+    // 发布期只吃 publishConfig.exports。两者漂移时 `pnpm verify` 全绿，直到
+    // 消费者安装才报错（沙箱 ./permission 曾因此漏发，app-ppt 导入失败）。
+    // 本守卫把「源码引用了某个子路径 ⇒ 目标包必须发布它」变成可执行断言。
+    interface ManifestInfo {
+      name: string;
+      private?: boolean;
+      published: Record<string, unknown>;
+      dir: string;
+    }
+    const packageDirs: string[] = [];
+    for (const entry of await fs.readdir(PACKAGES_DIR, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !entry.name.startsWith("ginkgo-")) continue;
+      packageDirs.push(path.join(PACKAGES_DIR, entry.name));
+    }
+    const appsDir = path.join(PACKAGES_DIR, "apps");
+    if (fsSync.existsSync(appsDir)) {
+      for (const entry of await fs.readdir(appsDir, { withFileTypes: true })) {
+        if (entry.isDirectory()) packageDirs.push(path.join(appsDir, entry.name));
+      }
+    }
+
+    const byName = new Map<string, ManifestInfo>();
+    for (const dir of packageDirs) {
+      const manifestPath = path.join(dir, "package.json");
+      if (!fsSync.existsSync(manifestPath)) continue;
+      const manifest = JSON.parse(await fs.readFile(manifestPath, "utf-8")) as {
+        name: string;
+        private?: boolean;
+        exports?: Record<string, unknown>;
+        publishConfig?: { exports?: Record<string, unknown> };
+      };
+      byName.set(manifest.name, {
+        name: manifest.name,
+        private: manifest.private,
+        published: manifest.publishConfig?.exports ?? manifest.exports ?? {},
+        dir,
+      });
+    }
+
+    async function walk(dir: string): Promise<string[]> {
+      const out: string[] = [];
+      for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name === "node_modules" || entry.name === "dist") continue;
+          out.push(...(await walk(full)));
+        } else if (/\.(ts|tsx)$/.test(entry.name) && !/\.test\./.test(entry.name)) {
+          out.push(full);
+        }
+      }
+      return out;
+    }
+
+    const SPECIFIER_RE = /(?:from\s+|import\s*\()\s*["'](@ginkgolab\/[^"']+)["']/g;
+    const violations: string[] = [];
+    for (const dir of packageDirs) {
+      const srcDir = path.join(dir, "src");
+      if (!fsSync.existsSync(srcDir)) continue;
+      for (const file of await walk(srcDir)) {
+        const source = await fs.readFile(file, "utf-8");
+        for (const match of source.matchAll(SPECIFIER_RE)) {
+          const [, specifier] = match;
+          const slash = specifier.indexOf("/", "@ginkgolab/".length);
+          if (slash === -1) continue; // 根出口，不涉及子路径
+          const depName = specifier.slice(0, slash);
+          const sub = specifier.slice(slash + 1);
+          const target = byName.get(depName);
+          if (!target) {
+            violations.push(`${path.relative(REPO_ROOT, file)} 引用了未知包 ${depName}`);
+            continue;
+          }
+          if (target.private) continue; // 不发布的包不构成安装期风险
+          if (!(`./${sub}` in target.published)) {
+            violations.push(
+              `${path.relative(REPO_ROOT, file)} 引用 ${specifier}，但 ${depName} 的 publishConfig.exports 缺少 "./${sub}"`
+            );
+          }
+        }
+      }
+    }
+
+    expect(violations, `发布出口缺失：\n${violations.join("\n")}`).toEqual([]);
+  });
+
   it("CLI 包必须声明平台原生包的可选依赖（跨平台分发守卫）", async () => {
     const manifest = JSON.parse(
       await fs.readFile(path.join(REPO_ROOT, "packages", "ginkgo-cli", "package.json"), "utf-8")
