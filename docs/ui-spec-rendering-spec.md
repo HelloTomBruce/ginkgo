@@ -64,11 +64,19 @@ UiSpec 机制让模型在回复里写一段受约束的 DSL，平台把它渲染
 interface UiSpecRendererProps {
   content: string;                 // 提取出的 DSL（不含围栏）
   isStreaming?: boolean;
-  onAction?: (actionPrompt: string) => void;
+  // 结构化动作：prompt 为要发送的文案，type 为动作类型（不再压平成字符串）
+  onAction?: (action: { prompt: string; type?: string }) => void;
   toolProvider?: UiSpecToolMap;    // 客户端工具；缺省取 UiSpecToolProviderContext
   library?: unknown;               // 应用组件库；缺省兜底 analyticsLibrary
 }
 ```
+
+**动作类型与模式语义**：组件的 `triggerAction(prompt, formName?, { type, params })` 第三参会把
+`type` 与结构化载荷 `params` 带到宿主。**载荷只随确认类动作上行**（≤32KB、不持久化），
+普通动作的 `params` 不进入请求体；且应用必须按不可信数据消费它（可能源自模型生成的 DSL）。仅 `ginkgo.confirm-plan`（规划确认卡）与 `ginkgo.approve-build`
+（模式提权批准）两个保留类型具备语义——宿主据此把会话档位切到 Build 并以确认语义
+发起本轮；其余 `type`（含模型经 DSL 给 `ActionButton` 传入的自定义值）一律视为普通消息，
+不产生任何副作用。常量定义见 `@ginkgolab/app-sdk` 的 `action.ts`。
 
 两处内部的性能与稳定性设计（新增引擎时值得沿用）：
 

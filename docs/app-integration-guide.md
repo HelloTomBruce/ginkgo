@@ -226,6 +226,15 @@ export function createXxxServer(deps: { datasources: DatasourceManager; ... }) {
 宿主组合根注入：`src/lib/analyticsRuntime.ts` 是范例（datasources / methodology /
 artifacts 三类依赖的装配点）。
 
+**工具模式能力声明（plan 档安全边界）**：应用装配的每个工具可选带 `mutating: boolean`
+标记（类型 `ToolModeCapability` 定义在 `@ginkgolab/harness-core`）——`true` 表示产生副作用
+（写文件 / 改数据 / 执行命令），编排层在 plan 档一律拦截；`false` 则放行（即使工具名看起来
+像写操作）；未声明时回落「工具名启发式」并打 `TOOL_MUTATING_UNDECLARED` 遥测。沙箱与数据源
+工具已自带标记，应用自有工具按需标注；MCP 工具按 `readOnlyHint` / `destructiveHint` 自动映射。
+
+权限档映射统一用 `@ginkgolab/sandbox/permission` 的 `permissionForMode(ctx.mode)`
+（plan → readonly，build → full）；该子路径不含 Node 副作用，prompt 组装也可安全引用。
+
 ### 4.4 应用动作分发网关（dispatchAction）
 
 工作台/设置分区等前端交互指令走统一网关 `POST /api/apps/[appId]/action`：宿主薄壳
@@ -384,7 +393,7 @@ server: {
 
 - **单元/集成**：应用包自带 `vitest.config.ts`（node 环境）；prompt 快照与装配行为
   在应用包内锁定（参照 `app-analytics/src/server/analyticsServer.test.ts`：
-  工具装配降级 / 跨源注册 / 三模式 prompt / pendingPlan 交接 / 认证口径注入）。
+  工具装配降级 / 跨源注册 / plan·build(+confirm) prompt / pendingPlan 与结构化载荷交接 / 认证口径注入）。
 - **平台机制回归**：`packages/ginkgo-llm/src/handler.test.ts` + `evals/trajectories.test.ts`
   用 `resolveAppTools`/`resolveAppPrompt` stub 驱动（机制与领域解耦验证）。
 - **真实模型评测（Tier B）**：`src/evals/tier-b.real-model.test.ts`（应用包内，缺 Key
