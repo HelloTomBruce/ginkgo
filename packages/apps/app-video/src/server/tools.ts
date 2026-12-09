@@ -1,6 +1,5 @@
 import path from "node:path";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { spawn, type ChildProcess } from "node:child_process";
 import { z } from "zod";
 import { zodTool } from "@ginkgolab/harness-core";
 import {
@@ -22,7 +21,6 @@ import {
 import { clearSessionEnvCache } from "../cliBridge";
 import {
   ensurePreviewLink,
-  previewSessionOutputTail,
   releasePreviewResources,
 } from "./previewSession";
 import { registerProject, RegistryError } from "./projectRegistry";

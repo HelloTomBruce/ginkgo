@@ -214,10 +214,24 @@ async function makeTwoProjects(): Promise<string> {
     writeFileSync(path.join(dir, name, "index.html"), html(title));
     writeFileSync(path.join(dir, name, "renders", "clip.mp4"), "fake");
   }
-  // mtime 受控：b 比 a 新（「自动」语义应选 b）
+  // mtime 受控：b 比 a 新（「自动」语义应选 b）。listProjectDirs 以【目录】mtime
+  // 排序——目录 mtime 来自其内最后写入（renders/clip.mp4），CI 快速连写会并列，
+  // 字典序 tie-break 回到 proj-a（0.2.0 CI 实测翻车）。目录/clip.mp4/index.html
+  // 三处全部显式 pin，且间隔拉大到 60s，任何文件系统粒度下都确定性成立。
   const t = Date.now();
-  utimesSync(path.join(dir, "proj-a", "index.html"), new Date(t - 60_000), new Date(t - 60_000));
-  utimesSync(path.join(dir, "proj-b", "index.html"), new Date(t), new Date(t));
+  for (const [name, offset] of [
+    ["proj-a", -60_000],
+    ["proj-b", 0],
+  ] as const) {
+    const when = new Date(t + offset);
+    for (const p of [
+      path.join(dir, name),
+      path.join(dir, name, "index.html"),
+      path.join(dir, name, "renders", "clip.mp4"),
+    ]) {
+      utimesSync(p, when, when);
+    }
+  }
   return dir;
 }
 

@@ -7,11 +7,10 @@
  * 变成可执行回归：新组件落盘而未登记出口，或登记了出口而未进构建清单，
  * 都会在 CI 直接失败。
  */
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import pkg from "../package.json";
-import tsupConfig from "../tsup.config";
 
 // vmThreads 下 import.meta.url 非 file 协议，不能用 URL 定位；兼容
 // 「仓库根跑全量」与「包目录内跑 pnpm test」两种 cwd。
@@ -29,10 +28,11 @@ const exportSubpaths = (o: Record<string, unknown>) =>
 
 const exportsKeys = exportSubpaths(pkg.exports);
 const publishKeys = exportSubpaths(pkg.publishConfig.exports);
-const configs = (
-  Array.isArray(tsupConfig) ? tsupConfig : [tsupConfig]
-) as Array<{ entry: Record<string, string>; external: (string | RegExp)[] }>;
-const entryKeys = configs.flatMap((c) => Object.keys(c.entry));
+// tsup entry 键用静态解析提取——不在测试里 import tsup.config（CI 的 vitest
+// 模块互操作会把 tsup 的传递依赖 tinyexec 拖进来报 ESM/CJS 炸，0.2.0 CI 实测）。
+// 配置内 entry 键统一呈 `"key": "./src/…"` 形态，正则足以可靠提取。
+const configSrc = readFileSync(join(pkgRoot, "tsup.config.ts"), "utf8");
+const entryKeys = [...configSrc.matchAll(/"([a-zA-Z0-9/_-]+)":\s*"\.\/src\//g)].map((m) => m[1]);
 
 // "./ui/button" ↔ tsup entry key "ui/button"；包根 "." ↔ "index"
 const subpathToEntry = (k: string) => (k === "." ? "index" : k.slice(2));
@@ -66,9 +66,9 @@ describe("发布出口三方一致性", () => {
   });
 
   it("tsup external 以 @ginkgolab/* 为前缀保留依赖（路线 B：依赖链已发布，不内联）", () => {
-    const externals = configs.flatMap((c) => c.external) as (string | RegExp)[];
-    const regexes = externals.filter((e): e is RegExp => e instanceof RegExp);
-    // app-sdk 等工作区依赖必须命中 external，防止被内联进 dist
-    expect(regexes.some((re) => re.test("@ginkgolab/app-sdk"))).toBe(true);
+    // 曾因写成 /^@ginkgo\//（少一个 lab）导致 app-sdk 被内联进 dist——钉死该修复：
+    // 配置里必须存在 /^@ginkgolab\// 正则（全部工作区依赖经它兜住，源文本字面量
+    // 含 ^@ginkgolab\ 段）
+    expect(configSrc).toMatch(/\^@ginkgolab\\/);
   });
 });

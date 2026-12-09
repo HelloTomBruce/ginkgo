@@ -4,7 +4,7 @@ import {
   type EnvCheckReport,
 } from "@ginkgolab/app-sdk";
 import { probeBrowser, probeFfmpeg, probeNode } from "./server/probes";
-import { HYPERFRAMES_FLOOR, HYPERFRAMES_SPEC, REQUIRED_NODE, resolveHyperframesBin } from "./cliBridge";
+import { HYPERFRAMES_FLOOR, REQUIRED_NODE, resolveHyperframesBin } from "./cliBridge";
 
 /**
  * 安装期环境校验（应用侧写探测逻辑，底座负责执行时机与守卫）。

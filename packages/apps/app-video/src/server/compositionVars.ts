@@ -450,7 +450,21 @@ export async function saveProjectVariables(opts: {
   const startedAt = Date.now();
   const storyboard = path.join(projectDir, "storyboard");
   const cacheDir = path.join(projectDir, ".hyperframes", "artifacts", "snapshots");
-  for (const composition of compositions) {
+  // 重拍语义 = 刷新【已有】故事板帧；工程尚无 storyboard/ 帧时不 spawn CLI
+  // （初始关键帧由 video_snapshot 用户动作产出，变量保存不凭空造首帧）——
+  // 也让无快照面工程的保存路径零 spawn（CI 慢冷启动不再撞 5s 测试超时）
+  const hasStoryboardFrames = (() => {
+    try {
+      return readdirSync(storyboard).some((f) => f.endsWith(".png"));
+    } catch {
+      return false;
+    }
+  })();
+  const resnapCompositions = hasStoryboardFrames ? compositions : [];
+  if (compositions.length > 0 && !hasStoryboardFrames) {
+    warnings.push("工程尚无故事板帧，跳过自动重拍（关键帧可经 video_snapshot 生成）");
+  }
+  for (const composition of resnapCompositions) {
     try {
       // CLI 契约：--composition 与 --at/--range 互斥（在其区间内均匀采 --frames 帧）；
       // 单帧 --no-end = 不附加可读末帧，改动影响的合成出一个即时帧进故事板

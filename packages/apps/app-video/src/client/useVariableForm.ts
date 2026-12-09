@@ -6,7 +6,7 @@
  * （零 LLM 往返）→ 故事板重拉 + 草稿对齐新 default。
  */
 import { useCallback, useState } from "react";
-import type { ActionRequest, ActionResponse, VariableGroup } from "./workspaceTypes";
+import type { ActionResponse, VariableGroup } from "./workspaceTypes";
 
 export function useVariableForm(
   callAction: (action: string, payload?: Record<string, unknown>) => Promise<ActionResponse | null>,
