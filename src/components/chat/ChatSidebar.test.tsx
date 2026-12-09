@@ -52,15 +52,15 @@ afterEach(() => {
 });
 
 function switchToDashboards() {
-  fireEvent.click(screen.getByRole("button", { name: /看板 \(0\)|看板 \(\d+\)/ }));
+  fireEvent.click(screen.getByRole("tab", { name: /看板 \(0\)|看板 \(\d+\)/ }));
 }
 
 describe("ChatSidebar 看板库 tab", () => {
   it("三个 tab 渲染且默认在历史", () => {
     render(<ChatSidebar {...baseProps} />);
-    expect(screen.getByRole("button", { name: /历史 \(0\)/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /看板 \(0\)/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /推荐/ })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /历史 \(0\)/ })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /看板 \(0\)/ })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /推荐/ })).toBeInTheDocument();
     // 默认历史视图：看不到看板库空态文案
     expect(screen.queryByText(/还没有收藏的看板/)).not.toBeInTheDocument();
   });
@@ -228,6 +228,27 @@ describe("ChatSidebar 底部功能栏", () => {
     expect(screen.getByText("通用智能助手")).toBeDefined();
   });
 
+  it("单视图应用（未声明 sidebarTabs）不渲染分段壳，会话列表直接展示（评审补充项）", () => {
+    // 孤分段「历史 (N)」点击永远无操作——appTabs 为空时整个 tablist 不渲染。
+    // 用投影对象（与 ppt 用例同模式），不依赖测试期 registry 解析
+    const videoProjection = {
+      manifest: { id: "video", name: "视频创作工坊" },
+      client: { sidebarTabs: [] },
+      server: {},
+    } as unknown as AppDefinition;
+    const props = {
+      ...baseProps,
+      activeAppId: "video",
+      currentApp: videoProjection,
+    };
+    render(<ChatSidebar {...props} />);
+
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+    // 历史视图内容不受影响：新建会话入口与搜索框直接可见
+    expect(screen.getByRole("button", { name: /新建会话/ })).toBeInTheDocument();
+  });
+
   it("非内置应用（演示工坊投影声明）不回落 analytics：无方法论/可视化组件入口，仅渲染自己声明的 Tab", () => {
     // 非内置应用不在客户端打包期 registry：侧栏只渲染宿主传入的声明，
     // 锁定「不得自行经 appRegistry 解析回落默认应用」的契约
@@ -248,7 +269,7 @@ describe("ChatSidebar 底部功能栏", () => {
     expect(screen.queryByText("分析方法论")).toBeNull();
     expect(screen.queryByText("可视化组件")).toBeNull();
     expect(screen.queryByText(/看板 \(/)).toBeNull();
-    expect(screen.getByRole("button", { name: /推荐/ })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /推荐/ })).toBeInTheDocument();
   });
 
   it("通用智能助手展示自治的推荐预设指令与描述（推荐列表由宿主组装后传入）", () => {
@@ -263,7 +284,7 @@ describe("ChatSidebar 底部功能栏", () => {
     };
     render(<ChatSidebar {...props} />);
 
-    fireEvent.click(screen.getByRole("button", { name: /推荐/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /推荐/ }));
     expect(screen.getByText("常用指令与探索场景")).toBeInTheDocument();
     expect(screen.getByText(/帮我审查并重构一段代码/)).toBeInTheDocument();
   });

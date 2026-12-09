@@ -176,7 +176,7 @@ export const PlanReviewCard: React.FC<PlanReviewCardProps> = ({
             {safeSources.map((s, i) => (
               <span
                 key={`src-${i}`}
-                className="text-[10px] bg-muted text-foreground-subtle border border-border px-2 py-0.5 rounded-full font-medium"
+                className="text-2xs bg-muted text-foreground-subtle border border-border px-2 py-0.5 rounded-full font-medium"
               >
                 {s}
               </span>
@@ -196,16 +196,16 @@ export const PlanReviewCard: React.FC<PlanReviewCardProps> = ({
                 key={`step-${i}`}
                 className="flex gap-2.5 items-start bg-surface-sunken dark:bg-surface-inverse/40 border border-border-subtle rounded-lg px-3 py-2"
               >
-                <span className="shrink-0 w-5 h-5 rounded-full bg-brand-solid text-white text-[10px] font-bold flex items-center justify-center mt-0.5">
+                <span className="shrink-0 w-5 h-5 rounded-full bg-brand-solid text-brand-on-solid text-2xs font-bold flex items-center justify-center mt-0.5">
                   {i + 1}
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="text-xs font-medium text-foreground-strong">{s.title}</div>
                   {s.detail && (
-                    <div className="text-[11px] text-muted-foreground mt-0.5">{s.detail}</div>
+                    <div className="text-11 text-muted-foreground mt-0.5">{s.detail}</div>
                   )}
                   {s.chart && (
-                    <div className="text-[10px] text-brand-fg font-mono mt-1 truncate">
+                    <div className="text-2xs text-brand-fg font-mono mt-1 truncate">
                       📊 {s.chart}
                     </div>
                   )}
@@ -242,9 +242,9 @@ export const PlanReviewCard: React.FC<PlanReviewCardProps> = ({
                             onClick={() =>
                               setSelections((prev) => ({ ...prev, [i]: opt }))
                             }
-                            className={`text-[11px] px-2.5 py-1 rounded-full border transition-colors cursor-pointer ${
+                            className={`text-11 px-2.5 py-1 rounded-full border transition-colors cursor-pointer ${
                               selected
-                                ? "bg-brand-solid border-brand-border-strong text-white font-medium"
+                                ? "bg-brand-solid border-brand-border-strong text-brand-on-solid font-medium"
                                 : "bg-card border-border text-foreground-subtle hover:border-brand-border-strong"
                             }`}
                           >
@@ -255,7 +255,7 @@ export const PlanReviewCard: React.FC<PlanReviewCardProps> = ({
                     </div>
                   )}
                   {c.default && (
-                    <div className="text-[10px] text-foreground-faint mt-1.5">
+                    <div className="text-2xs text-foreground-faint mt-1.5">
                       默认假设：{c.default}
                     </div>
                   )}
@@ -270,11 +270,11 @@ export const PlanReviewCard: React.FC<PlanReviewCardProps> = ({
           type="button"
           onClick={handleConfirm}
           disabled={!triggerAction || confirming}
-          className="no-print w-full bg-brand-solid hover:bg-brand-solid-hover disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg px-4 py-2.5 text-sm font-medium transition-colors flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+          className="no-print w-full bg-brand-solid hover:bg-brand-solid-hover disabled:opacity-50 disabled:cursor-not-allowed text-brand-on-solid rounded-lg px-4 py-2.5 text-sm font-medium transition-colors flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
         >
           <Play className="w-3.5 h-3.5" />
           <span>{confirmLabel}</span>
-          {confirming && <span className="animate-spin text-[10px]">⏳</span>}
+          {confirming && <span className="animate-spin text-2xs">⏳</span>}
         </button>
       </div>
   );

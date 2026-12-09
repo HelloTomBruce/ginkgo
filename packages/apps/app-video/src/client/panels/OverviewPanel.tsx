@@ -20,7 +20,7 @@ export function OverviewPanel({
           <div key={p.dir} className="py-0.5 truncate" title={p.dir}>
             📁 {p.title}
             {p.title !== p.dir && (
-              <span className="ml-2 text-[10px] text-foreground-faint font-mono">{p.dir}</span>
+              <span className="ml-2 text-2xs text-foreground-faint font-mono">{p.dir}</span>
             )}
           </div>
         ))

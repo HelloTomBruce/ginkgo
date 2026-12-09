@@ -121,7 +121,7 @@ export function ReasoningEffortSwitcher({
               : "top-full mt-1.5 left-0 zoom-in-95"
           }`}
         >
-          <div className="px-2 py-1 text-[11px] font-semibold text-foreground-faint uppercase tracking-wider flex items-center justify-between border-b border-border-subtle pb-1.5 mb-1">
+          <div className="px-2 py-1 text-11 font-semibold text-foreground-faint uppercase tracking-wider flex items-center justify-between border-b border-border-subtle pb-1.5 mb-1">
             <span className="flex items-center gap-1 text-brand-fg">
               <Sparkles className="w-3 h-3" />
               <span>思考预算（Reasoning Effort）</span>
@@ -151,7 +151,7 @@ export function ReasoningEffortSwitcher({
                       <span>{opt.label}</span>
                       {isSelected && <Check className="w-3.5 h-3.5 text-brand-fg" />}
                     </div>
-                    <div className="text-[10px] text-foreground-faint mt-0.5">
+                    <div className="text-2xs text-foreground-faint mt-0.5">
                       {opt.description}
                     </div>
                   </div>

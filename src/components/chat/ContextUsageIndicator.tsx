@@ -92,30 +92,23 @@ export function ContextUsageIndicator({
             strokeDasharray={circumference}
             strokeDashoffset={strokeDashoffset}
             strokeLinecap="round"
-            className={`transition-all duration-300 ${colorClass}`}
+            className={`transition-all duration-panel ${colorClass}`}
           />
         </svg>
         <span className="font-medium tabular-nums text-foreground-subtle">
           {percentage}%
         </span>
 
-        {typeof cumulativeTokens === "number" && cumulativeTokens > 0 && (
-          <div
-            data-testid="cumulative-tokens-badge"
-            className="flex items-center gap-1 text-[11px] font-mono text-foreground-faint pl-0.5 border-l border-border-subtle"
-          >
-            <span>消耗</span>
-            <span className="font-medium text-foreground-subtle">
-              {cumulativeTokens >= 1000
-                ? `${(cumulativeTokens / 1000).toFixed(1)}k`
-                : cumulativeTokens}
-            </span>
-          </div>
-        )}
-
+        {/* 累计消耗只进 tooltip 与读屏文本，不再占栏内视觉位（评审 F12：
+            同一事实两种度量并存——百分比是「还剩多少」，绝对数属于悬停详情） */}
         {/* 屏幕阅读器与兼容断言文本 */}
         <span className="sr-only">上下文</span>
         <span className="sr-only">{detailText}</span>
+        {typeof cumulativeTokens === "number" && cumulativeTokens > 0 && (
+          <span className="sr-only">
+            累计计费消耗：{cumulativeTokens.toLocaleString()} tokens
+          </span>
+        )}
       </div>
     </Hint>
   );

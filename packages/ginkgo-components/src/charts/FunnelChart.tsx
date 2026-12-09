@@ -90,7 +90,7 @@ export const FunnelChart: React.FC<FunnelChartProps> = ({
             <div key={`stage-${idx}`} className="space-y-1">
               <div className="flex items-center justify-between text-xs">
                 <div className="flex items-center gap-2">
-                  <span className="w-5 h-5 rounded-full bg-muted text-foreground-subtle flex items-center justify-center font-mono font-semibold text-[10px]">
+                  <span className="w-5 h-5 rounded-full bg-muted text-foreground-subtle flex items-center justify-center font-mono font-semibold text-2xs">
                     {idx + 1}
                   </span>
                   <span className="font-medium text-foreground-strong">
@@ -102,7 +102,7 @@ export const FunnelChart: React.FC<FunnelChartProps> = ({
                     {stage.value.toLocaleString()} {unit}
                   </span>
                   {stage.conversion && (
-                    <span className="text-[10px] bg-success-soft text-success-fg px-1.5 py-0.5 rounded font-medium">
+                    <span className="text-2xs bg-success-soft text-success-fg px-1.5 py-0.5 rounded font-medium">
                       转化: {stage.conversion}
                     </span>
                   )}
@@ -112,13 +112,13 @@ export const FunnelChart: React.FC<FunnelChartProps> = ({
               {/* 进度条与梯级 */}
               <div className="h-7 w-full bg-muted rounded-lg p-0.5 overflow-hidden flex items-center">
                 <div
-                  className="h-full rounded-md transition-all duration-500 flex items-center justify-end px-2"
+                  className="h-full rounded-md transition-all duration-brand flex items-center justify-end px-2"
                   style={{
                     width: `${widthPercent}%`,
                     background: `linear-gradient(to right, ${stageColor}, color-mix(in oklch, ${stageColor}, white 18%))`,
                   }}
                 >
-                  <span className="text-[10px] text-white/90 font-medium">
+                  <span className="text-2xs font-medium bg-surface-inverse/75 text-surface-inverse-foreground rounded px-1 py-px">
                     {widthPercent}%
                   </span>
                 </div>
@@ -126,7 +126,7 @@ export const FunnelChart: React.FC<FunnelChartProps> = ({
 
               {/* 阶段间转化率/流失提示 */}
               {idx < safeStages.length - 1 && (
-                <div className="flex items-center gap-1.5 text-[10px] text-foreground-faint px-7">
+                <div className="flex items-center gap-1.5 text-2xs text-foreground-faint px-7">
                   <ArrowDown className="w-3 h-3 text-foreground-faint" />
                   <span>流失率: ~{dropOffRate}%</span>
                   {stage.subtext && <span>• {stage.subtext}</span>}

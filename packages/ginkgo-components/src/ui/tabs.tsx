@@ -86,7 +86,7 @@ export function WorkspaceTabs<T extends string = string>({
             {tab.icon}
             <span>{tab.label}</span>
             {tab.badge != null && (
-              <span className="text-[10px] bg-muted px-1 rounded-full text-foreground-subtle">{tab.badge}</span>
+              <span className="text-2xs bg-muted px-1 rounded-full text-foreground-subtle">{tab.badge}</span>
             )}
           </button>
         );

@@ -89,20 +89,20 @@ export const ActivityTimeline: React.FC<ActivityTimelineProps> = ({
                       {item.title}
                     </span>
                     {item.tag && (
-                      <span className="text-[10px] bg-muted text-foreground-subtle px-1.5 py-0.5 rounded font-mono">
+                      <span className="text-2xs bg-muted text-foreground-subtle px-1.5 py-0.5 rounded font-mono">
                         {item.tag}
                       </span>
                     )}
                     {item.author && (
-                      <span className="text-[10px] text-foreground-faint">@{item.author}</span>
+                      <span className="text-2xs text-foreground-faint">@{item.author}</span>
                     )}
-                    <span className="text-[10px] text-foreground-faint ms-auto font-mono">
+                    <span className="text-2xs text-foreground-faint ms-auto font-mono">
                       {item.time}
                     </span>
                   </div>
 
                   {item.desc && (
-                    <p className="text-[11px] text-muted-foreground leading-relaxed">
+                    <p className="text-11 text-muted-foreground leading-relaxed">
                       {item.desc}
                     </p>
                   )}

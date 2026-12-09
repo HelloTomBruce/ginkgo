@@ -97,9 +97,9 @@ export const StyleCatalogView: React.FC<StyleCatalogViewProps> = ({
                   key={cat}
                   type="button"
                   onClick={() => setCategory(cat)}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-full text-11 font-medium transition-colors cursor-pointer ${
                     active
-                      ? "bg-brand-solid text-white shadow-2xs"
+                      ? "bg-brand-solid text-brand-on-solid shadow-2xs"
                       : "bg-muted text-foreground-subtle hover:text-foreground"
                   }`}
                 >
@@ -142,7 +142,7 @@ export const StyleCatalogView: React.FC<StyleCatalogViewProps> = ({
             )}
           </div>
 
-          <div className="text-[11px] text-foreground-faint px-1 pt-3 leading-relaxed">
+          <div className="text-11 text-foreground-faint px-1 pt-3 leading-relaxed">
             提示：
             {onSelectPrompt
               ? "点击「应用风格」会把精炼风格提示词追加到左侧输入框（保留你已写的主题），也支持在输入框直接粘贴外部风格描述。"

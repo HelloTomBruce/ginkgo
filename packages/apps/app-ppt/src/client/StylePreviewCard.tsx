@@ -108,7 +108,7 @@ export const StylePreviewCard: React.FC<StylePreviewCardProps> = ({
         className="relative w-full text-left cursor-pointer border-b border-border overflow-hidden focus:outline-none"
       >
         <MiniSlideCanvas styleItem={st} />
-        <span className="absolute top-2 right-2 text-[10px] px-1.5 py-0.5 rounded bg-black/55 text-white backdrop-blur-xs">
+        <span className="absolute top-2 right-2 text-2xs px-1.5 py-0.5 rounded bg-black/55 text-white backdrop-blur-xs">
           {st.forceDark ? "恒暗" : BASE_STYLE_LABEL[st.baseStyle] ?? st.baseStyle}
         </span>
       </button>
@@ -122,7 +122,7 @@ export const StylePreviewCard: React.FC<StylePreviewCardProps> = ({
           >
             <div className="text-xs font-semibold text-foreground truncate">{st.label}</div>
             {st.subtitle && (
-              <div className="text-[11px] text-foreground-subtle line-clamp-1 mt-0.5">
+              <div className="text-11 text-foreground-subtle line-clamp-1 mt-0.5">
                 {st.subtitle}
               </div>
             )}
@@ -139,14 +139,14 @@ export const StylePreviewCard: React.FC<StylePreviewCardProps> = ({
         </div>
 
         <div className="flex items-center justify-between gap-1.5 pt-1 mt-auto border-t border-border/50">
-          <span className="text-[10px] text-foreground-faint truncate">
+          <span className="text-2xs text-foreground-faint truncate">
             {st.category} · {BASE_STYLE_LABEL[st.baseStyle] ?? st.baseStyle}
           </span>
           <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={onCopy}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] text-foreground-subtle hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-11 text-foreground-subtle hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
               title="复制风格提示词，可自由粘贴或修改"
             >
               {copied ? (
@@ -165,7 +165,7 @@ export const StylePreviewCard: React.FC<StylePreviewCardProps> = ({
               <button
                 type="button"
                 onClick={onApply}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium bg-brand-solid hover:bg-brand-solid-hover text-white transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-11 font-medium bg-brand-solid hover:bg-brand-solid-hover text-brand-on-solid transition-colors cursor-pointer"
               >
                 <Sparkles className="w-3 h-3" />
                 <span>应用风格</span>

@@ -175,7 +175,7 @@ export function FilesWorkbenchPanel({
             {workspaceTitle || "会话产物"}
           </span>
           {fileOnlyList.length > 0 && (
-            <span className="text-[10px] bg-muted px-1.5 rounded-full text-foreground-subtle shrink-0">
+            <span className="text-2xs bg-muted px-1.5 rounded-full text-foreground-subtle shrink-0">
               {fileOnlyList.length} 个文件
             </span>
           )}
@@ -224,7 +224,7 @@ export function FilesWorkbenchPanel({
       <div className="flex flex-1 min-h-0 overflow-hidden">
         {/* 左侧文件列表 */}
         <div className="w-56 border-r border-border flex flex-col bg-muted/20 shrink-0">
-          <div className="px-3 py-2 text-[11px] font-medium text-foreground-subtle uppercase tracking-wider border-b border-border">
+          <div className="px-3 py-2 text-11 font-medium text-foreground-subtle uppercase tracking-wider border-b border-border">
             产物文件
           </div>
           <div className="flex-1 overflow-y-auto p-1.5 space-y-0.5">
@@ -310,7 +310,7 @@ export function FilesWorkbenchPanel({
                   </div>
                 )}
               </div>
-              <div className="px-4 py-1.5 border-t border-border bg-muted/10 text-[11px] text-foreground-faint">
+              <div className="px-4 py-1.5 border-t border-border bg-muted/10 text-11 text-foreground-faint">
                 只读投影：产物修改请回到对话让助手处理；变更会在回复结束后自动刷新。
               </div>
             </>

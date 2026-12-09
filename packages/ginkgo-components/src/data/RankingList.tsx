@@ -134,7 +134,7 @@ export const RankingList: React.FC<RankingListProps> = ({
                   <div className="flex items-center justify-between gap-3 relative z-10 text-xs">
                     <div className="flex items-center gap-2 min-w-0">
                       <span
-                        className={`w-5 h-5 rounded-full flex items-center justify-center font-bold text-[11px] shrink-0 ${rankBadgeClass}`}
+                        className={`w-5 h-5 rounded-full flex items-center justify-center font-bold text-11 shrink-0 ${rankBadgeClass}`}
                       >
                         {rank}
                       </span>
@@ -148,7 +148,7 @@ export const RankingList: React.FC<RankingListProps> = ({
                         {formatRankingValue(item.value, valueFormat)}
                       </span>
                       {item.secondary && (
-                        <span className="text-[11px] text-muted-foreground">
+                        <span className="text-11 text-muted-foreground">
                           {item.secondary}
                         </span>
                       )}
@@ -158,7 +158,7 @@ export const RankingList: React.FC<RankingListProps> = ({
                   {/* 行内进度条 */}
                   <div className="w-full h-1.5 bg-surface-sunken rounded-full mt-1.5 overflow-hidden">
                     <div
-                      className={`h-full rounded-full transition-[width] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] transform-gpu ${rankBarClass}`}
+                      className={`h-full rounded-full transition-[width] duration-brand ease-[cubic-bezier(0.22,1,0.36,1)] transform-gpu ${rankBarClass}`}
                       style={{ width: `${barWidthPct}%` }}
                     />
                   </div>

@@ -31,21 +31,21 @@ export function ProviderHeadersEditor({ headers, onChange, baseURL }: ProviderHe
       <div className="flex items-center justify-between">
         <label className="text-xs font-medium text-foreground-subtle">
           自定义请求头
-          <span className="ml-1 text-[10px] font-normal text-foreground-faint">
+          <span className="ml-1 text-2xs font-normal text-foreground-faint">
             （可选，如 x-opencode-session）
           </span>
         </label>
         <button
           type="button"
           onClick={() => onChange([...headers, { name: "", value: "" }])}
-          className="text-[11px] px-2 py-0.5 rounded-md border border-border bg-card hover:bg-muted text-foreground-subtle hover:text-foreground transition-colors cursor-pointer"
+          className="text-11 px-2 py-0.5 rounded-md border border-border bg-card hover:bg-muted text-foreground-subtle hover:text-foreground transition-colors cursor-pointer"
         >
           + 添加
         </button>
       </div>
       {/* 提示常显（而非仅空态显示）：用户加行后仍能看到该端点已自动带哪些头，
           避免重复配置手填的同名头 */}
-      <p className="text-[10px] text-foreground-faint leading-relaxed">
+      <p className="text-2xs text-foreground-faint leading-relaxed">
         {describeIdentityHeaders(baseURL)}
         {" "}此处仅用于覆盖默认值或补充其它网关的自定义头；值支持{" "}
         <code className="font-mono">{"{{sessionId}}"}</code> 占位符（替换为当前会话 ID）。
@@ -59,13 +59,13 @@ export function ProviderHeadersEditor({ headers, onChange, baseURL }: ProviderHe
                 value={h.name}
                 onChange={(e) => update(idx, { name: e.target.value })}
                 placeholder="Header 名"
-                className="w-2/5 p-2 rounded-lg border border-border bg-card font-mono text-[11px]"
+                className="w-2/5 p-2 rounded-lg border border-border bg-card font-mono text-11"
               />
               <input
                 value={h.value}
                 onChange={(e) => update(idx, { value: e.target.value })}
                 placeholder="值"
-                className="flex-1 p-2 rounded-lg border border-border bg-card font-mono text-[11px]"
+                className="flex-1 p-2 rounded-lg border border-border bg-card font-mono text-11"
               />
               <button
                 type="button"

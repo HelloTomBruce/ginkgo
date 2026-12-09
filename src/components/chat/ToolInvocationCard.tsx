@@ -471,15 +471,15 @@ function DefaultToolCard({ tool, activeSources, defaultOpen = false }: DefaultTo
           {getFallbackBadgeText(tool.toolName, tool.args, activeSources)}
         </span>
         {isRunning ? (
-          <span className="text-[10px] bg-brand-soft-strong text-brand-fg-strong px-2 py-0.5 rounded font-sans font-medium flex items-center gap-1 shrink-0">
+          <span className="text-2xs bg-brand-soft-strong text-brand-fg-strong px-2 py-0.5 rounded font-sans font-medium flex items-center gap-1 shrink-0">
             查询中...
           </span>
         ) : isFailed ? (
-          <span className="text-[10px] bg-danger-soft text-danger-fg px-2 py-0.5 rounded font-sans font-medium shrink-0">
+          <span className="text-2xs bg-danger-soft text-danger-fg px-2 py-0.5 rounded font-sans font-medium shrink-0">
             未命中或异常
           </span>
         ) : (
-          <span className="text-[10px] bg-success-soft-strong text-success-fg px-2 py-0.5 rounded font-sans font-medium shrink-0">
+          <span className="text-2xs bg-success-soft-strong text-success-fg px-2 py-0.5 rounded font-sans font-medium shrink-0">
             已完成
           </span>
         )}
@@ -496,11 +496,11 @@ function DefaultToolCard({ tool, activeSources, defaultOpen = false }: DefaultTo
       {isOpen && (
         <div
           data-testid="tool-invocation-details"
-          className="p-3 space-y-3 font-mono text-[11px] leading-relaxed max-h-80 overflow-y-auto bg-surface-sunken/30"
+          className="p-3 space-y-3 font-mono text-11 leading-relaxed max-h-80 overflow-y-auto bg-surface-sunken/30"
         >
           {/* 输入参数 */}
           <div>
-            <div className="flex items-center justify-between pb-1.5 text-foreground-subtle text-[11px] font-sans">
+            <div className="flex items-center justify-between pb-1.5 text-foreground-subtle text-11 font-sans">
               <span className="font-medium flex items-center gap-1.5">
                 <Code2 className="w-3.5 h-3.5" />
                 输入参数 (Arguments)
@@ -513,7 +513,7 @@ function DefaultToolCard({ tool, activeSources, defaultOpen = false }: DefaultTo
                   <code>{argsView.display}</code>
                 </pre>
                 {argsView.truncated && (
-                  <p className="text-[10px] text-foreground-faint font-sans pt-1">
+                  <p className="text-2xs text-foreground-faint font-sans pt-1">
                     已截断展示前 {MAX_DETAIL_CHARS} 字符（完整共 {argsFull.length} 字符），可点击「复制参数」获取全文
                   </p>
                 )}
@@ -525,7 +525,7 @@ function DefaultToolCard({ tool, activeSources, defaultOpen = false }: DefaultTo
 
           {/* 执行结果 / 异常回执 */}
           <div>
-            <div className="flex items-center justify-between pb-1.5 text-foreground-subtle text-[11px] font-sans">
+            <div className="flex items-center justify-between pb-1.5 text-foreground-subtle text-11 font-sans">
               <span className="font-medium flex items-center gap-1.5">
                 {isFailed ? (
                   <AlertCircle className="w-3.5 h-3.5 text-danger-fg" />
@@ -550,7 +550,7 @@ function DefaultToolCard({ tool, activeSources, defaultOpen = false }: DefaultTo
                   <code>{resultView.display}</code>
                 </pre>
                 {resultView.truncated && (
-                  <p className="text-[10px] text-foreground-faint font-sans pt-1">
+                  <p className="text-2xs text-foreground-faint font-sans pt-1">
                     已截断展示前 {MAX_DETAIL_CHARS} 字符（完整共 {resultFull.length} 字符），可点击「复制结果」获取全文
                   </p>
                 )}
@@ -561,7 +561,7 @@ function DefaultToolCard({ tool, activeSources, defaultOpen = false }: DefaultTo
                   <code>{resultView.display}</code>
                 </pre>
                 {resultView.truncated && (
-                  <p className="text-[10px] text-foreground-faint font-sans pt-1">
+                  <p className="text-2xs text-foreground-faint font-sans pt-1">
                     已截断展示前 {MAX_DETAIL_CHARS} 字符（完整共 {resultFull.length} 字符），可点击「复制结果」获取全文
                   </p>
                 )}

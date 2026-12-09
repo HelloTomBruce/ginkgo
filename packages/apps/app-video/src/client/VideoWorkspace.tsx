@@ -116,7 +116,7 @@ export function VideoWorkspace({
               testId="video-project-select"
             />
           )}
-          <span className="text-[10px] bg-muted px-1.5 rounded-full text-foreground-subtle shrink-0">
+          <span className="text-2xs bg-muted px-1.5 rounded-full text-foreground-subtle shrink-0">
             {actions.projects.length > 0
               ? `${actions.projects.length} 工程 · ${actions.renders.length} 成片`
               : "沙箱暂无工程"}

@@ -102,17 +102,17 @@ export function MethodologyModal({ open, onClose }: MethodologyModalProps) {
 
         {/* 头部 */}
         <div className="flex items-center gap-2.5 px-5 py-4 border-b border-border shrink-0">
-          <div className="w-8 h-8 rounded-lg bg-brand-solid flex items-center justify-center text-white shrink-0">
+          <div className="w-8 h-8 rounded-lg bg-brand-solid flex items-center justify-center text-brand-on-solid shrink-0">
             <BookOpen className="w-4 h-4" />
           </div>
           <div className="min-w-0 flex-1">
             <h2 className="font-semibold text-sm">分析方法论</h2>
-            <p className="text-[11px] text-foreground-faint">
+            <p className="text-11 text-foreground-faint">
               分析师工具箱：提问时自动匹配下列方法卡组织分析
             </p>
           </div>
           {data && (
-            <div className="text-[11px] text-foreground-faint shrink-0 text-right leading-relaxed">
+            <div className="text-11 text-foreground-faint shrink-0 text-right leading-relaxed">
               内置 {data.counts.builtin} 张
               {data.counts.user > 0 && ` · 自定义 ${data.counts.user} 张`}
               {data.counts.overridden > 0 && `（覆盖内置 ${data.counts.overridden}）`}
@@ -134,7 +134,7 @@ export function MethodologyModal({ open, onClose }: MethodologyModalProps) {
               <p className="text-xs text-muted-foreground">加载失败：{error}</p>
               <button
                 onClick={retry}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-brand-on-solid text-xs font-medium transition-colors"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 重试
@@ -148,7 +148,7 @@ export function MethodologyModal({ open, onClose }: MethodologyModalProps) {
                 <MethodCardItem key={card.id} card={card} />
               ))}
               {data.skipped.length > 0 && (
-                <div className="flex items-start gap-2 p-3 rounded-lg bg-warning-soft text-[11px] text-warning-fg-strong leading-relaxed">
+                <div className="flex items-start gap-2 p-3 rounded-lg bg-warning-soft text-11 text-warning-fg-strong leading-relaxed">
                   <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                   <span>
                     {data.skipped.length} 张自定义卡被跳过（坏 JSON / 形态不完整），
@@ -162,7 +162,7 @@ export function MethodologyModal({ open, onClose }: MethodologyModalProps) {
 
         {/* 底部：用户卡扩展提示 */}
         <div className="px-5 py-3 border-t border-border-subtle bg-surface-sunken/50 shrink-0">
-          <p className="text-[11px] text-foreground-faint leading-relaxed">
+          <p className="text-11 text-foreground-faint leading-relaxed">
             自定义方法卡：在{" "}
             <code className="px-1 py-0.5 rounded bg-muted text-muted-foreground">
               data/methodology/*.json
@@ -183,11 +183,11 @@ function MethodCardItem({ card }: { card: MethodCardView }) {
         <span className="font-semibold text-xs text-foreground-subtle">
           {card.name}
         </span>
-        <span className="px-1.5 py-0.5 rounded bg-muted text-[10px] font-mono text-foreground-faint">
+        <span className="px-1.5 py-0.5 rounded bg-muted text-2xs font-mono text-foreground-faint">
           {card.id}
         </span>
         <span
-          className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${
+          className={`px-1.5 py-0.5 rounded text-2xs font-medium ${
             card.source === "user"
               ? "bg-brand-soft text-brand-fg"
               : "bg-muted text-foreground-faint"
@@ -197,12 +197,12 @@ function MethodCardItem({ card }: { card: MethodCardView }) {
         </span>
       </div>
 
-      <div className="flex items-start gap-1.5 text-[11px] text-muted-foreground leading-relaxed">
+      <div className="flex items-start gap-1.5 text-11 text-muted-foreground leading-relaxed">
         <Lightbulb className="w-3.5 h-3.5 shrink-0 mt-0.5 text-warning-fg" />
         <span>{card.when}</span>
       </div>
 
-      <div className="flex items-start gap-1.5 text-[11px] text-muted-foreground">
+      <div className="flex items-start gap-1.5 text-11 text-muted-foreground">
         <ListOrdered className="w-3.5 h-3.5 shrink-0 mt-0.5 text-foreground-faint" />
         <ol className="space-y-0.5 leading-relaxed">
           {card.steps.map((step, i) => (
@@ -216,7 +216,7 @@ function MethodCardItem({ card }: { card: MethodCardView }) {
         </ol>
       </div>
 
-      <div className="flex items-center gap-1.5 flex-wrap text-[11px] text-foreground-faint">
+      <div className="flex items-center gap-1.5 flex-wrap text-11 text-foreground-faint">
         <PieChart className="w-3.5 h-3.5 shrink-0" />
         {card.chartPairing.map((name) => (
           <span

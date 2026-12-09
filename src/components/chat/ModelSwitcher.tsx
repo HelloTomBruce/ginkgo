@@ -212,7 +212,7 @@ export function ModelSwitcher({
         >
           {/* 弹窗顶部栏 */}
           <div className="px-3 pt-2.5 pb-2 border-b border-border-subtle bg-surface-sunken/40 space-y-2">
-            <div className="flex items-center justify-between text-[11px] font-semibold text-foreground-faint uppercase tracking-wider">
+            <div className="flex items-center justify-between text-11 font-semibold text-foreground-faint uppercase tracking-wider">
               <span>选择模型</span>
               {onOpenSettings && (
                 <button
@@ -221,7 +221,7 @@ export function ModelSwitcher({
                     setIsOpen(false);
                     onOpenSettings();
                   }}
-                  className="hover:text-brand-fg transition-colors flex items-center gap-1 text-[11px] font-normal lowercase tracking-normal"
+                  className="hover:text-brand-fg transition-colors flex items-center gap-1 text-11 font-normal lowercase tracking-normal"
                 >
                   <Settings className="w-3 h-3" />
                   <span>管理</span>
@@ -257,7 +257,7 @@ export function ModelSwitcher({
             {/* 最近使用 (Recent) 快捷区（在未搜索且有历史记录时展示） */}
             {!searchQuery.trim() && recentList.length > 0 && (
               <div className="space-y-1">
-                <div className="flex items-center gap-1 px-1 text-[11px] text-muted-foreground font-medium">
+                <div className="flex items-center gap-1 px-1 text-11 text-muted-foreground font-medium">
                   <Clock className="w-3 h-3 text-brand-fg" />
                   <span>最近使用</span>
                 </div>
@@ -288,11 +288,11 @@ export function ModelSwitcher({
                       >
                         <div className="flex items-center gap-1.5 min-w-0">
                           <span className="truncate font-mono">{item.model}</span>
-                          <span className="text-[10px] text-foreground-faint shrink-0">
+                          <span className="text-2xs text-foreground-faint shrink-0">
                             ({providerName})
                           </span>
                           {isReasoning && (
-                            <span className="text-[9px] px-1 py-0.2 rounded bg-brand-soft border border-brand-soft-strong text-brand-fg font-medium flex items-center gap-0.5 shrink-0">
+                            <span className="text-2xs px-1 py-0.5 rounded bg-brand-soft border border-brand-soft-strong text-brand-fg font-medium flex items-center gap-0.5 shrink-0">
                               <Sparkles className="w-2.5 h-2.5" />
                               <span>思考</span>
                             </span>
@@ -323,7 +323,7 @@ export function ModelSwitcher({
 
                 return (
                   <div key={provider.id} className="space-y-0.5">
-                    <div className="flex items-center gap-1.5 px-2 py-1 text-[11px] text-muted-foreground font-medium">
+                    <div className="flex items-center gap-1.5 px-2 py-1 text-11 text-muted-foreground font-medium">
                       <span
                         className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                           isConfigured ? "bg-success-solid" : "bg-foreground-faint"
@@ -333,17 +333,17 @@ export function ModelSwitcher({
                         {provider.name}
                       </span>
                       {provider.type === "custom" && (
-                        <span className="text-[9px] px-1 py-0.2 rounded bg-surface-raised text-foreground-faint border border-border-subtle">
+                        <span className="text-2xs px-1 py-0.5 rounded bg-surface-raised text-foreground-faint border border-border-subtle">
                           自定义
                         </span>
                       )}
-                      <span className="text-[10px] text-foreground-faint ml-auto font-mono">
+                      <span className="text-2xs text-foreground-faint ml-auto font-mono">
                         {models.length} 个模型
                       </span>
                     </div>
 
                     {models.length === 0 ? (
-                      <div className="px-4 py-1 text-[11px] text-foreground-faint italic">
+                      <div className="px-4 py-1 text-11 text-foreground-faint italic">
                         暂无配置模型
                       </div>
                     ) : (
@@ -370,13 +370,13 @@ export function ModelSwitcher({
                             <div className="flex items-center gap-1.5 min-w-0">
                               <span className="truncate font-mono">{m}</span>
                               {isReasoning && (
-                                <span className="text-[9px] px-1 py-0.2 rounded bg-brand-soft border border-brand-soft-strong text-brand-fg font-medium flex items-center gap-0.5 shrink-0">
+                                <span className="text-2xs px-1 py-0.5 rounded bg-brand-soft border border-brand-soft-strong text-brand-fg font-medium flex items-center gap-0.5 shrink-0">
                                   <Sparkles className="w-2.5 h-2.5" />
                                   <span>思考</span>
                                 </span>
                               )}
                               {ctx && Number(ctx) > 0 && (
-                                <span className="text-[9px] px-1 py-0.2 rounded bg-surface-raised text-foreground-faint font-mono shrink-0">
+                                <span className="text-2xs px-1 py-0.5 rounded bg-surface-raised text-foreground-faint font-mono shrink-0">
                                   {Math.round(Number(ctx) / 1000)}k
                                 </span>
                               )}

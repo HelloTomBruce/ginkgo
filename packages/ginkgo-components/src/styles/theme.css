@@ -50,7 +50,7 @@
   --foreground: oklch(19.5% 0.014 165);           /* 墨玉近黑正文 */
   --foreground-strong: oklch(26% 0.014 160);      /* 次强深墨 */
   --foreground-subtle: oklch(45.5% 0.014 155);    /* 次级说明文字 */
-  --foreground-faint: oklch(62.8% 0.014 150);     /* 占位/辅助图标（3.43:1，仍弱于 muted-foreground） */
+  --foreground-faint: oklch(56% 0.014 150);       /* 占位/辅助图标/时间戳（4.52:1，可承载文字） */
 
   /* ---- 语义表面 ---- */
   --card: oklch(100% 0.0015 100);
@@ -160,7 +160,7 @@
   --warning-fg-strong: oklch(44% 0.09 75);
   --warning-solid: oklch(62% 0.11 75);
   --warning-solid-hover: oklch(54% 0.10 75);
-  --warning-on-solid: oklch(1 0 0);
+  --warning-on-solid: oklch(22% 0.05 75);   /* 亮：62% 琥珀压不住白字（3.70:1），与暗色统一改深字 */
 
   /* danger = 典雅砖红珊瑚 */
   --danger-soft: oklch(97.2% 0.01 22);
@@ -328,7 +328,7 @@
     --foreground: oklch(95% 0.006 150);
     --foreground-strong: oklch(98% 0.003 150);
     --foreground-subtle: oklch(76% 0.012 150);
-    --foreground-faint: oklch(50.7% 0.014 150);   /* 3.42:1 */
+    --foreground-faint: oklch(60% 0.014 150);   /* 5.04:1，可承载文字 */
 
     /* ---- 语义表面（暗） ---- */
     --card: oklch(18% 0.012 170);
@@ -396,6 +396,7 @@
     --success-fg-strong: oklch(87% 0.052 152);
     --success-solid: oklch(58% 0.09 152);
     --success-solid-hover: oklch(50% 0.08 152);
+    --success-on-solid: oklch(18% 0.03 152);   /* 暗：亮草绿底压不住白字（4.11:1），改深字 5.1:1 */
 
     --warning-soft: oklch(23% 0.02 85 / 35%);
     --warning-soft-hover: oklch(23% 0.02 85 / 55%);
@@ -406,6 +407,7 @@
     --warning-fg-strong: oklch(88% 0.05 85);
     --warning-solid: oklch(64% 0.09 85);
     --warning-solid-hover: oklch(56% 0.08 85);
+    --warning-on-solid: oklch(22% 0.05 80);    /* 暗：琥珀底白字仅 3.38:1，改深字 6.2:1 */
 
     --danger-soft: oklch(22% 0.025 22 / 35%);
     --danger-soft-hover: oklch(22% 0.025 22 / 55%);

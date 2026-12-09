@@ -100,7 +100,7 @@ export const ReactiveSimulator: React.FC<ReactiveSimulatorProps> = ({
             响应式状态（Reactive State）+ 校验约束（Validation）+ 客户端工具（Client Tools）
           </p>
         </div>
-        <span className="text-[10px] bg-indigo-soft text-indigo-fg px-2.5 py-1 rounded-full font-semibold border border-indigo-border">
+        <span className="text-2xs bg-indigo-soft text-indigo-fg px-2.5 py-1 rounded-full font-semibold border border-indigo-border">
           ⚡ 客户端毫秒响应
         </span>
       </div>
@@ -173,28 +173,28 @@ export const ReactiveSimulator: React.FC<ReactiveSimulatorProps> = ({
       {/* 实时响应式联动计算结果卡片 */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="bg-surface-sunken p-3 rounded-lg border border-border/60">
-          <div className="text-[11px] text-foreground-faint">预期线索获取</div>
+          <div className="text-11 text-foreground-faint">预期线索获取</div>
           <div className="text-lg font-bold text-foreground-strong font-mono mt-0.5">
             {estimatedLeads.toLocaleString()} <span className="text-xs font-normal">条</span>
           </div>
         </div>
 
         <div className="bg-surface-sunken p-3 rounded-lg border border-border/60">
-          <div className="text-[11px] text-foreground-faint">预期签约成单</div>
+          <div className="text-11 text-foreground-faint">预期签约成单</div>
           <div className="text-lg font-bold text-success-fg font-mono mt-0.5">
             {estimatedDeals.toLocaleString()} <span className="text-xs font-normal">单</span>
           </div>
         </div>
 
         <div className="bg-surface-sunken p-3 rounded-lg border border-border/60">
-          <div className="text-[11px] text-foreground-faint">预估贡献营收</div>
+          <div className="text-11 text-foreground-faint">预估贡献营收</div>
           <div className="text-lg font-bold text-brand-fg font-mono mt-0.5">
             ${estimatedRevenue.toLocaleString()}
           </div>
         </div>
 
         <div className="bg-surface-sunken p-3 rounded-lg border border-border/60">
-          <div className="text-[11px] text-foreground-faint">预估投产比 (ROI)</div>
+          <div className="text-11 text-foreground-faint">预估投产比 (ROI)</div>
           <div className="text-lg font-bold text-violet-fg font-mono mt-0.5">
             {estimatedRoi}x
           </div>
@@ -214,7 +214,7 @@ export const ReactiveSimulator: React.FC<ReactiveSimulatorProps> = ({
         <button
           onClick={handleAskAIToAudit}
           disabled={!!validationError}
-          className="px-3.5 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium flex items-center gap-1.5 shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
+          className="px-3.5 py-1.5 rounded-lg bg-brand-solid hover:bg-brand-solid-hover text-brand-on-solid text-xs font-medium flex items-center gap-1.5 shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
         >
           <Sparkles className="w-3.5 h-3.5" />
           <span>将此测算案交由 Agent 深度归因 (ToAssistant)</span>

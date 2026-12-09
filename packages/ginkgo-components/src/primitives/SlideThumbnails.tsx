@@ -209,7 +209,7 @@ export const SlideThumbnails: React.FC<SlideThumbnailsProps> = ({
         return (
           <div key={`slide-${i}`} className="shrink-0">
             {titles?.[i] && (
-              <div className="text-[10px] text-muted-foreground mb-1">
+              <div className="text-2xs text-muted-foreground mb-1">
                 {titles[i]}
               </div>
             )}

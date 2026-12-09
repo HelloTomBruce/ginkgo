@@ -37,7 +37,7 @@ function CodeBlock({
 
   return (
     <div className="my-2.5 rounded-xl border border-border bg-surface-sunken overflow-hidden text-xs font-mono">
-      <div className="flex items-center justify-between px-3 py-1.5 bg-surface-raised/50 border-b border-border-subtle text-foreground-faint text-[11px] select-none">
+      <div className="flex items-center justify-between px-3 py-1.5 bg-surface-raised/50 border-b border-border-subtle text-foreground-faint text-11 select-none">
         <span className="font-semibold uppercase tracking-wider">
           {language || "code"}
         </span>
@@ -51,14 +51,14 @@ function CodeBlock({
           {copied ? (
             <>
               <Check className="w-3 h-3 text-success-fg" />
-              <span className="text-[10px] text-success-fg font-sans font-medium">
+              <span className="text-2xs text-success-fg font-sans font-medium">
                 已复制
               </span>
             </>
           ) : (
             <>
               <Copy className="w-3 h-3" />
-              <span className="text-[10px] font-sans">复制</span>
+              <span className="text-2xs font-sans">复制</span>
             </>
           )}
         </button>
@@ -80,17 +80,17 @@ const MARKDOWN_COMPONENTS: Components = {
     </h1>
   ),
   h2: ({ children }) => (
-    <h2 className="text-sm font-bold my-2 text-foreground-strong">
+    <h2 className="text-[0.9375rem] font-bold my-2 text-foreground-strong">
       {children}
     </h2>
   ),
   h3: ({ children }) => (
-    <h3 className="text-xs font-semibold my-1.5 text-foreground-strong">
+    <h3 className="text-sm font-semibold my-1.5 text-foreground-strong">
       {children}
     </h3>
   ),
   h4: ({ children }) => (
-    <h4 className="text-xs font-medium my-1 text-foreground-strong">
+    <h4 className="text-sm font-medium my-1 text-foreground-strong">
       {children}
     </h4>
   ),

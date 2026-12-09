@@ -102,6 +102,10 @@
 
 色相前缀：`info`（灰蓝，**纯信息提示专用**）、`success`（草绿）、`warning`（琥珀）、`danger`（砖红）、`indigo` / `sky` / `violet`（数据源类型等区分色）。
 
+**实心底文字一律配对 `*-on-solid`，禁止 `text-white`**（`src/lib/ui-contract.test.ts` 拦截；黑场 `bg-black` / `bg-surface-inverse` 豁免）。on-solid 亮暗双套自适应：
+`brand` 亮白字/暗深字自动翻转；`success` / `warning` 亮暗均为深字（58~64% 明度的实心底压不住白字——亮色 warning 白字仅 3.70:1）；
+`danger` / `info` 亮暗保持白字（≥4.5:1）。调整实心底明度时跑 `src/lib/theme-contrast.test.ts` 验证。
+
 > **迁移说明**：历史上 `info` 被借来当交互强调色（发送键、激活页签、选中项、链接全用它）。定调后这些位置全部归还给 `brand`，`info` 只保留给真正的中性信息提示（如 `Toaster` 的 info 类型）。新增交互强调请直接用 `brand-*`。
 
 ## 竞技排行/梯队色阶（Rank Tiers）
@@ -125,7 +129,7 @@
 
 ## 动效体系
 
-全站时长只有四档，缓动只有两条。**不要在组件里写裸 ms 值**。
+全站时长只有四档，缓动只有两条。**不要在组件里写裸 ms 值**（`src/lib/ui-contract.test.ts` 会拦 `duration-150` 这类数字档）。
 
 | token | 值 | Tailwind 类 | 用在哪 |
 |---|---|---|---|
@@ -160,6 +164,21 @@
 > 按「第三个用例出现前不要泛化」删掉了——需要时再加，别预置空转的 API。
 
 `prefers-reduced-motion: reduce` 时全站动画/过渡被压到 0.01ms，已在 `theme.css` 兜底。
+
+---
+
+## 微字号档（排印）
+
+全站微字号只有两档，**禁止再写 `text-[Npx]` 定值**——px 不随用户浏览器字号缩放，
+且 <10px 低于桌面文字下限（`src/lib/ui-contract.test.ts` 拦截）：
+
+| token 类 | 值 | 用在哪 |
+|---|---|---|
+| `text-2xs` | 0.625rem（10px） | 徽章、元数据（时间戳/消息数/模型计数）——文字下限 |
+| `text-11` | 0.6875rem（11px） | 现有密度档，仅 px→rem 换单位 |
+
+10px 以下的视觉降级用**降低对比**表达（`text-foreground-faint` 起步即 4.5:1），
+不再靠缩小字号。
 
 ---
 
@@ -230,3 +249,11 @@
 > 为什么强制这条边界：历史上这段 token 重置曾写在宿主里，迁移主题时**漏改**，
 > 导致打印稿一直用着上一版冷灰调色板。`src/lib/theme-contract.test.ts` 现在断言
 > 宿主 CSS **零颜色字面量**（含打印块），这类漂移不会再发生。
+
+主题相关守卫现有三道（`pnpm test` 常驻）：
+
+| 守卫 | 拦什么 |
+|---|---|
+| `theme-contract.test.ts` | 契约结构：宿主零颜色字面量、亮暗双套、应用包取色路径 |
+| `theme-contrast.test.ts` | token 对比度回归：亮暗 34 个文字/表面组合 ≥4.5:1（oklch→WCAG 精确换算，改 token 即时验证） |
+| `ui-contract.test.ts` | 源码扫描：实心语义底禁 `text-white`、禁 <10px 定值字号、禁裸 ms 时长（黑场豁免） |

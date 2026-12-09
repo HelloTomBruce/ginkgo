@@ -86,7 +86,7 @@ export const MetricCard: React.FC<MetricCardProps> = ({
               <stop offset="100%" stopColor={strokeColor} stopOpacity={0.0} />
             </linearGradient>
           </defs>
-          <path d={areaPath} fill={`url(#${gradId})`} className="transition-opacity duration-300 ease-out" />
+          <path d={areaPath} fill={`url(#${gradId})`} className="transition-opacity duration-panel ease-out" />
           <path
             d={linePath}
             fill="none"
@@ -94,7 +94,7 @@ export const MetricCard: React.FC<MetricCardProps> = ({
             strokeWidth="1.5"
             strokeLinecap="round"
             strokeLinejoin="round"
-            className="transition-[d,stroke] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
+            className="transition-[d,stroke] duration-brand ease-[cubic-bezier(0.22,1,0.36,1)]"
           />
         </svg>
       </div>
@@ -102,7 +102,7 @@ export const MetricCard: React.FC<MetricCardProps> = ({
   }, [validPoints, trend, gradId]);
 
   return (
-    <div className="bg-card border border-border rounded-xl p-4 sm:p-5 shadow-xs hover:shadow-md transition-shadow duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] min-w-0 flex flex-col justify-between h-full">
+    <div className="bg-card border border-border rounded-xl p-4 sm:p-5 shadow-xs hover:shadow-md transition-shadow duration-base ease-[cubic-bezier(0.22,1,0.36,1)] min-w-0 flex flex-col justify-between h-full">
       {/* 顶部区域：标题与核心指标 */}
       <div>
         {/* 标题区：自然多行折行，完整展示业务含义，绝不用 ... 截断 */}

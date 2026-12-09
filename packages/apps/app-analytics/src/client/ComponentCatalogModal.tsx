@@ -51,16 +51,16 @@ export function ComponentCatalogModal({ open, onClose }: ComponentCatalogModalPr
 
         {/* 头部 */}
         <div className="flex items-center gap-2.5 px-5 py-4 border-b border-border shrink-0">
-          <div className="w-8 h-8 rounded-lg bg-brand-solid flex items-center justify-center text-white shrink-0">
+          <div className="w-8 h-8 rounded-lg bg-brand-solid flex items-center justify-center text-brand-on-solid shrink-0">
             <LayoutGrid className="w-4 h-4" />
           </div>
           <div className="min-w-0 flex-1">
             <h2 className="font-semibold text-sm">可视化组件</h2>
-            <p className="text-[11px] text-foreground-faint">
+            <p className="text-11 text-foreground-faint">
               分析结果中的图表与卡片由下列组件渲染，点击查看实况预览
             </p>
           </div>
-          <div className="text-[11px] text-foreground-faint shrink-0 text-right leading-relaxed">
+          <div className="text-11 text-foreground-faint shrink-0 text-right leading-relaxed">
             {componentCatalog.length} 个分类 · {total} 个组件
           </div>
         </div>
@@ -76,7 +76,7 @@ export function ComponentCatalogModal({ open, onClose }: ComponentCatalogModalPr
                   <button
                     onClick={() => toggleGroup(group.category)}
                     aria-expanded={!isCollapsed}
-                    className="w-full flex items-center justify-between gap-1 px-1 mb-1 text-[10px] font-semibold text-foreground-faint uppercase tracking-wide hover:text-foreground-subtle transition-colors"
+                    className="w-full flex items-center justify-between gap-1 px-1 mb-1 text-2xs font-semibold text-foreground-faint uppercase tracking-wide hover:text-foreground-subtle transition-colors"
                   >
                     <span>{group.category}</span>
                     <span className="flex items-center gap-1 shrink-0">
@@ -95,7 +95,7 @@ export function ComponentCatalogModal({ open, onClose }: ComponentCatalogModalPr
                             key={entry.name}
                             onClick={() => setSelectedName(entry.name)}
                             aria-pressed={active}
-                            className={`w-full text-left text-[11px] font-mono px-2 py-1.5 rounded-lg truncate transition-colors ${
+                            className={`w-full text-left text-11 font-mono px-2 py-1.5 rounded-lg truncate transition-colors ${
                               active
                                 ? "bg-brand-soft text-brand-fg font-semibold"
                                 : "text-foreground-subtle hover:bg-muted"
@@ -116,24 +116,24 @@ export function ComponentCatalogModal({ open, onClose }: ComponentCatalogModalPr
           <div className="flex-1 min-w-0 flex flex-col">
             <div className="px-4 py-3 border-b border-border-subtle space-y-1.5 shrink-0">
               <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="px-1.5 py-0.5 rounded bg-muted text-[10px] font-mono text-foreground-subtle">
+                <span className="px-1.5 py-0.5 rounded bg-muted text-2xs font-mono text-foreground-subtle">
                   {selected.name}
                 </span>
               </div>
               {selected.description && (
-                <p className="text-[11px] text-muted-foreground leading-relaxed">
+                <p className="text-11 text-muted-foreground leading-relaxed">
                   {selected.description}
                 </p>
               )}
               {selected.variants && selected.variants.length > 0 && (
                 <div className="flex items-center gap-1 flex-wrap">
-                  <span className="text-[10px] text-foreground-faint shrink-0">
+                  <span className="text-2xs text-foreground-faint shrink-0">
                     {selected.variants.length} 种图表类型
                   </span>
                   {selected.variants.map((v) => (
                     <span
                       key={v}
-                      className="px-1.5 py-0.5 rounded bg-muted text-[10px] text-foreground-faint"
+                      className="px-1.5 py-0.5 rounded bg-muted text-2xs text-foreground-faint"
                     >
                       {v}
                     </span>
@@ -154,7 +154,7 @@ export function ComponentCatalogModal({ open, onClose }: ComponentCatalogModalPr
                 </ErrorBoundary>
               </div>
             ) : (
-              <div className="flex-1 flex items-center justify-center text-[11px] text-foreground-faint">
+              <div className="flex-1 flex items-center justify-center text-11 text-foreground-faint">
                 DSL 根容器：仅作为页面顶层布局，无独立预览
               </div>
             )}
@@ -163,7 +163,7 @@ export function ComponentCatalogModal({ open, onClose }: ComponentCatalogModalPr
 
         {/* 底部：扩展提示 */}
         <div className="px-5 py-3 border-t border-border-subtle bg-surface-sunken/50 shrink-0">
-          <p className="text-[11px] text-foreground-faint leading-relaxed">
+          <p className="text-11 text-foreground-faint leading-relaxed">
             预览为组件实况渲染（真实主题配色，亮暗自适应）。目录与渲染库同源维护：
             新增组件注册进{" "}
             <code className="px-1 py-0.5 rounded bg-muted text-muted-foreground">

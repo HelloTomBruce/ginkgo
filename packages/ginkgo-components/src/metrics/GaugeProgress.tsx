@@ -89,7 +89,7 @@ export const GaugeProgress: React.FC<GaugeProgressProps> = ({
         {/* 进度条 */}
         <div className="h-3 w-full bg-muted rounded-full overflow-hidden p-0.5">
           <div
-            className="h-full rounded-full transition-all duration-700"
+            className="h-full rounded-full transition-all duration-brand"
             style={{
               width: `${Math.min(percentage, 100)}%`,
               backgroundColor: strokeColor,
@@ -97,7 +97,7 @@ export const GaugeProgress: React.FC<GaugeProgressProps> = ({
           />
         </div>
 
-        <div className="flex justify-between items-center text-[11px] text-foreground-faint pt-1">
+        <div className="flex justify-between items-center text-11 text-foreground-faint pt-1">
           <span>
             {numCurrent >= numTarget
               ? `超额完成 ${(numCurrent - numTarget).toLocaleString()} ${unit}`

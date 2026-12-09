@@ -408,7 +408,7 @@ export function McpSettings() {
             <Puzzle className="w-4 h-4 text-brand-fg" />
             <span>MCP 工具扩展（Model Context Protocol）</span>
           </h3>
-          <p className="text-[11px] text-foreground-subtle mt-0.5">
+          <p className="text-11 text-foreground-subtle mt-0.5">
             注册本地进程或远程 SSE 工具服务，赋予大模型文件读写、代码平台协同与系统自动化能力。
           </p>
         </div>
@@ -450,7 +450,7 @@ export function McpSettings() {
         </CollapsibleTrigger>
         <CollapsibleContent className="pt-3 mt-2 border-t border-border-subtle grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
-            <label className="block text-[11px] text-muted-foreground mb-1">
+            <label className="block text-11 text-muted-foreground mb-1">
               调用超时上限（秒）
             </label>
             <input
@@ -465,7 +465,7 @@ export function McpSettings() {
             />
           </div>
           <div>
-            <label className="block text-[11px] text-muted-foreground mb-1">
+            <label className="block text-11 text-muted-foreground mb-1">
               客户端连接池容量
             </label>
             <input
@@ -480,7 +480,7 @@ export function McpSettings() {
             />
           </div>
           <div>
-            <label className="block text-[11px] text-muted-foreground mb-1">
+            <label className="block text-11 text-muted-foreground mb-1">
               异常掉线重试次数
             </label>
             <input
@@ -507,7 +507,7 @@ export function McpSettings() {
         <div className="rounded-xl border border-dashed border-border-strong p-8 text-center bg-surface-sunken">
           <Puzzle className="w-8 h-8 text-foreground-faint mx-auto mb-2" />
           <p className="font-medium text-foreground mb-1">暂未配置任何 MCP 服务器</p>
-          <p className="text-foreground-subtle text-[11px] max-w-sm mx-auto mb-4">
+          <p className="text-foreground-subtle text-11 max-w-sm mx-auto mb-4">
             MCP（Model Context Protocol）是大模型与外部系统的开放互联标准。您可以注册 GitHub、GitLab、ZenTao 或本地数据库/文件系统工具。
           </p>
           <button
@@ -540,11 +540,11 @@ export function McpSettings() {
                       <span className="font-semibold text-foreground text-sm">
                         {server.name || server.id}
                       </span>
-                      <span className="font-mono text-[11px] text-foreground-faint">
+                      <span className="font-mono text-11 text-foreground-faint">
                         ({server.id})
                       </span>
                       <span
-                        className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-medium ${
+                        className={`px-1.5 py-0.5 rounded text-2xs font-mono font-medium ${
                           server.transport === "stdio"
                             ? "bg-brand-soft-strong text-brand-fg-strong"
                             : "bg-sky-soft-strong text-sky-fg-strong"
@@ -553,7 +553,7 @@ export function McpSettings() {
                         {server.transport === "stdio" ? "Stdio 进程" : "SSE / HTTP"}
                       </span>
                       <span
-                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium ${
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-2xs font-medium ${
                           isEnabled
                             ? "bg-success-soft text-success-fg"
                             : "bg-muted text-muted-foreground"
@@ -568,7 +568,7 @@ export function McpSettings() {
                       </span>
                     </div>
 
-                    <div className="text-[11px] text-foreground-subtle font-mono truncate">
+                    <div className="text-11 text-foreground-subtle font-mono truncate">
                       {server.transport === "stdio" ? (
                         <span>
                           {server.command} {(server.args || []).join(" ")}
@@ -583,7 +583,7 @@ export function McpSettings() {
                     <button
                       onClick={() => handleProbeExisting(server)}
                       disabled={isProbing}
-                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border text-[11px] hover:bg-muted text-foreground-subtle cursor-pointer transition-colors"
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border text-11 hover:bg-muted text-foreground-subtle cursor-pointer transition-colors"
                       title="探活连接并发现可用 Tools"
                     >
                       {isProbing ? (
@@ -626,7 +626,7 @@ export function McpSettings() {
                   <div className="mt-3 pt-3 border-t border-border-subtle">
                     {probeResult.ok ? (
                       <div className="space-y-2">
-                        <div className="flex items-center justify-between text-[11px]">
+                        <div className="flex items-center justify-between text-11">
                           <span className="flex items-center gap-1 text-success-fg font-medium">
                             <CheckCircle2 className="w-3.5 h-3.5" />
                             连通正常（耗时 {probeResult.latencyMs}ms{probeResult.actualTransport ? ` · ${probeResult.actualTransport === "streamable_http" ? "Streamable HTTP" : probeResult.actualTransport.toUpperCase()}` : ""}）
@@ -645,7 +645,7 @@ export function McpSettings() {
                                 <span className="font-mono text-xs text-brand-fg font-medium">
                                   {t.name}
                                 </span>
-                                <span className="text-[11px] text-foreground-faint truncate max-w-xs">
+                                <span className="text-11 text-foreground-faint truncate max-w-xs">
                                   {t.description || "无描述"}
                                 </span>
                               </div>
@@ -654,11 +654,11 @@ export function McpSettings() {
                         )}
                       </div>
                     ) : (
-                      <div className="p-2.5 rounded-lg bg-danger-soft border border-danger-border flex items-start gap-2 text-danger-fg text-[11px]">
+                      <div className="p-2.5 rounded-lg bg-danger-soft border border-danger-border flex items-start gap-2 text-danger-fg text-11">
                         <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
                         <div>
                           <p className="font-medium">探活失败</p>
-                          <p className="font-mono text-[10px] mt-0.5 text-danger-fg-strong">
+                          <p className="font-mono text-2xs mt-0.5 text-danger-fg-strong">
                             {probeResult.error}
                           </p>
                         </div>
@@ -727,14 +727,14 @@ export function McpSettings() {
                   <RadioGroupItem value="sse" />
                   <div>
                     <div className="font-medium text-foreground">SSE / Streamable HTTP</div>
-                    <div className="text-[10px] text-foreground-faint">远程微服务或容器网关</div>
+                    <div className="text-2xs text-foreground-faint">远程微服务或容器网关</div>
                   </div>
                 </label>
                 <label className="flex items-center gap-2.5 p-3 rounded-xl border border-border cursor-pointer hover:bg-muted">
                   <RadioGroupItem value="stdio" />
                   <div>
                     <div className="font-medium text-foreground">Stdio 本地进程</div>
-                    <div className="text-[10px] text-foreground-faint">npx / uvx / docker 启动</div>
+                    <div className="text-2xs text-foreground-faint">npx / uvx / docker 启动</div>
                   </div>
                 </label>
               </RadioGroup>
@@ -767,7 +767,7 @@ export function McpSettings() {
                     <div className="flex items-center gap-2">
                       {form.headersJson.trim() && (
                         <span
-                          className={`text-[10px] font-mono ${
+                          className={`text-2xs font-mono ${
                             (() => {
                               try {
                                 const p = JSON.parse(form.headersJson);
@@ -804,7 +804,7 @@ export function McpSettings() {
                               toast.error("JSON 格式错误，无法美化");
                             }
                           }}
-                          className="text-[10px] text-brand-fg hover:underline cursor-pointer"
+                          className="text-2xs text-brand-fg hover:underline cursor-pointer"
                         >
                           美化格式
                         </button>
@@ -819,7 +819,7 @@ export function McpSettings() {
                     placeholder={`{\n  "Authorization": "Bearer <your-token>",\n  "X-API-Key": "secret-key"\n}`}
                     className="w-full p-2.5 rounded-lg border border-border bg-surface-sunken font-mono text-xs leading-relaxed"
                   />
-                  <p className="text-[10px] text-foreground-faint mt-1">
+                  <p className="text-2xs text-foreground-faint mt-1">
                     使用标准 JSON 键值对格式传递认证令牌（如 Bearer Token）或网关路由头。
                   </p>
                 </div>
@@ -870,7 +870,7 @@ export function McpSettings() {
                 <div>
                   <label className="block text-muted-foreground mb-1 font-medium flex items-center justify-between">
                     <span>环境变量注入 Environment Variables（每行 KEY=VALUE）</span>
-                    <span className="font-mono text-foreground-faint text-[10px]">
+                    <span className="font-mono text-foreground-faint text-2xs">
                       {form.envText.split("\n").filter((l) => l.includes("=")).length} 项已输入
                     </span>
                   </label>
@@ -881,7 +881,7 @@ export function McpSettings() {
                     placeholder={"GITHUB_PERSONAL_ACCESS_TOKEN=ghp_xxxx\nAPI_HOST=127.0.0.1\nDATABASE_URL=postgresql://..."}
                     className="w-full p-2.5 rounded-lg border border-border bg-surface-sunken font-mono text-xs leading-relaxed"
                   />
-                  <p className="text-[10px] text-foreground-faint mt-1">
+                  <p className="text-2xs text-foreground-faint mt-1">
                     启动 Stdio 进程时将环境变量注入子进程中，用于传递 API 凭证或连接串。
                   </p>
                 </div>
@@ -922,7 +922,7 @@ export function McpSettings() {
             {/* 弹窗内探活与测试 */}
             <div className="pt-2 border-t border-border-subtle">
               <div className="flex items-center justify-between mb-2">
-                <span className="text-[11px] text-muted-foreground">
+                <span className="text-11 text-muted-foreground">
                   保存前可先探活验证服务连通性
                 </span>
                 <button
@@ -943,7 +943,7 @@ export function McpSettings() {
               {formProbeResult && (
                 <div className="mt-2">
                   {formProbeResult.ok ? (
-                    <div className="p-2.5 rounded-lg bg-success-soft border border-success-border text-success-fg text-[11px] space-y-1">
+                    <div className="p-2.5 rounded-lg bg-success-soft border border-success-border text-success-fg text-11 space-y-1">
                       <div className="flex items-center justify-between font-medium">
                         <span className="flex items-center gap-1">
                           <CheckCircle2 className="w-3.5 h-3.5" />
@@ -952,7 +952,7 @@ export function McpSettings() {
                         <span>发现 {formProbeResult.tools.length} 个可用 Tools</span>
                       </div>
                       {formProbeResult.tools.length > 0 && (
-                        <div className="max-h-24 overflow-y-auto space-y-1 font-mono text-[10px] text-success-fg-strong">
+                        <div className="max-h-24 overflow-y-auto space-y-1 font-mono text-2xs text-success-fg-strong">
                           {formProbeResult.tools.map((t) => (
                             <div key={t.name}>• {t.name}</div>
                           ))}
@@ -960,11 +960,11 @@ export function McpSettings() {
                       )}
                     </div>
                   ) : (
-                    <div className="p-2.5 rounded-lg bg-danger-soft border border-danger-border text-danger-fg text-[11px] flex items-start gap-2">
+                    <div className="p-2.5 rounded-lg bg-danger-soft border border-danger-border text-danger-fg text-11 flex items-start gap-2">
                       <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
                       <div>
                         <p className="font-medium">连接探活失败</p>
-                        <p className="font-mono text-[10px] text-danger-fg-strong">
+                        <p className="font-mono text-2xs text-danger-fg-strong">
                           {formProbeResult.error}
                         </p>
                       </div>

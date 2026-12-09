@@ -180,7 +180,7 @@ export function DashboardPreviewModal({
                 </Hint>
               </div>
             )}
-            <div className="mt-1 flex items-center gap-2 text-[11px] text-foreground-faint flex-wrap">
+            <div className="mt-1 flex items-center gap-2 text-11 text-foreground-faint flex-wrap">
               <span>收藏于 {formatSessionTime(dashboard.updatedAt)}</span>
               {dashboard.dataUpdatedAt !== undefined && (
                 <span title={new Date(dashboard.dataUpdatedAt).toLocaleString()}>
@@ -283,7 +283,7 @@ export function DashboardPreviewModal({
             {confirmDelete ? (
               <button
                 onClick={() => onDelete(dashboard.id)}
-                className="text-xs px-2.5 py-1.5 rounded-lg bg-danger-solid hover:bg-danger-solid-hover text-white font-medium transition-colors"
+                className="text-xs px-2.5 py-1.5 rounded-lg bg-danger-solid hover:bg-danger-solid-hover text-danger-on-solid font-medium transition-colors"
               >
                 确认删除
               </button>

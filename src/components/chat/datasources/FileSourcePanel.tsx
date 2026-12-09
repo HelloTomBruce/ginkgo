@@ -89,7 +89,7 @@ export function FileSourcePanel({ sourceId }: { sourceId: string }) {
     <div className="space-y-2">
       {/* 已灌表清单 */}
       {loading ? (
-        <div className="text-[10px] text-foreground-faint flex items-center gap-1">
+        <div className="text-2xs text-foreground-faint flex items-center gap-1">
           <Loader2 className="w-3 h-3 animate-spin" />
           <span>读取文件清单…</span>
         </div>
@@ -98,7 +98,7 @@ export function FileSourcePanel({ sourceId }: { sourceId: string }) {
           {manifest.tables.map((t) => (
             <div
               key={t.table}
-              className="flex items-center gap-1.5 text-[10px] text-muted-foreground"
+              className="flex items-center gap-1.5 text-2xs text-muted-foreground"
             >
               <FileSpreadsheet className="w-3 h-3 shrink-0 text-success-fg" />
               <span className="font-mono font-medium text-foreground-subtle">
@@ -110,13 +110,13 @@ export function FileSourcePanel({ sourceId }: { sourceId: string }) {
               </span>
             </div>
           ))}
-          <div className="text-[10px] text-foreground-faint">
+          <div className="text-2xs text-foreground-faint">
             {manifest.files.map((f) => f.name).join("、")} ·{" "}
             {new Date(manifest.ingestedAt).toLocaleString()}
           </div>
         </div>
       ) : (
-        <div className="text-[10px] text-foreground-faint">尚未上传文件</div>
+        <div className="text-2xs text-foreground-faint">尚未上传文件</div>
       )}
 
       {/* 上传区（点击选择或拖入） */}
@@ -138,7 +138,7 @@ export function FileSourcePanel({ sourceId }: { sourceId: string }) {
           setDragOver(false);
           void upload(e.dataTransfer.files);
         }}
-        className={`flex items-center justify-center gap-1.5 py-2 rounded-lg border border-dashed text-[10px] transition-colors cursor-pointer ${
+        className={`flex items-center justify-center gap-1.5 py-2 rounded-lg border border-dashed text-2xs transition-colors cursor-pointer ${
           dragOver
             ? "border-brand-border-strong bg-brand-soft text-brand-fg"
             : "border-border-strong text-muted-foreground hover:bg-surface-sunken"
@@ -170,7 +170,7 @@ export function FileSourcePanel({ sourceId }: { sourceId: string }) {
       </div>
 
       {error && (
-        <div className="text-[10px] text-danger-fg">
+        <div className="text-2xs text-danger-fg">
           · {error}
         </div>
       )}

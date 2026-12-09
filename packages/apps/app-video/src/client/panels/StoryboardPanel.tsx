@@ -38,7 +38,7 @@ export function StoryboardPanel({
                   title="点击放大查看"
                 />
               )}
-              <span className="text-[10px] truncate" title={s.name}>
+              <span className="text-2xs truncate" title={s.name}>
                 {s.name}
               </span>
             </div>

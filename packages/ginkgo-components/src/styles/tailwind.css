@@ -24,6 +24,15 @@
   --font-mono: var(--font-mono);
   --font-heading: var(--font-sans);
 
+  /* ---- 微字号档（rem 定位，随用户浏览器字号缩放） ----
+   * 2xs = 10px：徽章/元数据的下限（HIG 桌面最低 10pt）；
+   * 11  = 0.6875rem：现有密度档，仅把 px 换单位。
+   * 禁止再写 text-[Npx] 定值（theme-contract 测试会拦）。 */
+  --text-2xs: 0.625rem;
+  --text-2xs--line-height: 1rem;
+  --text-11: 0.6875rem;
+  --text-11--line-height: 1.0625rem;
+
   /* ---- 中性表面与墨色 ---- */
   --color-background: var(--background);
   --color-foreground: var(--foreground);

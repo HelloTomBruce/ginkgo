@@ -92,7 +92,7 @@ export const ContributionHeatmap: React.FC<ContributionHeatmapProps> = ({
             </p>
           )}
         </div>
-        <span className="text-[10px] bg-success-soft text-success-fg px-2.5 py-0.5 rounded-full font-semibold">
+        <span className="text-2xs bg-success-soft text-success-fg px-2.5 py-0.5 rounded-full font-semibold">
           累计 {totalCount} 次
         </span>
       </div>
@@ -132,7 +132,7 @@ export const ContributionHeatmap: React.FC<ContributionHeatmapProps> = ({
             </div>
 
             {/* 图例 */}
-            <div className="flex items-center justify-end gap-1.5 text-[10px] text-foreground-faint pt-2">
+            <div className="flex items-center justify-end gap-1.5 text-2xs text-foreground-faint pt-2">
               <span>低频</span>
               <div className={`w-3 h-3 rounded-xs ${colorThemes[0]}`} />
               <div className={`w-3 h-3 rounded-xs ${colorThemes[1]}`} />
@@ -148,7 +148,7 @@ export const ContributionHeatmap: React.FC<ContributionHeatmapProps> = ({
       {/* 悬浮气泡：fixed 定位，渲染在 overflow 容器外，避免被裁剪 */}
       {tooltip && (
         <div
-          className="fixed z-20 bg-surface-inverse text-white text-[10px] py-1 px-2 rounded shadow-lg whitespace-nowrap pointer-events-none"
+          className="fixed z-20 bg-surface-inverse text-surface-inverse-foreground text-2xs py-1 px-2 rounded shadow-lg whitespace-nowrap pointer-events-none"
           style={{
             left: tooltip.x,
             top: tooltip.y,

@@ -21,22 +21,22 @@ export function VariablesPanel({ form }: { form: VariableForm }) {
         <div className="font-medium text-foreground">
           工程变量（{varGroups.reduce((n, g) => n + g.vars.length, 0)}）
         </div>
-        <span className="text-[10px] text-foreground-faint">改文案/换色零 LLM 往返：保存直接写回工程文件</span>
+        <span className="text-2xs text-foreground-faint">改文案/换色零 LLM 往返：保存直接写回工程文件</span>
         <button
           type="button"
           onClick={() => void saveVariables()}
           disabled={varLoading || varSaving || varGroups.length === 0}
-          className="ml-auto px-3 py-1 rounded-md bg-brand-solid hover:bg-brand-solid-hover text-white text-[11px] font-medium transition-colors disabled:opacity-40"
+          className="ml-auto px-3 py-1 rounded-md bg-brand-solid hover:bg-brand-solid-hover text-brand-on-solid text-11 font-medium transition-colors disabled:opacity-40"
           data-testid="video-vars-save"
         >
           {varSaving ? "保存中…" : "保存并刷新故事板"}
         </button>
       </div>
       {varSavedMsg && (
-        <div className="text-[11px] text-success-fg" data-testid="video-vars-msg">{varSavedMsg}</div>
+        <div className="text-11 text-success-fg" data-testid="video-vars-msg">{varSavedMsg}</div>
       )}
       {varWarnings.length > 0 && (
-        <div className="text-[11px] text-warning-fg">{varWarnings.join("；")}</div>
+        <div className="text-11 text-warning-fg">{varWarnings.join("；")}</div>
       )}
       {varLoading ? (
         <div>读取工程变量声明…</div>
@@ -49,7 +49,7 @@ export function VariablesPanel({ form }: { form: VariableForm }) {
       ) : (
         varGroups.map((g) => (
           <div key={g.file} className="rounded-lg border border-border p-3 space-y-2">
-            <div className="flex items-center gap-2 text-[11px] text-foreground-faint font-mono">
+            <div className="flex items-center gap-2 text-11 text-foreground-faint font-mono">
               <span className="truncate">📄 {g.file}</span>
               {g.compositionId && (
                 <span className="bg-muted px-1.5 rounded-full shrink-0">合成 {g.compositionId}</span>
@@ -111,7 +111,7 @@ export function VariablesPanel({ form }: { form: VariableForm }) {
                     />
                   )}
                   {v.type === "number" && v.unit && (
-                    <span className="text-[10px] text-foreground-faint shrink-0">{v.unit}</span>
+                    <span className="text-2xs text-foreground-faint shrink-0">{v.unit}</span>
                   )}
                 </label>
               );

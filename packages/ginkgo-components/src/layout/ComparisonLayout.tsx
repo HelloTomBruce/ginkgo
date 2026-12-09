@@ -55,7 +55,7 @@ export const ComparisonLayout: React.FC<ComparisonLayoutProps> = ({
               </p>
             )}
           </div>
-          <span className="text-[10px] bg-brand-soft text-brand-fg px-2.5 py-1 rounded-full font-semibold border border-brand-border shrink-0">
+          <span className="text-2xs bg-brand-soft text-brand-fg px-2.5 py-1 rounded-full font-semibold border border-brand-border shrink-0">
             A/B Compare
           </span>
         </div>

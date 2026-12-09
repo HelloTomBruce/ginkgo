@@ -1007,7 +1007,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
 
     // 侧栏切到看板库 → 打开预览弹窗
     fireEvent.click(
-      await screen.findByRole("button", { name: /看板 \(1\)/ })
+      await screen.findByRole("tab", { name: /看板 \(1\)/ })
     );
     fireEvent.click(
       await screen.findByRole("button", { name: "查看看板 旧标题看板" })
@@ -1072,7 +1072,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
   /** 打开看板库 tab 并进入预览弹窗 */
   async function openDashboardPreview() {
     fireEvent.click(
-      await screen.findByRole("button", { name: /看板 \(1\)/ })
+      await screen.findByRole("tab", { name: /看板 \(1\)/ })
     );
     fireEvent.click(
       await screen.findByRole("button", { name: "查看看板 可重分析看板" })

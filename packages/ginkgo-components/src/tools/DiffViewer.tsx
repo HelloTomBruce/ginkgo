@@ -246,7 +246,7 @@ export function DiffViewer({
           <span className="font-semibold text-foreground-strong truncate">
             {title || "代码变更比对 (Diff)"}
           </span>
-          <div className="flex items-center gap-1.5 text-[11px] font-sans font-medium shrink-0">
+          <div className="flex items-center gap-1.5 text-11 font-sans font-medium shrink-0">
             {stats.additions > 0 && (
               <span className="text-success-fg bg-success-soft px-1.5 py-0.5 rounded">
                 +{stats.additions}
@@ -344,7 +344,7 @@ export function DiffViewer({
                       >
                         <td
                           colSpan={4}
-                          className="px-4 py-1 text-center text-[11px] text-foreground-subtle/70"
+                          className="px-4 py-1 text-center text-11 text-foreground-subtle/70"
                         >
                           ⋯ 点击展开 {block.count} 行未变更代码 ⋯
                         </td>
@@ -386,7 +386,7 @@ export function DiffViewer({
             <div className="grid grid-cols-2 divide-x divide-border">
               {/* 左侧：原文件/删除 */}
               <div className="overflow-x-auto">
-                <div className="px-3 py-1 bg-card/40 border-b border-border text-[11px] text-foreground-subtle font-sans">
+                <div className="px-3 py-1 bg-card/40 border-b border-border text-11 text-foreground-subtle font-sans">
                   变更前 (Original)
                 </div>
                 <table className="w-full border-collapse">
@@ -416,7 +416,7 @@ export function DiffViewer({
 
               {/* 右侧：新文件/新增 */}
               <div className="overflow-x-auto">
-                <div className="px-3 py-1 bg-card/40 border-b border-border text-[11px] text-foreground-subtle font-sans">
+                <div className="px-3 py-1 bg-card/40 border-b border-border text-11 text-foreground-subtle font-sans">
                   变更后 (Modified)
                 </div>
                 <table className="w-full border-collapse">

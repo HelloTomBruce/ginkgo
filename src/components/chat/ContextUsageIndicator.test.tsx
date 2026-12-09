@@ -38,7 +38,7 @@ describe("ContextUsageIndicator 环形上下文指示器", () => {
     expect(screen.getByText("100%")).toBeInTheDocument();
   });
 
-  it("当传入 cumulativeTokens 时渲染累计消耗微标与对应数值", () => {
+  it("累计消耗不占栏内视觉位，进 tooltip 与读屏文本（评审 F12）", () => {
     render(
       <ContextUsageIndicator
         promptTokens={26_000}
@@ -48,9 +48,9 @@ describe("ContextUsageIndicator 环形上下文指示器", () => {
       />
     );
 
-    const badge = screen.getByTestId("cumulative-tokens-badge");
-    expect(badge).toBeInTheDocument();
-    expect(badge).toHaveTextContent("消耗");
-    expect(badge).toHaveTextContent("95.2k");
+    // 栏内不再有可见微标
+    expect(screen.queryByTestId("cumulative-tokens-badge")).not.toBeInTheDocument();
+    // 数值保留在读屏文本中，信息不丢失
+    expect(screen.getByText(/累计计费消耗：95,200 tokens/)).toBeInTheDocument();
   });
 });

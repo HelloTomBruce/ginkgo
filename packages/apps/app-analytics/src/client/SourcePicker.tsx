@@ -100,13 +100,13 @@ export function SourcePicker({
           className="absolute left-0 bottom-full mb-2 z-50 bg-card border border-border rounded-xl shadow-xl p-2 w-72 space-y-0.5 animate-in fade-in-0"
         >
           {disabled && (
-            <div className="text-[10px] text-foreground-faint flex items-center gap-1 px-2 py-1.5 border-b border-border-subtle mb-1">
+            <div className="text-2xs text-foreground-faint flex items-center gap-1 px-2 py-1.5 border-b border-border-subtle mb-1">
               <Lock className="w-3 h-3" />
               <span>会话已开始，数据源选择已锁定</span>
             </div>
           )}
           {enabled.length === 0 && (
-            <div className="text-[11px] text-foreground-faint px-2 py-1.5">
+            <div className="text-11 text-foreground-faint px-2 py-1.5">
               暂无可用数据源，请在「设置 → 数据源」中启用
             </div>
           )}

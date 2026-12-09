@@ -452,6 +452,9 @@ importers:
       '@ginkgolab/app-sdk':
         specifier: workspace:*
         version: link:../../ginkgo-app-sdk
+      '@ginkgolab/components':
+        specifier: workspace:*
+        version: link:../../ginkgo-components
       '@ginkgolab/diagram':
         specifier: workspace:*
         version: link:../../ginkgo-diagram
@@ -718,6 +721,9 @@ importers:
       radix-ui:
         specifier: ^1.8.1
         version: 1.8.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      react-dom:
+        specifier: '*'
+        version: 19.3.1(react@19.3.1)
       recharts:
         specifier: ^3.10.1
         version: 3.10.1(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react-is@17.0.2)(react@19.3.1)(redux@5.0.1)

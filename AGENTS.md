@@ -14,7 +14,7 @@
   5. **依赖单向**：壳→应用→能力→协议；应用间、能力间互不 import（经协议层类型）。
 - 领域中立红线：`packages/ginkgo-llm` 禁止任何应用领域语义——prompt/工具/交付物文案一律经 `resolveAppPrompt`/`resolveAppTools`/`deliverable`/`onTaskFinish` 四接缝由应用包注入。
 - 新应用接入（manifest/插槽/服务端契约/产物协议/注册）唯一规范：[docs/app-integration-guide.md](docs/app-integration-guide.md)；平台能力包扩展与第三方应用分发路线：[docs/platform-ecosystem-roadmap.md](docs/platform-ecosystem-roadmap.md)。
-- 应用包**禁止**穿透宿主：tsconfig 不得配置 `@/*` 指向宿主 `src/`；需要的共享渲染/UI 基建从 `@ginkgolab/components` 取或包内自持（**全部 UI 原语已下沉组件包**——宿主不再保留 `src/components/ui/`，宿主与应用包一律直连 `@ginkgolab/components/ui/*`；`select-radix`/`tabs-radix` 为 Radix compound 形态、不可用于插件 IIFE，自绘版 `select`/`tabs` 面向插件场景）。**后续新增可复用 UI 组件统一在 `@ginkgolab/components` 维护**（实现 + 测试 + `exports`/`publishConfig.exports`/tsup entry 出口三件套同步登记），宿主与应用包不得自持同名实现或拷贝。
+- 应用包**禁止**穿透宿主：tsconfig 不得配置 `@/*` 指向宿主 `src/`；需要的共享渲染/UI 基建从 `@ginkgolab/components` 取或包内自持（**全部 UI 原语已下沉组件包**——宿主不再保留 `src/components/ui/`，宿主与应用包一律直连 `@ginkgolab/components/ui/*`；`select-radix`/`tabs-radix` 为 Radix compound 形态、不可用于插件 IIFE，自绘版 `select`/`tabs` 面向插件场景，模态插件场景用 `dialog-plain`（零 Radix，内置焦点陷阱/滚动锁），宿主用 `dialog`）。**后续新增可复用 UI 组件统一在 `@ginkgolab/components` 维护**（实现 + 测试 + `exports`/`publishConfig.exports`/tsup entry 出口三件套同步登记），宿主与应用包不得自持同名实现或拷贝。
 - 宿主组合根：`src/lib/apps/registry.ts`（注册表与 DEFAULT_APP_ID 唯一定义）、`src/lib/apps/runtimeServers.ts`（运行时 server 装配）、`src/app/api/analyze|dashboards|methodology|datasources/*/route.ts`（API 薄壳）——appId 装配特判仅允许在这些位置。
 
 ## 主题维护
@@ -23,7 +23,9 @@
 - **色彩角色分工**（改主题前必读）：`brand` = 青玉（hue 172）= **结构色**，承担主按钮/选中态/焦点环/链接/图表主序列；`gold` = 秋金（hue 78）= **签名色**，只做 logo/成就徽章/活跃指示/CTA 微光/思考态流光，**永不做主按钮底或正文文字**（亮金白底对比度仅 ~1.9:1）；`info` 只给纯信息提示，**不再用于交互强调**。详见 [docs/theme-tokens.md](docs/theme-tokens.md)。
 - **禁止硬编码色板类**（`bg-slate-50`、`dark:text-blue-400` 等），eslint `no-restricted-syntax` 会直接报错。颜色一律用语义 token：`bg-card`、`text-foreground-subtle`、`bg-brand-soft`、`text-success-fg` 等。`src/lib/theme-contract.test.ts` 还会拦住契约漂移与 `bg-[#xxx]` 任意值绕过。
 - **暗色模式跟随系统** `prefers-color-scheme`，无手动开关；暗色值在 `theme.css` 的暗色媒体查询块里覆写 token（**必须亮暗双套**），组件侧不写 `dark:` 类。
-- **动效分级**：`duration-quick|base|panel|brand`（120/200/280/460ms）+ `ease-out-quint|inout`；不要写裸 ms。现成类：`animate-surface-appear`、`animate-sheen`（思考态金流光）、`stream-caret`；微光只有 `glow-brand` / `glow-gold` 两档（有真实消费者），禁止 `rgba()` 硬编码；新增工具类前先确认有消费者，别预置空转 API。
+- **动效分级**：`duration-quick|base|panel|brand`（120/200/280/460ms）+ `ease-out-quint|inout`；不要写裸 ms（`src/lib/ui-contract.test.ts` 会拦 `duration-<数字>`）。现成类：`animate-surface-appear`、`animate-sheen`（思考态金流光）、`stream-caret`；微光只有 `glow-brand` / `glow-gold` 两档（有真实消费者），禁止 `rgba()` 硬编码；新增工具类前先确认有消费者，别预置空转 API。
+- **排印微档**：微字号只用 `text-2xs`（0.625rem=10px，文字下限）/ `text-11`（0.6875rem）两档 rem 档，禁止 `text-[Npx]` 定值（不随用户字号缩放，同守卫拦截）。
+- **实心底文字**：一律配对 `*-on-solid` token（亮暗自适应），禁止 `text-white`（黑场 `bg-black`/`bg-surface-inverse` 豁免）；token 对比度由 `src/lib/theme-contrast.test.ts` 常驻回归（亮暗 34 组合 ≥4.5:1）。
 - **应用包取色**：直接用语义 token（颜色是运行期变量，天然从宿主继承，无需 import）；需要应用自有强调色时用别名声 `--app-accent-*` / `bg-app-accent`，配合容器 `data-app-accent="gold|info|violet|danger"` 换指向。局部换肤只需在容器上重写对应 token。
 - **图表颜色**用 `var(--chart-1..6)` / 语义 solid token，直接写进 SVG 属性或 inline style。
 - 完整的 token 清单、动效表与「旧类 → token」映射表见 [docs/theme-tokens.md](docs/theme-tokens.md)。

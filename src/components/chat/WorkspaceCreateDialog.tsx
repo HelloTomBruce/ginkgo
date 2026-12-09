@@ -151,7 +151,7 @@ export function WorkspaceCreateDialog({
 
           <div className="space-y-2 py-4">
             {notice && (
-              <p className="text-[11px] text-foreground-subtle leading-relaxed border border-border-subtle rounded-lg px-3 py-2 bg-muted">
+              <p className="text-11 text-foreground-subtle leading-relaxed border border-border-subtle rounded-lg px-3 py-2 bg-muted">
                 {notice}
               </p>
             )}
@@ -183,17 +183,17 @@ export function WorkspaceCreateDialog({
                 {picking ? "选择中…" : "浏览…"}
               </Button>
             </div>
-            <p className="text-[11px] text-foreground-subtle leading-relaxed">
+            <p className="text-11 text-foreground-subtle leading-relaxed">
               「浏览…」会再次唤起系统选择框；若服务运行在无图形界面的环境
               （SSH / 后台守护），请直接填写路径。
             </p>
             {error && (
-              <p className="text-[11px] text-danger-fg font-medium leading-relaxed">
+              <p className="text-11 text-danger-fg font-medium leading-relaxed">
                 {error}
               </p>
             )}
             {hint && (
-              <p className="text-[11px] text-foreground-subtle leading-relaxed">
+              <p className="text-11 text-foreground-subtle leading-relaxed">
                 {hint}
               </p>
             )}

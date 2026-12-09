@@ -65,7 +65,7 @@ export function ChatHeaderBar({
         {isStreaming && (
           <span
             data-testid="header-streaming-badge"
-            className="animate-sheen inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-gold-soft-strong text-gold-fg-strong border border-gold-border shrink-0"
+            className="animate-sheen inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-11 font-medium bg-gold-soft-strong text-gold-fg-strong border border-gold-border shrink-0"
           >
             <span className="relative flex h-2 w-2" aria-hidden="true">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-gold-solid opacity-75" />

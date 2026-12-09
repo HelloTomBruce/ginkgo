@@ -52,7 +52,7 @@ export function AnalysisCanvas({
   return (
     <aside
       aria-label="分析画布"
-      className={`flex flex-col border-l border-border bg-card transition-all duration-300 overflow-hidden shrink-0 ${
+      className={`flex flex-col border-l border-border bg-card transition-all duration-panel overflow-hidden shrink-0 ${
         isExpanded && controlledExpanded === undefined
           ? "fixed inset-0 z-50 bg-card/95 backdrop-blur-md"
           : "h-full w-full"
@@ -68,7 +68,7 @@ export function AnalysisCanvas({
             <h3 className="text-xs font-semibold text-foreground truncate max-w-[200px] sm:max-w-xs">
               {data?.title || "分析画布 (Analysis Canvas)"}
             </h3>
-            <span className="text-[10px] text-muted-foreground flex items-center gap-1">
+            <span className="text-2xs text-muted-foreground flex items-center gap-1">
               {data?.isLive ? "活看板 · 零 LLM 联动" : "协同分析视图"}
             </span>
           </div>

@@ -48,8 +48,11 @@ export function SnapshotLightbox({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-8"
+      className="fixed inset-0 z-50 bg-surface-inverse/90 flex items-center justify-center p-8"
       onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`截图预览：${current.name}（${index + 1}/${snapshots.length}）`}
       data-testid="snapshot-preview"
     >
       <div
@@ -62,12 +65,13 @@ export function SnapshotLightbox({
           alt={current.name}
           className="max-w-[90vw] max-h-[78vh] rounded-lg border border-border"
         />
-        <div className="flex items-center gap-4 text-xs text-white/80">
+        {/* 常暗面板语义：surface-inverse 恒暗，前景/悬停都走配对 token，亮暗双模一致 */}
+        <div className="flex items-center gap-4 text-xs text-surface-inverse-foreground/85">
           <button
             type="button"
             onClick={() => go(index - 1)}
             disabled={index === 0}
-            className="px-2 py-1 rounded-md hover:bg-white/10 disabled:opacity-30 transition-colors"
+            className="px-2 py-1 rounded-md hover:bg-surface-inverse-foreground/10 disabled:opacity-30 transition-colors"
           >
             ‹ 上一张
           </button>
@@ -78,14 +82,14 @@ export function SnapshotLightbox({
             type="button"
             onClick={() => go(index + 1)}
             disabled={index === snapshots.length - 1}
-            className="px-2 py-1 rounded-md hover:bg-white/10 disabled:opacity-30 transition-colors"
+            className="px-2 py-1 rounded-md hover:bg-surface-inverse-foreground/10 disabled:opacity-30 transition-colors"
           >
             下一张 ›
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="px-2 py-1 rounded-md hover:bg-white/10 transition-colors"
+            className="px-2 py-1 rounded-md hover:bg-surface-inverse-foreground/10 transition-colors"
           >
             关闭 (Esc)
           </button>

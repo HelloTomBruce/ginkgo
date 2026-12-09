@@ -52,7 +52,7 @@ export const CohortRetentionLayout: React.FC<CohortRetentionLayoutProps> = ({
               <p className="text-xs text-muted-foreground mt-0.5">{subtitle}</p>
             )}
           </div>
-          <span className="text-[10px] bg-brand-soft text-brand-fg px-2.5 py-1 rounded-full font-semibold border border-brand-border shrink-0">
+          <span className="text-2xs bg-brand-soft text-brand-fg px-2.5 py-1 rounded-full font-semibold border border-brand-border shrink-0">
             Cohort Retention
           </span>
         </div>

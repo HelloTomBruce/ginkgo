@@ -72,21 +72,21 @@ export function TerminalViewer({
 
         <div className="flex items-center gap-2 shrink-0 font-sans">
           {durationMs !== undefined && (
-            <span className="text-[10px] text-foreground-subtle">{durationMs}ms</span>
+            <span className="text-2xs text-foreground-subtle">{durationMs}ms</span>
           )}
 
           {isRunning ? (
-            <span className="text-[10px] bg-brand-soft text-brand-fg px-1.5 py-0.5 rounded font-medium animate-pulse flex items-center gap-1">
+            <span className="text-2xs bg-brand-soft text-brand-fg px-1.5 py-0.5 rounded font-medium animate-pulse flex items-center gap-1">
               <Play className="w-2.5 h-2.5 fill-current" />
               运行中...
             </span>
           ) : exitCode !== undefined ? (
             exitCode === 0 ? (
-              <span className="text-[10px] bg-success-soft text-success-fg px-1.5 py-0.5 rounded font-medium">
+              <span className="text-2xs bg-success-soft text-success-fg px-1.5 py-0.5 rounded font-medium">
                 成功
               </span>
             ) : (
-              <span className="text-[10px] bg-danger-soft text-danger-fg px-1.5 py-0.5 rounded font-medium">
+              <span className="text-2xs bg-danger-soft text-danger-fg px-1.5 py-0.5 rounded font-medium">
                 退出码 {exitCode}
               </span>
             )
@@ -109,7 +109,7 @@ export function TerminalViewer({
 
       {/* 输出内容面板 */}
       {isOpen && hasOutput && (
-        <div className="p-3 bg-surface-sunken max-h-[320px] overflow-y-auto whitespace-pre-wrap font-mono text-foreground-subtle text-[11px] leading-relaxed select-text border-t border-border/40">
+        <div className="p-3 bg-surface-sunken max-h-[320px] overflow-y-auto whitespace-pre-wrap font-mono text-foreground-subtle text-11 leading-relaxed select-text border-t border-border/40">
           {output}
         </div>
       )}

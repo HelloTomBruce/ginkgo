@@ -50,7 +50,7 @@ export function HoverTooltip({
       {children}
       <span
         role="tooltip"
-        className={`pointer-events-none absolute z-20 hidden group-hover/hover-tooltip:block group-focus-within/hover-tooltip:block whitespace-nowrap rounded-md border border-border bg-card px-2 py-1 text-[10px] text-foreground shadow-md ${SIDE_CLS[side]} ${panelClassName ?? ""}`}
+        className={`pointer-events-none absolute z-20 hidden group-hover/hover-tooltip:block group-focus-within/hover-tooltip:block whitespace-nowrap rounded-md border border-border bg-card px-2 py-1 text-2xs text-foreground shadow-md ${SIDE_CLS[side]} ${panelClassName ?? ""}`}
       >
         {content}
       </span>

@@ -70,7 +70,7 @@ export const ActionPlanCard: React.FC<ActionPlanCardProps> = ({
             </p>
           )}
         </div>
-        <span className="text-[10px] bg-muted text-foreground-subtle px-2 py-0.5 rounded-full font-medium">
+        <span className="text-2xs bg-muted text-foreground-subtle px-2 py-0.5 rounded-full font-medium">
           共 {safeActions.length} 项措施
         </span>
       </div>
@@ -86,12 +86,12 @@ export const ActionPlanCard: React.FC<ActionPlanCardProps> = ({
             return (
               <div
                 key={`action-${idx}`}
-                className="group p-3 rounded-lg border border-border/80 bg-surface-sunken hover:bg-muted/70 transition-colors duration-150 flex items-start gap-3 justify-between"
+                className="group p-3 rounded-lg border border-border/80 bg-surface-sunken hover:bg-muted/70 transition-colors duration-base flex items-start gap-3 justify-between"
               >
                 <div className="space-y-1 flex-1">
                   <div className="flex items-center gap-2">
                     <span
-                      className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${priorityStyles[priority]}`}
+                      className={`text-2xs px-1.5 py-0.5 rounded font-medium border ${priorityStyles[priority]}`}
                     >
                       {priorityLabels[priority]}
                     </span>
@@ -100,23 +100,23 @@ export const ActionPlanCard: React.FC<ActionPlanCardProps> = ({
                     </h4>
                   </div>
                   {action.impact && (
-                    <p className="text-[11px] text-muted-foreground flex items-center gap-1">
+                    <p className="text-11 text-muted-foreground flex items-center gap-1">
                       <span className="font-medium text-success-fg">预期成效:</span>
                       <span>{action.impact}</span>
                     </p>
                   )}
                   {action.owner && (
-                    <span className="text-[10px] text-foreground-faint">责任人: {action.owner}</span>
+                    <span className="text-2xs text-foreground-faint">责任人: {action.owner}</span>
                   )}
                 </div>
 
                 <button
                   onClick={() => handleExecuteAction(action)}
-                  className="shrink-0 opacity-80 group-hover:opacity-100 p-1.5 bg-card border border-border rounded-md text-foreground-subtle hover:text-brand-fg hover:border-brand-border-strong active:scale-95 text-xs flex items-center gap-1 shadow-2xs transition-all duration-150"
+                  className="shrink-0 opacity-80 group-hover:opacity-100 p-1.5 bg-card border border-border rounded-md text-foreground-subtle hover:text-brand-fg hover:border-brand-border-strong active:scale-95 text-xs flex items-center gap-1 shadow-2xs transition-all duration-base"
                   title="触发深入分析"
                 >
-                  <span className="text-[11px]">拆解</span>
-                  <ArrowRight className="w-3 h-3 transition-transform duration-150 group-hover:translate-x-0.5" />
+                  <span className="text-11">拆解</span>
+                  <ArrowRight className="w-3 h-3 transition-transform duration-base group-hover:translate-x-0.5" />
                 </button>
               </div>
             );

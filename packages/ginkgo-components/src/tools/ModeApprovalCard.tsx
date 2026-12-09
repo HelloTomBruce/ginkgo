@@ -130,12 +130,12 @@ export function ModeApprovalCard({
             <span className="font-medium text-foreground-strong">
               已批准切换至构建模式 (Build)
             </span>
-            <p className="text-[11px] text-foreground-subtle mt-0.5">
+            <p className="text-11 text-foreground-subtle mt-0.5">
               方案已确认，大模型正在自动执行落地构建流水线...
             </p>
           </div>
         </div>
-        <span className="text-[11px] font-sans font-medium text-success-fg bg-success-soft px-2 py-0.5 rounded">
+        <span className="text-11 font-sans font-medium text-success-fg bg-success-soft px-2 py-0.5 rounded">
           已授权执行
         </span>
       </div>
@@ -154,12 +154,12 @@ export function ModeApprovalCard({
             <span className="font-medium text-foreground-subtle line-through">
               申请切换至构建模式 (Build)
             </span>
-            <p className="text-[11px] text-foreground-faint mt-0.5">
+            <p className="text-11 text-foreground-faint mt-0.5">
               已保持在 Plan 规划模式，大模型将根据您的建议继续推演调整方案
             </p>
           </div>
         </div>
-        <span className="text-[11px] font-sans font-medium text-foreground-subtle bg-muted px-2 py-0.5 rounded">
+        <span className="text-11 font-sans font-medium text-foreground-subtle bg-muted px-2 py-0.5 rounded">
           已保持规划
         </span>
       </div>
@@ -183,7 +183,7 @@ export function ModeApprovalCard({
                 申请切换至构建模式 (Build)
               </span>
               <span
-                className={`text-[10px] px-1.5 py-0.5 rounded font-sans font-medium ${riskConfig.badge}`}
+                className={`text-2xs px-1.5 py-0.5 rounded font-sans font-medium ${riskConfig.badge}`}
               >
                 {riskConfig.badgeLabel}
               </span>
@@ -198,7 +198,7 @@ export function ModeApprovalCard({
           <button
             type="button"
             onClick={() => setIsChangesExpanded(!isChangesExpanded)}
-            className="text-foreground-subtle hover:text-foreground text-[11px] flex items-center gap-1 shrink-0 mt-0.5 cursor-pointer"
+            className="text-foreground-subtle hover:text-foreground text-11 flex items-center gap-1 shrink-0 mt-0.5 cursor-pointer"
           >
             {isChangesExpanded ? (
               <>
@@ -216,7 +216,7 @@ export function ModeApprovalCard({
       {/* 拟变更清单列表 */}
       {changes.length > 0 && isChangesExpanded && (
         <div className="space-y-1.5 rounded-lg border border-border/70 bg-card/70 p-2.5">
-          <div className="text-[11px] font-medium text-foreground-subtle flex items-center gap-1 mb-1">
+          <div className="text-11 font-medium text-foreground-subtle flex items-center gap-1 mb-1">
             <Sparkles className="w-3 h-3 text-brand-fg" />
             <span>本次提权拟执行的改动项：</span>
           </div>
@@ -230,17 +230,17 @@ export function ModeApprovalCard({
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     {badge.icon}
-                    <span className="font-mono text-[11px] text-foreground-strong truncate select-all">
+                    <span className="font-mono text-11 text-foreground-strong truncate select-all">
                       {item.target}
                     </span>
                     {item.description && (
-                      <span className="text-[11px] text-foreground-subtle truncate hidden sm:inline">
+                      <span className="text-11 text-foreground-subtle truncate hidden sm:inline">
                         — {item.description}
                       </span>
                     )}
                   </div>
                   <span
-                    className={`text-[10px] px-1.5 py-0.5 rounded font-sans shrink-0 ${badge.badgeClass}`}
+                    className={`text-2xs px-1.5 py-0.5 rounded font-sans shrink-0 ${badge.badgeClass}`}
                   >
                     {badge.label}
                   </span>
@@ -254,7 +254,7 @@ export function ModeApprovalCard({
       {/* 拒绝与修改反馈输入框 */}
       {showFeedbackInput && (
         <div className="space-y-2 pt-2 border-t border-border/60">
-          <div className="flex items-center gap-1.5 text-foreground-subtle text-[11px]">
+          <div className="flex items-center gap-1.5 text-foreground-subtle text-11">
             <MessageSquare className="w-3.5 h-3.5" />
             <span>告诉大模型为什么保持规划，或输入方案调整要求：</span>
           </div>

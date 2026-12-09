@@ -155,7 +155,7 @@ function JsonTreeNode({ label, value, depth = 0, isLast = true }: JsonTreeNodePr
         )}
         <span className="text-foreground-subtle">{openBracket}</span>
         {!expanded && (
-          <span className="text-[10px] text-foreground-faint px-1 bg-muted rounded">
+          <span className="text-2xs text-foreground-faint px-1 bg-muted rounded">
             {isArray ? `${entries.length} 项` : `${entries.length} 键`}
           </span>
         )}
@@ -181,7 +181,7 @@ function JsonTreeNode({ label, value, depth = 0, isLast = true }: JsonTreeNodePr
             <button
               type="button"
               onClick={() => setShowAllEntries(true)}
-              className="my-0.5 px-1.5 py-0.5 text-[10px] font-sans rounded bg-muted hover:bg-surface-raised text-brand-fg cursor-pointer"
+              className="my-0.5 px-1.5 py-0.5 text-2xs font-sans rounded bg-muted hover:bg-surface-raised text-brand-fg cursor-pointer"
             >
               显示全部（剩余 {hiddenCount} 项）
             </button>
@@ -202,11 +202,11 @@ function JsonSection({ label, value }: { label: string; value: unknown }) {
 
   return (
     <div className="space-y-1">
-      <div className="flex items-center justify-between text-[10px] font-sans font-medium text-foreground-faint uppercase tracking-wider">
+      <div className="flex items-center justify-between text-2xs font-sans font-medium text-foreground-faint uppercase tracking-wider">
         <span>{label}</span>
         <CopyButton text={rawText} label="复制" />
       </div>
-      <div className="p-2.5 rounded-lg bg-surface-sunken border border-border-subtle overflow-x-auto max-h-72 overflow-y-auto text-[11px] font-mono select-text">
+      <div className="p-2.5 rounded-lg bg-surface-sunken border border-border-subtle overflow-x-auto max-h-72 overflow-y-auto text-11 font-mono select-text">
         {isJson ? (
           <JsonTreeNode value={parsed} />
         ) : (
@@ -282,16 +282,16 @@ export function JsonViewer({
 
         <div className="flex items-center gap-2 shrink-0">
           {isRunning ? (
-            <span className="text-[10px] bg-brand-soft text-brand-fg px-1.5 py-0.5 rounded font-medium animate-pulse flex items-center gap-1">
+            <span className="text-2xs bg-brand-soft text-brand-fg px-1.5 py-0.5 rounded font-medium animate-pulse flex items-center gap-1">
               <Play className="w-2.5 h-2.5 fill-current" />
               运行中...
             </span>
           ) : isError ? (
-            <span className="text-[10px] bg-danger-soft text-danger-fg px-1.5 py-0.5 rounded font-medium">
+            <span className="text-2xs bg-danger-soft text-danger-fg px-1.5 py-0.5 rounded font-medium">
               异常
             </span>
           ) : (
-            <span className="text-[10px] bg-success-soft text-success-fg px-1.5 py-0.5 rounded font-medium">
+            <span className="text-2xs bg-success-soft text-success-fg px-1.5 py-0.5 rounded font-medium">
               已完成
             </span>
           )}

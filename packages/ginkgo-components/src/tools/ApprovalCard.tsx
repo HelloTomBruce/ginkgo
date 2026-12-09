@@ -80,9 +80,9 @@ export function ApprovalCard({
         <div className="flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 text-success-fg shrink-0" />
           <span className="font-medium text-foreground-strong">{title}</span>
-          <span className="text-[11px] text-foreground-subtle">已被人工批准执行</span>
+          <span className="text-11 text-foreground-subtle">已被人工批准执行</span>
         </div>
-        <span className="text-[11px] font-sans font-medium text-success-fg bg-success-soft px-2 py-0.5 rounded">
+        <span className="text-11 font-sans font-medium text-success-fg bg-success-soft px-2 py-0.5 rounded">
           已批准
         </span>
       </div>
@@ -98,9 +98,9 @@ export function ApprovalCard({
         <div className="flex items-center gap-2">
           <XCircle className="w-4 h-4 text-danger-fg shrink-0" />
           <span className="font-medium line-through text-foreground-subtle">{title}</span>
-          <span className="text-[11px]">操作已拒绝，大模型将调整策略</span>
+          <span className="text-11">操作已拒绝，大模型将调整策略</span>
         </div>
-        <span className="text-[11px] font-sans font-medium text-danger-fg bg-danger-soft px-2 py-0.5 rounded">
+        <span className="text-11 font-sans font-medium text-danger-fg bg-danger-soft px-2 py-0.5 rounded">
           已拒绝
         </span>
       </div>
@@ -120,13 +120,13 @@ export function ApprovalCard({
             <div className="flex items-center gap-2">
               <span className="font-semibold text-foreground-strong">{title}</span>
               <span
-                className={`text-[10px] px-1.5 py-0.5 rounded font-sans font-medium ${riskStyles.badge}`}
+                className={`text-2xs px-1.5 py-0.5 rounded font-sans font-medium ${riskStyles.badge}`}
               >
                 {riskStyles.badgeLabel}
               </span>
             </div>
             {description && (
-              <p className="text-[11px] text-foreground-subtle mt-0.5">{description}</p>
+              <p className="text-11 text-foreground-subtle mt-0.5">{description}</p>
             )}
           </div>
         </div>
@@ -135,7 +135,7 @@ export function ApprovalCard({
           <button
             type="button"
             onClick={() => setIsPayloadExpanded(!isPayloadExpanded)}
-            className="text-foreground-subtle hover:text-foreground text-[11px] flex items-center gap-0.5 shrink-0"
+            className="text-foreground-subtle hover:text-foreground text-11 flex items-center gap-0.5 shrink-0"
           >
             {isPayloadExpanded ? (
               <>
@@ -158,7 +158,7 @@ export function ApprovalCard({
       {/* 拒绝反馈输入区域 */}
       {showFeedbackInput && (
         <div className="space-y-2 pt-1 border-t border-border/60">
-          <div className="flex items-center gap-1.5 text-foreground-subtle text-[11px]">
+          <div className="flex items-center gap-1.5 text-foreground-subtle text-11">
             <MessageSquare className="w-3.5 h-3.5" />
             <span>输入拒绝原因或替代建议（可选）：</span>
           </div>

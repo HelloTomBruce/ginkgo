@@ -410,7 +410,7 @@ export default function ChatDashboard() {
           {/* 左侧对话工作流：在 canvas-only 模式下隐藏 */}
           {viewMode !== "canvas-only" && (
             <div
-              className={`flex flex-col h-full min-w-0 transition-all duration-300 ${
+              className={`flex flex-col h-full min-w-0 transition-all duration-panel ${
                 viewMode === "split"
                   ? "w-full md:w-1/2 lg:w-5/12 border-r border-border"
                   : "w-full"
@@ -523,7 +523,7 @@ export default function ChatDashboard() {
               无 WorkspaceComponent（第三方应用投影形态）回落宿主通用文件产物工作台 */}
           {hasWorkspace && viewMode !== "chat-only" && (
             <div
-              className={`flex flex-col h-full min-w-0 transition-all duration-300 ${
+              className={`flex flex-col h-full min-w-0 transition-all duration-panel ${
                 viewMode === "canvas-only" ? "w-full" : "hidden md:flex flex-1"
               }`}
             >

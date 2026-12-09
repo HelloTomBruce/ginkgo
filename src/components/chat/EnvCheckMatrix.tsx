@@ -90,7 +90,7 @@ export function EnvCheckMatrix({ report }: { report: EnvCheckReport }) {
                   <span className="ml-1.5 text-foreground-faint">{item.detail}</span>
                 )}
                 {item.status !== "ready" && item.remediationGuide && (
-                  <span className="block pl-0.5 text-[11px] text-foreground-faint">
+                  <span className="block pl-0.5 text-11 text-foreground-faint">
                     修复：{item.remediationGuide}
                   </span>
                 )}

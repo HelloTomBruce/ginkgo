@@ -7,7 +7,7 @@ export function CheckPanel({ check, loading }: { check: string; loading: boolean
   const parsed = parseCheck(check);
   if (!parsed) {
     return (
-      <pre className="whitespace-pre-wrap font-mono text-[11px] text-foreground m-0">
+      <pre className="whitespace-pre-wrap font-mono text-11 text-foreground m-0">
         {loading
           ? "正在执行工程检查（hyperframes check，首次较慢）…"
           : check || "（点开本 Tab 加载）"}
@@ -43,7 +43,7 @@ export function CheckPanel({ check, loading }: { check: string; loading: boolean
         >
           <div className="flex items-center gap-2">
             <span
-              className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${
+              className={`px-1.5 py-0.5 rounded text-2xs font-medium ${
                 f.severity === "error"
                   ? "bg-danger-soft/40 text-danger-fg"
                   : "bg-warning-soft/40 text-warning-fg"
@@ -51,11 +51,11 @@ export function CheckPanel({ check, loading }: { check: string; loading: boolean
             >
               {f.severity}
             </span>
-            <code className="font-mono text-[11px] text-foreground">{f.rule}</code>
+            <code className="font-mono text-11 text-foreground">{f.rule}</code>
           </div>
           {f.message && <div className="text-foreground-subtle">{f.message}</div>}
           {f.fix && (
-            <div className="text-[11px]">
+            <div className="text-11">
               <span className="text-foreground font-medium">Fix:</span> {f.fix}
             </div>
           )}
@@ -63,7 +63,7 @@ export function CheckPanel({ check, loading }: { check: string; loading: boolean
       ))}
       <details className="pt-1">
         <summary className="cursor-pointer text-foreground-subtle">原始 JSON</summary>
-        <pre className="whitespace-pre-wrap font-mono text-[10px] mt-1">{check}</pre>
+        <pre className="whitespace-pre-wrap font-mono text-2xs mt-1">{check}</pre>
       </details>
     </div>
   );

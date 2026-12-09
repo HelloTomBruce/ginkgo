@@ -276,7 +276,7 @@ export function DatasourceSettings({
     <div className="space-y-4 text-xs">
       {/* 作用域提示：数据源是平台全局资产；当前应用是否声明了消费能力由应用声明驱动 */}
       <div
-        className={`flex items-start gap-2 p-2.5 rounded-lg border text-[11px] ${
+        className={`flex items-start gap-2 p-2.5 rounded-lg border text-11 ${
           currentAppHasDataTools
             ? "bg-success-soft/40 border-success-border text-success-fg"
             : "bg-brand-soft/40 border-brand-border text-brand-fg"
@@ -302,10 +302,10 @@ export function DatasourceSettings({
       {/* 源列表 */}
       <div className="space-y-2">
         {loading && sources.length === 0 && (
-          <div className="text-[11px] text-foreground-faint">加载中...</div>
+          <div className="text-11 text-foreground-faint">加载中...</div>
         )}
         {refreshing && sources.length > 0 && (
-          <div className="text-[10px] text-foreground-faint flex items-center gap-1">
+          <div className="text-2xs text-foreground-faint flex items-center gap-1">
             <Loader2 className="w-3 h-3 animate-spin" />
             <span>正在检查数据源健康状态…</span>
           </div>
@@ -336,11 +336,11 @@ export function DatasourceSettings({
                   {s.name}
                 </span>
                 <span
-                  className={`text-[10px] px-2 py-0.5 rounded font-medium shrink-0 ${badgeClass(s)}`}
+                  className={`text-2xs px-2 py-0.5 rounded font-medium shrink-0 ${badgeClass(s)}`}
                 >
                   {kindBadge(s)}
                 </span>
-                <span className="text-foreground-faint font-mono text-[10px] shrink-0">
+                <span className="text-foreground-faint font-mono text-2xs shrink-0">
                   {h === undefined ? "..." : h.ok ? `${h.latencyMs}ms` : "异常"}
                 </span>
                 <button
@@ -533,7 +533,7 @@ export function DatasourceSettings({
                       className={inputClass}
                     />
                   </div>
-                  <div className="text-[11px] text-foreground-faint flex items-center gap-1.5 pt-0.5">
+                  <div className="text-11 text-foreground-faint flex items-center gap-1.5 pt-0.5">
                     <Database className="w-3.5 h-3.5 shrink-0" />
                     <span>数据库源仅允许只读 SELECT，自动行数封顶与超时保护</span>
                   </div>
@@ -589,7 +589,7 @@ export function DatasourceSettings({
                           <span className="text-xs font-medium text-foreground">
                             点击选择文件 或 拖拽文件到此处
                           </span>
-                          <span className="text-[11px] text-foreground-faint">
+                          <span className="text-11 text-foreground-faint">
                             支持 .csv、.xlsx、.xls、.parquet、.json（可多选，单个 ≤50MB）
                           </span>
                         </div>
@@ -597,14 +597,14 @@ export function DatasourceSettings({
 
                       {selectedFiles.length > 0 && (
                         <div className="mt-2.5 space-y-1.5">
-                          <div className="text-[11px] font-medium text-foreground-subtle">
+                          <div className="text-11 font-medium text-foreground-subtle">
                             已选择待上传文件 ({selectedFiles.length})：
                           </div>
                           <div className="max-h-28 overflow-y-auto space-y-1">
                             {selectedFiles.map((file, idx) => (
                               <div
                                 key={`${file.name}-${idx}`}
-                                className="flex items-center justify-between p-2 rounded bg-card border border-border text-[11px]"
+                                className="flex items-center justify-between p-2 rounded bg-card border border-border text-11"
                               >
                                 <div className="flex items-center gap-1.5 truncate">
                                   <FileSpreadsheet className="w-3.5 h-3.5 text-success-fg shrink-0" />
@@ -632,7 +632,7 @@ export function DatasourceSettings({
                         </div>
                       )}
 
-                      <div className="text-[11px] text-foreground-faint flex items-center gap-1.5 pt-1.5">
+                      <div className="text-11 text-foreground-faint flex items-center gap-1.5 pt-1.5">
                         <Database className="w-3.5 h-3.5 shrink-0" />
                         <span>
                           文件将由内置 DuckDB 引擎解析为关系型库表，支持高速只读 SQL 与对话分析
@@ -644,7 +644,7 @@ export function DatasourceSettings({
               )}
 
               {errors.length > 0 && (
-                <div className="text-[11px] text-danger-fg space-y-1 p-2 rounded-lg bg-danger-soft border border-danger-border">
+                <div className="text-11 text-danger-fg space-y-1 p-2 rounded-lg bg-danger-soft border border-danger-border">
                   {errors.map((e) => (
                     <div key={e}>· {e}</div>
                   ))}
@@ -664,7 +664,7 @@ export function DatasourceSettings({
                 type="button"
                 onClick={() => void submit()}
                 disabled={saving}
-                className="px-4 py-1.5 rounded-lg bg-brand-solid text-white text-xs font-medium hover:bg-brand-solid-hover shadow-xs disabled:opacity-50 flex items-center gap-1"
+                className="px-4 py-1.5 rounded-lg bg-brand-solid text-brand-on-solid text-xs font-medium hover:bg-brand-solid-hover shadow-xs disabled:opacity-50 flex items-center gap-1"
               >
                 {saving && <Loader2 className="w-3 h-3 animate-spin" />}
                 <span>保存</span>

@@ -85,18 +85,18 @@ export function AppSwitcher({
                 {currentApp.manifest.name}
               </span>
               {currentApp.manifest.category && (
-                <span className="text-[10px] px-1.5 py-0.2 bg-brand-soft text-brand-fg rounded font-normal shrink-0">
+                <span className="text-2xs px-1.5 py-0.5 bg-brand-soft text-brand-fg rounded font-normal shrink-0">
                   {currentApp.manifest.category}
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-foreground-faint truncate mt-0.5">
+            <p className="text-11 text-foreground-faint truncate mt-0.5">
               {currentApp.manifest.description}
             </p>
           </div>
         </div>
         <ChevronDown
-          className={`w-4 h-4 text-foreground-subtle shrink-0 transition-transform duration-200 ${
+          className={`w-4 h-4 text-foreground-subtle shrink-0 transition-transform duration-base ${
             isOpen ? "rotate-180 text-foreground" : "group-hover:text-foreground"
           }`}
         />
@@ -106,9 +106,9 @@ export function AppSwitcher({
         <div
           role="listbox"
           data-testid="app-switcher-menu"
-          className="absolute left-0 right-0 top-full mt-1.5 z-50 p-1.5 rounded-xl border border-border bg-card shadow-lg backdrop-blur-md animate-in fade-in-0 zoom-in-95 duration-150"
+          className="absolute left-0 right-0 top-full mt-1.5 z-50 p-1.5 rounded-xl border border-border bg-card shadow-lg backdrop-blur-md animate-in fade-in-0 zoom-in-95 duration-base"
         >
-          <div className="px-2 py-1 text-[11px] font-medium text-foreground-faint">
+          <div className="px-2 py-1 text-11 font-medium text-foreground-faint">
             选择切换工作台应用
           </div>
           <div className="space-y-1 mt-1">
@@ -140,7 +140,7 @@ export function AppSwitcher({
                       <div className="text-xs leading-none font-medium truncate">
                         {app.manifest.name}
                       </div>
-                      <div className="text-[10px] text-foreground-subtle truncate mt-0.5">
+                      <div className="text-2xs text-foreground-subtle truncate mt-0.5">
                         {app.manifest.description}
                       </div>
                     </div>
@@ -168,7 +168,7 @@ export function AppSwitcher({
                   <LayoutGrid className="w-3.5 h-3.5 text-brand-fg" />
                   <span className="text-xs font-medium">探索与管理应用中心</span>
                 </div>
-                <span className="text-[10px] bg-surface-sunken px-1.5 py-0.5 rounded text-foreground-faint font-mono border border-border">
+                <span className="text-2xs bg-surface-sunken px-1.5 py-0.5 rounded text-foreground-faint font-mono border border-border">
                   {apps.length}
                 </span>
               </button>

@@ -328,11 +328,11 @@ export function AppStoreModal({
             <div>
               <DialogTitle className="font-bold text-sm text-foreground flex items-center gap-2">
                 Ginkgo 应用中心 (App Store)
-                <span className="text-[11px] font-normal px-2 py-0.5 rounded-full bg-surface-sunken text-foreground-subtle border border-border">
+                <span className="text-11 font-normal px-2 py-0.5 rounded-full bg-surface-sunken text-foreground-subtle border border-border">
                   已启用 {apps.filter((a) => a.enabled).length} / {apps.length}
                 </span>
               </DialogTitle>
-              <p className="text-[11px] text-foreground-subtle mt-0.5">
+              <p className="text-11 text-foreground-subtle mt-0.5">
                 发现并管理智能体领域应用，支持配置驱动启停与第三方 npm 插件热插拔
               </p>
             </div>
@@ -464,13 +464,13 @@ export function AppStoreModal({
                 <li key={permission} className="flex items-start gap-1.5 text-foreground-subtle">
                   <span className="mt-1 w-1 h-1 rounded-full bg-foreground-faint shrink-0" />
                   <span>
-                    <code className="text-foreground font-mono text-[11px]">{permission}</code>
+                    <code className="text-foreground font-mono text-11">{permission}</code>
                     <span className="ml-1.5">{describeAppPermission(permission)}</span>
                   </span>
                 </li>
               ))}
             </ul>
-            <p className="text-[11px] text-foreground-faint">
+            <p className="text-11 text-foreground-faint">
               包已下载但尚未启用；未声明的工具一律不会被挂载（default deny）。
             </p>
             <div className="flex items-center gap-2">
@@ -495,7 +495,7 @@ export function AppStoreModal({
         )}
 
         {installError && (
-          <div className="p-2.5 rounded-lg bg-danger-soft/40 border border-danger-border text-danger-fg text-[11px] flex items-center justify-between">
+          <div className="p-2.5 rounded-lg bg-danger-soft/40 border border-danger-border text-danger-fg text-11 flex items-center justify-between">
             <span>{installError}</span>
             <button
               onClick={() => setInstallError(null)}
@@ -544,17 +544,17 @@ export function AppStoreModal({
                                 {app.name}
                               </span>
                               {app.category && (
-                                <span className="text-[10px] px-1.5 py-0.2 rounded bg-brand-soft text-brand-fg shrink-0 font-normal">
+                                <span className="text-2xs px-1.5 py-0.5 rounded bg-brand-soft text-brand-fg shrink-0 font-normal">
                                   {app.category}
                                 </span>
                               )}
                               {app.builtin && (
-                                <span className="text-[10px] px-1 py-0.2 rounded bg-surface-sunken text-foreground-faint shrink-0 border border-border">
+                                <span className="text-2xs px-1 py-0.5 rounded bg-surface-sunken text-foreground-faint shrink-0 border border-border">
                                   内置
                                 </span>
                               )}
                             </div>
-                            <span className="text-[10px] text-foreground-faint font-mono mt-0.5 block truncate">
+                            <span className="text-2xs text-foreground-faint font-mono mt-0.5 block truncate">
                               ID: {app.id} {app.package ? `· ${app.package}` : ""}
                             </span>
                           </div>
@@ -582,13 +582,13 @@ export function AppStoreModal({
                       </div>
 
                       {/* 描述文本 */}
-                      <p className="text-[11px] text-foreground-subtle leading-relaxed mt-2.5 line-clamp-2">
+                      <p className="text-11 text-foreground-subtle leading-relaxed mt-2.5 line-clamp-2">
                         {app.description || "暂无应用描述"}
                       </p>
                     </div>
 
                     {/* 卡片底部：健康状态与操作按钮 */}
-                    <div className="border-t border-border-subtle pt-2 flex items-center justify-between text-[11px]">
+                    <div className="border-t border-border-subtle pt-2 flex items-center justify-between text-11">
                       {/* 健康指示 */}
                       <div className="flex items-center gap-1.5">
                         {isHealthy ? (
@@ -614,7 +614,7 @@ export function AppStoreModal({
                         <button
                           type="button"
                           onClick={() => handleUninstall(app.id)}
-                          className="text-danger-fg hover:bg-danger-soft/40 p-1 rounded-md transition-colors cursor-pointer flex items-center gap-1 text-[11px]"
+                          className="text-danger-fg hover:bg-danger-soft/40 p-1 rounded-md transition-colors cursor-pointer flex items-center gap-1 text-11"
                           title="卸载应用"
                         >
                           <Trash2 className="w-3 h-3" />
@@ -631,7 +631,7 @@ export function AppStoreModal({
 
         {/* 依赖自愈指引弹窗 */}
         {remediationTarget && (
-          <div className="p-3.5 rounded-xl border border-warning-border bg-warning-soft/30 text-xs space-y-2.5 animate-in fade-in-0 duration-150">
+          <div className="p-3.5 rounded-xl border border-warning-border bg-warning-soft/30 text-xs space-y-2.5 animate-in fade-in-0 duration-base">
             <div className="flex items-center justify-between">
               <span className="font-semibold text-warning-fg flex items-center gap-1.5">
                 <AlertTriangle className="w-4 h-4" />
@@ -645,16 +645,16 @@ export function AppStoreModal({
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
-            <p className="text-[11px] text-foreground-subtle">
+            <p className="text-11 text-foreground-subtle">
               {remediationTarget.health.message || "当前环境缺少该应用正常运行所需的外部工具。"}
             </p>
             {remediationTarget.loadError && (
-              <p className="text-[11px] text-danger-fg font-mono break-all">
+              <p className="text-11 text-danger-fg font-mono break-all">
                 {remediationTarget.loadError}
               </p>
             )}
             {remediationTarget.health.remediationGuide && (
-              <div className="flex items-center justify-between p-2 rounded-lg bg-surface-sunken border border-border font-mono text-[11px]">
+              <div className="flex items-center justify-between p-2 rounded-lg bg-surface-sunken border border-border font-mono text-11">
                 <code>{remediationTarget.health.remediationGuide}</code>
                 <button
                   type="button"
@@ -663,7 +663,7 @@ export function AppStoreModal({
                       remediationTarget.health.remediationGuide || ""
                     )
                   }
-                  className="px-2 py-0.5 rounded bg-card hover:bg-surface-raised border border-border text-foreground transition-colors flex items-center gap-1 shrink-0 cursor-pointer text-[10px]"
+                  className="px-2 py-0.5 rounded bg-card hover:bg-surface-raised border border-border text-foreground transition-colors flex items-center gap-1 shrink-0 cursor-pointer text-2xs"
                 >
                   {copiedCmd ? (
                     <>

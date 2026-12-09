@@ -138,7 +138,7 @@ export function SchemaCardStatus({ sourceId }: { sourceId: string }) {
         : `结构卡 · 生成于 ${formatSessionTime(state.generatedAt)}${state.stale ? "（重建中）" : ""}`;
 
   return (
-    <div className="flex items-center gap-2 text-[10px] text-foreground-faint">
+    <div className="flex items-center gap-2 text-2xs text-foreground-faint">
       <Table2 className="w-3 h-3 shrink-0" />
       <span className="flex-1 truncate">{label}</span>
       <Hint label="重新扫描表结构并重建结构卡">

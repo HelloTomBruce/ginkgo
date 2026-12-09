@@ -62,10 +62,19 @@ export function SessionListItem({
 
   return (
     <div
+      role="button"
+      tabIndex={0}
+      aria-current={isActive ? "true" : undefined}
       onClick={() => onSelect(session.id)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onSelect(session.id);
+        }
+      }}
       data-streaming={isStreaming ? "true" : undefined}
       data-pinned={isPinned ? "true" : undefined}
-      className={`group relative flex items-center justify-between py-1.5 px-2 rounded-lg text-xs cursor-pointer border transition-[background-color,border-color,color,box-shadow] duration-base ease-out-quint ${containerStateClass}`}
+      className={`group relative flex items-center justify-between py-1.5 px-2 rounded-lg text-xs cursor-pointer border transition-[background-color,border-color,color,box-shadow] duration-base ease-out-quint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${containerStateClass}`}
     >
       <div className="flex items-center gap-1.5 min-w-0 flex-1 pr-1">
         {isStreaming ? (
@@ -103,14 +112,14 @@ export function SessionListItem({
               {isStreaming && (
                 <span
                   data-testid={`session-streaming-badge-${session.id}`}
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-gold-soft-strong text-gold-fg-strong border border-gold-border shrink-0 leading-none"
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-2xs font-medium bg-gold-soft-strong text-gold-fg-strong border border-gold-border shrink-0 leading-none"
                 >
                   <Loader2 className="w-2.5 h-2.5 animate-spin text-gold-fg-strong" />
                   <span>输出中</span>
                 </span>
               )}
             </div>
-            <div className="text-[10px] text-foreground-faint leading-none mt-0.5 flex items-center gap-1">
+            <div className="text-2xs text-foreground-faint leading-none mt-0.5 flex items-center gap-1">
               {isStreaming ? (
                 <span className="text-gold-fg-strong font-medium">正在生成回复…</span>
               ) : (
@@ -149,10 +158,10 @@ export function SessionListItem({
                   onClick={(e) => onTogglePin(e, session.id)}
                   aria-label={isPinned ? "取消置顶会话" : "置顶会话"}
                   aria-pressed={isPinned}
-                  className={`p-0.5 rounded transition-opacity ${
+                  className={`p-1.5 -m-1 rounded transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                     isPinned
-                      ? "opacity-90 group-hover:opacity-100 text-brand-fg hover:bg-brand-soft-hover"
-                      : "opacity-0 group-hover:opacity-100 text-foreground-faint hover:text-foreground-subtle hover:bg-surface-raised"
+                      ? "opacity-90 group-hover:opacity-100 group-focus-within:opacity-100 text-brand-fg hover:bg-brand-soft-hover"
+                      : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 text-foreground-faint hover:text-foreground-subtle hover:bg-surface-raised"
                   }`}
                 >
                   <Pin className={`w-3 h-3 ${isPinned ? "fill-current" : ""}`} />
@@ -163,7 +172,7 @@ export function SessionListItem({
               <button
                 onClick={(e) => onStartRename(e, session)}
                 aria-label="重命名会话"
-                className="p-0.5 opacity-0 group-hover:opacity-100 hover:bg-surface-raised rounded text-foreground-faint hover:text-foreground-subtle transition-opacity"
+                className="p-1.5 -m-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring hover:bg-surface-raised rounded text-foreground-faint hover:text-foreground-subtle transition-opacity"
               >
                 <Edit3 className="w-3 h-3" />
               </button>
@@ -175,7 +184,7 @@ export function SessionListItem({
                   onDelete(e, session.id);
                 }}
                 aria-label="删除会话"
-                className="p-0.5 opacity-0 group-hover:opacity-100 hover:bg-danger-soft rounded text-foreground-faint hover:text-danger-fg transition-opacity"
+                className="p-1.5 -m-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring hover:bg-danger-soft rounded text-foreground-faint hover:text-danger-fg transition-opacity"
               >
                 <Trash2 className="w-3 h-3" />
               </button>

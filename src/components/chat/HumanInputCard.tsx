@@ -51,7 +51,7 @@ export function HumanInputCard({ annotation, closed }: HumanInputCardProps) {
       </div>
       <div className="leading-relaxed">{annotation.instruction}</div>
       {!closed && (
-        <div className="mt-1.5 text-[10px] opacity-90">
+        <div className="mt-1.5 text-2xs opacity-90">
           在对话中直接回复即可继续任务；如无法提供请明确说明，任务将如实收尾不虚构。
         </div>
       )}

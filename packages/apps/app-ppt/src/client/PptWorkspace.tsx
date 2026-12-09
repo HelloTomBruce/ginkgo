@@ -50,7 +50,7 @@ export function PptWorkspace({
           <MonitorPlay className="w-4 h-4 text-brand-fg shrink-0" />
           <span className="text-xs font-semibold text-foreground truncate">幻灯片产物</span>
           {data.decks.length > 0 && (
-            <span className="text-[10px] bg-muted px-1.5 rounded-full text-foreground-subtle shrink-0">
+            <span className="text-2xs bg-muted px-1.5 rounded-full text-foreground-subtle shrink-0">
               {readyCount}/{data.decks.length} 已编译
             </span>
           )}

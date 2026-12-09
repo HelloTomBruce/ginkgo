@@ -261,13 +261,13 @@ export function ChatInput({
                     type="button"
                     aria-label={`移除图片 ${item.name}`}
                     onClick={() => removeAttachment(item.id)}
-                    className="absolute top-0.5 right-0.5 rounded-full bg-foreground/70 text-background p-0.5 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                    className="absolute top-0.5 right-0.5 rounded-full bg-foreground/70 text-background p-1 -m-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-opacity cursor-pointer"
                   >
                     <X className="w-3 h-3" />
                   </button>
                 </div>
               ))}
-              <span className="text-[10px] text-foreground-faint">
+              <span className="text-2xs text-foreground-faint">
                 图片将随消息发送并占用上下文（≤{MAX_ATTACHMENTS} 张）
               </span>
             </div>
@@ -359,7 +359,7 @@ export function ChatInput({
                   type="button"
                   onClick={onStop}
                   aria-label="停止生成"
-                  className="h-8 px-3.5 bg-danger-solid hover:bg-danger-solid-hover text-white rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 shadow-xs cursor-pointer select-none"
+                  className="h-8 px-3.5 bg-danger-solid hover:bg-danger-solid-hover text-danger-on-solid rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 shadow-xs cursor-pointer select-none"
                 >
                   <Square className="w-3.5 h-3.5 fill-current" />
                   <span>停止</span>

@@ -49,11 +49,11 @@ export const ActionButton: React.FC<ActionButtonProps> = ({
   };
 
   const variantStyles = {
-    primary: "bg-brand-solid hover:bg-brand-solid-hover text-white shadow-xs",
+    primary: "bg-brand-solid hover:bg-brand-solid-hover text-brand-on-solid shadow-xs",
     secondary: "bg-muted hover:bg-surface-raised text-foreground-strong",
     outline: "border border-border hover:bg-surface-sunken text-foreground-subtle",
-    success: "bg-success-solid hover:bg-success-solid-hover text-white shadow-xs",
-    danger: "bg-danger-solid hover:bg-danger-solid-hover text-white shadow-xs",
+    success: "bg-success-solid hover:bg-success-solid-hover text-success-on-solid shadow-xs",
+    danger: "bg-danger-solid hover:bg-danger-solid-hover text-danger-on-solid shadow-xs",
   };
 
   return (
@@ -64,7 +64,7 @@ export const ActionButton: React.FC<ActionButtonProps> = ({
     >
       {icons[icon]}
       <span>{label}</span>
-      {loading && <span className="animate-spin text-[10px]">⏳</span>}
+      {loading && <span className="animate-spin text-2xs">⏳</span>}
     </button>
   );
 };

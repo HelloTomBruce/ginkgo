@@ -23,9 +23,9 @@ export function RendersPanel({
             <div key={r.id} className="flex flex-col gap-1.5">
               <div className="flex items-baseline gap-2">
                 <span className="font-medium text-foreground">{r.name}</span>
-                <span className="text-[11px]">{formatBytes(r.sizeBytes)}</span>
+                <span className="text-11">{formatBytes(r.sizeBytes)}</span>
                 {url && (
-                  <a href={url} download={r.name} className="text-brand-fg text-[11px] hover:underline">
+                  <a href={url} download={r.name} className="text-brand-fg text-11 hover:underline">
                     下载
                   </a>
                 )}

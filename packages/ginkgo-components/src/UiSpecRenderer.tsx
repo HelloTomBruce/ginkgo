@@ -165,7 +165,7 @@ export const UiSpecRenderer: React.FC<UiSpecRendererProps> = React.memo(function
               <Loader2 className="w-3.5 h-3.5 animate-spin text-foreground-faint" />
               <span className="font-medium">{streamingLabel}</span>
             </div>
-            <span className="text-[10px] bg-surface-raised text-foreground-faint px-2 py-0.5 rounded-full font-mono">
+            <span className="text-2xs bg-surface-raised text-foreground-faint px-2 py-0.5 rounded-full font-mono">
               Live Streaming
             </span>
           </div>
@@ -183,7 +183,7 @@ export const UiSpecRenderer: React.FC<UiSpecRendererProps> = React.memo(function
 
         {/* 流式完成后的只读指标展示 (纯静态计算，无 setState 副作用) */}
         {showObservabilityBadge && !isStreaming && (
-          <div className="pt-2 flex items-center justify-between text-[10px] text-foreground-faint font-mono border-t border-border-subtle">
+          <div className="pt-2 flex items-center justify-between text-2xs text-foreground-faint font-mono border-t border-border-subtle">
             <div className="flex items-center gap-1.5">
               <Activity className="w-3 h-3 text-success-fg" />
               <span>AST 字符: {content.length}</span>

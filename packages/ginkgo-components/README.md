@@ -80,9 +80,11 @@ tsup `entry`）同步登记；宿主与应用包不得自持拷贝、不得绕�
 | `hint` | 图标等无文字元素的悬浮提示封装（title 替代），基于 `tooltip` |
 | `select` / `tabs` | **自绘实现**（零 Radix/Portal，in-place 渲染）——插件 IIFE 安全 |
 | `select-radix` / `tabs-radix` | **Radix compound 形态**（Portal/完整 react-dom 上下文）——仅限宿主等非 IIFE 场景，支持 Group/popper 定位、line variant、垂直取向等富能力 |
+| `dialog-plain` | **零 Radix 依赖模态**（react-dom portal）——插件 IIFE 安全的弹层：Escape/点击遮罩/焦点陷阱/初始焦点/body 滚动锁/焦点归还内置，scrim 默认 `bg-black/25` 与 Radix 版一致；宿主环境优先用 `dialog`（Radix 版） |
 
 两套 select/tabs 按运行环境取舍：插件 IIFE 用自绘版，宿主富交互用 `-radix` 版；
-不要在 IIFE 环境引用 `-radix` 版（会因 Portal 机制崩溃）。
+不要在 IIFE 环境引用 `-radix` 版（会因 Portal 机制崩溃）。模态弹层同理：
+插件插槽用 `dialog-plain`，宿主用 `dialog`。
 
 ### 与 Radix overlay 的组合契约（重要）
 

@@ -37,6 +37,7 @@ export default defineConfig([
       "ui/collapsible": "./src/ui/collapsible.tsx",
       "ui/copy-button": "./src/ui/copy-button.tsx",
       "ui/dialog": "./src/ui/dialog.tsx",
+      "ui/dialog-plain": "./src/ui/dialog-plain.tsx",
       "ui/hint": "./src/ui/hint.tsx",
       "ui/tooltip": "./src/ui/tooltip.tsx",
       "ui/tabs": "./src/ui/tabs.tsx",

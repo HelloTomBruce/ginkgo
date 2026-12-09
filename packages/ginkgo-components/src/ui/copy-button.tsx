@@ -69,12 +69,12 @@ export function CopyButton({ text, label = "复制", variant = "compact" }: Copy
       {copied ? (
         <>
           <Check className="w-3 h-3 text-success-fg" />
-          <span className="text-[10px] text-success-fg font-sans font-medium">已复制</span>
+          <span className="text-2xs text-success-fg font-sans font-medium">已复制</span>
         </>
       ) : (
         <>
           <Copy className="w-3 h-3" />
-          <span className="text-[10px] font-sans">{label}</span>
+          <span className="text-2xs font-sans">{label}</span>
         </>
       )}
     </button>

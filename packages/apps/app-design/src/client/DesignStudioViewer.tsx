@@ -91,7 +91,7 @@ function FileTreeNodeItem({
           )}
           <span className="truncate font-medium">{node.name}</span>
           {node.children.length > 0 && (
-            <span className="text-[10px] text-foreground-faint shrink-0 ml-auto">
+            <span className="text-2xs text-foreground-faint shrink-0 ml-auto">
               {node.children.length}
             </span>
           )}
@@ -218,12 +218,12 @@ export function DesignStudioViewer({
                 {canvasTitle}
               </span>
               {hasCanvas && (
-                <span className="hidden xl:inline-flex px-1.5 py-0.2 text-[10px] font-medium rounded-full bg-success-soft text-success-fg shrink-0">
+                <span className="hidden xl:inline-flex px-1.5 py-0.5 text-2xs font-medium rounded-full bg-success-soft text-success-fg shrink-0">
                   {boardCount} 个画板
                 </span>
               )}
             </div>
-            <span className="text-[10px] text-foreground-subtle truncate">Ginkgo Design Studio</span>
+            <span className="text-2xs text-foreground-subtle truncate">Ginkgo Design Studio</span>
           </div>
         </div>
 
@@ -242,7 +242,7 @@ export function DesignStudioViewer({
             <Layers className="w-3.5 h-3.5 shrink-0" />
             <span className="hidden sm:inline">画板</span>
             {boardCount > 0 && (
-              <span className="px-1 rounded-full text-[10px] font-mono bg-surface-sunken text-foreground-subtle leading-tight">
+              <span className="px-1 rounded-full text-2xs font-mono bg-surface-sunken text-foreground-subtle leading-tight">
                 {boardCount}
               </span>
             )}
@@ -261,7 +261,7 @@ export function DesignStudioViewer({
             <BarChart3 className="w-3.5 h-3.5 shrink-0" />
             <span className="hidden sm:inline">数据</span>
             {dashboards.length > 0 && (
-              <span className="px-1 rounded-full text-[10px] font-mono bg-primary/10 text-brand-fg font-medium leading-tight">
+              <span className="px-1 rounded-full text-2xs font-mono bg-primary/10 text-brand-fg font-medium leading-tight">
                 {dashboards.length}
               </span>
             )}
@@ -339,10 +339,10 @@ export function DesignStudioViewer({
               {/* 画板多实例选择条 */}
               {boardsDetail.length > 0 && (
                 <div className="flex items-center gap-1 px-3 py-1.5 border-b border-border-subtle overflow-x-auto select-none">
-                  <span className="text-[11px] text-foreground-subtle mr-1 shrink-0">画板切换:</span>
+                  <span className="text-11 text-foreground-subtle mr-1 shrink-0">画板切换:</span>
                   <button
                     onClick={() => setSelectedBoardKey(null)}
-                    className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors shrink-0 ${
+                    className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-11 font-medium transition-colors shrink-0 ${
                       selectedBoardKey === null
                         ? "bg-card text-foreground shadow-xs border border-border"
                         : "text-foreground-subtle hover:text-foreground hover:bg-muted/60"
@@ -357,7 +357,7 @@ export function DesignStudioViewer({
                       <button
                         key={board.key}
                         onClick={() => setSelectedBoardKey(board.key)}
-                        className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors shrink-0 ${
+                        className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-11 font-medium transition-colors shrink-0 ${
                           isSelected
                             ? "bg-card text-brand-fg shadow-xs border border-brand-fg/30 font-semibold"
                             : "text-foreground-subtle hover:text-foreground hover:bg-muted/60"
@@ -366,7 +366,7 @@ export function DesignStudioViewer({
                       >
                         <Eye className="w-3 h-3" />
                         <span>{board.title}</span>
-                        <span className="text-[10px] text-foreground-faint font-mono">
+                        <span className="text-2xs text-foreground-faint font-mono">
                           {board.width}×{board.height}
                         </span>
                       </button>
@@ -378,10 +378,10 @@ export function DesignStudioViewer({
               {/* 视口与服务操作条 */}
               <div className="flex items-center justify-between px-3 py-1.5">
                 <div className="flex items-center gap-1">
-                  <span className="text-[11px] text-foreground-subtle mr-1">设备视口:</span>
+                  <span className="text-11 text-foreground-subtle mr-1">设备视口:</span>
                   <button
                     onClick={() => setViewportWidth("100%")}
-                    className={`flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium transition-colors ${
+                    className={`flex items-center gap-1 px-2 py-0.5 rounded text-11 font-medium transition-colors ${
                       viewportWidth === "100%"
                         ? "bg-card text-foreground shadow-xs border border-border"
                         : "text-foreground-subtle hover:text-foreground"
@@ -393,7 +393,7 @@ export function DesignStudioViewer({
                   </button>
                   <button
                     onClick={() => setViewportWidth("768px")}
-                    className={`flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium transition-colors ${
+                    className={`flex items-center gap-1 px-2 py-0.5 rounded text-11 font-medium transition-colors ${
                       viewportWidth === "768px"
                         ? "bg-card text-foreground shadow-xs border border-border"
                         : "text-foreground-subtle hover:text-foreground"
@@ -405,7 +405,7 @@ export function DesignStudioViewer({
                   </button>
                   <button
                     onClick={() => setViewportWidth("390px")}
-                    className={`flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium transition-colors ${
+                    className={`flex items-center gap-1 px-2 py-0.5 rounded text-11 font-medium transition-colors ${
                       viewportWidth === "390px"
                         ? "bg-card text-foreground shadow-xs border border-border"
                         : "text-foreground-subtle hover:text-foreground"
@@ -422,7 +422,7 @@ export function DesignStudioViewer({
                     <>
                       <button
                         onClick={loadDesignStatus}
-                        className="flex items-center gap-1 px-2 py-0.5 text-[11px] rounded text-foreground-subtle hover:text-foreground hover:bg-muted"
+                        className="flex items-center gap-1 px-2 py-0.5 text-11 rounded text-foreground-subtle hover:text-foreground hover:bg-muted"
                         title="刷新画板服务"
                       >
                         <RotateCw className="w-3 h-3" />
@@ -432,7 +432,7 @@ export function DesignStudioViewer({
                         href={effectivePreviewUrl || previewUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="flex items-center gap-1 px-2 py-0.5 text-[11px] rounded text-brand-fg hover:bg-brand-soft"
+                        className="flex items-center gap-1 px-2 py-0.5 text-11 rounded text-brand-fg hover:bg-brand-soft"
                         title="在外部全屏浏览器标签页打开"
                       >
                         <ExternalLink className="w-3 h-3" />
@@ -440,7 +440,7 @@ export function DesignStudioViewer({
                       </a>
                       <button
                         onClick={handleStopServe}
-                        className="flex items-center gap-1 px-2 py-0.5 text-[11px] rounded text-danger-fg hover:bg-danger-soft"
+                        className="flex items-center gap-1 px-2 py-0.5 text-11 rounded text-danger-fg hover:bg-danger-soft"
                         title="停止画板服务"
                       >
                         <Square className="w-3 h-3" />
@@ -451,7 +451,7 @@ export function DesignStudioViewer({
                     <button
                       onClick={handleStartServe}
                       disabled={isLoading}
-                      className="flex items-center gap-1 px-2.5 py-0.5 text-[11px] font-medium rounded bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
+                      className="flex items-center gap-1 px-2.5 py-0.5 text-11 font-medium rounded bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
                     >
                       <Play className="w-3 h-3 fill-current" />
                       <span>启动预览服务</span>
@@ -465,16 +465,16 @@ export function DesignStudioViewer({
             <div className="flex-1 bg-surface-sunken p-4 overflow-auto flex items-center justify-center relative">
               {previewUrl ? (
                 <div
-                  className="h-full bg-card rounded-xl shadow-lg border border-border overflow-hidden transition-all duration-300 flex flex-col relative"
+                  className="h-full bg-card rounded-xl shadow-lg border border-border overflow-hidden transition-all duration-panel flex flex-col relative"
                   style={{ width: viewportWidth, maxWidth: "100%" }}
                 >
                   {/* 单板聚焦提示浮条 */}
                   {currentBoard && (
-                    <div className="px-3 py-1 bg-surface-raised border-b border-border flex items-center justify-between text-[11px] shrink-0">
+                    <div className="px-3 py-1 bg-surface-raised border-b border-border flex items-center justify-between text-11 shrink-0">
                       <div className="flex items-center gap-1.5 font-medium text-foreground">
                         <Eye className="w-3.5 h-3.5 text-brand-fg" />
                         <span>聚焦画板：{currentBoard.title} ({currentBoard.key})</span>
-                        <span className="text-[10px] text-foreground-subtle">
+                        <span className="text-2xs text-foreground-subtle">
                           设计规格: {currentBoard.width}×{currentBoard.height}px
                         </span>
                       </div>
@@ -483,7 +483,7 @@ export function DesignStudioViewer({
                           setSelectedFile(`project/${currentBoard.key}`);
                           setActiveTab("files");
                         }}
-                        className="flex items-center gap-1 text-[10px] text-brand-fg hover:underline"
+                        className="flex items-center gap-1 text-2xs text-brand-fg hover:underline"
                       >
                         <Code2 className="w-3 h-3" />
                         <span>查看画板代码</span>
@@ -544,7 +544,7 @@ export function DesignStudioViewer({
             {/* L2 二级控制条：多个数据看板切换胶囊 */}
             <div className="flex items-center justify-between px-3 py-1.5 border-b border-border bg-surface-sunken/40 shrink-0 text-xs">
               <div className="flex items-center gap-1 overflow-x-auto select-none">
-                <span className="text-[11px] text-foreground-subtle mr-1 shrink-0">看板切换:</span>
+                <span className="text-11 text-foreground-subtle mr-1 shrink-0">看板切换:</span>
                 {dashboards.length > 0 ? (
                   dashboards.map((dash) => {
                     const isSelected = activeDashboard?.id === dash.id;
@@ -552,7 +552,7 @@ export function DesignStudioViewer({
                       <button
                         key={dash.id}
                         onClick={() => setSelectedDashboardId(dash.id)}
-                        className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors shrink-0 ${
+                        className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-11 font-medium transition-colors shrink-0 ${
                           isSelected
                             ? "bg-card text-brand-fg shadow-xs border border-brand-fg/30 font-semibold"
                             : "text-foreground-subtle hover:text-foreground hover:bg-muted/60"
@@ -565,13 +565,13 @@ export function DesignStudioViewer({
                     );
                   })
                 ) : (
-                  <span className="text-[11px] text-foreground-faint">暂无检测到数据看板</span>
+                  <span className="text-11 text-foreground-faint">暂无检测到数据看板</span>
                 )}
               </div>
 
               {activeDashboard && (
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <span className="text-[10px] text-foreground-subtle font-mono truncate max-w-[180px]">
+                  <span className="text-2xs text-foreground-subtle font-mono truncate max-w-[180px]">
                     {activeDashboard.relativePath}
                   </span>
                   <button
@@ -579,7 +579,7 @@ export function DesignStudioViewer({
                       setSelectedFile(activeDashboard.relativePath);
                       setActiveTab("files");
                     }}
-                    className="flex items-center gap-1 px-2 py-0.5 text-[11px] rounded text-foreground-subtle hover:text-foreground hover:bg-muted"
+                    className="flex items-center gap-1 px-2 py-0.5 text-11 rounded text-foreground-subtle hover:text-foreground hover:bg-muted"
                     title="查看看板 HTML 源码"
                   >
                     <Code2 className="w-3 h-3" />
@@ -666,10 +666,10 @@ export function DesignStudioViewer({
 
                 {systemPreviewUrl && systemViewMode === "preview" && (
                   <div className="hidden md:flex items-center gap-1 pl-2 border-l border-border">
-                    <span className="text-[11px] text-foreground-subtle mr-1">视口:</span>
+                    <span className="text-11 text-foreground-subtle mr-1">视口:</span>
                     <button
                       onClick={() => setSystemViewportWidth("100%")}
-                      className={`flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium transition-colors ${
+                      className={`flex items-center gap-1 px-2 py-0.5 rounded text-11 font-medium transition-colors ${
                         systemViewportWidth === "100%"
                           ? "bg-card text-foreground shadow-xs border border-border"
                           : "text-foreground-subtle hover:text-foreground"
@@ -681,7 +681,7 @@ export function DesignStudioViewer({
                     </button>
                     <button
                       onClick={() => setSystemViewportWidth("768px")}
-                      className={`flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium transition-colors ${
+                      className={`flex items-center gap-1 px-2 py-0.5 rounded text-11 font-medium transition-colors ${
                         systemViewportWidth === "768px"
                           ? "bg-card text-foreground shadow-xs border border-border"
                           : "text-foreground-subtle hover:text-foreground"
@@ -701,7 +701,7 @@ export function DesignStudioViewer({
                   <>
                     <button
                       onClick={loadDesignStatus}
-                      className="flex items-center gap-1 px-2 py-0.5 text-[11px] rounded text-foreground-subtle hover:text-foreground hover:bg-muted"
+                      className="flex items-center gap-1 px-2 py-0.5 text-11 rounded text-foreground-subtle hover:text-foreground hover:bg-muted"
                       title="刷新设计系统状态"
                     >
                       <RotateCw className="w-3 h-3" />
@@ -711,7 +711,7 @@ export function DesignStudioViewer({
                       href={systemPreviewUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="flex items-center gap-1 px-2 py-0.5 text-[11px] rounded text-brand-fg hover:bg-brand-soft"
+                      className="flex items-center gap-1 px-2 py-0.5 text-11 rounded text-brand-fg hover:bg-brand-soft"
                       title="在外部全屏浏览器标签页打开设计系统"
                     >
                       <ExternalLink className="w-3 h-3" />
@@ -719,7 +719,7 @@ export function DesignStudioViewer({
                     </a>
                     <button
                       onClick={handleStopSystemServe}
-                      className="flex items-center gap-1 px-2 py-0.5 text-[11px] rounded text-danger-fg hover:bg-danger-soft"
+                      className="flex items-center gap-1 px-2 py-0.5 text-11 rounded text-danger-fg hover:bg-danger-soft"
                       title="停止设计系统服务"
                     >
                       <Square className="w-3 h-3" />
@@ -746,7 +746,7 @@ export function DesignStudioViewer({
               <div className="flex-1 bg-surface-sunken p-4 overflow-auto flex items-center justify-center relative">
                 {systemPreviewUrl ? (
                   <div
-                    className="h-full bg-card rounded-xl shadow-lg border border-border overflow-hidden transition-all duration-300 flex flex-col relative"
+                    className="h-full bg-card rounded-xl shadow-lg border border-border overflow-hidden transition-all duration-panel flex flex-col relative"
                     style={{ width: systemViewportWidth, maxWidth: "100%" }}
                   >
                     <iframe
@@ -793,7 +793,7 @@ export function DesignStudioViewer({
                         <ShieldCheck className="w-4 h-4 text-brand-fg" />
                         <span>Design Token 合规性体检</span>
                       </h4>
-                      <p className="text-[11px] text-foreground-subtle mt-0.5">
+                      <p className="text-11 text-foreground-subtle mt-0.5">
                         扫描工作区代码，确保无硬编码色值，严格遵循 Design Token 语义类。
                       </p>
                     </div>
@@ -846,7 +846,7 @@ export function DesignStudioViewer({
                       <span>全局 Design Tokens 概览</span>
                     </h4>
                     {hasDesignSystem && (
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-brand-soft text-brand-fg font-medium">
+                      <span className="text-2xs px-2 py-0.5 rounded-full bg-brand-soft text-brand-fg font-medium">
                         已加载 design-system.json
                       </span>
                     )}
@@ -856,7 +856,7 @@ export function DesignStudioViewer({
                     <div className="space-y-4">
                       <div className="bg-surface-sunken p-3 rounded-lg border border-border">
                         <span className="text-xs font-medium text-foreground block mb-2">Token 数据概览</span>
-                        <pre className="text-[11px] font-mono text-foreground-subtle max-h-72 overflow-y-auto">
+                        <pre className="text-11 font-mono text-foreground-subtle max-h-72 overflow-y-auto">
                           {JSON.stringify(designSystemData, null, 2)}
                         </pre>
                       </div>
@@ -865,7 +865,7 @@ export function DesignStudioViewer({
                     <div className="p-6 text-center rounded-lg border border-dashed border-border bg-surface-sunken/40">
                       <Palette className="w-8 h-8 text-foreground-subtle mx-auto mb-2 opacity-50" />
                       <p className="text-xs text-foreground font-medium mb-1">未检测到 design-system.json</p>
-                      <p className="text-[11px] text-foreground-subtle">
+                      <p className="text-11 text-foreground-subtle">
                         在左侧与 Agent 沟通创建全局 Tokens，Agent 将在此生成结构化样式规范。
                       </p>
                     </div>
@@ -886,7 +886,7 @@ export function DesignStudioViewer({
                   <Folder className="w-3.5 h-3.5 text-warning-fg" />
                   <span>设计产物清单</span>
                 </span>
-                <span className="text-[10px] text-foreground-subtle font-mono">{files.length} 个文件</span>
+                <span className="text-2xs text-foreground-subtle font-mono">{files.length} 个文件</span>
               </div>
               <div className="flex-1 overflow-y-auto p-1.5 space-y-0.5">
                 {fileTree.length > 0 ? (
@@ -914,7 +914,7 @@ export function DesignStudioViewer({
                   <span className="truncate">{selectedFile || "未选择文件"}</span>
                 </div>
                 {selectedFile && (
-                  <span className="text-[10px] text-foreground-subtle uppercase shrink-0">
+                  <span className="text-2xs text-foreground-subtle uppercase shrink-0">
                     {selectedFile.split(".").pop()}
                   </span>
                 )}

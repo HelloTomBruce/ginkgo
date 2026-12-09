@@ -94,7 +94,7 @@ export function GovernanceSettings({
           <ShieldCheck className="w-4 h-4 text-success-fg" />
           <span>治理观测与成本控制（Governance & FinOps）</span>
         </h3>
-        <p className="text-[11px] text-foreground-subtle mt-0.5">
+        <p className="text-11 text-foreground-subtle mt-0.5">
           实时监控大模型推理财务台账、配置租户级用量熔断阈值，并支持 OpenTelemetry 全链路分布式追踪。
         </p>
       </div>
@@ -106,7 +106,7 @@ export function GovernanceSettings({
             <DollarSign className="w-4 h-4 text-warning-fg" />
             <h4 className="font-semibold text-foreground">FinOps 成本控制与预算熔断</h4>
           </div>
-          <span className="text-[10px] text-foreground-faint font-mono">
+          <span className="text-2xs text-foreground-faint font-mono">
             日预算 ${governance.dailyBudgetUsd} · 限额{" "}
             {Math.round(governance.tokenLimit / 1_000_000)}M tokens
           </span>
@@ -131,7 +131,7 @@ export function GovernanceSettings({
                 className="w-full pl-7 pr-3 py-2.5 rounded-lg border border-border bg-surface-sunken font-mono text-xs"
               />
             </div>
-            <p className="text-[10px] text-foreground-faint mt-1">
+            <p className="text-2xs text-foreground-faint mt-1">
               到达该金额时触发熔断保护，防止异常长循环产生意外账单
             </p>
           </div>
@@ -151,13 +151,13 @@ export function GovernanceSettings({
               }
               className="w-full p-2.5 rounded-lg border border-border bg-surface-sunken font-mono text-xs"
             />
-            <p className="text-[10px] text-foreground-faint mt-1">
+            <p className="text-2xs text-foreground-faint mt-1">
               当前配置相当于约 {Math.round(governance.tokenLimit / 1_000_000)} 百万 Tokens
             </p>
           </div>
         </div>
 
-        <div className="p-3 rounded-xl bg-surface-sunken border border-border-subtle flex items-start gap-2 text-[11px] text-foreground-subtle">
+        <div className="p-3 rounded-xl bg-surface-sunken border border-border-subtle flex items-start gap-2 text-11 text-foreground-subtle">
           <CheckCircle2 className="w-4 h-4 text-success-fg flex-shrink-0 mt-0.5" />
           <span>
             Harness CostLedger 已接入官方定价表（OpenAI、Claude、DeepSeek、Qwen、Kimi、GLM 等），每轮对话会自动实时计算并在消息元信息微标与上下文指示器中显性化呈现。
@@ -173,7 +173,7 @@ export function GovernanceSettings({
             <h4 className="font-semibold text-foreground">OpenTelemetry 遥测与链路追踪</h4>
           </div>
           <span
-            className={`px-2 py-0.5 rounded text-[10px] font-medium ${
+            className={`px-2 py-0.5 rounded text-2xs font-medium ${
               governance.telemetryEnabled
                 ? "bg-brand-soft text-brand-fg"
                 : "bg-muted text-muted-foreground"
@@ -187,7 +187,7 @@ export function GovernanceSettings({
           <div className="flex items-start justify-between gap-3">
             <div>
               <div className="font-medium text-foreground">启用分布式链路追踪（OTel Spans）</div>
-              <p className="text-[11px] text-foreground-subtle mt-0.5">
+              <p className="text-11 text-foreground-subtle mt-0.5">
                 记录包含 Agent 思考、模型推理、MCP 工具调用与数据源查询在内的全链路分布式 Span 追踪数据。
               </p>
             </div>
@@ -245,7 +245,7 @@ export function GovernanceSettings({
             <Key className="w-4 h-4 text-warning-fg" />
             <h4 className="font-semibold text-foreground">部署与网关鉴权（Gateway Auth）</h4>
           </div>
-          <span className="font-mono text-[10px] text-foreground-faint">
+          <span className="font-mono text-2xs text-foreground-faint">
             {accessToken ? "已配置令牌" : "未开启"}
           </span>
         </div>
@@ -265,7 +265,7 @@ export function GovernanceSettings({
             placeholder="服务端配置 GINKGO_API_AUTH_TOKEN 时必填"
             className="w-full p-2.5 rounded-lg border border-border bg-surface-sunken font-mono text-xs"
           />
-          <p className="text-[10px] text-foreground-faint mt-1">
+          <p className="text-2xs text-foreground-faint mt-1">
             用于向私有化部署网关验证客户端合法性，留空走系统匿名访问
           </p>
         </div>
@@ -317,7 +317,7 @@ export function GovernanceSettings({
 
         {showImport && (
           <div className="p-3 rounded-xl bg-surface-sunken border border-border-subtle space-y-2 mt-2">
-            <label className="block text-[11px] font-medium text-foreground">
+            <label className="block text-11 font-medium text-foreground">
               粘贴导出的 Harness 配置 JSON 字符串：
             </label>
             <textarea

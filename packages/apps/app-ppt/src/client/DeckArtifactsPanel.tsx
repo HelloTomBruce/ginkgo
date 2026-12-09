@@ -41,7 +41,7 @@ export const DeckArtifactsPanel: React.FC<DeckArtifactsPanelProps> = ({
     <>
       {/* 左侧 deck 清单（三件套状态投影） */}
       <div className="w-56 border-r border-border flex flex-col bg-muted/20 shrink-0">
-        <div className="px-3 py-2 text-[11px] font-medium text-foreground-subtle uppercase tracking-wider border-b border-border">
+        <div className="px-3 py-2 text-11 font-medium text-foreground-subtle uppercase tracking-wider border-b border-border">
           decks/
         </div>
         <div className="flex-1 overflow-y-auto p-1.5 space-y-1">
@@ -69,26 +69,26 @@ export const DeckArtifactsPanel: React.FC<DeckArtifactsPanelProps> = ({
                   </div>
                   <div className="flex items-center gap-1 mt-1 flex-wrap">
                     {deck.needsCompile && (
-                      <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-warning-soft text-warning-fg">
+                      <span className="text-2xs font-bold px-1.5 py-0.5 rounded bg-warning-soft text-warning-fg">
                         待重编译
                       </span>
                     )}
                     {deck.html && (
-                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-success-soft text-success-fg">
+                      <span className="text-2xs px-1.5 py-0.5 rounded bg-success-soft text-success-fg">
                         html
                       </span>
                     )}
                     {!deck.html && deck.preview && (
-                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-brand-soft text-brand-fg">
+                      <span className="text-2xs px-1.5 py-0.5 rounded bg-brand-soft text-brand-fg">
                         版式预览
                       </span>
                     )}
                     {deck.pptx ? (
-                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-success-soft text-success-fg">
+                      <span className="text-2xs px-1.5 py-0.5 rounded bg-success-soft text-success-fg">
                         pptx
                       </span>
                     ) : (
-                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-muted text-foreground-subtle">
+                      <span className="text-2xs px-1.5 py-0.5 rounded bg-muted text-foreground-subtle">
                         未出 pptx
                       </span>
                     )}
@@ -110,7 +110,7 @@ export const DeckArtifactsPanel: React.FC<DeckArtifactsPanelProps> = ({
                   {selectedHtmlPath}
                 </span>
                 {isLayoutsPreview && (
-                  <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-brand-soft text-brand-fg font-medium">
+                  <span className="shrink-0 text-2xs px-1.5 py-0.5 rounded bg-brand-soft text-brand-fg font-medium">
                     版式预览
                   </span>
                 )}
@@ -118,14 +118,14 @@ export const DeckArtifactsPanel: React.FC<DeckArtifactsPanelProps> = ({
               {selectedDeck.pptx && (
                 <div className="flex items-center gap-2 shrink-0">
                   {downloadError && (
-                    <span className="text-[11px] text-danger-fg">{downloadError}</span>
+                    <span className="text-11 text-danger-fg">{downloadError}</span>
                   )}
                   <button
                     type="button"
                     onClick={() => onDownloadPptx?.()}
                     disabled={downloadingPptx}
                     title={`下载主交付物 ${selectedDeck.pptx.path}（可在 PowerPoint / WPS 打开继续编辑）`}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-brand-solid text-brand-on-solid hover:bg-brand-solid-hover text-[11px] font-medium transition-colors disabled:opacity-50 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-brand-solid text-brand-on-solid hover:bg-brand-solid-hover text-11 font-medium transition-colors disabled:opacity-50 cursor-pointer"
                   >
                     {downloadingPptx ? (
                       <Loader2 className="w-3 h-3 animate-spin" />
@@ -152,7 +152,7 @@ export const DeckArtifactsPanel: React.FC<DeckArtifactsPanelProps> = ({
                 />
               )}
             </div>
-            <div className="px-4 py-1.5 border-t border-border bg-muted/10 text-[11px] text-foreground-faint">
+            <div className="px-4 py-1.5 border-t border-border bg-muted/10 text-11 text-foreground-faint">
               {isLayoutsPreview
                 ? "版式预览投影：确认版式后让 agent 逐页填充并调用 compile_deck 生成正式产物。"
                 : "只读投影：翻页/备注在预览内用 ←→ 与 S 键；修改请回到左侧对话让 agent 页级修订并重编译。"}

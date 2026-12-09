@@ -326,7 +326,7 @@ export function ArtifactViewer({
             )}
             <span className="truncate font-medium">{node.name}</span>
             {node.children.length > 0 && (
-              <span className="text-[10px] text-foreground-faint shrink-0">
+              <span className="text-2xs text-foreground-faint shrink-0">
                 ({node.children.length})
               </span>
             )}
@@ -377,7 +377,7 @@ export function ArtifactViewer({
             <Folder className="w-3.5 h-3.5 text-warning-fg" />
             <span>文件</span>
             {totalFilesCount > 0 && (
-              <span className="text-[10px] bg-muted px-1 rounded-full text-foreground-subtle">
+              <span className="text-2xs bg-muted px-1 rounded-full text-foreground-subtle">
                 {totalFilesCount}
               </span>
             )}
@@ -395,7 +395,7 @@ export function ArtifactViewer({
             <GitBranch className="w-3.5 h-3.5 text-brand-fg" />
             <span>Git 变更</span>
             {gitChanges.length > 0 && (
-              <span className="text-[10px] bg-brand-soft text-brand-fg px-1.5 py-0.2 rounded-full font-bold">
+              <span className="text-2xs bg-brand-soft text-brand-fg px-1.5 py-0.5 rounded-full font-bold">
                 {gitChanges.length}
               </span>
             )}
@@ -413,7 +413,7 @@ export function ArtifactViewer({
             <Terminal className="w-3.5 h-3.5 text-brand-fg" />
             <span>终端</span>
             {terminalHistory.length > 0 && (
-              <span className="text-[10px] bg-muted px-1 rounded-full text-foreground-subtle">
+              <span className="text-2xs bg-muted px-1 rounded-full text-foreground-subtle">
                 {terminalHistory.length}
               </span>
             )}
@@ -431,7 +431,7 @@ export function ArtifactViewer({
             <Globe className="w-3.5 h-3.5 text-brand-fg" />
             <span>浏览器</span>
             {browserOpsCount > 0 && (
-              <span className="text-[10px] bg-brand-soft text-brand-fg px-1.5 py-0.2 rounded-full font-bold">
+              <span className="text-2xs bg-brand-soft text-brand-fg px-1.5 py-0.5 rounded-full font-bold">
                 {browserOpsCount}
               </span>
             )}
@@ -501,7 +501,7 @@ export function ArtifactViewer({
           <div className="flex flex-1 min-h-0 overflow-hidden">
             {/* 左侧文件树 */}
             <div className="w-60 border-r border-border flex flex-col bg-muted/20 shrink-0">
-              <div className="px-3 py-2 text-[11px] font-medium text-foreground-subtle uppercase tracking-wider border-b border-border flex items-center justify-between">
+              <div className="px-3 py-2 text-11 font-medium text-foreground-subtle uppercase tracking-wider border-b border-border flex items-center justify-between">
                 <span>文件目录</span>
                 {fileTree.length > 0 && (
                   <button
@@ -541,7 +541,7 @@ export function ArtifactViewer({
                       selectedFilePath.endsWith(".html") ||
                       selectedFilePath.endsWith(".htm") ||
                       selectedFilePath.endsWith(".svg")) && (
-                      <div className="flex items-center gap-1 rounded bg-muted p-0.5 text-[11px]">
+                      <div className="flex items-center gap-1 rounded bg-muted p-0.5 text-11">
                         <button
                           type="button"
                           onClick={() => setMdPreviewMode("preview")}
@@ -630,12 +630,12 @@ export function ArtifactViewer({
           <div className="flex flex-1 min-h-0 overflow-hidden">
             {/* 左侧：变更文件列表 */}
             <div className="w-64 border-r border-border flex flex-col bg-muted/20 shrink-0">
-              <div className="px-3 py-2 text-[11px] font-medium text-foreground-subtle uppercase tracking-wider border-b border-border flex items-center justify-between">
+              <div className="px-3 py-2 text-11 font-medium text-foreground-subtle uppercase tracking-wider border-b border-border flex items-center justify-between">
                 <div className="flex items-center gap-1.5 truncate">
                   <FolderGit2 className="w-3.5 h-3.5 text-brand-fg shrink-0" />
                   <span className="truncate">分支: {gitBranch}</span>
                 </div>
-                <span className="text-[10px] text-foreground-faint">
+                <span className="text-2xs text-foreground-faint">
                   {gitChanges.length} 处改动
                 </span>
               </div>
@@ -655,7 +655,7 @@ export function ArtifactViewer({
                 ) : gitChanges.length === 0 ? (
                   <div className="text-center py-8 text-xs text-foreground-subtle px-3">
                     <p className="text-success-fg font-medium mb-1">✓ 工作区很干净</p>
-                    <p className="text-[11px] text-foreground-faint">暂无未提交的代码变更</p>
+                    <p className="text-11 text-foreground-faint">暂无未提交的代码变更</p>
                   </div>
                 ) : (
                   gitChanges.map((change) => {
@@ -679,7 +679,7 @@ export function ArtifactViewer({
                       >
                         <span className="font-mono truncate">{change.path}</span>
                         <span
-                          className={`text-[10px] font-bold px-1.5 py-0.2 rounded shrink-0 ${statusConfig.bg}`}
+                          className={`text-2xs font-bold px-1.5 py-0.5 rounded shrink-0 ${statusConfig.bg}`}
                         >
                           {statusConfig.label}
                         </span>
@@ -721,7 +721,7 @@ export function ArtifactViewer({
                 <div className="text-center py-12 text-foreground-subtle font-sans space-y-2">
                   <Terminal className="w-10 h-10 mx-auto text-foreground-faint stroke-[1.2]" />
                   <p className="text-xs">沙箱命令行终端已就绪</p>
-                  <p className="text-[11px] text-foreground-faint max-w-md mx-auto">
+                  <p className="text-11 text-foreground-faint max-w-md mx-auto">
                     助手执行的命令记录与你手动触发的终端命令将呈现在此。
                   </p>
                 </div>
@@ -741,7 +741,7 @@ export function ArtifactViewer({
             </div>
 
             {/* 快速常用命令标签 */}
-            <div className="px-4 py-1.5 border-t border-border/40 bg-card/40 flex items-center gap-1.5 text-[11px] overflow-x-auto shrink-0 select-none">
+            <div className="px-4 py-1.5 border-t border-border/40 bg-card/40 flex items-center gap-1.5 text-11 overflow-x-auto shrink-0 select-none">
               <span className="text-foreground-faint font-sans">快捷指令:</span>
               {["git status", "ls -la", "pwd", "git diff", "git log -n 3 --oneline"].map((cmd) => (
                 <button
@@ -758,7 +758,7 @@ export function ArtifactViewer({
                 <button
                   type="button"
                   onClick={() => setTerminalHistory([])}
-                  className="ml-auto text-foreground-faint hover:text-foreground flex items-center gap-1 text-[10px]"
+                  className="ml-auto text-foreground-faint hover:text-foreground flex items-center gap-1 text-2xs"
                 >
                   <RotateCcw className="w-3 h-3" /> 清屏
                 </button>

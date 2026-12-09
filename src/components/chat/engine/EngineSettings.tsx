@@ -64,7 +64,7 @@ export function EngineSettings({
           <Zap className="w-4 h-4 text-brand-fg" />
           <span>Harness 引擎调度与韧性配置</span>
         </h3>
-        <p className="text-[11px] text-foreground-subtle mt-0.5">
+        <p className="text-11 text-foreground-subtle mt-0.5">
           调控 Harness-Core 编排引擎的请求超时、重试退避、思考循环步数上限及语法智能自愈策略。
         </p>
       </div>
@@ -107,7 +107,7 @@ export function EngineSettings({
             <Clock className="w-4 h-4 text-brand-fg" />
             <h4 className="font-semibold text-foreground">执行与韧性策略（Resilience）</h4>
           </div>
-          <span className="text-[10px] text-foreground-faint font-mono">
+          <span className="text-2xs text-foreground-faint font-mono">
             超时 {engine.timeoutSeconds}s · 重试 {engine.maxRetries} 次
           </span>
         </div>
@@ -127,7 +127,7 @@ export function EngineSettings({
               }
               className="w-full p-2.5 rounded-lg border border-border bg-surface-sunken font-mono text-xs"
             />
-            <p className="text-[10px] text-foreground-faint mt-1">
+            <p className="text-2xs text-foreground-faint mt-1">
               单次 LLM 推理或工具调用最大等待时间
             </p>
           </div>
@@ -146,7 +146,7 @@ export function EngineSettings({
               }
               className="w-full p-2.5 rounded-lg border border-border bg-surface-sunken font-mono text-xs"
             />
-            <p className="text-[10px] text-foreground-faint mt-1">
+            <p className="text-2xs text-foreground-faint mt-1">
               遇 429 或网络瞬断时自动重发次数
             </p>
           </div>
@@ -166,7 +166,7 @@ export function EngineSettings({
               }
               className="w-full p-2.5 rounded-lg border border-border bg-surface-sunken font-mono text-xs"
             />
-            <p className="text-[10px] text-foreground-faint mt-1">
+            <p className="text-2xs text-foreground-faint mt-1">
               每次重试延迟递增基数（默认 2.0x）
             </p>
           </div>
@@ -202,7 +202,7 @@ export function EngineSettings({
               className="block text-muted-foreground mb-1 font-medium flex items-center justify-between"
             >
               <span>备选降级模型（Fallback Models）</span>
-              <span className="font-mono text-foreground-faint text-[10px]">
+              <span className="font-mono text-foreground-faint text-2xs">
                 {fallbackModels.trim()
                   ? `${fallbackModels.split(/[,，\s]+/).filter(Boolean).length} 个备选`
                   : "未配置"}
@@ -228,7 +228,7 @@ export function EngineSettings({
             <h4 className="font-semibold text-foreground">智能护栏与代码自愈（Guardrails）</h4>
           </div>
           <span
-            className={`px-2 py-0.5 rounded text-[10px] font-medium ${
+            className={`px-2 py-0.5 rounded text-2xs font-medium ${
               engine.autoHealing
                 ? "bg-success-soft text-success-fg"
                 : "bg-muted text-muted-foreground"
@@ -244,7 +244,7 @@ export function EngineSettings({
               <div className="font-medium text-foreground">
                 启用看板 DSL 语法自愈
               </div>
-              <p className="text-[11px] text-foreground-subtle mt-0.5">
+              <p className="text-11 text-foreground-subtle mt-0.5">
                 当大模型生成的图表 JSON 或前端看板代码出现语法微瑕、字段拼写错误或类型中断时，Harness 会自动携带错误调用专用自愈通道纠错，无需重新全量生成。
               </p>
             </div>

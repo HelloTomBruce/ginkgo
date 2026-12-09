@@ -17,7 +17,7 @@ export function TimelinePanel({
   const parsed = parseTimeline(timeline, labels);
   if (!parsed) {
     return (
-      <pre className="whitespace-pre-wrap font-mono text-[11px] text-foreground m-0">
+      <pre className="whitespace-pre-wrap font-mono text-11 text-foreground m-0">
         {loading
           ? "正在读取时间线（hyperframes timeline，首次较慢）…"
           : timeline || "（点开本 Tab 加载）"}
@@ -28,7 +28,7 @@ export function TimelinePanel({
   const span = parsed.total;
   return (
     <div className="space-y-2">
-      <div className="text-[11px]">
+      <div className="text-11">
         总时长 <span className="text-foreground font-medium">{span}s</span> ·{" "}
         {parsed.clips.length} 个 clip（悬停色块查看起止时间）
       </div>
@@ -36,7 +36,7 @@ export function TimelinePanel({
         const laneClips = parsed.clips.filter((c) => c.lane === lane);
         return (
           <div key={lane} className="flex items-center gap-2">
-            <span className="w-12 shrink-0 text-[10px] text-foreground-subtle">lane {lane}</span>
+            <span className="w-12 shrink-0 text-2xs text-foreground-subtle">lane {lane}</span>
             {/* 不用 overflow-hidden：clip 悬停 tooltip 需要逸出行容器 */}
             <div className="relative flex-1 h-6 bg-muted rounded-md">
               {laneClips.map((c) => (
@@ -74,7 +74,7 @@ export function TimelinePanel({
       </div>
       <details className="pt-1">
         <summary className="cursor-pointer text-foreground-subtle">原始 JSON</summary>
-        <pre className="whitespace-pre-wrap font-mono text-[10px] mt-1">{timeline}</pre>
+        <pre className="whitespace-pre-wrap font-mono text-2xs mt-1">{timeline}</pre>
       </details>
     </div>
   );

@@ -216,8 +216,12 @@ export function ChatSidebar({
   // presetQueries），本组件零应用语义、纯渲染
 
   const [sessionSearch, setSessionSearch] = useState("");
-  // 待二次确认删除的会话
-  const [pendingDeleteSession, setPendingDeleteSession] = useState<SessionSummary | null>(null);
+  // 待二次确认删除的目标（会话/工作区统一走同一个确认弹窗，评审 F9）
+  const [pendingDelete, setPendingDelete] = useState<
+    | { kind: "session"; session: SessionSummary }
+    | { kind: "workspace"; workspace: WorkspaceRecord }
+    | null
+  >(null);
   // 快照导入：隐藏 file input（选择后清空 value，允许重复导入同一文件）
   const importFileRef = useRef<HTMLInputElement>(null);
 
@@ -294,12 +298,8 @@ export function ChatSidebar({
     }
   };
 
-  // 删除自定义工作区
-  const handleDeleteWorkspace = async (e: React.MouseEvent, ws: WorkspaceRecord) => {
-    e.stopPropagation();
-    if (typeof window !== "undefined" && !window.confirm(`确定删除工作区「${ws.name}」吗？`)) {
-      return;
-    }
+  // 删除自定义工作区（二次确认由确认弹窗完成，此处只执行）
+  const handleDeleteWorkspace = async (ws: WorkspaceRecord) => {
     try {
       const res = await fetch(`/api/workspaces?id=${encodeURIComponent(ws.id)}`, {
         method: "DELETE",
@@ -426,7 +426,7 @@ export function ChatSidebar({
 
   return (
     <aside
-      className={`border-r border-border bg-card flex flex-col shrink-0 transition-[margin,opacity] duration-200 ease-in-out ${
+      className={`border-r border-border bg-card flex flex-col shrink-0 transition-[margin,opacity] duration-base ease-in-out ${
         isCollapsed
           ? "-ml-72 w-72 overflow-hidden opacity-0 pointer-events-none border-r-0"
           : "ml-0 w-72 opacity-100"
@@ -482,21 +482,25 @@ export function ChatSidebar({
         )}
       </div>
 
-      {/* 侧边栏导航 Tab 切换 */}
-      <div className="px-3 pt-2">
-        <div className="flex bg-muted p-1 rounded-lg text-xs font-medium gap-0.5">
-          <button
-            onClick={() => setSidebarTab("history")}
-            className={`flex-1 flex items-center justify-center gap-1 py-1.5 rounded-md transition-all ${
-              effectiveTab === "history"
-                ? "bg-card text-brand-fg shadow-xs font-semibold"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <History className="w-3.5 h-3.5" />
-            <span>历史 ({sessions.length})</span>
-          </button>
-          {appTabs.map((tab) => {
+      {/* 侧边栏导航 Tab 切换（单视图应用无分段可切，直接隐藏壳——「点了没反应」的
+          孤分段是纯装饰；appTabs 声明≥1 时才渲染，评审补充项） */}
+      {appTabs.length > 0 && (
+        <div className="px-3 pt-2">
+          <div className="flex bg-muted p-1 rounded-lg text-xs font-medium gap-0.5" role="tablist" aria-label="侧栏视图切换">
+            <button
+              role="tab"
+              aria-selected={effectiveTab === "history"}
+              onClick={() => setSidebarTab("history")}
+              className={`flex-1 flex items-center justify-center gap-1 py-1.5 rounded-md transition-all ${
+                effectiveTab === "history"
+                  ? "bg-card text-brand-fg shadow-xs font-semibold"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <History className="w-3.5 h-3.5" />
+              <span>历史 ({sessions.length})</span>
+            </button>
+            {appTabs.map((tab) => {
             const countBadge =
               tab.key === "dashboards" ? ` (${dashboards.length})` : "";
 
@@ -516,6 +520,8 @@ export function ChatSidebar({
             return (
               <button
                 key={tab.key}
+                role="tab"
+                aria-selected={effectiveTab === tab.key}
                 onClick={() => setSidebarTab(tab.key)}
                 className={`flex-1 flex items-center justify-center gap-1 py-1.5 rounded-md transition-all ${
                   effectiveTab === tab.key
@@ -531,8 +537,9 @@ export function ChatSidebar({
               </button>
             );
           })}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* 历史会话列表视图：按工作区分组平铺展开 */}
       {effectiveTab === "history" && (
@@ -604,12 +611,12 @@ export function ChatSidebar({
                         <span className="truncate text-foreground font-medium text-[12px]">
                           {ws.name}
                         </span>
-                        <span className="text-[11px] text-foreground-faint shrink-0">
+                        <span className="text-11 text-foreground-faint shrink-0">
                           ({groupSessions.length})
                         </span>
                         {hasStreamingSession && (
                           <span
-                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-gold-soft-strong text-gold-fg-strong border border-gold-border shrink-0 leading-none"
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-2xs font-medium bg-gold-soft-strong text-gold-fg-strong border border-gold-border shrink-0 leading-none"
                             title="该工作区有会话正在输出"
                           >
                             <span className="relative flex h-1.5 w-1.5">
@@ -631,10 +638,10 @@ export function ChatSidebar({
                             onClick={(e) => handleTogglePinWorkspace(e, ws)}
                             aria-label={isPinnedWs ? `取消置顶工作区 ${ws.name}` : `置顶工作区 ${ws.name}`}
                             aria-pressed={isPinnedWs}
-                            className={`p-1 rounded transition-all ${
+                            className={`p-1.5 -m-1 rounded transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                               isPinnedWs
-                                ? "opacity-90 group-hover:opacity-100 text-brand-fg hover:bg-brand-soft-hover"
-                                : "opacity-0 group-hover:opacity-100 text-foreground-faint hover:text-foreground hover:bg-muted"
+                                ? "opacity-90 group-hover:opacity-100 group-focus-within:opacity-100 text-brand-fg hover:bg-brand-soft-hover"
+                                : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 text-foreground-faint hover:text-foreground hover:bg-muted"
                             }`}
                           >
                             <Pin className={`w-3 h-3 ${isPinnedWs ? "fill-current" : ""}`} />
@@ -644,7 +651,8 @@ export function ChatSidebar({
                         <button
                           type="button"
                           onClick={() => onCreateNewChat({ workspaceId: ws.id })}
-                          className="opacity-0 group-hover:opacity-100 p-1 hover:bg-muted rounded text-foreground-subtle hover:text-foreground transition-all"
+                          className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring p-1.5 -m-1 hover:bg-muted rounded text-foreground-subtle hover:text-foreground transition-all"
+                          aria-label={`在「${ws.name}」下新建会话`}
                           title={`在「${ws.name}」下新建会话`}
                         >
                           <Plus className="w-3 h-3" />
@@ -653,8 +661,12 @@ export function ChatSidebar({
                         {ws.id !== "ws_default" && (
                           <button
                             type="button"
-                            onClick={(e) => handleDeleteWorkspace(e, ws)}
-                            className="opacity-0 group-hover:opacity-100 p-1 hover:bg-danger-soft rounded text-foreground-faint hover:text-danger-fg transition-all"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPendingDelete({ kind: "workspace", workspace: ws });
+                            }}
+                            className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring p-1.5 -m-1 hover:bg-danger-soft rounded text-foreground-faint hover:text-danger-fg transition-all"
+                            aria-label={`删除工作区「${ws.name}」`}
                             title={`删除工作区「${ws.name}」`}
                           >
                             <Trash2 className="w-3 h-3" />
@@ -667,7 +679,7 @@ export function ChatSidebar({
                     {!isCollapsed && (
                       <div className="space-y-0.5 pl-2">
                         {groupSessions.length === 0 ? (
-                          <div className="px-3 py-1 text-[11px] text-foreground-faint">
+                          <div className="px-3 py-1 text-11 text-foreground-faint">
                             暂无会话
                           </div>
                         ) : (
@@ -684,7 +696,7 @@ export function ChatSidebar({
                               onSaveRename={onSaveRename}
                               onDelete={() => {
                                 // 行内按钮已在 SessionListItem 内 stopPropagation
-                                setPendingDeleteSession(session);
+                                setPendingDelete({ kind: "session", session });
                               }}
                               onTogglePin={onTogglePinSession}
                               onEditTitleChange={onEditTitleChange}
@@ -703,7 +715,7 @@ export function ChatSidebar({
                                 [ws.id]: !prev[ws.id],
                               }))
                             }
-                            className="w-full text-center py-1 text-[11px] text-foreground-subtle hover:text-foreground hover:bg-muted/60 rounded transition-colors flex items-center justify-center gap-1"
+                            className="w-full text-center py-1 text-11 text-foreground-subtle hover:text-foreground hover:bg-muted/60 rounded transition-colors flex items-center justify-center gap-1"
                           >
                             <span>
                               {isExpanded
@@ -741,14 +753,14 @@ export function ChatSidebar({
       {effectiveTab === "dashboards" && !activeTabSpec?.Component && (
         <div className="flex-1 overflow-y-auto px-3 py-2 space-y-1">
           <div className="flex items-center justify-between gap-2 px-1 pb-1">
-            <div className="text-[11px] font-semibold text-foreground-faint uppercase tracking-wider truncate">
+            <div className="text-11 font-semibold text-foreground-faint uppercase tracking-wider truncate">
               收藏的看板（服务端存储）
             </div>
             <Hint label="导入看板快照文件">
               <button
                 onClick={() => importFileRef.current?.click()}
                 aria-label="导入看板快照"
-                className="shrink-0 flex items-center gap-1 text-[11px] text-muted-foreground hover:text-brand-fg px-1.5 py-1 rounded-lg hover:bg-brand-soft transition-colors"
+                className="shrink-0 flex items-center gap-1 text-11 text-muted-foreground hover:text-brand-fg px-1.5 py-1 rounded-lg hover:bg-brand-soft transition-colors"
               >
                 <Upload className="w-3.5 h-3.5" />
                 <span>导入</span>
@@ -795,7 +807,7 @@ export function ChatSidebar({
       {/* 预设推荐场景视图 */}
       {effectiveTab === "presets" && !activeTabSpec?.Component && (
         <div className="flex-1 overflow-y-auto px-3 py-2 space-y-1.5">
-          <div className="text-[11px] font-semibold text-foreground-faint uppercase tracking-wider px-1 pb-1">
+          <div className="text-11 font-semibold text-foreground-faint uppercase tracking-wider px-1 pb-1">
             {activeTabSpec?.description || "推荐场景与指令"}
           </div>
           {presetQueries.length === 0 ? (
@@ -852,31 +864,38 @@ export function ChatSidebar({
         }}
         onCreated={handleWorkspaceCreated}
       />
-      {/* 删除会话二次确认弹窗 */}
+      {/* 删除二次确认弹窗（会话/工作区共用，评审 F9） */}
       <Dialog
-        open={Boolean(pendingDeleteSession)}
+        open={Boolean(pendingDelete)}
         onOpenChange={(open) => {
-          if (!open) setPendingDeleteSession(null);
+          if (!open) setPendingDelete(null);
         }}
       >
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle>确认删除会话</DialogTitle>
+            <DialogTitle>
+              {pendingDelete?.kind === "workspace" ? "确认删除工作区" : "确认删除会话"}
+            </DialogTitle>
             <DialogDescription>
-              确定删除会话「{pendingDeleteSession?.title}」吗？删除后聊天记录将无法恢复。
-              {pendingDeleteSession && streamingSessionIds?.has(pendingDeleteSession.id) && (
-                <span className="block mt-1.5 text-danger-fg font-medium">
-                  该会话正在输出中，删除将终止当前生成并丢失未保存内容。
-                </span>
+              {pendingDelete?.kind === "workspace" ? (
+                <>
+                  确定删除工作区「{pendingDelete.workspace.name}」吗？删除后聊天记录将无法恢复。
+                </>
+              ) : (
+                <>
+                  确定删除会话「{pendingDelete?.session.title}」吗？删除后聊天记录将无法恢复。
+                </>
               )}
+              {pendingDelete?.kind === "session" &&
+                streamingSessionIds?.has(pendingDelete.session.id) && (
+                  <span className="block mt-1.5 text-danger-fg font-medium">
+                    该会话正在输出中，删除将终止当前生成并丢失未保存内容。
+                  </span>
+                )}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setPendingDeleteSession(null)}
-            >
+            <Button type="button" variant="outline" onClick={() => setPendingDelete(null)}>
               取消
             </Button>
             <Button
@@ -884,10 +903,14 @@ export function ChatSidebar({
               variant="destructive"
               className="bg-danger-solid text-danger-on-solid hover:bg-danger-solid-hover"
               onClick={(e) => {
-                if (!pendingDeleteSession) return;
-                const targetId = pendingDeleteSession.id;
-                setPendingDeleteSession(null);
-                onDeleteSession(e, targetId);
+                if (!pendingDelete) return;
+                const target = pendingDelete;
+                setPendingDelete(null);
+                if (target.kind === "session") {
+                  onDeleteSession(e, target.session.id);
+                } else {
+                  void handleDeleteWorkspace(target.workspace);
+                }
               }}
             >
               确认删除
@@ -994,16 +1017,16 @@ function DashboardListItem({
               <Star className="w-3 h-3 text-warning-fg fill-current shrink-0" />
               <span className="font-medium truncate">{dashboard.title}</span>
               {dashboard.kind === "template" && (
-                <span className="shrink-0 px-1 py-0.5 rounded bg-brand-soft text-brand-fg text-[10px] font-medium">
+                <span className="shrink-0 px-1 py-0.5 rounded bg-brand-soft text-brand-fg text-2xs font-medium">
                   模板
                 </span>
               )}
             </div>
-            <div className="mt-0.5 text-[11px] text-foreground-faint truncate">
+            <div className="mt-0.5 text-11 text-foreground-faint truncate">
               {dashboard.prompt ? dashboard.prompt : "（未记录原始提问）"}
             </div>
             {/* 第 3 行：时间信息（收藏时间 + 数据时间，中点分隔） */}
-            <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-foreground-faint">
+            <div className="mt-0.5 flex items-center gap-1.5 text-2xs text-foreground-faint">
               <span className="shrink-0" title={`收藏于 ${new Date(dashboard.updatedAt).toLocaleString()}`}>
                 {formatSessionTime(dashboard.updatedAt)}
               </span>
@@ -1022,12 +1045,12 @@ function DashboardListItem({
             {/* 第 4 行：数据源徽章（多源只显首个 +「+N」，全量悬停可见） */}
             {dashboard.sourceNames && dashboard.sourceNames.length > 0 && (
               <div className="mt-1 flex items-center gap-1 min-w-0">
-                <span className="px-1 py-0.5 rounded bg-muted text-[10px] text-foreground-faint truncate">
+                <span className="px-1 py-0.5 rounded bg-muted text-2xs text-foreground-faint truncate">
                   {dashboard.sourceNames[0]}
                 </span>
                 {dashboard.sourceNames.length > 1 && (
                   <span
-                    className="shrink-0 text-[10px] text-foreground-faint cursor-default"
+                    className="shrink-0 text-2xs text-foreground-faint cursor-default"
                     title={dashboard.sourceNames.join(" / ")}
                   >
                     +{dashboard.sourceNames.length - 1}
@@ -1043,7 +1066,7 @@ function DashboardListItem({
       {!editing && (
         <div
           className={`flex items-center gap-0.5 shrink-0 transition-opacity ${
-            menuOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+            menuOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
           }`}
           onClick={(e) => e.stopPropagation()}
         >

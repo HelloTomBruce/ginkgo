@@ -287,7 +287,7 @@ function TestConnectionButton({
 
       {probeResult && (
         <span
-          className={`text-[11px] px-2 py-0.5 rounded-md flex items-center gap-1 font-mono ${
+          className={`text-11 px-2 py-0.5 rounded-md flex items-center gap-1 font-mono ${
             probeResult.ok
               ? "bg-success-soft text-success-fg border border-success-border"
               : "bg-danger-soft text-danger-fg border border-danger-border"
@@ -476,7 +476,7 @@ function ModelCatalogEditor({
       </div>
 
       {fetchNotice && (
-        <div className="text-[11px] px-2.5 py-1 rounded-md bg-brand-soft text-brand-fg-strong border border-brand-border">
+        <div className="text-11 px-2.5 py-1 rounded-md bg-brand-soft text-brand-fg-strong border border-brand-border">
           {fetchNotice}
         </div>
       )}
@@ -503,18 +503,18 @@ function ModelCatalogEditor({
                 <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                   <span className="font-mono font-medium text-foreground text-xs">{m.id}</span>
                   {isReasoningModel(m.id, m) ? (
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-brand-soft border border-brand-soft-strong text-brand-fg font-medium flex items-center gap-1">
+                    <span className="text-2xs px-1.5 py-0.5 rounded bg-brand-soft border border-brand-soft-strong text-brand-fg font-medium flex items-center gap-1">
                       <Sparkles className="w-2.5 h-2.5" />
                       <span>思考模型</span>
                     </span>
                   ) : null}
                   {m.contextWindow && Number(m.contextWindow) > 0 ? (
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-surface-raised border border-border-subtle text-foreground-subtle font-mono">
+                    <span className="text-2xs px-1.5 py-0.5 rounded bg-surface-raised border border-border-subtle text-foreground-subtle font-mono">
                       {Math.round(Number(m.contextWindow) / 1000)}k 窗口
                     </span>
                   ) : null}
                   {m.maxTokens && Number(m.maxTokens) > 0 ? (
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-surface-raised border border-border-subtle text-foreground-subtle font-mono">
+                    <span className="text-2xs px-1.5 py-0.5 rounded bg-surface-raised border border-border-subtle text-foreground-subtle font-mono">
                       {Math.round(Number(m.maxTokens) / 1024)}k 输出
                     </span>
                   ) : null}
@@ -553,14 +553,14 @@ function ModelCatalogEditor({
             <span className="font-semibold text-xs text-foreground">
               {editingIndex !== null ? "配置模型参数" : "添加模型"}
             </span>
-            <span className="text-[11px] text-foreground-faint">
+            <span className="text-11 text-foreground-faint">
               上下文窗口与输出 tokens 与此模型独立绑定
             </span>
           </div>
 
           <div className="space-y-2">
             <div>
-              <label htmlFor="model-input-id" className="block text-[11px] text-muted-foreground mb-1 font-medium">
+              <label htmlFor="model-input-id" className="block text-11 text-muted-foreground mb-1 font-medium">
                 模型 ID <span className="text-danger-fg">*</span>
               </label>
               <input
@@ -591,7 +591,7 @@ function ModelCatalogEditor({
 
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label htmlFor="model-input-ctx" className="block text-[11px] text-muted-foreground mb-1 font-medium">
+                <label htmlFor="model-input-ctx" className="block text-11 text-muted-foreground mb-1 font-medium">
                   上下文窗口 (Context Window)
                 </label>
                 <input
@@ -606,7 +606,7 @@ function ModelCatalogEditor({
                   className="w-full p-2 rounded-lg border border-border bg-card font-mono text-xs"
                 />
                 <div className="flex items-center gap-1 mt-1 flex-wrap">
-                  <span className="text-[10px] text-foreground-faint">常用:</span>
+                  <span className="text-2xs text-foreground-faint">常用:</span>
                   {[
                     { label: "32k", val: "32000" },
                     { label: "64k", val: "64000" },
@@ -618,7 +618,7 @@ function ModelCatalogEditor({
                       key={p.label}
                       type="button"
                       onClick={() => setModelInputCtx(p.val)}
-                      className="text-[10px] px-1.5 py-0.2 rounded bg-surface-raised hover:bg-muted border border-border-subtle text-foreground-subtle cursor-pointer transition-colors"
+                      className="text-2xs px-1.5 py-0.5 rounded bg-surface-raised hover:bg-muted border border-border-subtle text-foreground-subtle cursor-pointer transition-colors"
                     >
                       {p.label}
                     </button>
@@ -626,7 +626,7 @@ function ModelCatalogEditor({
                 </div>
               </div>
               <div>
-                <label htmlFor="model-input-max-tokens" className="block text-[11px] text-muted-foreground mb-1 font-medium">
+                <label htmlFor="model-input-max-tokens" className="block text-11 text-muted-foreground mb-1 font-medium">
                   最大输出 Tokens (Max Tokens)
                 </label>
                 <input
@@ -641,7 +641,7 @@ function ModelCatalogEditor({
                   className="w-full p-2 rounded-lg border border-border bg-card font-mono text-xs"
                 />
                 <div className="flex items-center gap-1 mt-1 flex-wrap">
-                  <span className="text-[10px] text-foreground-faint">常用:</span>
+                  <span className="text-2xs text-foreground-faint">常用:</span>
                   {[
                     { label: "4k", val: "4096" },
                     { label: "8k", val: "8192" },
@@ -653,7 +653,7 @@ function ModelCatalogEditor({
                       key={p.label}
                       type="button"
                       onClick={() => setModelInputMaxTokens(p.val)}
-                      className="text-[10px] px-1.5 py-0.2 rounded bg-surface-raised hover:bg-muted border border-border-subtle text-foreground-subtle cursor-pointer transition-colors"
+                      className="text-2xs px-1.5 py-0.5 rounded bg-surface-raised hover:bg-muted border border-border-subtle text-foreground-subtle cursor-pointer transition-colors"
                     >
                       {p.label}
                     </button>
@@ -679,7 +679,7 @@ function ModelCatalogEditor({
                     <Sparkles className="w-3.5 h-3.5 text-brand-fg shrink-0" />
                     <span>支持深度思考 / 推理（Reasoning Effort）</span>
                   </div>
-                  <div className="text-[10px] text-foreground-faint mt-0.5">
+                  <div className="text-2xs text-foreground-faint mt-0.5">
                     勾选后在输入框支持选择思考预算（Low / Medium / High）并锁定采样温度
                   </div>
                 </div>
@@ -703,7 +703,7 @@ function ModelCatalogEditor({
                     <ImageIcon className="w-3.5 h-3.5 text-brand-fg shrink-0" />
                     <span>支持图片输入（视觉模型）</span>
                   </div>
-                  <div className="text-[10px] text-foreground-faint mt-0.5">
+                  <div className="text-2xs text-foreground-faint mt-0.5">
                     勾选后聊天输入框允许粘贴 / 拖拽 / 选择图片，图片将随消息发给模型（未勾选时按模型名保守推断）
                   </div>
                 </div>
@@ -740,7 +740,7 @@ function ModelCatalogEditor({
             <button
               type="button"
               onClick={handleSaveModelItem}
-              className="px-3.5 py-1 rounded-md bg-brand-solid text-white text-xs font-medium hover:bg-brand-solid-hover shadow-xs cursor-pointer"
+              className="px-3.5 py-1 rounded-md bg-brand-solid text-brand-on-solid text-xs font-medium hover:bg-brand-solid-hover shadow-xs cursor-pointer"
             >
               {editingIndex !== null ? "保存参数" : "添加模型"}
             </button>
@@ -1010,7 +1010,7 @@ export function SettingsModal({
                         <div className="flex items-center gap-2 font-semibold text-foreground-strong text-sm">
                           <span>{editingProvider?.name}</span>
                           {editingProvider?.type === "custom" && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-surface-raised border border-border-subtle text-foreground-faint">
+                            <span className="text-2xs px-1.5 py-0.5 rounded bg-surface-raised border border-border-subtle text-foreground-faint">
                               自定义
                             </span>
                           )}
@@ -1098,7 +1098,7 @@ export function SettingsModal({
                       <label className="block text-muted-foreground mb-1 font-medium flex items-center justify-between">
                         <span>API 密钥</span>
                         {!isAddingNew && (
-                          <span className="text-[11px] text-foreground-faint">
+                          <span className="text-11 text-foreground-faint">
                             留空使用已保存凭据
                           </span>
                         )}
@@ -1134,7 +1134,7 @@ export function SettingsModal({
                           protocol={formProtocol}
                           model={formModels[0] ? getModelId(formModels[0]) : undefined}
                         />
-                        <span className="text-[10px] text-foreground-faint">
+                        <span className="text-2xs text-foreground-faint">
                           凭证保存在本地浏览器存储中
                         </span>
                       </div>
@@ -1212,7 +1212,7 @@ export function SettingsModal({
                       <button
                         type="button"
                         onClick={handleSaveProviderForm}
-                        className="px-4 py-1.5 rounded-lg bg-brand-solid text-white text-xs font-medium hover:bg-brand-solid-hover shadow-xs cursor-pointer"
+                        className="px-4 py-1.5 rounded-lg bg-brand-solid text-brand-on-solid text-xs font-medium hover:bg-brand-solid-hover shadow-xs cursor-pointer"
                       >
                         {isAddingNew ? "创建提供商" : "保存"}
                       </button>
@@ -1223,7 +1223,7 @@ export function SettingsModal({
                   <div className="space-y-2">
                     <div className="text-xs text-muted-foreground flex items-center justify-between">
                       <span>填入各提供商的 API 密钥即可使用其模型。</span>
-                      <span className="text-[11px] text-foreground-faint">
+                      <span className="text-11 text-foreground-faint">
                         共 {providers.length} 个提供商
                       </span>
                     </div>
@@ -1260,17 +1260,17 @@ export function SettingsModal({
                                     {p.name}
                                   </span>
                                   {p.type === "custom" && (
-                                    <span className="text-[9px] px-1 py-0.2 rounded bg-surface-raised border border-border-subtle text-foreground-faint">
+                                    <span className="text-2xs px-1 py-0.5 rounded bg-surface-raised border border-border-subtle text-foreground-faint">
                                       自定义
                                     </span>
                                   )}
                                   {isCurrentActive && (
-                                    <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-brand-soft-strong text-brand-fg-strong font-medium">
+                                    <span className="text-2xs px-1.5 py-0.5 rounded-full bg-brand-soft-strong text-brand-fg-strong font-medium">
                                       当前: {activeModel || p.defaultModel || (p.models[0] ? getModelId(p.models[0]) : "")}
                                     </span>
                                   )}
                                 </div>
-                                <div className="text-[11px] text-foreground-faint truncate max-w-sm mt-0.5 font-mono">
+                                <div className="text-11 text-foreground-faint truncate max-w-sm mt-0.5 font-mono">
                                   {p.models?.length > 0
                                     ? p.models.map(getModelId).join(", ")
                                     : "未配置模型"}
@@ -1289,21 +1289,21 @@ export function SettingsModal({
                               {onDeleteProvider && providers.length > 1 && (
                                 deletingProviderId === p.id ? (
                                   <div className="flex items-center gap-1 bg-card px-2 py-0.5 rounded-lg border border-danger-border shadow-xs">
-                                    <span className="text-[11px] text-danger-fg font-medium">确认删除？</span>
+                                    <span className="text-11 text-danger-fg font-medium">确认删除？</span>
                                     <button
                                       type="button"
                                       onClick={() => {
                                         onDeleteProvider(p.id);
                                         setDeletingProviderId(null);
                                       }}
-                                      className="px-2 py-0.5 text-[11px] bg-danger-solid hover:bg-danger-solid-hover text-white rounded font-medium transition-colors cursor-pointer"
+                                      className="px-2 py-0.5 text-11 bg-danger-solid hover:bg-danger-solid-hover text-danger-on-solid rounded font-medium transition-colors cursor-pointer"
                                     >
                                       确认
                                     </button>
                                     <button
                                       type="button"
                                       onClick={() => setDeletingProviderId(null)}
-                                      className="px-1.5 py-0.5 text-[11px] border border-border hover:bg-muted text-foreground-subtle rounded transition-colors cursor-pointer"
+                                      className="px-1.5 py-0.5 text-11 border border-border hover:bg-muted text-foreground-subtle rounded transition-colors cursor-pointer"
                                     >
                                       取消
                                     </button>
@@ -1504,7 +1504,7 @@ export function SettingsModal({
                     <Sparkles className="w-3.5 h-3.5 text-brand-fg" />
                     <span>推理等级（Reasoning Effort）</span>
                   </label>
-                  <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-brand-soft-strong text-brand-fg-strong">
+                  <span className="px-1.5 py-0.5 rounded text-2xs font-medium bg-brand-soft-strong text-brand-fg-strong">
                     深度思考模型
                   </span>
                 </div>
@@ -1519,25 +1519,25 @@ export function SettingsModal({
                     <RadioGroupItem value="low" id="effort-low" />
                     <div>
                       <div className="font-medium text-foreground">Low (低)</div>
-                      <div className="text-[10px] text-foreground-faint">快速响应</div>
+                      <div className="text-2xs text-foreground-faint">快速响应</div>
                     </div>
                   </label>
                   <label className="flex items-center gap-2 p-2.5 rounded-lg border border-border cursor-pointer hover:bg-muted text-xs">
                     <RadioGroupItem value="medium" id="effort-medium" />
                     <div>
                       <div className="font-medium text-foreground">Medium (中)</div>
-                      <div className="text-[10px] text-foreground-faint">平衡推荐</div>
+                      <div className="text-2xs text-foreground-faint">平衡推荐</div>
                     </div>
                   </label>
                   <label className="flex items-center gap-2 p-2.5 rounded-lg border border-border cursor-pointer hover:bg-muted text-xs">
                     <RadioGroupItem value="high" id="effort-high" />
                     <div>
                       <div className="font-medium text-foreground">High (高)</div>
-                      <div className="text-[10px] text-foreground-faint">深度穷举</div>
+                      <div className="text-2xs text-foreground-faint">深度穷举</div>
                     </div>
                   </label>
                 </RadioGroup>
-                <p className="text-[11px] text-foreground-faint leading-normal">
+                <p className="text-11 text-foreground-faint leading-normal">
                   控制模型在开口回答前思维链（CoT）的思考 Token 预算。思考模型由服务方锁定采样温度，故自动切换为推理等级调节。
                 </p>
               </div>
@@ -1564,7 +1564,7 @@ export function SettingsModal({
                   onValueChange={([v]) => onTemperatureChange(String(v))}
                   className="w-full"
                 />
-                <p className="text-[11px] text-foreground-faint leading-normal">
+                <p className="text-11 text-foreground-faint leading-normal">
                   控制生成下一个词的随机度。数值越低回答越严谨确定（数据分析与写 SQL 推荐 0.2），数值越高越富想象力。上下文容量与最大输出可在上方「模型目录」针对各个模型独立配置。
                 </p>
               </div>
@@ -1600,7 +1600,7 @@ export function SettingsModal({
                   </div>
                   <div>
                     <h3 className="font-semibold text-foreground text-xs">智能体应用与插件生态</h3>
-                    <p className="text-[11px] text-foreground-subtle">
+                    <p className="text-11 text-foreground-subtle">
                       按需动态安装领域应用、启停扩展与自检外部 CLI 依赖
                     </p>
                   </div>
@@ -1669,7 +1669,7 @@ export function SettingsModal({
           </button>
           <button
             onClick={onSave}
-            className="px-4 py-1.5 rounded-lg bg-brand-solid text-white text-xs font-medium hover:bg-brand-solid-hover shadow-xs cursor-pointer"
+            className="px-4 py-1.5 rounded-lg bg-brand-solid text-brand-on-solid text-xs font-medium hover:bg-brand-solid-hover shadow-xs cursor-pointer"
           >
             保存配置
           </button>
