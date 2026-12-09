@@ -308,6 +308,38 @@ server: {
 - 第三方应用也支持在 `manifest.lifecycle.onHealthCheck` 实现，注册时会被适配到 `server.healthCheck`（运行时只有一条调用路径）；
 - 健康检查结果在宿主侧缓存 30s，避免列表接口反复探测。
 
+#### 4.8.1 安装期环境校验（checkEnvironment，可选）
+
+`server.checkEnvironment` 是 healthCheck 的**安装期浅探测**前哨：应用声明探测逻辑，底座负责执行时机与守卫。一次实现两处消费——安装期浅探测（秒级、零网络）+ 运行期 healthCheck 深探测（同一探测函数，30s 缓存），文案与判定不漂移。
+
+```ts
+// server.checkEnvironment（服务端专用；浅探测约定为无副作用，违反约定由超时守卫兜底）
+server: {
+  checkEnvironment: async () => ({
+    status: "ready",                      // ready | degraded | missing_deps（经 aggregateEnvCheckStatus 聚合）
+    items: [
+      // id 单次报告内必须唯一（UI 键控与审计留痕依赖，底座不去重）
+      { id: "cli:my-cli", title: "My CLI", status: "ready", required: true, detail: "v1.2.0" },
+      { id: "ffmpeg", title: "ffmpeg", status: "degraded", required: false,
+        remediationGuide: "缺失时 CLI 将在首次使用时自动下载静态构建" },
+    ],
+    meta: { durationMs: 12 },             // 应用可填自耗时，底座以墙钟覆盖
+  }),
+}
+```
+
+**职责切分**：声明归协议（app-sdk 只提供 `EnvCheckItem`/`EnvCheckReport` 形状与聚合助手）、探测归应用（探什么、怎么探、是否 required）、执行归底座（时机、守卫、展示、留痕）。
+
+底座执行语义（`packageManager.runEnvironmentCheck`）：
+
+- **时机**：npm 安装主流程内、**权限握手之前**——409 权限确认弹窗与环境校验矩阵同屏下发，用户一次确认两件事；成功/失败响应同样携带；
+- **守卫**：30s 超时（`Promise.race`）或探测抛错 → **非阻断降级**为单项 degraded 报告（含错误原文与「安装后可经健康状态重试」指引），安装不因校验自身失败而中断；
+- **分级**：`required: true` + missing → 红色强提示（仍保留用户「仍然安装」决策权）；`required: false` 缺失/degraded → 黄色弱提示；
+- **留痕**：报告写入 `config/apps.json` 的 `envCheckSnapshot`（审计用）；
+- **渲染**：宿主 `EnvCheckMatrix` 纯数据驱动（icon/颜色/文案全由 item status 决定），应用零 UI 代码。
+
+参照消费者：`packages/apps/app-video`（首个消费方——Node 硬门槛 + 依赖树版本验货为 required，ffmpeg/浏览器为降级项）。未声明本契约的应用零回归（跳过校验）。
+
 ### 4.9 权限声明与工具门禁（权限模型 v1）
 
 第三方应用若需要读取数据源、写工作区、执行命令等，必须显式申请权限，**未声明的工具不会被挂载（default deny）**。
@@ -418,6 +450,8 @@ server: {
 - [ ] 产物（若有）→ `appId` 归属 + `listArtifacts` + （可刷新则）`refreshArtifact`
 - [ ] registry 注册 + （深度应用）runtimeServers 装配
 - [ ] 外部依赖（CLI/服务）→ `server.healthCheck` 自治探测（不要指望平台知道你的命令名）
+- [ ] （可选）安装期环境校验 → `server.checkEnvironment`（浅探测声明，底座执行 + 30s 守卫 +
+      非阻断降级；与 healthCheck 同源复用，见 §4.8.1）
 - [ ] 需要数据/沙箱/命令能力 → `manifest.permissions` + `server.toolPermissions` 成对声明
 - [ ] 需要在对话内渲染 UiSpec 组件 → 自持 `createLibrary()` 组件库（须含 Root）；
       内置应用声明 `client.dashboardLibrary`，npm 分发应用改由 `clientRuntime` 导出

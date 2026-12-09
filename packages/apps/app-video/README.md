@@ -20,6 +20,28 @@
 
 校验逻辑由本应用声明（`server.checkEnvironment`），底座安装器负责执行时机、超时守卫与非阻断提示。
 
+## 合成创作契约（生成质量的硬规约）
+
+本应用生成的工程受一套确定性红线约束——**权威定义在 `src/prompt.ts`**（System Prompt
+即规格），此处是开发侧速查。改动生成契约时两处同步。
+
+**确定性红线**：一切可见物必须是时间线的函数（禁 Date.now / 未播种随机 / 网络 / timer /
+repeat:-1）；场景用 `fromTo`（禁 `from`，宿主重复 seek 会漂移）；每合成一条时间线最后注册
+进 `window.__timelines["<composition-id>"]`；GSAP 本地引用（登记工程时自动拷入 vendor 版）。
+
+**`<template>` 实例化纪律（脚本开头强制两步）**：场景内容放在 `<template>` 内，但内容在
+脚本执行瞬间**尚未挂载进 DOM**——直接跑 GSAP 选择器全部落空、check/lint 找不到
+`[data-composition-id]`。脚本必须先实例化再建时间线：
+
+```js
+document.getElementById("root").appendChild(document.querySelector("template").content.cloneNode(true));
+document.querySelector("template").remove(); // 防宿主二次挂载出双份（清空等价）
+```
+
+**首帧纪律（封面帧）**：时间线 0s 画面不得全空——放半显墨滴（工程色板墨色圆滴，
+opacity≈0.35 / scale≈0.6 / 偏画面下三分之一）或标题底图作开场静止元素。抖音等平台截
+第 1 帧做封面，全空首帧 = 黑封面（`data-no-timeline` 静帧合成豁免）。
+
 ## 开发
 
 ```bash
