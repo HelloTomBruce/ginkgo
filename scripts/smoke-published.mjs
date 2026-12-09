@@ -15,44 +15,21 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
+import { PUBLISH_LAYERS } from "./published-packages.mjs";
 
 const execFileAsync = promisify(execFile);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
-const PACKAGE_DIRS = [
-  "packages/ginkgo-app-sdk",
-  "packages/ginkgo-models",
-  "packages/ginkgo-chart-spec",
-  "packages/ginkgo-datasources",
-  "packages/ginkgo-components",
-  "packages/ginkgo-harness-core",
-  "packages/ginkgo-sandbox",
-  "packages/ginkgo-llm",
-  "packages/apps/app-analytics",
-  "packages/apps/app-design",
-  "packages/apps/app-ppt",
-  "packages/apps/app-video",
-  // CLI 是 bin 型大包：不 import、只验 bin 可执行（见 verifyCli）
-  "packages/ginkgo-cli",
-];
-
-const PACKAGES = [
-  "@ginkgolab/app-sdk",
-  "@ginkgolab/models",
-  "@ginkgolab/chart-spec",
-  "@ginkgolab/datasources",
-  "@ginkgolab/components",
-  "@ginkgolab/harness-core",
-  "@ginkgolab/sandbox",
-  "@ginkgolab/llm",
-  "@ginkgolab/app-analytics",
-  "@ginkgolab/app-design",
-  "@ginkgolab/app-ppt",
-  "@ginkgolab/app-video",
-  "@ginkgolab/cli",
-];
+// 单一事实来源：与 bump / release 校验 / 打包校验 / 发布共用 published-packages.mjs。
+// 此前本文件自带一份硬编码副本、漏了 diagram/web——冒烟覆盖面静默缩水，且依赖
+// 它们的包在 --from-pack 模式下必然 ETARGET（本地没打它的 tarball）。
+const PACKAGE_DIRS = PUBLISH_LAYERS.flat();
 
 const CLI_PACKAGE = "@ginkgolab/cli";
+import { readFileSync } from "node:fs";
+const PACKAGES = PACKAGE_DIRS.map((dir) =>
+  JSON.parse(readFileSync(path.resolve(HERE, "..", dir, "package.json"), "utf8")).name
+);
 
 /** 包名 + 版本 → registry tarball 直链 */
 function tarballUrl(name, version) {

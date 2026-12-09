@@ -25,6 +25,9 @@ const ENTRIES = [
   "@ginkgolab/harness-core/mcp",
   "@ginkgolab/sandbox",
   "@ginkgolab/llm",
+  // diagram/web：曾因 smoke 主脚本清单漏项而从未被覆盖——补上（单一事实来源修复）
+  "@ginkgolab/diagram",
+  "@ginkgolab/web",
 ];
 
 for (const specifier of ENTRIES) {
