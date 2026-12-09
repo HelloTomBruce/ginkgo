@@ -16,6 +16,7 @@ import type { AppManifest, AppPermission } from "./types";
 /** 权限的中文展示名（安装确认 UI 使用，避免 UI 侧硬编码文案） */
 export const APP_PERMISSION_LABELS: Record<AppPermission, string> = {
   "datasources.read": "读取数据源（查询结果进入模型上下文）",
+  "workspace.read": "读取会话工作区（只读文件列表/产物查看，无副作用）",
   "workspace.write": "写入会话工作区（创建/修改文件）",
   "shell.execute": "在工作区执行 shell 命令",
   "network.outbound": "发起外部网络请求",

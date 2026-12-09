@@ -2,9 +2,9 @@
 
 import React, { useState } from "react";
 import { X, RefreshCw, Edit3, Trash2, Check, Star, Download, Copy, Pin } from "lucide-react";
-import { UiSpecRenderer } from "@/components/UiSpecRenderer";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { Hint } from "@/components/ui/hint";
+import { UiSpecRenderer } from "@ginkgolab/components";
+import { Dialog, DialogContent, DialogTitle } from "@ginkgolab/components/ui/dialog";
+import { Hint } from "@ginkgolab/components/ui/hint";
 // 仅取类型（编译期擦除）
 import type { DashboardRecord } from "@ginkgolab/app-analytics/server";
 import type { RendererAction } from "@ginkgolab/app-sdk";

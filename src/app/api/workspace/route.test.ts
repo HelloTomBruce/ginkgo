@@ -202,3 +202,56 @@ describe("GET /api/workspace", () => {
     });
   });
 });
+
+describe("GET /api/workspace raw 分支（媒体直出与 Range）", () => {
+  it("mp4 在 MIME 白名单内直出（200 + video/mp4 + Accept-Ranges）", async () => {
+    const ws = await resolveWorkspaceContext({
+      appId: "video",
+      sessionId: "range_test",
+    });
+    const mp4 = path.join(ws.sandboxDir, "renders", "out.mp4");
+    await fs.mkdir(path.dirname(mp4), { recursive: true });
+    await fs.writeFile(mp4, Buffer.concat([Buffer.from([0, 0, 0, 0x20]), Buffer.from("ftypisom"), Buffer.alloc(2048, 7)]));
+
+    const url = `http://localhost/api/workspace?appId=video&sessionId=range_test&filePath=${encodeURIComponent(mp4)}&raw=true`;
+    const res = await GET(new Request(url));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("video/mp4");
+    expect(res.headers.get("accept-ranges")).toBe("bytes");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+  });
+
+  it("Range 前缀请求回 206 + Content-Range（nosniff 同样在位）", async () => {
+    const url = `http://localhost/api/workspace?appId=video&sessionId=range_test&filePath=${encodeURIComponent(
+      path.join("renders", "out.mp4")
+    )}&raw=true`;
+    const res = await GET(
+      new Request(url, { headers: { Range: "bytes=0-1023" } })
+    );
+    expect(res.status).toBe(206);
+    expect(res.headers.get("content-type")).toBe("video/mp4");
+    expect(res.headers.get("content-range")).toMatch(/^bytes 0-1023\/\d+$/);
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    const body = await res.arrayBuffer();
+    expect(body.byteLength).toBe(1024);
+  });
+
+  it("后缀区间 bytes=-N 回末 N 字节", async () => {
+    const url = `http://localhost/api/workspace?appId=video&sessionId=range_test&filePath=${encodeURIComponent(
+      path.join("renders", "out.mp4")
+    )}&raw=true`;
+    const res = await GET(new Request(url, { headers: { Range: "bytes=-100" } }));
+    expect(res.status).toBe(206);
+    expect(res.headers.get("content-range")).toMatch(/bytes \d+-\d+\/\d+$/);
+    expect((await res.arrayBuffer()).byteLength).toBe(100);
+  });
+
+  it("起点越界回 416 + bytes */size", async () => {
+    const url = `http://localhost/api/workspace?appId=video&sessionId=range_test&filePath=${encodeURIComponent(
+      path.join("renders", "out.mp4")
+    )}&raw=true`;
+    const res = await GET(new Request(url, { headers: { Range: "bytes=99999999-" } }));
+    expect(res.status).toBe(416);
+    expect(res.headers.get("content-range")).toMatch(/^bytes \*\/\d+$/);
+  });
+});

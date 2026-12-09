@@ -85,5 +85,26 @@ await check("@ginkgolab/app-ppt 根入口（npm 安装定义）", async () => {
 
 await check("@ginkgolab/app-ppt/server", async () => `${Object.keys(await import("@ginkgolab/app-ppt/server")).length} 个导出`);
 
+// app-video：npm 安装形态第二样本（环境校验契约 checkEnvironment 的首个消费者）
+await check("@ginkgolab/app-video 根入口（npm 安装定义）", async () => {
+  const mod = await import("@ginkgolab/app-video");
+  const def = mod.default ?? mod.videoInstallPackage;
+  if (def?.manifest?.id !== "video") throw new Error("install 定义 manifest.id != video");
+  if (typeof def.server?.getTools !== "function")
+    throw new Error("安装定义缺 server.getTools（第三方应用工具必须自带）");
+  if (typeof def.server?.dispatchAction !== "function")
+    throw new Error("安装定义缺 server.dispatchAction");
+  if (typeof def.server?.healthCheck !== "function")
+    throw new Error("安装定义缺 server.healthCheck");
+  if (typeof def.server?.checkEnvironment !== "function")
+    throw new Error("安装定义缺 server.checkEnvironment（安装期环境校验契约）");
+  if (!def.server?.deliverable?.evidenceMarkers?.length)
+    throw new Error("安装定义缺 server.deliverable 证据标记");
+  if (!def.client?.welcomeMessage) throw new Error("缺 client.welcomeMessage");
+  return "id=video，工具装配与环境校验随定义自带";
+});
+
+await check("@ginkgolab/app-video/server", async () => `${Object.keys(await import("@ginkgolab/app-video/server")).length} 个导出`);
+
 console.log(out.join("\n"));
 if (failed) process.exit(1);

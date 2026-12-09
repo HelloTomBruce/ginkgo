@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { UiSpecRenderer, DashboardScopeProvider } from "@ginkgolab/components";
 import type { AppWorkspaceProps } from "@ginkgolab/app-sdk";
-import { Hint } from "./ui/hint";
+import { Hint } from "@ginkgolab/components/ui/hint";
 
 export interface CanvasDashboardData {
   id: string;

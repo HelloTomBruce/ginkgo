@@ -70,7 +70,7 @@
 | `packages/ginkgo-chart-spec` | `parseDashboardSpec` / `applyJsonPatch` | DashboardSpec 2.0 声明式状态树 + RFC 6902 JSON Patch 引擎（zod-only） |
 | `packages/ginkgo-harness-core` | `ContextEngine` / `createTerminationTool` / `MCPClientManager` | 通用 Agent Harness：上下文裁剪压缩、洋葱模型工具切面、任务生命周期断言、三维预算防跑飞、MCP 连接池、FinOps 台账 |
 | `packages/ginkgo-datasources` | `createDatasourceManager` / `QueryGateway` | 结构化数据源直连 + QueryGateway 安全网关 + 只读守卫管线 + Schema Card + Certified Queries 语义层 |
-| `packages/ginkgo-components` | `analyticsLibrary` | 看板规范展示组件库（24 组件）+ 渲染基建（serverLibrary schema 面 / UiSpecRenderer / DSL 校验器 / FilterBus）+ 共享 UI 原语（button/dialog） |
+| `packages/ginkgo-components` | `analyticsLibrary` | 看板规范展示组件库（24 组件）+ 渲染基建（serverLibrary schema 面 / UiSpecRenderer / DSL 校验器 / FilterBus）+ **全部**共享 UI 原语（button/dialog/select/tabs/hint 等 15 个出口，宿主已不再保留 `src/components/ui/`；新增可复用 UI 组件统一在此维护） |
 | `packages/ginkgo-llm` | `createAnalyzeHandler` | **领域中立** LLM 编排：模型链韧性、StreamHub 流中继、三维熔断、上下文投影治理、四接缝 |
 
 宿主 `src/` 只保留：组合根装配、通用 UI 框架（会话流/消息时间线/设置中心）、API 薄壳路由（`analyze` / `dashboards` / `methodology` / `sessions` / `workspace` 等均为拆包转发）。

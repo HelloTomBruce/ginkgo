@@ -15,7 +15,7 @@ const external = [
     "react",
     "recharts",
     "zod",
-    /^@ginkgo\//,
+    /^@ginkgolab\//,
 ];
 
 const shared = {
@@ -33,11 +33,25 @@ export default defineConfig([
     entry: {
       index: "./src/index.ts",
       "ui/button": "./src/ui/button.tsx",
+      "ui/checkbox": "./src/ui/checkbox.tsx",
+      "ui/collapsible": "./src/ui/collapsible.tsx",
       "ui/copy-button": "./src/ui/copy-button.tsx",
       "ui/dialog": "./src/ui/dialog.tsx",
+      "ui/hint": "./src/ui/hint.tsx",
+      "ui/tooltip": "./src/ui/tooltip.tsx",
+      "ui/tabs": "./src/ui/tabs.tsx",
+      "ui/tabs-radix": "./src/ui/tabs-radix.tsx",
+      "ui/hover-tooltip": "./src/ui/hover-tooltip.tsx",
+      "ui/radio-group": "./src/ui/radio-group.tsx",
+      "ui/select": "./src/ui/select.tsx",
+      "ui/select-radix": "./src/ui/select-radix.tsx",
+      "ui/skeleton": "./src/ui/skeleton.tsx",
+      "ui/slider": "./src/ui/slider.tsx",
       // app-ppt 客户端直接引用的子路径（历史遗漏：源码引用了但发布清单没有）
       "layout/Root": "./src/layout/Root.tsx",
+      "primitives/SlideThumbnails": "./src/primitives/SlideThumbnails.tsx",
       "primitives/slideThumbnailsProps": "./src/primitives/slideThumbnailsProps.ts",
+      "primitives/slideThumbnailsServer": "./src/primitives/slideThumbnailsServer.ts",
     },
     banner: { js: '"use client";' },
   },

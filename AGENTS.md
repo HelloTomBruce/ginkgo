@@ -14,7 +14,7 @@
   5. **依赖单向**：壳→应用→能力→协议；应用间、能力间互不 import（经协议层类型）。
 - 领域中立红线：`packages/ginkgo-llm` 禁止任何应用领域语义——prompt/工具/交付物文案一律经 `resolveAppPrompt`/`resolveAppTools`/`deliverable`/`onTaskFinish` 四接缝由应用包注入。
 - 新应用接入（manifest/插槽/服务端契约/产物协议/注册）唯一规范：[docs/app-integration-guide.md](docs/app-integration-guide.md)；平台能力包扩展与第三方应用分发路线：[docs/platform-ecosystem-roadmap.md](docs/platform-ecosystem-roadmap.md)。
-- 应用包**禁止**穿透宿主：tsconfig 不得配置 `@/*` 指向宿主 `src/`；需要的共享渲染/UI 基建从 `@ginkgolab/components` 取或包内自持（`ui/button`、`ui/dialog` 等原语已下沉组件包，宿主 `src/components/ui/*` 仅为别名 re-export）。
+- 应用包**禁止**穿透宿主：tsconfig 不得配置 `@/*` 指向宿主 `src/`；需要的共享渲染/UI 基建从 `@ginkgolab/components` 取或包内自持（**全部 UI 原语已下沉组件包**——宿主不再保留 `src/components/ui/`，宿主与应用包一律直连 `@ginkgolab/components/ui/*`；`select-radix`/`tabs-radix` 为 Radix compound 形态、不可用于插件 IIFE，自绘版 `select`/`tabs` 面向插件场景）。**后续新增可复用 UI 组件统一在 `@ginkgolab/components` 维护**（实现 + 测试 + `exports`/`publishConfig.exports`/tsup entry 出口三件套同步登记），宿主与应用包不得自持同名实现或拷贝。
 - 宿主组合根：`src/lib/apps/registry.ts`（注册表与 DEFAULT_APP_ID 唯一定义）、`src/lib/apps/runtimeServers.ts`（运行时 server 装配）、`src/app/api/analyze|dashboards|methodology|datasources/*/route.ts`（API 薄壳）——appId 装配特判仅允许在这些位置。
 
 ## 主题维护

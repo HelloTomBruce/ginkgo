@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import { Database, Lock } from "lucide-react";
-import { Checkbox } from "./ui/checkbox";
+import { Checkbox } from "@ginkgolab/components/ui/checkbox";
 
 export interface PickerSource {
   id: string;

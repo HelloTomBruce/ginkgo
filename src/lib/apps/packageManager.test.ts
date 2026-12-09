@@ -2,7 +2,10 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { AppPackageManager } from "./packageManager";
+import {
+  AppPackageManager,
+  runEnvironmentCheck,
+} from "./packageManager";
 import { appRegistry } from "./registry";
 import { loadAppsConfig } from "./appConfigServer";
 import { resetStorageRootCacheForTesting } from "@/lib/storagePaths";
@@ -246,5 +249,138 @@ describe("AppPackageManager 运行时包管理器", () => {
     });
     expect(again.success).toBe(true);
     expect(appRegistry.isAppEnabled("reinstall_app")).toBe(true);
+  });
+
+  describe("安装期环境校验（应用侧写、底座执行，非阻断）", () => {
+    const makeEnvApp = (
+      server: AppPackageDefinition["server"],
+      manifestOverrides: Partial<AppPackageDefinition["manifest"]> = {}
+    ): AppPackageDefinition => ({
+      manifest: {
+        id: "env_check_app",
+        name: "环境校验 Mock 应用",
+        description: "checkEnvironment 契约测试",
+        icon: "Box",
+        ...manifestOverrides,
+      },
+      client: { welcomeMessage: "Hi", presetQueries: [] },
+      server,
+    });
+
+    it("运行 checkEnvironment：报告随结果返回 + 快照留痕到 apps.json", async () => {
+      const result = await AppPackageManager.installPackage("@demo/env", {
+        mockPackage: makeEnvApp({
+          buildSystemPrompt: () => "prompt",
+          checkEnvironment: async () => ({
+            status: "degraded",
+            items: [
+              {
+                id: "node-version",
+                title: "Node.js 版本",
+                status: "ready",
+                required: true,
+                detail: "v25.0.0",
+              },
+              {
+                id: "ffmpeg",
+                title: "ffmpeg",
+                status: "degraded",
+                required: false,
+                remediationGuide: "brew install ffmpeg",
+              },
+            ],
+          }),
+        }),
+      });
+      expect(result.success).toBe(true);
+      expect(result.envCheck?.status).toBe("degraded");
+      expect(result.envCheck?.meta?.durationMs).toBeGreaterThanOrEqual(0);
+      expect(result.envWarning).toBeUndefined();
+
+      const config = await loadAppsConfig();
+      const entry = config.apps.find((a) => a.id === "env_check_app");
+      expect(entry?.envCheckSnapshot?.status).toBe("degraded");
+      expect(entry?.envCheckSnapshot?.items).toHaveLength(2);
+      expect(entry?.envCheckSnapshot?.checkedAt).toBeTruthy();
+    });
+
+    it("未实现 checkEnvironment 的应用零回归（envCheck 为 undefined）", async () => {
+      const result = await AppPackageManager.installPackage("@demo/plain", {
+        mockPackage: makeEnvApp({ buildSystemPrompt: () => "prompt" }),
+      });
+      expect(result.success).toBe(true);
+      expect(result.envCheck).toBeUndefined();
+      expect(result.envWarning).toBeUndefined();
+      const config = await loadAppsConfig();
+      expect(
+        config.apps.find((a) => a.id === "env_check_app")?.envCheckSnapshot
+      ).toBeUndefined();
+    });
+
+    it("checkEnvironment 抛错降级为 degraded 单项报告，不阻断安装", async () => {
+      const result = await AppPackageManager.installPackage("@demo/boom", {
+        mockPackage: makeEnvApp({
+          buildSystemPrompt: () => "prompt",
+          checkEnvironment: async () => {
+            throw new Error("探测炸了");
+          },
+        }),
+      });
+      expect(result.success).toBe(true);
+      expect(result.envCheck?.status).toBe("degraded");
+      expect(result.envCheck?.items[0]?.id).toBe("env-check");
+      expect(result.envCheck?.items[0]?.detail).toContain("探测炸了");
+    });
+
+    it("409 权限握手第一步的响应也携带环境校验报告", async () => {
+      const result = await AppPackageManager.installPackage("@demo/perm", {
+        mockPackage: makeEnvApp(
+          {
+            buildSystemPrompt: () => "prompt",
+            checkEnvironment: async () => ({
+              status: "ready",
+              items: [],
+            }),
+          },
+          { permissions: ["workspace.write"] }
+        ),
+      });
+      expect(result.code).toBe("permissions_required");
+      expect(result.envCheck?.status).toBe("ready");
+    });
+
+    it("required+missing 生成 envWarning 人读摘要", async () => {
+      const result = await AppPackageManager.installPackage("@demo/block", {
+        mockPackage: makeEnvApp({
+          buildSystemPrompt: () => "prompt",
+          checkEnvironment: async () => ({
+            status: "missing_deps",
+            items: [
+              {
+                id: "cli",
+                title: "HyperFrames CLI",
+                status: "missing",
+                required: true,
+                remediationGuide: "检查 npm 网络",
+              },
+            ],
+          }),
+        }),
+      });
+      // 非阻断：安装仍然成功，但 envWarning 明确提示阻断项
+      expect(result.success).toBe(true);
+      expect(result.envWarning).toContain("HyperFrames CLI");
+      expect(result.envWarning).toContain("检查 npm 网络");
+    });
+
+    it("runEnvironmentCheck 超时守卫：探测不返回时降级为 degraded", async () => {
+      const pkg = makeEnvApp({
+        buildSystemPrompt: () => "prompt",
+        checkEnvironment: () => new Promise(() => undefined), // 永不返回
+      });
+      const report = await runEnvironmentCheck(pkg, "/tmp/config", 30);
+      expect(report?.status).toBe("degraded");
+      expect(report?.items[0]?.detail).toContain("超时");
+    });
   });
 });

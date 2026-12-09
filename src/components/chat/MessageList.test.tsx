@@ -24,8 +24,14 @@ vi.mock("@/lib/extractUiSpec", async (importOriginal) => {
 
 vi.mock("@/lib/toast", () => ({ toast: vi.fn() }));
 
-vi.mock("@/components/UiSpecRenderer", () => ({
-  UiSpecRenderer: () => <div data-testid="renderer" />,
+// UiSpecRenderer 已是包根出口，mock 根模块本身：importOriginal 展开保留
+// analyticsLibrary 等真实导出（MessageList 依赖图经 app-analytics/isomorphic
+// 消费它），仅把渲染器替换为轻量 stub（streamingLabel 暴露到 data 属性供断言）。
+vi.mock("@ginkgolab/components", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  UiSpecRenderer: (props: { streamingLabel?: string }) => (
+    <div data-testid="renderer" data-streaming-label={props.streamingLabel ?? ""} />
+  ),
 }));
 
 const userMsg: Message = { id: "u1", role: "user", content: "分析营收" };
@@ -1188,6 +1194,46 @@ describe("消息内容与工具执行按顺序交错渲染", () => {
     expect(card).toHaveTextContent("credentials");
     expect(card).toHaveTextContent("请在对话中粘贴部署所需的 API Key");
     expect(card).toHaveTextContent("直接回复即可继续任务");
+    // 卡后无用户轮次 = 待响应形态
+    expect(card).toHaveTextContent("需要你补充信息");
+  });
+
+  it("HITL 卡生命周期：卡后存在用户轮次 → 已关闭形态（状态从 transcript 结构推导）", () => {
+    const hitlMsg = {
+      id: "a-hitl-old",
+      role: "assistant",
+      content: "",
+      annotations: [
+        {
+          type: "human_input_requested",
+          id: "hitl-old",
+          purpose: "confirmation",
+          instruction: "无写能力，请重新授权后回复已授权",
+          askedAt: "2026-12-08T12:31:41Z",
+        },
+      ],
+    } as unknown as Message;
+    const laterUser = {
+      id: "u-1",
+      role: "user",
+      content: "我已经重新授权了，请继续",
+    } as unknown as Message;
+
+    render(
+      <MessageList
+        {...baseProps}
+        messages={[hitlMsg, laterUser]}
+        onRendererAction={vi.fn()}
+      />
+    );
+
+    const card = screen.getByTestId("human-input-card");
+    // 已关闭形态：历史内容保留（灰化可读）但不再以待响应话术呈现
+    expect(card).toHaveTextContent("已随对话推进关闭");
+    expect(card).not.toHaveTextContent("需要你补充信息");
+    expect(card).not.toHaveTextContent("直接回复即可继续任务");
+    // 历史 instruction 保留（上下文可读）
+    expect(card).toHaveTextContent("无写能力，请重新授权后回复已授权");
   });
 });
 
@@ -1322,5 +1368,36 @@ describe("控制面工具与应用能力注入", () => {
       // 裸代码块仍在正文展示
       expect(screen.getByText(/M \.env\.production/)).toBeInTheDocument();
     });
+  });
+});
+
+describe("streamingHint 声明链（T0-1 回归锁）", () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it("应用声明的流式文案经 MessageList → MessageItem → UiSpecRenderer.streamingLabel 全链透传", () => {
+    // 此前链路两处断点（投影器缺字段分支 + MessageItem 调用点漏传）导致
+    // 该契约端到端不生效、全部回落默认文案——本用例钉住调用点这一跳
+    const ginkgoMsg: Message = {
+      id: "a2",
+      role: "assistant",
+      content: '正在生成\n```ginkgo\n{"type":"Stack"}\n```',
+    } as unknown as Message;
+    render(
+      <MessageList
+        messages={[userMsg, ginkgoMsg]}
+        status="streaming"
+        error={undefined}
+        dashboardLibrary={{}}
+        streamingHint="正在渲染视频…"
+        onRendererAction={vi.fn()}
+        onReload={vi.fn()}
+      />
+    );
+    expect(screen.getByTestId("renderer").getAttribute("data-streaming-label")).toBe(
+      "正在渲染视频…"
+    );
   });
 });

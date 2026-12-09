@@ -2,7 +2,7 @@
 
 import React from "react";
 import { Send, Sparkles, Hammer, Square, Paperclip, X } from "lucide-react";
-import { Hint } from "@/components/ui/hint";
+import { Hint } from "@ginkgolab/components/ui/hint";
 
 export type InteractionMode = "plan" | "build";
 

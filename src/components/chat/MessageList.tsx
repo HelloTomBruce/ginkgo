@@ -10,8 +10,10 @@ import type {
 } from "@ginkgolab/app-sdk";
 import { PLAN_CONFIRM_ACTION_TYPE } from "@ginkgolab/app-sdk";
 import { ToolInvocationCard } from "./ToolInvocationCard";
-import { ArrowDown, ArrowUp, Loader2, Sparkles, Printer, Star, GitFork, RotateCcw, Square, Play, Brain, ListOrdered, X, Pin, CheckCircle2, AlertTriangle, CircleHelp } from "lucide-react";
-import { UiSpecRenderer } from "@/components/UiSpecRenderer";
+import { ArrowDown, ArrowUp, Loader2, Sparkles, Printer, Star, GitFork, RotateCcw, Square, Play, Brain, ListOrdered, X, Pin, CheckCircle2, AlertTriangle } from "lucide-react";
+import { HumanInputCard, type HumanInputRequestedAnnotation } from "./HumanInputCard";
+import { useLaterUserFlags } from "./useLaterUserFlags";
+import { UiSpecRenderer } from "@ginkgolab/components";
 import {
   dedupeContentBlocks,
   type ContentBlock,
@@ -20,8 +22,8 @@ import {
 
 // 供既有引用方继续从 MessageList 导入（类型已下沉至 contentBlocks）
 export type { ToolInvocationState } from "./contentBlocks";
-import { Hint } from "@/components/ui/hint";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Hint } from "@ginkgolab/components/ui/hint";
+import { Skeleton } from "@ginkgolab/components/ui/skeleton";
 import { MarkdownContent } from "./MarkdownContent";
 import { extractUiSpec } from "@/lib/extractUiSpec";
 import { captureDashboardQueries } from "@ginkgolab/app-analytics/isomorphic/dashboardCapture";
@@ -36,15 +38,6 @@ export interface FinopsCostAnnotation {
   totalTokens: number;
   costUsd?: number;
   durationMs: number;
-  [key: string]: unknown;
-}
-
-export interface HumanInputRequestedAnnotation {
-  type: "human_input_requested";
-  id: string;
-  purpose: string;
-  instruction: string;
-  askedAt: string;
   [key: string]: unknown;
 }
 
@@ -108,6 +101,10 @@ interface MessageItemProps {
   dashboardExportEnabled?: boolean;
   /** 应用声明的看板组件库（应用看板扩展点：未声明时关闭看板提取与渲染） */
   dashboardLibrary?: unknown;
+  /** 围栏块流式状态条文案（应用经 AppClientContract.streamingHint 声明） */
+  streamingHint?: string;
+  /** 此消息之后是否存在用户轮次（HITL 卡生命周期判定：用户推进即挂起失效） */
+  hasLaterUserMessage?: boolean;
   /** 消息区扩展声明（规划确认/终态兜底/过渡文案），宿主零应用语义渲染 */
   messageExtensions?: AppMessageExtensions;
   /** 工具调用渲染器配置映射（应用声明注入） */
@@ -257,6 +254,8 @@ const MessageItem = React.memo(function MessageItem({
   dashboardTitle,
   dashboardExportEnabled = false,
   dashboardLibrary,
+  streamingHint,
+  hasLaterUserMessage,
   messageExtensions,
   toolRenderers,
   approvalRules,
@@ -682,6 +681,7 @@ const MessageItem = React.memo(function MessageItem({
                     isStreaming={isStreaming && block.isLast}
                     onAction={onRendererAction}
                     library={dashboardLibrary}
+                    streamingLabel={streamingHint}
                   />
 
                   {/* 截断兜底引导：由于达到 Token 长度限制中途截断时，提示用户并提供一键续写按钮 */}
@@ -754,21 +754,9 @@ const MessageItem = React.memo(function MessageItem({
           </div>
         )}
 
-        {/* HITL 人工输入请求卡片（任务中「人补一步」的挂起提示） */}
+        {/* HITL 人工输入请求卡片：两态渲染见 HumanInputCard（自 MessageList 抽出） */}
         {hitlAnnotation && (
-          <div
-            data-testid="human-input-card"
-            className="no-print mt-2 p-3 rounded-xl bg-info-soft text-info-fg-strong border border-info-border text-xs"
-          >
-            <div className="flex items-center gap-2 font-medium mb-1">
-              <CircleHelp className="w-4 h-4 shrink-0" />
-              需要你补充信息（{hitlAnnotation.purpose}）
-            </div>
-            <div className="leading-relaxed">{hitlAnnotation.instruction}</div>
-            <div className="mt-1.5 text-[10px] text-info-fg opacity-90">
-              在对话中直接回复即可继续任务；如无法提供请明确说明，任务将如实收尾不虚构。
-            </div>
-          </div>
+          <HumanInputCard annotation={hitlAnnotation} closed={hasLaterUserMessage ?? false} />
         )}
 
         {/* 模型降级提示徽标 */}
@@ -854,6 +842,10 @@ interface MessageListProps {
   dashboardExportEnabled?: boolean;
   /** 应用声明的看板组件库（应用看板扩展点：未声明时关闭看板提取与渲染） */
   dashboardLibrary?: unknown;
+  /** 围栏块流式状态条文案（应用经 AppClientContract.streamingHint 声明） */
+  streamingHint?: string;
+  /** 此消息之后是否存在用户轮次（HITL 卡生命周期判定：用户推进即挂起失效） */
+  hasLaterUserMessage?: boolean;
   /** 消息区扩展声明（规划确认/终态兜底/过渡文案），宿主零应用语义渲染 */
   messageExtensions?: AppMessageExtensions;
   /** 工具调用渲染器配置映射（应用声明注入） */
@@ -885,6 +877,7 @@ export function MessageList({
   dashboardTitle,
   dashboardExportEnabled,
   dashboardLibrary,
+  streamingHint,
   messageExtensions,
   toolRenderers,
   approvalRules,
@@ -894,6 +887,9 @@ export function MessageList({
 }: MessageListProps) {
   // isLoading 与 status 同源，内部派生避免双重传参
   const isLoading = status === "submitted" || status === "streaming";
+
+  // HITL 卡生命周期判定：O(n) 反向累积（此前 map 内 slice().some() 是 O(n²)）
+  const laterUserFlags = useLaterUserFlags(messages);
 
   // 快捷滚动与导航：右侧悬浮 DSH 风格「回到顶部 / 消息提问跳转 / 回到底部」
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -1163,6 +1159,8 @@ export function MessageList({
           dashboardTitle={dashboardTitle}
           dashboardExportEnabled={dashboardExportEnabled}
           dashboardLibrary={dashboardLibrary}
+          streamingHint={streamingHint}
+          hasLaterUserMessage={laterUserFlags[index]}
           messageExtensions={messageExtensions}
           toolRenderers={toolRenderers}
           approvalRules={approvalRules}

@@ -3,7 +3,10 @@ import { render, screen, cleanup, fireEvent, act } from "@testing-library/react"
 import { DashboardPreviewModal, type PreviewRefreshResult } from "./DashboardPreviewModal";
 import type { DashboardRecord } from "@ginkgolab/app-analytics/server";
 
-vi.mock("@/components/UiSpecRenderer", () => ({
+// UiSpecRenderer 已是包根出口，mock 根模块本身：importOriginal 展开保留其余
+// 真实导出（依赖图可能经 app-analytics 等间接消费根模块），仅替换渲染器。
+vi.mock("@ginkgolab/components", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   UiSpecRenderer: ({
     content,
     onAction,

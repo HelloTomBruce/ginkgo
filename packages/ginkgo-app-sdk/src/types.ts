@@ -10,6 +10,7 @@ import type { RendererAction } from "./action";
 
 export type AppPermission =
   | "datasources.read"
+  | "workspace.read"
   | "workspace.write"
   | "shell.execute"
   | "network.outbound"
@@ -32,6 +33,53 @@ export interface AppHealthCheckResult {
   missingCapabilities?: string[];
   remediationGuide?: string;
   message?: string;
+}
+
+/**
+ * 环境校验单项（安装期/升级期环境探测的最小报告单元）。
+ *
+ * 职责边界：**应用侧写探测逻辑与文案，底座负责执行时机与守卫**——
+ * checkEnvironment 由应用实现（探测什么、怎么探、是否 required），
+ * 宿主安装器负责何时执行、超时、结果聚合与 UI 提示渲染。
+ */
+export interface EnvCheckItem {
+  /**
+   * 稳定标识，如 "node-version"。**单次报告内必须唯一**——UI 键控
+   * （React key）与审计留痕（config/apps.json 快照）均依赖唯一性，
+   * 重复 id 会导致键冲突与审计歧义；底座不做去重，由应用自律保证。
+   */
+  id: string;
+  /** 展示标题，如 "Node.js 版本" */
+  title: string;
+  /** ready 满足 / degraded 可用但有降级（可继续） / missing 缺失 */
+  status: "ready" | "degraded" | "missing";
+  /**
+   * missing 时是否建议阻断：true → 安装面板红色强提示（仍保留用户
+   * 「仍然安装」决策权）；false → 黄色提示。degraded 项忽略本字段。
+   */
+  required: boolean;
+  /** 实测明细，如 "v25.0.0（要求 ≥ 22.19.0）" */
+  detail?: string;
+  /** 修复指引，如 "brew upgrade node" */
+  remediationGuide?: string;
+}
+
+/**
+ * 环境校验报告（AppServerContract.checkEnvironment 的返回形状）。
+ *
+ * 一次实现、两处消费：安装/升级期由底座安装器执行（浅探测、非阻断、
+ * 结果随安装响应返回并快照留痕）；运行期由 healthCheck 复用同一探测
+ * （深探测、30s 缓存）驱动应用健康徽章。
+ */
+export interface EnvCheckReport {
+  /** 聚合态：任一 required+missing → missing_deps；任一 degraded → degraded */
+  status: "ready" | "degraded" | "missing_deps";
+  items: EnvCheckItem[];
+  /**
+   * 执行元信息：应用可预填探测自耗时（如自测 durationMs），底座安装器
+   * 执行时以墙钟耗时覆盖。
+   */
+  meta?: { durationMs?: number };
 }
 
 export interface AppLifecycleContract {
@@ -422,6 +470,12 @@ export interface AppClientContract {
   presetQueries: AppPresetQuery[];
   /** 默认交互模式（未指定时默认为 "plan"） */
   defaultInteractionMode?: InteractionMode;
+  /**
+   * 围栏块流式渲染提示文案（可选）：ginkgo 围栏流式生成期间渲染器顶部的
+   * 状态条文字。缺省由渲染器回落领域中性文案；应用按自己的围栏内容声明
+   * （如 video=方案卡、analytics=看板），禁止宿主按 appId 猜。
+   */
+  streamingHint?: string;
 
   // ===== 核心组件插槽 (Component Slots) =====
   /**
@@ -730,6 +784,24 @@ export interface AppServerContract {
   healthCheck?: (
     ctx: AppHealthCheckContext
   ) => Promise<AppHealthCheckResult>;
+
+  /**
+   * 安装期环境校验（可选，服务端专用）：应用侧写探测逻辑，底座负责执行
+   * 时机与守卫。宿主安装器在**权限握手之前**、onInstall 前执行——409 权限
+   * 确认弹窗可同屏展示校验矩阵（约定为无副作用浅探测，违反约定由 30s
+   * 超时守卫兜底；协议层不可强制应用自律）；
+   * 30s 超时守卫、**非阻断**（探测异常降级为 degraded 单项报告，安装不因
+   * 校验自身失败而中断），报告随安装响应返回 + 快照写入 config/apps.json
+   * 审计留痕。required+missing 红色强提示（保留用户「仍然安装」决策权）；
+   * 重装/升级路径（installPackage 同入口替换）自然重跑。
+   *
+   * 约定：只做无副作用浅探测（秒级、不发起网络请求），慢探测/深探测由
+   * healthCheck 在运行期补齐——同一探测逻辑两处消费。未实现时底座跳过
+   * （旧应用零回归）。
+   */
+  checkEnvironment?: (
+    ctx: AppHealthCheckContext
+  ) => Promise<EnvCheckReport>;
 
   /**
    * 应用交付物契约（finish_task 终态语义与证据标记）。

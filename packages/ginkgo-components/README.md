@@ -65,9 +65,33 @@ Prompt 组件文档、AST 校验与浏览器渲染同时跟随；`src/props/cons
 
 ## 共享 UI 原语（ui/）
 
-`src/ui/button.tsx`、`src/ui/dialog.tsx`（经包导出 `@ginkgolab/components/ui/button`、`/ui/dialog`）：
-平台级 shadcn 风格基础原语（原宿主 `src/components/ui/*` 下沉至此），宿主与应用包
-统一从此消费——应用包禁止 import 宿主 `@/components/ui/*`。
+`src/ui/*`（经包导出 `@ginkgolab/components/ui/<name>`）：平台级 shadcn 风格基础
+原语（原宿主 `src/components/ui/*` 已**全部**下沉至此，宿主不再保留 ui 目录）。
+宿主与应用包一律直连包出口消费。
+
+**维护规则**：后续新增的**可复用 UI 组件统一在本包维护**——组件实现、测试
+（`src/ui/*.test.tsx`）与出口三件套（`exports` / `publishConfig.exports` /
+tsup `entry`）同步登记；宿主与应用包不得自持拷贝、不得绕过包另起炉灶。
+
+| 原语 | 说明 |
+| --- | --- |
+| `button` / `copy-button` / `dialog` / `tooltip` / `hover-tooltip` | 交互基础件 |
+| `checkbox` / `radio-group` / `slider` / `collapsible` / `skeleton` | 表单与展示件 |
+| `hint` | 图标等无文字元素的悬浮提示封装（title 替代），基于 `tooltip` |
+| `select` / `tabs` | **自绘实现**（零 Radix/Portal，in-place 渲染）——插件 IIFE 安全 |
+| `select-radix` / `tabs-radix` | **Radix compound 形态**（Portal/完整 react-dom 上下文）——仅限宿主等非 IIFE 场景，支持 Group/popper 定位、line variant、垂直取向等富能力 |
+
+两套 select/tabs 按运行环境取舍：插件 IIFE 用自绘版，宿主富交互用 `-radix` 版；
+不要在 IIFE 环境引用 `-radix` 版（会因 Portal 机制崩溃）。
+
+### 与 Radix overlay 的组合契约（重要）
+
+自绘弹层类原语（面板响应 Escape 关闭的）必须经 `src/ui/overlayDismiss.ts`
+的 `attachOverlayEsc` 挂 Escape 监听——它把监听放在 **window 捕获层**，早于
+Radix DismissableLayer 的 document 捕获层，保证嵌入 Dialog/Popover 等外层
+overlay 时「只关自己、不连坐宿主」。禁止直接在 document 冒泡层挂 Escape
+（捕获层先执行，冒泡层补 preventDefault/stopPropagation 都来不及）。
+回归防护：`select.test.tsx` 的「嵌入外层 Radix Dialog 时 Escape 只关自己」用例。
 
 ## 领域中立渲染原语（primitives/）
 

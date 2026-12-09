@@ -1,8 +1,15 @@
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import type { AppPermission, AppPackageDefinition } from "@ginkgolab/app-sdk";
-import { diffUnacknowledgedPermissions } from "@ginkgolab/app-sdk";
+import type {
+  AppPermission,
+  AppPackageDefinition,
+  EnvCheckReport,
+} from "@ginkgolab/app-sdk";
+import {
+  buildEnvCheckReport,
+  diffUnacknowledgedPermissions,
+} from "@ginkgolab/app-sdk";
 import { getPluginsDir, getConfigDir, getStoragePath } from "@/lib/storagePaths";
 import { appRegistry, BUILTIN_APP_PACKAGES } from "./registry";
 import type { AppConfigFile } from "./registry";
@@ -25,6 +32,14 @@ export interface InstallResult {
   code?: "invalid_spec" | "permissions_required" | "install_failed";
   /** 需要用户确认的权限（仅 code=permissions_required 时有值） */
   requiredPermissions?: AppPermission[];
+  /**
+   * 安装期环境校验报告（应用侧写逻辑、底座执行时机与守卫，**非阻断**）：
+   * 在权限握手之前运行，409 与成功响应均携带，供安装面板渲染校验矩阵；
+   * 未实现 checkEnvironment 的应用为 undefined（零回归）。
+   */
+  envCheck?: EnvCheckReport;
+  /** required+missing 阻断项的人读摘要（仅 envCheck.status=missing_deps 时有值） */
+  envWarning?: string;
 }
 
 /** 已安装应用的载入失败记录（供 GET /api/apps 展示，不阻断启动） */
@@ -60,6 +75,76 @@ function adaptLifecycleHealthCheck(
     ...pkg,
     server: { ...pkg.server, healthCheck: (ctx) => legacy(ctx) },
   };
+}
+
+/** 安装期环境校验超时守卫：探测逻辑归应用，执行守卫归底座 */
+const ENV_CHECK_TIMEOUT_MS = 30_000;
+
+/**
+ * 执行应用的 `server.checkEnvironment`（应用侧写探测逻辑，底座执行）。
+ *
+ * - 未实现 → undefined（零回归，安装流程行为不变）；
+ * - 超时/抛错 → **非阻断降级**为 degraded 单项报告（安装可继续，问题可见）；
+ * - 结果附 `meta.durationMs`，供安装面板展示耗时。
+ */
+export async function runEnvironmentCheck(
+  pkg: AppPackageDefinition,
+  configDir: string,
+  timeoutMs: number = ENV_CHECK_TIMEOUT_MS
+): Promise<EnvCheckReport | undefined> {
+  const probe = pkg.server.checkEnvironment;
+  if (typeof probe !== "function") return undefined;
+  const startedAt = Date.now();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const report = await Promise.race([
+      probe({ configDir }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () =>
+            reject(
+              new Error(`环境校验超时（>${timeoutMs}ms，探测未在时限内返回）`)
+            ),
+          timeoutMs
+        );
+      }),
+    ]);
+    return {
+      ...report,
+      meta: { ...report.meta, durationMs: Date.now() - startedAt },
+    };
+  } catch (err: unknown) {
+    console.warn(
+      `[packageManager] 应用 [${pkg.manifest.id}] checkEnvironment 异常（降级为 degraded）:`,
+      err instanceof Error ? err.message : String(err)
+    );
+    return buildEnvCheckReport([
+      {
+        id: "env-check",
+        title: "环境校验执行",
+        status: "degraded",
+        required: false,
+        detail: err instanceof Error ? err.message : String(err),
+        remediationGuide: "安装后可经应用健康状态重试探测",
+      },
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/** required+missing 阻断项的人读摘要（envWarning） */
+function summarizeEnvBlockers(
+  report: EnvCheckReport
+): string | undefined {
+  if (report.status !== "missing_deps") return undefined;
+  const blockers = report.items.filter(
+    (i) => i.status === "missing" && i.required
+  );
+  if (blockers.length === 0) return undefined;
+  return blockers
+    .map((i) => `${i.title}${i.remediationGuide ? `（${i.remediationGuide}）` : ""}`)
+    .join("；");
 }
 
 export class AppPackageManager {
@@ -243,6 +328,16 @@ export class AppPackageManager {
         };
       }
 
+      // 环境校验（应用侧写、底座执行，非阻断）：放在权限握手**之前**运行，
+      // 409 响应即可携带矩阵、与权限清单一并确认；超时/异常降级为 degraded。
+      const envCheck = await runEnvironmentCheck(loadedApp, configDir);
+      const envWarning = envCheck ? summarizeEnvBlockers(envCheck) : undefined;
+      if (envWarning) {
+        console.warn(
+          `[packageManager] 应用 [${appId}] 环境校验存在阻断项（不拦截安装）：${envWarning}`
+        );
+      }
+
       // 权限握手：声明了 permissions 且未确认 → 不注册、不启用
       const unacknowledged = diffUnacknowledgedPermissions(
         loadedApp.manifest.permissions,
@@ -255,6 +350,8 @@ export class AppPackageManager {
           name: loadedApp.manifest.name,
           code: "permissions_required",
           requiredPermissions: unacknowledged,
+          ...(envCheck ? { envCheck } : {}),
+          ...(envWarning ? { envWarning } : {}),
           message: `应用 [${loadedApp.manifest.name}] 申请了 ${unacknowledged.length} 项权限，需确认后才会启用`,
         };
       }
@@ -300,6 +397,16 @@ export class AppPackageManager {
           ...(loadedApp?.manifest.permissions
             ? { permissions: [...loadedApp.manifest.permissions] }
             : {}),
+          // 留痕：安装期环境校验快照（审计用，不参与运行时判定）
+          ...(envCheck
+            ? {
+                envCheckSnapshot: {
+                  status: envCheck.status,
+                  checkedAt: new Date().toISOString(),
+                  items: envCheck.items,
+                },
+              }
+            : {}),
         };
 
         if (existingIndex >= 0) {
@@ -314,6 +421,8 @@ export class AppPackageManager {
         appId,
         name: loadedApp.manifest.name,
         message: `应用 [${loadedApp.manifest.name}] 安装成功并已激活`,
+        ...(envCheck ? { envCheck } : {}),
+        ...(envWarning ? { envWarning } : {}),
       };
     });
   }

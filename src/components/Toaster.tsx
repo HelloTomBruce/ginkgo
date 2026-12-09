@@ -3,7 +3,7 @@
 import React from "react";
 import { useSyncExternalStore } from "react";
 import { CheckCircle2, AlertCircle, Info, X } from "lucide-react";
-import { Hint } from "@/components/ui/hint";
+import { Hint } from "@ginkgolab/components/ui/hint";
 import {
   dismissToast,
   getToastsSnapshot,

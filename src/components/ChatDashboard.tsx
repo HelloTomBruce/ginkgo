@@ -423,7 +423,7 @@ export default function ChatDashboard() {
                   messages={messages}
                   status={status}
                   error={error}
-                            activeSources={sessionSources}
+                  activeSources={sessionSources}
                   onRendererAction={handleRendererAction}
                   onReload={reload}
                   onStop={handleStop}
@@ -433,6 +433,7 @@ export default function ChatDashboard() {
                   approvalRules={effectiveClient.approvalRules}
                   dashboardTitle={effectiveClient.dashboardToolbar?.title ?? "动态看板"}
                   dashboardLibrary={effectiveClient.dashboardLibrary}
+                  streamingHint={effectiveClient.streamingHint}
                   dashboardExportEnabled={
                     effectiveClient.dashboardToolbar?.exportPdf ?? false
                   }

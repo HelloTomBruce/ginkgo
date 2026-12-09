@@ -46,6 +46,11 @@ export const normalizeUiSpecAction = normalizeRendererAction;
 interface UiSpecRendererProps {
   content: string;
   isStreaming?: boolean;
+  /**
+   * 流式状态条文案（可选）：应用按围栏内容声明（AppClientContract.streamingHint），
+   * 缺省回落领域中性文案——渲染器不按应用猜措辞。
+   */
+  streamingLabel?: string;
   /** 交互动作回调：收到结构化动作（prompt + type），由宿主决定发送与模式语义 */
   onAction?: (action: UiSpecAction) => void;
   showObservabilityBadge?: boolean;
@@ -113,6 +118,7 @@ function useStreamingThrottled(content: string, isStreaming: boolean, intervalMs
 export const UiSpecRenderer: React.FC<UiSpecRendererProps> = React.memo(function UiSpecRenderer({
   content,
   isStreaming = false,
+  streamingLabel = "正在生成可视化内容…",
   onAction,
   showObservabilityBadge = true,
   toolProvider,
@@ -157,7 +163,7 @@ export const UiSpecRenderer: React.FC<UiSpecRendererProps> = React.memo(function
           <div className="flex items-center justify-between px-3 py-2 bg-surface-sunken border border-border rounded-lg text-xs text-foreground-subtle">
             <div className="flex items-center gap-2">
               <Loader2 className="w-3.5 h-3.5 animate-spin text-foreground-faint" />
-              <span className="font-medium">正在流式渲染可视化组件与计算图表...</span>
+              <span className="font-medium">{streamingLabel}</span>
             </div>
             <span className="text-[10px] bg-surface-raised text-foreground-faint px-2 py-0.5 rounded-full font-mono">
               Live Streaming

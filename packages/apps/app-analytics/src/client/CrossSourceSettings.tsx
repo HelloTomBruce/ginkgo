@@ -12,7 +12,7 @@ import {
   Trash2,
 } from "lucide-react";
 import type { AppSettingsSectionProps } from "@ginkgolab/app-sdk";
-import { Hint } from "./ui/hint";
+import { Hint } from "@ginkgolab/components/ui/hint";
 
 /** 查看契约：GET /api/cross-source 的 mappings 项（见 server/crossSourceRoutes） */
 interface MappingView {

@@ -16,6 +16,7 @@ describe("buildClientProjection 客户端契约投影", () => {
       workspaceTitle: "产物",
       sidebarTabs: [{ key: "presets", label: "推荐", icon: "Compass" }],
       dashboardToolbar: { title: "动态看板", pin: true },
+      streamingHint: "正在渲染可视化…",
       messageExtensions: {
         planConfirm: {
           patterns: ["请确认大纲"],
@@ -37,6 +38,7 @@ describe("buildClientProjection 客户端契约投影", () => {
     expect(projection.dashboardToolbar?.pin).toBe(true);
     expect(projection.messageExtensions?.planConfirm?.patterns).toEqual(["请确认大纲"]);
     expect(projection.toolRenderers?.[0]?.renderer).toBe("diff");
+    expect(projection.streamingHint).toBe("正在渲染可视化…");
     // JSON 往返无损（纯数据）——夹具未声明 hasWorkspace，归一输出 false
     expect(JSON.parse(JSON.stringify(projection))).toEqual(
       JSON.parse(JSON.stringify({ ...client, hasWorkspace: false, hasInputAccessory: false }))
@@ -160,5 +162,122 @@ describe("buildClientProjection 客户端契约投影", () => {
     expect(projection.hasInputAccessory).toBe(true);
     expect(projection.WorkspaceComponent).toBeUndefined();
     expect(projection.InputAccessoryComponent).toBeUndefined();
+  });
+});
+
+// ── P1 守卫：契约字段穷举登记（编译期 + 运行期双层强制）─────────────────
+// 背景：投影器是逐字段白名单——历史上 streamingHint 声明进契约、宿主已消费，
+// 投影却漏登记，第三方应用字段静默丢失且测试全绿。本守卫把「契约新增字段」
+// 与「投影行为登记」强制挂钩：
+// 1) 契约新增字段而未写入 CONTRACT_FIELDS → Record<keyof …> 缺键，typecheck 报错；
+// 2) 登记进 CONTRACT_FIELDS 而未归入语义分组 → 分组穷举用例失败。
+const CONTRACT_FIELDS: Record<keyof AppClientContract, true> = {
+  welcomeMessage: true,
+  defaultSessionTitle: true,
+  presetQueries: true,
+  defaultInteractionMode: true,
+  streamingHint: true,
+  WorkspaceComponent: true,
+  InputAccessoryComponent: true,
+  hasWorkspace: true,
+  workspaceTitle: true,
+  hasInputAccessory: true,
+  sidebarTabs: true,
+  sidebarQuickActions: true,
+  settingsSections: true,
+  dashboardLibrary: true,
+  dashboardToolbar: true,
+  workspaceView: true,
+  workspaceMount: true,
+  messageExtensions: true,
+  toolRenderers: true,
+  approvalRules: true,
+  resolvePresetQueries: true,
+};
+
+// 与 clientProjection.ts 头注释「投影规则」一一对应的六组语义
+const PASS_THROUGH_FIELDS = [
+  "welcomeMessage",
+  "defaultSessionTitle",
+  "presetQueries",
+  "defaultInteractionMode",
+  "streamingHint",
+  "workspaceTitle",
+  "sidebarTabs",
+  "dashboardToolbar",
+  "workspaceView",
+  "workspaceMount",
+  "messageExtensions",
+  "toolRenderers",
+] as const;
+const NORMALIZED_FLAG_FIELDS = ["hasWorkspace", "hasInputAccessory"] as const;
+const FILTERED_FIELDS = ["sidebarQuickActions"] as const;
+const TRANSFORMED_FIELDS = ["approvalRules"] as const;
+const STRIPPED_FIELDS = [
+  "WorkspaceComponent",
+  "InputAccessoryComponent",
+  "resolvePresetQueries",
+] as const;
+const DROPPED_FIELDS = ["settingsSections", "dashboardLibrary"] as const;
+
+describe("P1 守卫：契约字段 ↔ 投影行为强制同步", () => {
+  it("分组穷举：每个契约字段都已归入投影语义分组", () => {
+    const grouped = [
+      ...PASS_THROUGH_FIELDS,
+      ...NORMALIZED_FLAG_FIELDS,
+      ...FILTERED_FIELDS,
+      ...TRANSFORMED_FIELDS,
+      ...STRIPPED_FIELDS,
+      ...DROPPED_FIELDS,
+    ].sort();
+    expect(grouped).toEqual(Object.keys(CONTRACT_FIELDS).sort());
+  });
+
+  it("投影行为与分组声明一致（含 streamingHint 回归锁）", () => {
+    const Dummy2 = () => null;
+    const projection = buildClientProjection({
+      welcomeMessage: "x",
+      presetQueries: [{ text: "q" }],
+      defaultSessionTitle: "t",
+      defaultInteractionMode: "plan",
+      streamingHint: "生成中…",
+      workspaceTitle: "wt",
+      sidebarTabs: [{ key: "k", label: "l", icon: "i" }],
+      dashboardToolbar: { pin: true },
+      workspaceView: "files",
+      workspaceMount: true,
+      messageExtensions: { planConfirm: { patterns: ["p"], label: "l", actionPrompt: "ap" } },
+      toolRenderers: [{ toolName: "t", renderer: "diff" }],
+      hasWorkspace: true,
+      hasInputAccessory: true,
+      WorkspaceComponent: Dummy2,
+      InputAccessoryComponent: Dummy2,
+      resolvePresetQueries: async () => [{ text: "dynamic" }],
+      sidebarQuickActions: [{ key: "k", label: "纯数据" }],
+      approvalRules: [
+        { toolName: "t", riskLevel: "danger", title: "r", condition: () => true },
+      ],
+    });
+
+    // 直通组：逐字段断言保留
+    expect(projection.welcomeMessage).toBe("x");
+    expect(projection.defaultSessionTitle).toBe("t");
+    expect(projection.presetQueries).toEqual([{ text: "q" }]);
+    expect(projection.defaultInteractionMode).toBe("plan");
+    expect(projection.streamingHint).toBe("生成中…");
+    expect(projection.workspaceTitle).toBe("wt");
+    expect(projection.sidebarTabs).toHaveLength(1);
+    expect(projection.dashboardToolbar?.pin).toBe(true);
+    expect(projection.workspaceView).toBe("files");
+    expect(projection.workspaceMount).toBe(true);
+    expect(projection.messageExtensions?.planConfirm?.patterns).toEqual(["p"]);
+    expect(projection.toolRenderers).toHaveLength(1);
+    // 剥离组：组件/函数字段不出现
+    expect(projection.WorkspaceComponent).toBeUndefined();
+    expect(projection.InputAccessoryComponent).toBeUndefined();
+    expect(projection.resolvePresetQueries).toBeUndefined();
+    // 丢弃组
+    expect(projection.settingsSections).toBeUndefined();
+    expect(projection.dashboardLibrary).toBeUndefined();
   });
 });

@@ -21,13 +21,13 @@ import {
   DialogHeader,
   DialogTitle,
   DialogFooter,
-} from "@/components/ui/dialog";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+} from "@ginkgolab/components/ui/dialog";
+import { RadioGroup, RadioGroupItem } from "@ginkgolab/components/ui/radio-group";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-} from "@/components/ui/collapsible";
+} from "@ginkgolab/components/ui/collapsible";
 import { toast } from "@/lib/toast";
 import type { StoredMcpServer } from "@/lib/mcpStore";
 import { useHarnessSettings } from "@/hooks/useHarnessSettings";

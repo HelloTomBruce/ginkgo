@@ -5,7 +5,7 @@ import {
   Dialog,
   DialogContent,
   DialogTitle,
-} from "@/components/ui/dialog";
+} from "@ginkgolab/components/ui/dialog";
 import {
   Search,
   Plus,
@@ -26,6 +26,8 @@ import {
   describeAppPermission,
   type AppHealthCheckResult,
 } from "@ginkgolab/app-sdk";
+import type { EnvCheckReport } from "@ginkgolab/app-sdk";
+import { EnvCheckMatrix } from "./EnvCheckMatrix";
 import { toast } from "@/lib/toast";
 
 export interface AppStoreItem {
@@ -86,6 +88,8 @@ export function AppStoreModal({
     permissions: string[];
   } | null>(null);
   const [copiedCmd, setCopiedCmd] = useState(false);
+  /** 安装期环境校验报告（底座执行、非阻断；409 与成功响应均可能携带） */
+  const [envCheck, setEnvCheck] = useState<EnvCheckReport | null>(null);
 
   /** 取数唯一实现（挂载 effect 与手动刷新共用，避免两份 fetch 逻辑漂移） */
   const loadApps = useCallback(async (signal?: AbortSignal): Promise<AppStoreItem[]> => {
@@ -200,11 +204,14 @@ export function AppStoreModal({
     setIsInstalling(true);
     setInstallError(null);
     setPendingPermissions(null);
+    setEnvCheck(null);
 
     try {
       const { res, data } = await postInstall(pkg);
 
       if (res.status === 409 && Array.isArray(data.requiredPermissions)) {
+        // 环境校验矩阵随 409 下发：权限确认与环境提示同屏完成
+        setEnvCheck(data.envCheck ?? null);
         setPendingPermissions({
           name: data.name,
           packageSpec: pkg,
@@ -213,9 +220,11 @@ export function AppStoreModal({
         return;
       }
       if (!res.ok) {
+        if (data.envCheck) setEnvCheck(data.envCheck);
         setInstallError(data.error || "安装失败，请检查包名或网络连接");
         return;
       }
+      setEnvCheck(data.envCheck ?? null);
       setInstallPackageInput("");
       await fetchApps();
       onAppsChanged?.();
@@ -236,6 +245,8 @@ export function AppStoreModal({
         pendingPermissions.packageSpec,
         pendingPermissions.permissions
       );
+      // 重试时服务端会重跑环境校验，刷新矩阵
+      if (data.envCheck) setEnvCheck(data.envCheck);
       if (!res.ok) {
         setInstallError(data.error || "安装失败");
         return;
@@ -432,6 +443,9 @@ export function AppStoreModal({
             )}
           </button>
         </form>
+
+        {/* 环境校验矩阵（应用声明、底座执行，非阻断提示） */}
+        {envCheck && <EnvCheckMatrix report={envCheck} />}
 
         {/* 权限确认（两段握手第二步） */}
         {pendingPermissions && (

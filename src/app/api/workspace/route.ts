@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import fs from "node:fs/promises";
+import { createReadStream } from "node:fs";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { exec } from "node:child_process";
 import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
@@ -318,7 +320,6 @@ export async function GET(req: Request) {
           if (!stat.isFile()) {
             return new Response("Not a file", { status: 400 });
           }
-          const buffer = await fs.readFile(safeFile);
           // 注意：SVG 可携带 <script>，同源内联输出等同 Stored-XSS 通路，刻意不提供
           // image/svg+xml 内联类型——未命中类型一律回落 octet-stream（配合 nosniff 以下载处理）
           const mimeTypes: Record<string, string> = {
@@ -328,13 +329,65 @@ export async function GET(req: Request) {
             ".webp": "image/webp",
             ".gif": "image/gif",
             ".pdf": "application/pdf",
+            // 视频产物（应用工作台内嵌播放）：惰性媒体类型，无脚本执行面
+            ".mp4": "video/mp4",
+            ".webm": "video/webm",
+            ".mov": "video/quicktime",
           };
           const mime = mimeTypes[ext] || "application/octet-stream";
-          return new Response(buffer, {
+          // 媒体播放强依赖 Range 请求：浏览器 <video> 先发 bytes=0- 探测，
+          // 服务端只回 200 全量且无 Accept-Ranges 时 Safari 拒播（duration=0）。
+          // RFC 7233：bytes=-N 为后缀区间（末 N 字节）；start 越界回 416。
+          // 多区间头（bytes=0-1,5-9）取整段首个区间正则静默降级为单区间——
+          // 浏览器媒体播放器实际只发单区间请求，完整多区间语义不在本端点职责内。
+          const rangeHeader = req.headers.get("range");
+          const rangeMatch = rangeHeader ? /bytes=(\d*)-(\d*)/.exec(rangeHeader) : null;
+          if (rangeHeader && rangeMatch && stat.size > 0) {
+            const [, startRaw, endRaw] = rangeMatch;
+            let start: number;
+            let end: number;
+            if (startRaw === "" && endRaw !== "") {
+              // 后缀区间 bytes=-N：末 N 字节
+              const suffix = Number.parseInt(endRaw, 10);
+              if (!Number.isFinite(suffix) || suffix <= 0) {
+                return new Response("Invalid range", {
+                  status: 416,
+                  headers: { "Content-Range": `bytes */${stat.size}` },
+                });
+              }
+              start = Math.max(0, stat.size - suffix);
+              end = stat.size - 1;
+            } else {
+              start = startRaw === "" ? 0 : Number.parseInt(startRaw, 10);
+              end = endRaw === "" ? stat.size - 1 : Math.min(Number.parseInt(endRaw, 10), stat.size - 1);
+            }
+            if (!Number.isFinite(start) || start >= stat.size || start > end) {
+              // 起点越界/区间非法：416 + 明确可满足范围（协议要求）
+              return new Response("Range not satisfiable", {
+                status: 416,
+                headers: { "Content-Range": `bytes */${stat.size}` },
+              });
+            }
+            // 流式输出：按 [start, end] 精确读盘，不做整文件内存读
+            const fileStream = createReadStream(safeFile, { start, end });
+            return new Response(Readable.toWeb(fileStream) as ReadableStream, {
+              status: 206,
+              headers: {
+                "Content-Type": mime,
+                "Content-Length": String(end - start + 1),
+                "Content-Range": `bytes ${start}-${end}/${stat.size}`,
+                "Accept-Ranges": "bytes",
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "private, max-age=60",
+              },
+            });
+          }
+          return new Response(Readable.toWeb(createReadStream(safeFile)) as ReadableStream, {
             headers: {
               "Content-Type": mime,
               "Content-Length": String(stat.size),
               "X-Content-Type-Options": "nosniff",
+              "Accept-Ranges": "bytes",
               // 会话私有产物：禁止共享缓存语义
               "Cache-Control": "private, max-age=60",
             },

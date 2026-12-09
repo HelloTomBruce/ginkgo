@@ -1,0 +1,71 @@
+{
+  "name": "@ginkgolab/app-video",
+  "version": "0.1.9",
+  "description": "视频创作工坊：对话式生成 HyperFrames 视频——方案卡定故事线与风格、HTML 工程搭建、多级预览确认、确定性渲染 MP4",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./definition": "./src/index.ts",
+    "./install": "./src/install.ts",
+    "./manifest": "./src/manifestMeta.ts",
+    "./server": "./src/server/index.ts"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/install.d.ts",
+        "import": "./dist/install.js",
+        "default": "./dist/install.js"
+      },
+      "./definition": {
+        "types": "./dist/definition.d.ts",
+        "import": "./dist/definition.js"
+      },
+      "./install": {
+        "types": "./dist/install.d.ts",
+        "import": "./dist/install.js",
+        "default": "./dist/install.js"
+      },
+      "./manifest": {
+        "types": "./dist/manifestMeta.d.ts",
+        "import": "./dist/manifestMeta.js"
+      },
+      "./server": {
+        "types": "./dist/server.d.ts",
+        "import": "./dist/server.js"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "prepublishOnly": "pnpm build",
+    "test": "vitest run",
+    "eval:tier-b": "vitest run src/evals/tier-b.real-model.test.ts",
+    "verify:pack": "pnpm build && node scripts/verify-pack.mjs",
+    "dev:install": "pnpm build && node ../../../scripts/dev-install-apps.mjs video"
+  },
+  "dependencies": {
+    "@ginkgolab/app-sdk": "workspace:*",
+    "@ginkgolab/harness-core": "workspace:*",
+    "@ginkgolab/sandbox": "workspace:*",
+    "hyperframes": "^0.10.17",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@ginkgolab/llm": "workspace:*",
+    "@testing-library/react": "^16.3.3",
+    "jsdom": "^30.1.2",
+    "tsup": "^9.0.0",
+    "typescript": "^5",
+    "vitest": "^5.1.0"
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "license": "MIT"
+}

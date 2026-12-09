@@ -2,7 +2,7 @@
 
 import React from "react";
 import { MessageSquare, Edit3, Trash2, Check, Pin, Loader2 } from "lucide-react";
-import { Hint } from "@/components/ui/hint";
+import { Hint } from "@ginkgolab/components/ui/hint";
 import type { SessionSummary } from "@/lib/sessionStore";
 
 export function formatSessionTime(timestamp: number): string {

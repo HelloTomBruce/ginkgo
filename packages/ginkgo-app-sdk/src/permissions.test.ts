@@ -103,6 +103,6 @@ describe("权限展示名", () => {
   it("已知权限有中文说明，未知权限有兜底文案", () => {
     expect(describeAppPermission("shell.execute")).toContain("shell");
     expect(describeAppPermission("quantum.read")).toContain("未知权限");
-    expect(Object.keys(APP_PERMISSION_LABELS)).toHaveLength(5);
+    expect(Object.keys(APP_PERMISSION_LABELS)).toHaveLength(6);
   });
 });

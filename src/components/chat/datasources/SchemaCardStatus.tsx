@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, RefreshCw, Table2 } from "lucide-react";
-import { Hint } from "@/components/ui/hint";
+import { Hint } from "@ginkgolab/components/ui/hint";
 import { authHeaders } from "@/lib/auth";
 import { toast } from "@/lib/toast";
 import { formatSessionTime } from "../SessionListItem";

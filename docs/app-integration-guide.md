@@ -35,7 +35,9 @@
 - `@ginkgolab/llm` 零应用领域语义（无内置业务 prompt、无数据源装配、无交付物文案）；
   一切领域逻辑经四接缝注入。
 - 依赖方向单向：`apps → app-sdk + 平台服务包`；app 包**禁止**穿透宿主 `src/`（tsconfig
-  不得配置 `@/*` 指向宿主；需要的共享 UI 原语在应用包内自持或由 components 包提供）。
+  不得配置 `@/*` 指向宿主；可复用 UI 原语**一律**从 `@ginkgolab/components/ui/*`
+  消费，禁止在应用包内自持拷贝——原语已全量下沉组件包，宿主 `src/components/ui/`
+  已删除）。
 - 宿主组合根（`src/lib/analyticsRuntime.ts` + `src/lib/apps/runtimeServers.ts` +
   `src/app/api/analyze/route.ts`）是**唯一**允许出现 appId 装配特判的地方。
 
@@ -52,7 +54,8 @@ packages/apps/app-<id>/
     ├── manifest.ts       # manifest + client contract（含插槽组件声明）
     ├── client/           # 客户端插槽组件（Workspace / InputAccessory / 侧栏面板）
     │   ├── index.ts
-    │   └── ui/           # 自持 UI 原语（hint/checkbox/tooltip 等，勿穿透宿主）
+    │   │                 # UI 原语一律 import @ginkgolab/components/ui/*，
+    │   │                 # 不建本地 ui/ 目录（自持拷贝属违规）
     ├── server/           # 服务端：prompt 构造 / 工具装配 / 产物服务
     │   └── index.ts      # createXxxServer(deps) 工厂（需运行时依赖时）
     └── evals/            # 真实模型评测（可选，缺 Key 自动跳过）

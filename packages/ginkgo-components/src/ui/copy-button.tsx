@@ -5,7 +5,7 @@
  * stopPropagation 防止嵌套在可点击容器（如折叠卡片头部）时触发父级交互。
  * variant="compact"：图标 + 文本标签（详情面板内）；variant="icon"：纯图标（工具栏）。
  */
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
 
 export interface CopyButtonProps {
@@ -19,15 +19,25 @@ export interface CopyButtonProps {
 
 export function CopyButton({ text, label = "复制", variant = "compact" }: CopyButtonProps) {
   const [copied, setCopied] = useState(false);
+  // 「已复制」反馈定时器：卸载清理 + 快速连点先清旧再起新，避免叠加闪烁
+  const copiedTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(copiedTimer.current), []);
 
   const handleCopy = useCallback(
     (e: React.MouseEvent) => {
       e.stopPropagation();
       if (!text || !navigator?.clipboard) return;
-      void navigator.clipboard.writeText(text).then(() => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-      });
+      navigator.clipboard.writeText(text).then(
+        () => {
+          setCopied(true);
+          window.clearTimeout(copiedTimer.current);
+          copiedTimer.current = window.setTimeout(() => setCopied(false), 2000);
+        },
+        () => {
+          // 剪贴板写入失败（权限拒绝/非安全上下文等）：不弹成功反馈，
+          // 静默吞掉 rejection，避免 unhandled rejection
+        }
+      );
     },
     [text]
   );

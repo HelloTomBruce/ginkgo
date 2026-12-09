@@ -14,7 +14,7 @@ import {
   Key,
 } from "lucide-react";
 import { useHarnessSettings } from "@/hooks/useHarnessSettings";
-import { Slider } from "@/components/ui/slider";
+import { Slider } from "@ginkgolab/components/ui/slider";
 import { toast } from "@/lib/toast";
 
 export interface GovernanceSettingsProps {

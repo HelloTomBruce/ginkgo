@@ -15,6 +15,7 @@ export const KNOWN_APP_CAPABILITIES = [
   "claude_design_system",
   "claude_data",
   "zentao_cli",
+  "video_render",
   "duckdb",
 ] as const;
 

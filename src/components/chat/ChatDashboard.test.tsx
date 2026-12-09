@@ -50,8 +50,11 @@ vi.mock("@ai-sdk/react", () => ({
   useChat: vi.fn(() => buildUseChatResult([DEFAULT_WELCOME_MESSAGE])),
 }));
 
-// mock UiSpecRenderer：守护测试关注外壳结构，不加载 ginkgo 渲染生态
-vi.mock("@/components/UiSpecRenderer", () => ({
+// mock UiSpecRenderer：守护测试关注外壳结构。UiSpecRenderer 已是包根出口，
+// 需 mock 根模块本身——importOriginal 展开保留 UiSpecToolProvider 等真实导出，
+// 仅把渲染器替换为轻量 stub。
+vi.mock("@ginkgolab/components", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   UiSpecRenderer: ({ content }: { content: string }) => (
     <div data-testid="ginkgo-renderer">{content}</div>
   ),

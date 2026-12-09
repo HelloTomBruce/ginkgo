@@ -95,6 +95,9 @@ export async function POST(req: Request) {
           requiredPermissions: result.requiredPermissions satisfies
             | AppPermission[]
             | undefined,
+          // 环境校验矩阵随 409 一并下发：权限确认与环境提示同屏完成
+          ...(result.envCheck ? { envCheck: result.envCheck } : {}),
+          ...(result.envWarning ? { envWarning: result.envWarning } : {}),
           hint: "包已下载但未启用：确认权限后带上 acknowledgedPermissions 重新提交即可启用",
         },
         { status: 409 }
@@ -102,7 +105,16 @@ export async function POST(req: Request) {
     }
 
     const status = result.code === "invalid_spec" ? 400 : 500;
-    return NextResponse.json({ error: result.message, code: result.code }, { status });
+    return NextResponse.json(
+      {
+        error: result.message,
+        code: result.code,
+        // 环境校验矩阵随错误响应一并下发（AppStoreModal 在错误分支也渲染矩阵）
+        ...(result.envCheck ? { envCheck: result.envCheck } : {}),
+        ...(result.envWarning ? { envWarning: result.envWarning } : {}),
+      },
+      { status }
+    );
   } catch (err: unknown) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : String(err) },

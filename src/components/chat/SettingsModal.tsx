@@ -33,20 +33,20 @@ import {
   SelectLabel,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
+} from "@ginkgolab/components/ui/select-radix";
 import {
   Dialog,
   DialogContent,
   DialogTitle,
-} from "@/components/ui/dialog";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+} from "@ginkgolab/components/ui/dialog";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@ginkgolab/components/ui/tabs-radix";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-} from "@/components/ui/collapsible";
-import { Slider } from "@/components/ui/slider";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+} from "@ginkgolab/components/ui/collapsible";
+import { Slider } from "@ginkgolab/components/ui/slider";
+import { RadioGroup, RadioGroupItem } from "@ginkgolab/components/ui/radio-group";
 import { DatasourceSettings } from "./datasources/DatasourceSettings";
 import { ProviderHeadersEditor } from "./ProviderHeadersEditor";
 import { McpSettings } from "./mcp/McpSettings";

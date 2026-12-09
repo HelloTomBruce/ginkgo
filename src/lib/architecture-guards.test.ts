@@ -151,6 +151,7 @@ describe("架构守卫", () => {
       "packages/apps/app-general/src",
       "packages/apps/app-design/src",
       "packages/apps/app-ppt/src",
+      "packages/apps/app-video/src",
     ];
 
     const all: Offense[] = [];

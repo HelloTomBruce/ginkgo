@@ -10,7 +10,7 @@
  */
 import * as React from "react";
 import * as jsxRuntime from "react/jsx-runtime";
-import { createLibrary, defineComponent } from "@openuidev/react-lang";
+import { createLibrary, defineComponent, useTriggerAction } from "@openuidev/react-lang";
 
 export interface GinkgoClientRuntime {
   React: typeof React;
@@ -23,6 +23,12 @@ export interface GinkgoClientRuntime {
   createLibrary: typeof createLibrary;
   /** 组件定义构造器（应用自持组件的 Def 创建） */
   defineComponent: typeof defineComponent;
+  /**
+   * 渲染动作触发器（底座能力）：插件卡片在消息内经 Renderer 上下文发出
+   * 结构化动作（RendererAction 协议，宿主 handleRendererAction 统一承接）。
+   * 仅在 Renderer 上下文内可用（上下文外 undefined，消费方需容错）。
+   */
+  useTriggerAction: typeof useTriggerAction;
 }
 
 /** 插件 IIFE 的约定全局名（tsup globalName） */
@@ -36,5 +42,5 @@ declare global {
 }
 
 if (typeof window !== "undefined") {
-  window.__GINKGO_RUNTIME__ = { React, jsxRuntime, createLibrary, defineComponent };
+  window.__GINKGO_RUNTIME__ = { React, jsxRuntime, createLibrary, defineComponent, useTriggerAction };
 }

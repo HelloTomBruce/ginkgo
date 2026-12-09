@@ -11,7 +11,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { Hint } from "@/components/ui/hint";
+import { Hint } from "@ginkgolab/components/ui/hint";
 import {
   Dialog,
   DialogContent,
@@ -19,7 +19,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
+} from "@ginkgolab/components/ui/dialog";
 import type {
   DataSourceDescriptor,
   SupportedDbType,

@@ -10,7 +10,7 @@ import type { AppClientContract } from "@ginkgolab/app-sdk";
  *
  * 投影规则：
  * - 数据字段原样保留（welcomeMessage/presetQueries/messageExtensions/toolRenderers/
- *   sidebarTabs/dashboardToolbar 等）——宿主对这些字段的渲染是纯数据驱动；
+ *   sidebarTabs/dashboardToolbar/streamingHint 等）——宿主对这些字段的渲染是纯数据驱动；
  * - 组件引用剥离，并按存在性归一 hasWorkspace/hasInputAccessory（宿主渲染工作台
  *   面板要求组件存在，归一避免出现空转切换钮）；
  * - resolvePresetQueries 函数剥离——客户端回落静态 presetQueries（契约既定语义）；
@@ -60,6 +60,9 @@ export function buildClientProjection(
     ...(client.sidebarTabs !== undefined ? { sidebarTabs: client.sidebarTabs } : {}),
     ...(client.dashboardToolbar !== undefined
       ? { dashboardToolbar: client.dashboardToolbar }
+      : {}),
+    ...(client.streamingHint !== undefined
+      ? { streamingHint: client.streamingHint }
       : {}),
     ...(client.workspaceView !== undefined
       ? { workspaceView: client.workspaceView }

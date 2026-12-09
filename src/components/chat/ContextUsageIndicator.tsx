@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Hint } from "@/components/ui/hint";
+import { Hint } from "@ginkgolab/components/ui/hint";
 
 export interface ContextUsageIndicatorProps {
   promptTokens: number;

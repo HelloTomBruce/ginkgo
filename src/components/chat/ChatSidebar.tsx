@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Hint } from "@/components/ui/hint";
+import { Hint } from "@ginkgolab/components/ui/hint";
 import {
   Plus,
   History,
@@ -37,8 +37,8 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
+} from "@ginkgolab/components/ui/dialog";
+import { Button } from "@ginkgolab/components/ui/button";
 import type { AppSidebarQuickActionIcon } from "@ginkgolab/app-sdk";
 import type { SessionSummary } from "@/lib/sessionStore";
 import type { AppDefinition } from "@/types/app";

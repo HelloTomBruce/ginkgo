@@ -1,4 +1,4 @@
-import { KNOWN_APP_CAPABILITIES, type AppPackageDefinition } from "@ginkgolab/app-sdk";
+import { KNOWN_APP_CAPABILITIES, type AppPackageDefinition, type EnvCheckItem, type EnvCheckReport } from "@ginkgolab/app-sdk";
 import analyticsAppPackage from "@ginkgolab/app-analytics";
 import generalAppPackage from "@ginkgolab/app-general";
 import designAppPackage from "@ginkgolab/app-design";
@@ -17,6 +17,12 @@ export interface AppConfigEntry {
   builtin?: boolean;
   /** 安装时用户确认过的权限集合（审计留痕，不参与运行时判定） */
   permissions?: string[];
+  /** 安装期环境校验快照（审计留痕，不参与运行时判定） */
+  envCheckSnapshot?: {
+    status: EnvCheckReport["status"];
+    checkedAt: string;
+    items: EnvCheckItem[];
+  };
 }
 
 export interface AppConfigFile {
