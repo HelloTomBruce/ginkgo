@@ -33,6 +33,23 @@ describe("buildVideoSystemPrompt（七段构造，两态差异化）", () => {
     }
   });
 
+  it("template 实例化纪律：先实例化再建时间线（GSAP 选择器/lint 依赖已挂载 DOM）", () => {
+    for (const p of [planPrompt, buildPrompt]) {
+      expect(p).toContain("尚未挂载进 DOM");
+      expect(p).toContain("cloneNode(true)");
+      expect(p).toContain("template\").remove()");
+      expect(p).toContain("实例化完成之前禁止执行任何 gsap");
+    }
+  });
+
+  it("首帧纪律：0s 不得全空，半显墨滴做封面帧", () => {
+    for (const p of [planPrompt, buildPrompt]) {
+      expect(p).toContain("首帧纪律");
+      expect(p).toContain("墨滴");
+      expect(p).toContain("不得全空");
+    }
+  });
+
   it("plan 档：方案卡 DSL 契约 + 不提前建工程", () => {
     expect(planPrompt).toContain("```ginkgo");
     expect(planPrompt).toContain("StorylineCard(");

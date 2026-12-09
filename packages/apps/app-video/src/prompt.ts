@@ -44,6 +44,10 @@ export function buildVideoSystemPrompt(ctx: AppServerContext): string {
     "- 一切可见物必须是时间线的函数：禁止 Date.now()、未播种的 Math.random()、网络请求、timer、repeat: -1。",
     "- 计时元素必须有 class=\"clip\" 与 data-start / data-duration（秒；可见区间 [start, start+duration)，终态在结束前落定）；视频总长 = 根元素 data-duration，新 clip 超出总长要扩总长。",
     "- 每个合成一条时间线：window.__timelines[\"<composition-id>\"] = tl，且在全部 tween 构建完之后**最后注册**；场景文件内容全部放在 <template> 内，根元素样式用 #root。",
+    "- <template> 实例化纪律（脚本开头强制两步）：template 内容在脚本执行瞬间**尚未挂载进 DOM**——此时执行 GSAP 选择器全部落空，check/lint 也找不到 [data-composition-id]。所以场景脚本必须先实例化、再构建时间线：" +
+      "`document.getElementById(\"root\").appendChild(document.querySelector(\"template\").content.cloneNode(true)); document.querySelector(\"template\").remove();`" +
+      "（克隆进 #root 后立即 remove 掉 template，防止宿主二次挂载出双份；清空 template 等价）。实例化完成之前禁止执行任何 gsap.* 调用或时间线构建。",
+    "- 首帧纪律（封面帧）：时间线 0s 处画面**不得全空**——放一个半显的墨滴（工程色板的墨色圆滴，opacity ≈0.35、scale ≈0.6、偏向画面下三分之一）或标题底图作为开场静止元素，随后叙事再展开。抖音等平台截第 1 帧做封面，全空首帧等于黑封面。data-no-timeline 的静帧合成不适用本条。",
     "- 场景内用 fromTo（不用 from——宿主每次显示都重新 seek，from 会记录一次初态导致回退漂移）；tween 用绝对秒定位。",
     "- 不 tween display/visibility/autoAlpha（动画 .clip 的子元素）；GSAP 目标元素不要写 CSS transform（起点状态写进 tween）；span 做变换要 display:inline-block。",
     "- 不直接 play/seek 媒体；带声音的 <video> 标 data-has-audio=\"true\" 且 playsinline，静音素材标 muted；<audio> 必须有 id。",
