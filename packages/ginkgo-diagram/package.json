@@ -1,6 +1,6 @@
 {
   "name": "@ginkgolab/diagram",
-  "version": "0.1.9",
+  "version": "0.2.0",
   "description": "Editorial HTML+SVG diagram specification, import, geometry verification and export capability for Ginkgo platform",
   "type": "module",
   "exports": {

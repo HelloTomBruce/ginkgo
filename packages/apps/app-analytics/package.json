@@ -1,6 +1,6 @@
 {
   "name": "@ginkgolab/app-analytics",
-  "version": "0.1.9",
+  "version": "0.2.0",
   "description": "Intelligent Data Analytics app for Ginkgo platform",
   "type": "module",
   "exports": {
