@@ -16,10 +16,14 @@ Layer 2 ├─ @ginkgolab/components (depends on chart-spec)                    
         └─ @ginkgolab/harness-core (depends on models)                          │
 Layer 3    @ginkgolab/sandbox (depends on harness-core)                         │
            @ginkgolab/llm (depends on app-sdk + harness-core)                   │
+           @ginkgolab/diagram (depends on app-sdk / harness-core / ai / zod)    │
+           @ginkgolab/web (web fetching & browsing, used by General Assistant)  │
 Layer 4    @ginkgolab/app-analytics (depends on app-sdk / chart-spec / components / datasources)
            @ginkgolab/app-design (depends on app-sdk / harness-core / sandbox)
-           @ginkgolab/app-ppt (depends on app-sdk / harness-core / sandbox / pptxgenjs / zod;
+           @ginkgolab/app-ppt (depends on app-sdk / components / diagram / harness-core / sandbox / pptxgenjs / zod;
              npm distribution sample: root export "." is the install definition, clientEntry points to the IIFE plugin entry)
+           @ginkgolab/app-video (depends on app-sdk / harness-core / sandbox)
+Layer 5    @ginkgolab/cli (assembled standalone runtime)
 ```
 
 `@ginkgolab/app-general` remains out of release scope (`private: true`); when needed, follow the same pattern.
@@ -40,7 +44,7 @@ Layer 4    @ginkgolab/app-analytics (depends on app-sdk / chart-spec / component
 ## 3. Release: CI Is the Main Path (tag it)
 
 ```bash
-# 1) Bump versions in lockstep (12 packages must share one version; the tag must match it)
+# 1) Bump versions in lockstep (15 packages must share one version; the tag must match it)
 pnpm pkg:bump patch          # or minor / major / an explicit version like 0.1.2
 #    The script: asserts versions are consistent → batch-writes → reads back to verify
 #    If a previous batch-write was interrupted (half old, half new), it refuses and suggests:
@@ -119,7 +123,7 @@ pnpm --filter @ginkgolab/app-design    publish --access public --no-git-checks
 2. **No root entry published**: an app package's root entry inlines client slot components, so it can only be a client artifact; the release form exposes explicit subpaths only, preventing consumers from triggering RSC boundary errors via accidental server-side imports.
 3. **`node:sqlite` is experimental**: Node 22 prints an ExperimentalWarning — expected.
 4. **`./definition` is a client artifact**: it contains slot components with the `"use client"` banner. When a server only needs the manifest/runtime capabilities, use `./manifest` / `./server` — never import `./definition`.
-5. **Versions must move in lockstep**: 12 packages share one version number; `release-version.mjs` enforces it. The single source of truth for the manifest is `scripts/published-packages.mjs` (shared by bump / release validation / packaging check / publishing; the flat order derives from the DAG layers) — **adding a published package changes only this one file**. We once missed app-ppt because four scripts each hardcoded their own list, letting a version drift silently pass the CI tag gate. Moving to changesets later would allow independent versions, but requires adjusting the script and pipeline together.
+5. **Versions must move in lockstep**: 15 packages share one version number; `release-version.mjs` enforces it. The single source of truth for the manifest is `scripts/published-packages.mjs` (shared by bump / release validation / packaging check / publishing; the flat order derives from the DAG layers) — **adding a published package changes only this one file**. We once missed app-ppt because four scripts each hardcoded their own list, letting a version drift silently pass the CI tag gate. Moving to changesets later would allow independent versions, but requires adjusting the script and pipeline together.
 6. **Plugin-form artifacts must self-contain critical runtime dependencies**: tsup makes package.json `dependencies` **auto-external** (removing entries from the `external` array alone has no effect; set `noExternal` explicitly). npm-install-form apps (like app-ppt) inline schema-construction dependencies (zod) and UI runtimes without exception — the consumer's plugins-directory dependency tree may drift from the manifest (e.g. zod@3 installed), and external deps would resolve to the old version at runtime and crash module-top-level registration (openui's assertV4Schema refuses to load). Rule of thumb: **data crossing bundles is consumed duck-typed → inline; runtimes explicitly injected by the host (react etc.) → external + shim**.
 
 ## 6. License: MIT (landed)
@@ -127,14 +131,19 @@ pnpm --filter @ginkgolab/app-design    publish --access public --no-git-checks
 The repo root and all 10 published package directories each carry a `LICENSE` (MIT, `Copyright (c) 2026 Ginkgo contributors`); every package's `license` field is `"MIT"`, and the README ends with a licensing note.
 
 - Tarballs include `LICENSE` (npm/pnpm automatically include a LICENSE in the package directory — no `files` whitelist entry needed);
-- To change the copyright holder or year, edit the root `LICENSE` and sync it into the 12 package directories (`cp LICENSE <pkg>/`);
+- To change the copyright holder or year, edit the root `LICENSE` and sync it into the 15 package directories (`cp LICENSE <pkg>/`);
 - MIT requires "including the copyright and permission notice in all copies of the software" — shipping `LICENSE` in each package exists for exactly that.
 
 ## 7. After Publishing
 
 - Re-run the §3 smoke from a clean environment with `npm i @ginkgolab/app-analytics`;
 - Versions are irreversible: only `npm deprecate`, or unpublish within 24h — so §3 must never be skipped;
-- Future releases should adopt changesets for multi-package version coordination.
+- Future releases should adopt changesets for multi-package version coordination;
+- **The plugins directory is npm-managed** (`<storage root>/plugins/node_modules` is an install snapshot):
+  hand-overwriting package artifacts inside it (e.g. `cp dist` after a local rebuild) gets restored from the
+  registry per the declared range on the next `npm install`. To debug new builds of an install-form app locally,
+  use the "bump → publish → reinstall" flow; boot-time snapshot drift is repaired by the host's self-heal
+  (targeted reinstall, see packageManager) guarded by the cross-process `withPluginsDirLock`.
 
 ## 8. Troubleshooting
 

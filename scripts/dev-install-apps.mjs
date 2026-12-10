@@ -181,11 +181,14 @@ for (const entry of targets) {
     }
     let tarball;
     try {
-      // stdout 可能混有前置告警行：取最后一个可解析为 JSON 的行
-      const jsonLines = pack.stdout.trim().split("\n").filter((l) => l.startsWith("{"));
-      tarball = JSON.parse(jsonLines.at(-1)).filename;
-    } catch {
-      warn(`${entry.id}: pnpm pack --json 输出解析失败，跳过`);
+      // pnpm 10 起 --json 为多行 pretty JSON（且前置可能有告警行）：
+      // 不能再按「行首为 { 的最后一行」切片（拿到的是残缺片段）。
+      // 定位首个 "{" 解析到结尾，兼容 pnpm 9/10 两种输出形态。
+      const start = pack.stdout.indexOf("{");
+      if (start === -1) throw new Error("stdout 不含 JSON 输出");
+      tarball = JSON.parse(pack.stdout.slice(start)).filename;
+    } catch (err) {
+      warn(`${entry.id}: pnpm pack --json 输出解析失败，跳过（${err.message?.slice(0, 120)}）`);
       continue;
     }
     if (!tarball || !existsSync(tarball)) {
@@ -196,7 +199,7 @@ for (const entry of targets) {
     const extractTmp = path.join(pluginsDir, ".extract-tmp");
     rmSync(extractTmp, { recursive: true, force: true });
     mkdirSync(extractTmp, { recursive: true });
-    const tar = sh("tar", ["-xzf", path.join(pluginsDir, tarball), "-C", extractTmp]);
+    const tar = sh("tar", ["-xzf", path.resolve(pluginsDir, tarball), "-C", extractTmp]);
     if (tar.status !== 0) {
       warn(`${entry.id}: tar 解包失败（${tar.stderr?.slice(-150)}），跳过`);
       continue;
@@ -208,7 +211,7 @@ for (const entry of targets) {
 
     // 修复闭包：闭包提升的 npm install 可能剪掉本应用的物理目录（extraneous），
     // 记录重解包步骤，装配末尾统一重放
-    const tarballPath = path.join(pluginsDir, tarball);
+    const tarballPath = path.resolve(pluginsDir, tarball);
     repairQueue.push(() => {
       const tmp = path.join(pluginsDir, `.repair-${entry.id}-${Date.now()}`);
       rmSync(tmp, { recursive: true, force: true });

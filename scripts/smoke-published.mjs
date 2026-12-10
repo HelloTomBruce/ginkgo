@@ -11,6 +11,7 @@
  */
 import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
+import { existsSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -26,7 +27,6 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PACKAGE_DIRS = PUBLISH_LAYERS.flat();
 
 const CLI_PACKAGE = "@ginkgolab/cli";
-import { readFileSync } from "node:fs";
 const PACKAGES = PACKAGE_DIRS.map((dir) =>
   JSON.parse(readFileSync(path.resolve(HERE, "..", dir, "package.json"), "utf8")).name
 );
@@ -150,11 +150,81 @@ async function pathExists(p) {
   }
 }
 
+/**
+ * 插件语境冒烟（2026-12 新增，D2 门禁）：安装形态应用（dist/install.js 存在）
+ * 在「plugins 目录」里的宿主视角加载验证。
+ *
+ * 为什么必须做：库包冒烟在包目录内 import 出口，覆盖不了 plugins 目录的解析
+ * 语境——裸包名 require + 传递的 @ginkgolab/* 依赖能否从 registry 真实落地。
+ * 实例：app-ppt 的 install.js external 依赖 @ginkgolab/diagram，而用户 plugins
+ * 安装树缺失该包 → 宿主每次启动期应用载入失败（库包冒烟全程全绿）。
+ *
+ * 方法：逐应用在独立 plugins 目录 `npm i <tarball|name@ver>`（顺带验证增量
+ * 安装的依赖树调和），然后裸名 import（宿主 resolveInstalledPackage 同语义）。
+ */
+async function verifyPluginsContext(entries, npmCache) {
+  if (entries.length === 0) {
+    console.log("  （无安装形态应用，跳过插件语境冒烟）");
+    return;
+  }
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "smoke-plugins-"));
+  await fs.writeFile(
+    path.join(dir, "package.json"),
+    JSON.stringify(
+      { name: "ginkgo-plugins-smoke", private: true, dependencies: {} },
+      null,
+      2
+    )
+  );
+  const env = {
+    ...process.env,
+    npm_config_cache: path.join(dir, "npm-cache"),
+  };
+  console.log(`插件语境冒烟：${dir}（${entries.length} 个安装形态应用）`);
+  try {
+    for (const { name, spec } of entries) {
+      await execFileAsync(
+        "npm",
+        ["install", spec, "--save", "--no-audit", "--no-fund"],
+        { cwd: dir, maxBuffer: 256 * 1024 * 1024, env }
+      );
+      // 裸名加载 = 宿主 resolveInstalledPackage 同语义；同时断言 manifest 形态
+      const probe = [
+        `import('${name}').then(m => {`,
+        `  const pkg = m.default ?? m;`,
+        `  if (!pkg || !pkg.manifest || !pkg.manifest.id) throw new Error('非法应用包：manifest.id 缺失');`,
+        `  console.log('  ✅ ${name} 裸名加载 OK（id=' + pkg.manifest.id + '）');`,
+        `}).catch(e => { console.error('  ❌ ' + (e.code || '') + ' ' + String(e.message).split('\\n')[0]); process.exit(1); })`,
+      ].join("\n");
+      await execFileAsync("node", ["-e", probe], {
+        cwd: dir,
+        maxBuffer: 4 * 1024 * 1024,
+        env,
+      });
+    }
+  } catch (err) {
+    const detail = String(err.stderr || err.stdout || err.message).slice(-1200);
+    throw new Error(`插件语境冒烟失败：${detail}`);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+  console.log(`  ✅ 插件语境冒烟通过`);
+}
+
 async function main() {
   const fromPack = process.argv.includes("--from-pack");
   const version = fromPack ? "(local pack)" : await resolveVersion();
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "smoke-published-"));
   console.log(`临时工程：${dir}`);
+
+  // 安装形态应用（dist/install.js 存在）：插件语境冒烟的对象
+  const installFormEntries = PACKAGE_DIRS.map((dir, i) => ({ dir, i, name: PACKAGES[i] }))
+    .filter(({ dir }) => existsSync(path.resolve(HERE, "..", dir, "dist", "install.js")))
+    .map(({ i, name }) => ({
+      name,
+      spec: fromPack ? null : `${name}@${version}`, // from-pack 模式在拿到 tarball 路径后回填
+      index: i,
+    }));
   console.log(`安装 @ginkgolab/*@${version} + react@19 …`);
 
   await fs.writeFile(
@@ -171,6 +241,10 @@ async function main() {
   } else {
     await waitForAvailability(PACKAGES, version);
     installSpecs = PACKAGES.map((n) => `${n}@${version}`);
+  }
+
+  for (const entry of installFormEntries) {
+    entry.spec = fromPack ? installSpecs[entry.index] : entry.spec;
   }
 
   // 独立 npm cache：避免受开发机 ~/.npm 残留（root-owned 文件导致 EPERM）影响，
@@ -198,6 +272,11 @@ async function main() {
     console.log(stdout.trim());
     // 库包出口验证通过后再验 CLI（bin 型，不走 import）
     await verifyCli(dir, version);
+    // 插件语境冒烟（安装形态应用，2026-12 新增 D2 门禁）
+    await verifyPluginsContext(
+      installFormEntries.map(({ name, spec }) => ({ name, spec })),
+      npmCache
+    );
   } catch (err) {
     console.log(String(err.stdout ?? "").trim());
     console.error("\n❌ 发布后冒烟存在失败项");

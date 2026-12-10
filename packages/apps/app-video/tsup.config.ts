@@ -51,8 +51,18 @@ export default defineConfig([
     dts: true,
     splitting: false,
     target: "es2022",
-    external,
-    noExternal: ["zod"],
+    // 安装形态自包含（app-ppt 同款策略，2026-12）：@ginkgolab/* 全部内联——
+    // plugins 安装树曾因缺依赖包载入失败（diagram 案例）；zod 内联防消费方
+    // zod@3 漂移拒载。
+    //
+    // ⚠️ 内联的 CJS 传递链（cross-spawn 等）依赖入口级 createRequire banner
+    // 解锁 builtin/external require——**banner 与 noExternal 必须成对存在**，
+    // 拆掉 banner 会触发 "Dynamic require of ... is not supported"（实测）。
+    external: ["react", "react-dom", "lucide-react"],
+    noExternal: [/^@ginkgolab\//, "zod"],
+    banner: {
+      js: "import { createRequire as __ginkgoCreateRequire } from 'node:module';\nconst require = __ginkgoCreateRequire(import.meta.url);",
+    },
   },
   {
     // 客户端插槽入口（IIFE + __GINKGO_PLUGIN__）：与 ppt 同款全内联——

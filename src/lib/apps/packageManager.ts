@@ -1,3 +1,4 @@
+import fs from "node:fs/promises";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -60,6 +61,54 @@ function withInstallLock<T>(fn: () => Promise<T>): Promise<T> {
     () => undefined
   );
   return run;
+}
+
+// ========== 跨进程安装锁（D4：多副本共享 storage root 的并发防护） ==========
+
+const INSTALL_LOCK_STALE_MS = 120_000;
+const INSTALL_LOCK_WAIT_MAX_MS = 180_000;
+const INSTALL_LOCK_POLL_MS = 250;
+
+/**
+ * plugins 目录级跨进程锁：O_EXCL 创建 + 轮询等待 + 陈旧抢占。
+ * 进程内互斥仍由 withInstallLock 承担；此锁防「多副本共享 storage root 时
+ * 并发 npm install 同一目录」（npm 对同目录并发安装自身不可靠）。
+ * 锁文件带 pid + 时间戳，持有者暴毙超过陈旧阈值后可被安全抢占。
+ */
+async function withPluginsDirLock<T>(fn: () => Promise<T>): Promise<T> {
+  const pluginsDir = await ensurePluginsDir();
+  const lockPath = path.join(pluginsDir, ".install-lock");
+  const startedAt = Date.now();
+
+  let handle: fs.FileHandle | undefined;
+  for (;;) {
+    handle = await fs.open(lockPath, "wx").catch(() => undefined);
+    if (handle) break;
+    if (Date.now() - startedAt > INSTALL_LOCK_WAIT_MAX_MS) {
+      throw new Error("安装锁等待超时（另一安装进程长时间持锁）");
+    }
+    const stamp = await fs
+      .readFile(lockPath, "utf-8")
+      .then((s) => Number(s.split(" ")[1] ?? 0))
+      .catch(() => 0);
+    if (stamp > 0 && Date.now() - stamp > INSTALL_LOCK_STALE_MS) {
+      await fs.rm(lockPath, { force: true }).catch(() => {});
+      continue;
+    }
+    await new Promise((r) => setTimeout(r, INSTALL_LOCK_POLL_MS));
+  }
+  try {
+    await handle.write(`${process.pid} ${Date.now()}`);
+  } catch {
+    /* 写时间戳失败不影响锁语义 */
+  }
+
+  try {
+    return await fn();
+  } finally {
+    await handle.close().catch(() => {});
+    await fs.rm(lockPath, { force: true }).catch(() => {});
+  }
 }
 
 /**
@@ -161,10 +210,44 @@ export class AppPackageManager {
   }
 
   /**
+   * D1 自愈：plugins 快照漂移（缺包 / 缺依赖）时，按配置声明的包名
+   * 定向重装一次——npm 会按该包的 manifest 重建整棵依赖树。
+   *
+   * 典型场景：发布 validating 窗口内安装导致传递依赖未落地（如 diagram）、
+   * 手动清理残留。file: 形态不重装（本地路径无 registry 语义）。
+   * 跨进程锁 + 进程内互斥双重防护。
+   */
+  private static async repairInstalledSnapshot(
+    packageName: string
+  ): Promise<boolean> {
+    if (!packageName || packageName.startsWith("file:")) return false;
+    const pluginsDir = await this.ensurePluginsDir();
+    console.warn(
+      `[apps] 自愈：插件快照载入失败，尝试重装 ${packageName}（按 manifest 重建依赖树）…`
+    );
+    return withInstallLock(() =>
+      withPluginsDirLock(async () => {
+        await execFileAsync("npm", ["install", packageName, "--save"], {
+          cwd: pluginsDir,
+          timeout: 120_000,
+        });
+        return true;
+      })
+    ).catch((err: unknown) => {
+      console.warn(
+        `[apps] 自愈安装失败 (${packageName}):`,
+        err instanceof Error ? err.message : String(err)
+      );
+      return false;
+    });
+  }
+
+  /**
    * 启动引导：把配置中非内置、且声明了 package 的条目载入注册表。
    *
    * 失败**不抛出**——单个应用包损坏/依赖缺失不应让宿主起不来；失败项汇总后由
    * `GET /api/apps` 展示为「未注册 + 原因」。
+   * 载入失败时先尝试一次快照自愈（D1），仍失败才进 failures。
    */
   static async registerInstalledApps(
     config: AppConfigFile
@@ -193,8 +276,10 @@ export class AppPackageManager {
         continue;
       }
 
-      try {
-        const pkg = await this.resolveInstalledPackage(entry.package);
+      // 过了守卫后 packageName 一定存在；捕获局部变量避免属性收窄在 await 后失效
+      const packageName = entry.package;
+      const loadAndRegister = async () => {
+        const pkg = await this.resolveInstalledPackage(packageName);
         if (!pkg?.manifest?.id) {
           throw new Error("模块未导出合法的 manifest.id");
         }
@@ -206,11 +291,35 @@ export class AppPackageManager {
         appRegistry.register(adaptLifecycleHealthCheck(pkg), {
           enabled: entry.enabled !== false,
         });
+      };
+
+      try {
+        await loadAndRegister();
       } catch (err: unknown) {
+        const reason = err instanceof Error ? err.message : String(err);
+
+        // D1 自愈：快照漂移（依赖缺失）导致的载入失败，定向重装后重试一次
+        let retryReason: string | undefined;
+        const repaired = await this.repairInstalledSnapshot(packageName).catch(() => false);
+        if (repaired) {
+          try {
+            await loadAndRegister();
+            console.warn(
+              `[apps] 自愈成功：重装 ${entry.package} 后载入正常（此前：${reason}）`
+            );
+            continue;
+          } catch (retryErr: unknown) {
+            retryReason =
+              retryErr instanceof Error ? retryErr.message : String(retryErr);
+          }
+        }
+
         failures.push({
           id: entry.id,
-          packageName: entry.package,
-          message: err instanceof Error ? err.message : String(err),
+          packageName,
+          message: repaired
+            ? `自愈重装后仍载入失败：${retryReason}（初次失败：${reason}）`
+            : reason,
         });
       }
     }
@@ -251,8 +360,10 @@ export class AppPackageManager {
       const configDir = getConfigDir();
       const workspaceDir = getStoragePath("data", "workspaces");
 
-      let loadedApp: AppPackageDefinition | undefined = options?.mockPackage;
-      let packageName = spec.packageName ?? "";
+      // D4：跨进程锁——多副本共享 storage root 时防止并发 npm install 同一目录
+      return withPluginsDirLock(async () => {
+        let loadedApp: AppPackageDefinition | undefined = options?.mockPackage;
+        let packageName = spec.packageName ?? "";
 
       if (!loadedApp) {
         // tarball 安装前包名未知：记录安装前依赖集合，安装后 diff 出新增项
@@ -424,6 +535,7 @@ export class AppPackageManager {
         ...(envCheck ? { envCheck } : {}),
         ...(envWarning ? { envWarning } : {}),
       };
+      });
     });
   }
 
