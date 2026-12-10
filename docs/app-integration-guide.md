@@ -372,6 +372,38 @@ server: {
 
 > ⚠️ 不要改成"整包 bundle + 全局 `"use client"` banner"：实测会导致服务端组合根拿到的 `manifest` 变成 client reference（`app.manifest` 为 undefined，构建在 page data 收集阶段失败）；去掉 banner 则客户端 UI 依赖（recharts）进入 RSC 报 106 个错。发布形态见路线图「预打包发布」里程碑。
 
+### 4.11 发布出口（npm 分发时的入口约定）
+
+应用包在 npm 上**不暴露根入口**，而是按用途拆成显式子路径（避免消费方在服务端误 import 到含客户端组件的混合入口）：
+
+| 子路径 | 内容 | 运行环境 |
+| --- | --- | --- |
+| `./manifest` | 纯元数据（`AppManifest`） | 服务端安全 |
+| `./server` | 运行时能力（工具装配、prompt、动作分发） | 服务端 |
+| `./definition` | 完整应用定义（manifest + client 契约数据 + 插槽组件） | 客户端（带 `"use client"`） |
+| `./client` | 纯 UI 组件集合 | 客户端 |
+| `./isomorphic/*` | 同构工具（如看板快照捕获） | 双端 |
+
+```ts
+// ✅ 服务端注册 / 能力协商
+import { analyticsManifest } from "@ginkgolab/app-analytics/manifest";
+import { createAnalyticsServer } from "@ginkgolab/app-analytics/server";
+
+// ✅ 客户端渲染（需要 client 契约与插槽组件时）
+import analyticsAppPackage from "@ginkgolab/app-analytics/definition";
+
+// ❌ 根入口在发布形态下不存在（ERR_PACKAGE_PATH_NOT_EXPORTED）
+import analyticsAppPackage from "@ginkgolab/app-analytics";
+```
+
+#### 例外：npm 分发应用的根入口（install 定义）
+
+第三方应用经「安装」链路分发时，宿主安装器从 plugins 目录 `require.resolve(裸包名)` 解析**根出口**（`resolveInstalledPackage`），因此这类应用（首个样本：`@ginkgolab/app-ppt`）**必须**发布根入口 `"."`，且指向**服务端安全的 install 定义**（manifest + 纯数据 client 契约 + server 全量，工具装配随定义自带——第三方应用没有宿主 runtimeServers 分支）。同时注意：
+
+- install 定义的 client 契约为纯数据（无 `WorkspaceComponent`）且 `hasWorkspace: false`——宿主当前不加载第三方应用的客户端组件，安装形态为纯对话布局；
+- exports 条件必须同时声明 `"import"` 与 **`"default"`**：安装器用 CJS `require.resolve` 解析（`"import"` 条件不命中会报 `No "exports" main defined`），加载侧再回退到 ESM 动态 import；
+- `verify-pack.mjs` 的 ROOTLESS 封禁名单只含「根入口内联客户端组件」的应用；install 形态应用不入名单，冒烟脚本断言恰好相反（根入口必须可加载，且 `getTools`/`dispatchAction`/`deliverable` 随定义自带）。
+
 ### 4.12 数据源归属模型
 
 数据源是**平台全局资产**，不属于任何应用；消费链路分三层，宿主不硬编码任何绑定：
@@ -457,35 +489,3 @@ server: {
       内置应用声明 `client.dashboardLibrary`，npm 分发应用改由 `clientRuntime` 导出
       `dashboardLibrary` 并 shim `@openuidev/react-lang`（详见 §3.1）
 - [ ] `pnpm verify` 全绿（lint + typecheck + test + build）；prompt 变更跑一次 `pnpm eval:tier-b`
-
-### 4.11 发布出口（npm 分发时的入口约定）
-
-应用包在 npm 上**不暴露根入口**，而是按用途拆成显式子路径（避免消费方在服务端误 import 到含客户端组件的混合入口）：
-
-| 子路径 | 内容 | 运行环境 |
-| --- | --- | --- |
-| `./manifest` | 纯元数据（`AppManifest`） | 服务端安全 |
-| `./server` | 运行时能力（工具装配、prompt、动作分发） | 服务端 |
-| `./definition` | 完整应用定义（manifest + client 契约数据 + 插槽组件） | 客户端（带 `"use client"`） |
-| `./client` | 纯 UI 组件集合 | 客户端 |
-| `./isomorphic/*` | 同构工具（如看板快照捕获） | 双端 |
-
-```ts
-// ✅ 服务端注册 / 能力协商
-import { analyticsManifest } from "@ginkgolab/app-analytics/manifest";
-import { createAnalyticsServer } from "@ginkgolab/app-analytics/server";
-
-// ✅ 客户端渲染（需要 client 契约与插槽组件时）
-import analyticsAppPackage from "@ginkgolab/app-analytics/definition";
-
-// ❌ 根入口在发布形态下不存在（ERR_PACKAGE_PATH_NOT_EXPORTED）
-import analyticsAppPackage from "@ginkgolab/app-analytics";
-```
-
-#### 例外：npm 分发应用的根入口（install 定义）
-
-第三方应用经「安装」链路分发时，宿主安装器从 plugins 目录 `require.resolve(裸包名)` 解析**根出口**（`resolveInstalledPackage`），因此这类应用（首个样本：`@ginkgolab/app-ppt`）**必须**发布根入口 `"."`，且指向**服务端安全的 install 定义**（manifest + 纯数据 client 契约 + server 全量，工具装配随定义自带——第三方应用没有宿主 runtimeServers 分支）。同时注意：
-
-- install 定义的 client 契约为纯数据（无 `WorkspaceComponent`）且 `hasWorkspace: false`——宿主当前不加载第三方应用的客户端组件，安装形态为纯对话布局；
-- exports 条件必须同时声明 `"import"` 与 **`"default"`**：安装器用 CJS `require.resolve` 解析（`"import"` 条件不命中会报 `No "exports" main defined`），加载侧再回退到 ESM 动态 import；
-- `verify-pack.mjs` 的 ROOTLESS 封禁名单只含「根入口内联客户端组件」的应用；install 形态应用不入名单，冒烟脚本断言恰好相反（根入口必须可加载，且 `getTools`/`dispatchAction`/`deliverable` 随定义自带）。

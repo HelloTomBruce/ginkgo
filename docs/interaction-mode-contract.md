@@ -62,14 +62,14 @@
 
 ### 2.1 它从来不是档位
 
-`execute` 只在两个地方产生：点击规划确认（[useChatSessionController.ts:518-521](../src/hooks/useChatSessionController.ts#L518-L521)）、批准提权（[:529-540](../src/hooks/useChatSessionController.ts#L529-L540)）。用户选不到它，会话也不持久化它。它的真实含义是"**这一轮的起因是用户点了确认**"——一个来源属性，不是状态。
+`execute` 只在两个地方产生：点击规划确认（`useChatSessionController.ts:518-521`）、批准提权（`:529-540`）。用户选不到它，会话也不持久化它。它的真实含义是"**这一轮的起因是用户点了确认**"——一个来源属性，不是状态。
 
 ### 2.2 把它当模式值，会逼出一个伪问题
 
 只要 `execute` 是模式值，宿主就必须回答"Build 档映射成 `direct` 还是 `execute`"。重版草案选择了 `execute`（为了让 analytics 消费方法卡），但这与 `execute` 的 prompt 前提直接冲突：
 
 > analytics 的 execute prompt 第一句是 "The conversation history contains an analysis plan (PlanReviewCard) the user has now confirmed"
-> （[prompt.ts:474](../packages/apps/app-analytics/src/server/prompt.ts#L474)；ppt 的落地流程段同理 [prompt.ts:307](../packages/apps/app-ppt/src/prompt.ts#L307)）
+> （`prompt.ts:474`；ppt 的落地流程段同理 `prompt.ts:307`）
 
 用户主动切 Build 提新问题时，历史里没有已确认方案。此时发 `execute` = 给模型**伪造前提**。于是需要 `turnModeOf` 让应用自己挑映射、需要 clamp 处理非法组合、需要优先级合并——**这一整条复杂度链的根因是"把一个布尔当成了枚举报"**。
 
@@ -90,19 +90,19 @@
 
 ### 3.1 已有实现
 
-- 档位：`session.planMode`，`useSessionManager` 持久化（[useSessionManager.ts:540-563](../src/hooks/useSessionManager.ts#L540-L563)）；
-- 请求映射：`planMode=true → mode:"plan"`，否则不带 `mode`（[useChatSessionController.ts:394-401](../src/hooks/useChatSessionController.ts#L394-L401)），handler 把缺省归一为 `direct`（[handler.ts:1010-1012](../packages/ginkgo-llm/src/handler.ts#L1010-L1012)）；
+- 档位：`session.planMode`，`useSessionManager` 持久化（`useSessionManager.ts:540-563`）；
+- 请求映射：`planMode=true → mode:"plan"`，否则不带 `mode`（`useChatSessionController.ts:394-401`），handler 把缺省归一为 `direct`（`handler.ts:1010-1012`）；
 - 应用侧：4 个应用各自在 prompt 里分支，analytics 的 `execute` 分支负责注入方法卡（`pendingPlan`）与"承接方案"约束。
 
 ### 3.2 缺陷一：卡内确认不迁移（已复现）
 
-`PlanReviewCard` 的确认按钮经 `triggerAction(prompt)` → [UiSpecRenderer.tsx:114-128](../packages/ginkgo-components/src/UiSpecRenderer.tsx#L114-L128) **把 `ActionEvent` 压平成字符串、丢弃 `type`** → [MessageList.tsx:678-683](../src/components/chat/MessageList.tsx#L678-L683) 的 `onAction` 只拿到文案 → 宿主无法识别"这是确认动作"，档位不动，请求仍是 `mode:"plan"`。
+`PlanReviewCard` 的确认按钮经 `triggerAction(prompt)` → `UiSpecRenderer.tsx:114-128` **把 `ActionEvent` 压平成字符串、丢弃 `type`** → `MessageList.tsx:678-683` 的 `onAction` 只拿到文案 → 宿主无法识别"这是确认动作"，档位不动，请求仍是 `mode:"plan"`。
 
-而文字兜底按钮因为走了旁路参数 `{planConfirm:true}`（[MessageList.tsx:571-587](../src/components/chat/MessageList.tsx#L571-L587)）反而正常。**同一个语义有两条实现路径，一条通一条不通**——这是旁路参数机制的结构性问题。
+而文字兜底按钮因为走了旁路参数 `{planConfirm:true}`（`MessageList.tsx:571-587`）反而正常。**同一个语义有两条实现路径，一条通一条不通**——这是旁路参数机制的结构性问题。
 
 ### 3.3 缺陷二：模式限制靠名字猜
 
-只读守卫按工具名前缀匹配（[handler.ts:106-130](../packages/ginkgo-llm/src/handler.ts#L106-L130)）：`write_*/edit_*/delete_*/drop_*/init_*/bash/run_command`。命名不命中即可绕过；三个应用各自重复推导权限档（[general](../packages/apps/app-general/src/server/index.ts#L64-L70)、[ppt](../packages/apps/app-ppt/src/server/index.ts#L146-L152)、[design](../packages/apps/app-design/src/server/tools.ts#L230-L234)），analytics 未声明（其数据工具本就只读）。
+只读守卫按工具名前缀匹配（`handler.ts:106-130`）：`write_*/edit_*/delete_*/drop_*/init_*/bash/run_command`。命名不命中即可绕过；三个应用各自重复推导权限档（`general`、`ppt`、`design`），analytics 未声明（其数据工具本就只读）。
 
 ### 3.4 缺陷三：模式与产物不一致无人校验
 
@@ -120,7 +120,7 @@ export type InteractionMode = "plan" | "build";
 ```
 
 - `AppClientContract.defaultInteractionMode` 保持不变（缺省 `"plan"`），**不引入 `AppModePolicy`**；
-- `buildClientProjection` 无需新增字段（[clientProjection.ts:48-49](../src/lib/apps/clientProjection.ts#L48-L49) 已投影该字段）；
+- `buildClientProjection` 无需新增字段（`clientProjection.ts:48-49` 已投影该字段）；
 - 应用 manifest **零改动**。
 
 ### 4.2 请求：`mode` 两值 + `confirm`
@@ -157,11 +157,11 @@ export interface AppServerContext {
 }
 ```
 
-应用接收方式不变（`resolveAppPrompt` / `resolveAppTools` 已透传结构，[analyze/route.ts:115-149](../src/app/api/analyze/route.ts#L115-L149)），只是多一个字段。
+应用接收方式不变（`resolveAppPrompt` / `resolveAppTools` 已透传结构，`analyze/route.ts:115-149`），只是多一个字段。
 
 ### 4.4 动作：透传上游 `type`，只认两个值
 
-上游 `@openuidev/lang-core` 的 `ActionEvent` 本来就是结构化的（`{ type, params, humanFriendlyMessage, formState?, formName? }`），`useTriggerAction()` 的第三参可携带 `{ type }`（[ActionButton.tsx:32](../packages/ginkgo-components/src/interaction/ActionButton.tsx#L32) 已有先例）。平台只需**停止压平**：
+上游 `@openuidev/lang-core` 的 `ActionEvent` 本来就是结构化的（`{ type, params, humanFriendlyMessage, formState?, formName? }`），`useTriggerAction()` 的第三参可携带 `{ type }`（`ActionButton.tsx:32` 已有先例）。平台只需**停止压平**：
 
 ```ts
 // app-sdk
@@ -222,7 +222,7 @@ export const permissionForMode = (mode?: "plan" | "build") =>
   mode === "plan" ? "readonly" : "full";
 ```
 
-general / ppt / design 三处重复推导替换为调用它；`createSandboxTools({ permission })` 不变（[tools.ts:445-475](../packages/ginkgo-sandbox/src/tools.ts#L445-L475)）。
+general / ppt / design 三处重复推导替换为调用它；`createSandboxTools({ permission })` 不变（`tools.ts:445-475`）。
 
 ---
 
@@ -250,16 +250,16 @@ onRendererAction(input)   → const a = normalizeRendererAction(input);
                             append(a.prompt, { body: turnBody({ confirm: isConfirm }) });
 ```
 
-提权审批（[ToolInvocationCard.tsx:121-140](../src/components/chat/ToolInvocationCard.tsx#L121-L140)）产出的就是 `ginkgo.approve-build`，不再有独立写点。
+提权审批（`ToolInvocationCard.tsx:121-140`）产出的就是 `ginkgo.approve-build`，不再有独立写点。
 
 ### 5.2 顺带修掉的两个隐藏问题
 
-1. **重连漂移**：探测重连当前用实时 `nextModeBody()`（[useChatSessionController.ts:452](../src/hooks/useChatSessionController.ts#L452)），在途切档会让重连请求体与在跑任务错配。改为发起时冻结 `streamTurnRef`，重连与 `onTaskFinish` 一律读冻结值。
+1. **重连漂移**：探测重连当前用实时 `nextModeBody()`（`useChatSessionController.ts:452`），在途切档会让重连请求体与在跑任务错配。改为发起时冻结 `streamTurnRef`，重连与 `onTaskFinish` 一律读冻结值。
 2. **旁路参数移除**：`nextModeBody({planConfirm:true})` 与 `handleApproveEscalation` 的独立 `setPlanMode(false)` 一并删除，所有确认走同一路由。
 
 ### 5.3 props 收敛
 
-`ChatInput` 现有 4 个 props 表达 1 个状态（[ChatInput.tsx:20-28](../src/components/chat/ChatInput.tsx#L20-L28)）：`mode`/`planMode`/`onModeChange`/`onPlanModeChange`。收敛为 `mode` + `onModeChange`，`ChatDashboard` 同步（[ChatDashboard.tsx:469-484](../src/components/ChatDashboard.tsx#L469-L484)）。`planMode` 保留一个版本并标 `@deprecated`。
+`ChatInput` 现有 4 个 props 表达 1 个状态（`ChatInput.tsx:20-28`）：`mode`/`planMode`/`onModeChange`/`onPlanModeChange`。收敛为 `mode` + `onModeChange`，`ChatDashboard` 同步（`ChatDashboard.tsx:469-484`）。`planMode` 保留一个版本并标 `@deprecated`。
 
 ---
 
@@ -281,11 +281,11 @@ P1 已顺手把 `getExecuteSystemPrompt` 改名为 `getConfirmedExecutionPrompt`
 
 | 位置 | 改动 |
 |---|---|
-| [UiSpecRenderer.tsx:114-128](../packages/ginkgo-components/src/UiSpecRenderer.tsx#L114-L128) | 不再压平，产出 `RendererAction`（保留 `type`） |
-| [PlanReviewCard.tsx:110-125](../packages/ginkgo-components/src/interaction/PlanReviewCard.tsx#L110-L125) | `triggerAction(prompt, undefined, { type:"ginkgo.confirm-plan" })` |
-| [MessageList.tsx:571-587](../src/components/chat/MessageList.tsx#L571-L587) | 兜底按钮构造同类型动作，删除旁路参数 |
-| [ToolInvocationCard.tsx:121-140](../src/components/chat/ToolInvocationCard.tsx#L121-L140) | 批准产出 `ginkgo.approve-build` |
-| `AppWorkspaceProps.onAction`（[types.ts:169](../packages/ginkgo-app-sdk/src/types.ts#L169)） | 类型放宽为 `RendererAction \| string`；`AnalysisCanvas` 已透传，无需改逻辑 |
+| `UiSpecRenderer.tsx:114-128` | 不再压平，产出 `RendererAction`（保留 `type`） |
+| `PlanReviewCard.tsx:110-125` | `triggerAction(prompt, undefined, { type:"ginkgo.confirm-plan" })` |
+| `MessageList.tsx:571-587` | 兜底按钮构造同类型动作，删除旁路参数 |
+| `ToolInvocationCard.tsx:121-140` | 批准产出 `ginkgo.approve-build` |
+| `AppWorkspaceProps.onAction`（`types.ts:169`） | 类型放宽为 `RendererAction \| string`；`AnalysisCanvas` 已透传，无需改逻辑 |
 | `DashboardPreviewModal` | 只取 `prompt`，预览态**不迁移档位**（显式约定） |
 
 ---

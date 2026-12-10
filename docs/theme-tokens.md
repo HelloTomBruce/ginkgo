@@ -4,9 +4,9 @@
 
 | 层 | 文件 | 职责 |
 |---|---|---|
-| **契约（唯一事实来源）** | [`packages/ginkgo-components/src/styles/theme.css`](../packages/ginkgo-components/src/styles/theme.css) | 全部颜色 / 动效 / 微光 token，亮暗双套 + **打印纸张主题**，keyframes。**纯 CSS，零 Tailwind 依赖** |
-| **Tailwind 适配层** | [`packages/ginkgo-components/src/styles/tailwind.css`](../packages/ginkgo-components/src/styles/tailwind.css) | 把 token 登记进 Tailwind 命名空间（`@theme inline`），产出 `bg-brand-solid`、`duration-panel`、`shadow-glow-gold` 等类名 |
-| **宿主装配** | [`src/app/globals.css`](../src/app/globals.css) | 只做装配：`@import` 上面两个 + `@custom-variant dark` + 打印导出 + 滚动条等壳层专属样式。**不含任何颜色字面量** |
+| **契约（唯一事实来源）** | `packages/ginkgo-components/src/styles/theme.css` | 全部颜色 / 动效 / 微光 token，亮暗双套 + **打印纸张主题**，keyframes。**纯 CSS，零 Tailwind 依赖** |
+| **Tailwind 适配层** | `packages/ginkgo-components/src/styles/tailwind.css` | 把 token 登记进 Tailwind 命名空间（`@theme inline`），产出 `bg-brand-solid`、`duration-panel`、`shadow-glow-gold` 等类名 |
+| **宿主装配** | `src/app/globals.css` | 只做装配：`@import` 上面两个 + `@custom-variant dark` + 打印导出 + 滚动条等壳层专属样式。**不含任何颜色字面量** |
 
 > 为什么契约不在宿主：应用包（`packages/apps/*`）与能力包（`packages/ginkgo-components`）都要消费同一套语义 token，而依赖方向是「壳 → 应用 → 能力 → 协议」。契约住在能力包，宿主与应用包都只是消费者。VitePress 文档站、第三方宿主、非 React 页面同样可以直接 `@import "@ginkgolab/components/styles/theme.css"` 复用同一套皮肤。
 

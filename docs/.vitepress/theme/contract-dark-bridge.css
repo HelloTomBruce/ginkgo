@@ -1,0 +1,168 @@
+/**
+ * 文档站暗色桥接：把平台契约 theme.css 的暗色块投影到 VitePress 的 .dark class 选择器。
+ *
+ * 为什么存在：产品暗色跟随系统（@media prefers-color-scheme），文档站外观是
+ * 用户可切换的 .dark class——两套触发器需要同一份值。单源仍是 theme.css，
+ * 本文件是机械投影，漂移由 src/lib/docs-contract.test.ts 拦截。
+ * 修改暗色值请改 theme.css，然后重新生成（暗色块 :root → html.dark）。
+ */
+html.dark {
+    /* ---- 中性阶梯（暗：深邃墨玉黑，带极轻绿意而非蓝意） ---- */
+    --background: oklch(14.5% 0.012 170);
+    --foreground: oklch(95% 0.006 150);
+    --foreground-strong: oklch(98% 0.003 150);
+    --foreground-subtle: oklch(76% 0.012 150);
+    --foreground-faint: oklch(60% 0.014 150);   /* 5.04:1，可承载文字 */
+
+    /* ---- 语义表面（暗） ---- */
+    --card: oklch(18% 0.012 170);
+    --card-foreground: oklch(95% 0.006 150);
+    --popover: oklch(18% 0.012 170);
+    --popover-foreground: oklch(95% 0.006 150);
+    --surface-page: oklch(14.5% 0.012 170);
+    --surface-sunken: oklch(12.5% 0.011 170);
+    --surface-subtle: oklch(21.5% 0.014 170);
+    --surface-raised: oklch(25.5% 0.015 170);
+    --surface-active: oklch(24% 0.014 170);
+
+    /* ---- 品牌层（暗：亮青玉底深字） ---- */
+    --brand-soft: oklch(23% 0.022 172);
+    --brand-soft-hover: oklch(26% 0.030 172);
+    --brand-soft-strong: oklch(30% 0.036 172);
+    --brand-border: oklch(35% 0.040 172);
+    --brand-border-strong: oklch(45% 0.060 172);
+    --brand-fg: oklch(82% 0.075 172);
+    --brand-fg-strong: oklch(89% 0.050 172);
+    --brand-solid: oklch(64% 0.072 172);
+    --brand-solid-hover: oklch(71% 0.072 172);
+    --brand-on-solid: oklch(14% 0.022 172);
+
+    --primary-hover: var(--brand-solid-hover);
+    --muted-foreground: oklch(65% 0.012 150);
+    --destructive: oklch(62% 0.14 22);
+
+    /* ---- 边框阶梯（暗） ---- */
+    --border: oklch(23.5% 0.012 170);
+    --border-subtle: oklch(19.5% 0.010 170);
+    --border-strong: oklch(30.5% 0.016 170);
+    --input: oklch(23.5% 0.012 170);
+    --ring: oklch(68% 0.080 172);
+
+    /* ---- 签名层（暗：金色在深底才是主角） ---- */
+    --gold-soft: oklch(26% 0.045 82);
+    --gold-soft-hover: oklch(30% 0.060 82);
+    --gold-soft-strong: oklch(34% 0.070 82);
+    --gold-border: oklch(42% 0.070 80);
+    --gold-border-strong: oklch(54% 0.090 80);
+    --gold-fg: oklch(88% 0.090 82);
+    --gold-fg-strong: oklch(93% 0.060 84);
+    --gold-solid: oklch(80% 0.130 80);
+    --gold-solid-hover: oklch(85% 0.120 82);
+    --gold-on-solid: oklch(20% 0.040 70);
+
+    /* ---- 状态/强调色（暗：严控透明度与彩度，绝不发荧光） ---- */
+    --info-soft: oklch(22% 0.02 245 / 35%);
+    --info-soft-hover: oklch(22% 0.02 245 / 55%);
+    --info-soft-strong: oklch(22% 0.02 245 / 80%);
+    --info-border: oklch(35% 0.04 245);
+    --info-border-strong: oklch(45% 0.06 245);
+    --info-fg: oklch(78% 0.07 245);
+    --info-fg-strong: oklch(86% 0.05 245);
+    --info-solid: oklch(56% 0.10 250);
+    --info-solid-hover: oklch(50% 0.09 250);
+
+    --success-soft: oklch(22% 0.022 152 / 35%);
+    --success-soft-hover: oklch(22% 0.022 152 / 55%);
+    --success-soft-strong: oklch(22% 0.022 152 / 80%);
+    --success-border: oklch(34% 0.042 152);
+    --success-border-strong: oklch(44% 0.062 152);
+    --success-fg: oklch(79% 0.072 152);
+    --success-fg-strong: oklch(87% 0.052 152);
+    --success-solid: oklch(58% 0.09 152);
+    --success-solid-hover: oklch(50% 0.08 152);
+    --success-on-solid: oklch(18% 0.03 152);   /* 暗：亮草绿底压不住白字（4.11:1），改深字 5.1:1 */
+
+    --warning-soft: oklch(23% 0.02 85 / 35%);
+    --warning-soft-hover: oklch(23% 0.02 85 / 55%);
+    --warning-soft-strong: oklch(23% 0.02 85 / 80%);
+    --warning-border: oklch(38% 0.045 85);
+    --warning-border-strong: oklch(48% 0.07 85);
+    --warning-fg: oklch(82% 0.07 85);
+    --warning-fg-strong: oklch(88% 0.05 85);
+    --warning-solid: oklch(64% 0.09 85);
+    --warning-solid-hover: oklch(56% 0.08 85);
+    --warning-on-solid: oklch(22% 0.05 80);    /* 暗：琥珀底白字仅 3.38:1，改深字 6.2:1 */
+
+    --danger-soft: oklch(22% 0.025 22 / 35%);
+    --danger-soft-hover: oklch(22% 0.025 22 / 55%);
+    --danger-soft-strong: oklch(22% 0.025 22 / 80%);
+    --danger-border: oklch(36% 0.05 22);
+    --danger-border-strong: oklch(46% 0.08 22);
+    --danger-fg: oklch(76% 0.08 22);
+    --danger-fg-strong: oklch(84% 0.06 22);
+    --danger-solid: oklch(58% 0.11 22);
+    --danger-solid-hover: oklch(50% 0.10 22);
+
+    --indigo-soft: oklch(22% 0.02 268 / 35%);
+    --indigo-soft-hover: oklch(22% 0.02 268 / 55%);
+    --indigo-soft-strong: oklch(22% 0.02 268 / 80%);
+    --indigo-border: oklch(35% 0.035 268);
+    --indigo-border-strong: oklch(45% 0.06 268);
+    --indigo-fg: oklch(76% 0.065 268);
+    --indigo-fg-strong: oklch(85% 0.05 268);
+
+    --sky-soft: oklch(22% 0.015 235 / 35%);
+    --sky-soft-hover: oklch(22% 0.015 235 / 55%);
+    --sky-soft-strong: oklch(22% 0.015 235 / 80%);
+    --sky-border: oklch(35% 0.03 235);
+    --sky-border-strong: oklch(45% 0.05 235);
+    --sky-fg: oklch(78% 0.06 235);
+    --sky-fg-strong: oklch(86% 0.045 235);
+
+    --violet-soft: oklch(22% 0.02 285 / 35%);
+    --violet-soft-hover: oklch(22% 0.02 285 / 55%);
+    --violet-soft-strong: oklch(22% 0.02 285 / 80%);
+    --violet-border: oklch(35% 0.035 285);
+    --violet-border-strong: oklch(45% 0.06 285);
+    --violet-fg: oklch(76% 0.065 285);
+    --violet-fg-strong: oklch(85% 0.05 285);
+
+    /* ---- 连续强度刻度（暗） ---- */
+    --success-scale-1: oklch(25% 0.02 152);
+    --success-scale-2: oklch(36% 0.04 152);
+    --success-scale-3: oklch(48% 0.06 152);
+    --success-scale-4: oklch(60% 0.08 152);
+    --info-scale-1: oklch(25% 0.02 250);
+    --info-scale-2: oklch(36% 0.04 250);
+    --info-scale-3: oklch(48% 0.07 250);
+    --info-scale-4: oklch(60% 0.09 250);
+    --brand-scale-1: oklch(25% 0.02 172);
+    --brand-scale-2: oklch(36% 0.04 172);
+    --brand-scale-3: oklch(48% 0.06 172);
+    --brand-scale-4: oklch(66% 0.075 172);
+    --gold-scale-1: oklch(26% 0.03 86);
+    --gold-scale-2: oklch(40% 0.06 84);
+    --gold-scale-3: oklch(60% 0.10 82);
+    --gold-scale-4: oklch(80% 0.13 80);
+
+    /* ---- 竞技排行/梯队色阶（暗） ---- */
+    --rank-1-soft: var(--gold-soft);
+    --rank-1-border: var(--gold-border);
+    --rank-1-fg: var(--gold-fg);
+    --rank-1-solid: var(--gold-solid);
+
+    --rank-2-soft: oklch(24% 0.010 120 / 35%);
+    --rank-2-border: oklch(38% 0.018 130);
+    --rank-2-fg: oklch(86% 0.015 140);
+    --rank-2-solid: oklch(65% 0.022 145);
+
+    --rank-3-soft: oklch(24% 0.02 50 / 35%);
+    --rank-3-border: oklch(38% 0.04 50);
+    --rank-3-fg: oklch(84% 0.05 50);
+    --rank-3-solid: oklch(62% 0.06 50);
+
+    /* ---- 微光层（暗：光晕更重要，因为深底缺少层次） ---- */
+    --glow-brand: 0 0 0 1px oklch(64% 0.072 172 / 0.20), 0 6px 22px -10px oklch(64% 0.072 172 / 0.45);
+    --glow-gold: 0 0 24px -6px oklch(80% 0.13 80 / 0.50);
+    --sheen-color: oklch(85% 0.120 82 / 0.16);
+}

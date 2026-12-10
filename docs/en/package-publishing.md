@@ -1,0 +1,158 @@
+# Package Publishing Manual (Route B: the release dependency chain)
+
+> Status: **publish-ready refactoring completed with consumer smoke tests** (2026-11). One license decision still needs your confirmation before the first public release (see §6).
+
+## 1. Release Scope & Order
+
+Everything uses the **`@ginkgolab`** scope. Packages form a dependency DAG with four layers and **must be published layer by layer** (upper layers can't install until lower ones are out):
+
+> **Why not `@ginkgo`**: an npm scope is the "organization/username" — globally unique and non-claimable. The name `ginkgo` is already registered (no published packages under `@ginkgo`; it's an organization-name squat), so we use `@ginkgolab`. If the scope ever needs to change, `node scripts/set-scope.mjs @<new-scope>` renames everything in one command (package names + imports + docs), followed by `rm -rf .next && pnpm install && pnpm verify`. Re-scoping already-published packages requires deprecating the old names and changing every consumer's imports — expensive, so decide before the first release.
+
+```
+Layer 1 (no internal dependencies)
+  @ginkgolab/app-sdk      @ginkgolab/models      @ginkgolab/chart-spec      @ginkgolab/datasources
+        │                    │                                          │
+Layer 2 ├─ @ginkgolab/components (depends on chart-spec)                        │
+        └─ @ginkgolab/harness-core (depends on models)                          │
+Layer 3    @ginkgolab/sandbox (depends on harness-core)                         │
+           @ginkgolab/llm (depends on app-sdk + harness-core)                   │
+Layer 4    @ginkgolab/app-analytics (depends on app-sdk / chart-spec / components / datasources)
+           @ginkgolab/app-design (depends on app-sdk / harness-core / sandbox)
+           @ginkgolab/app-ppt (depends on app-sdk / harness-core / sandbox / pptxgenjs / zod;
+             npm distribution sample: root export "." is the install definition, clientEntry points to the IIFE plugin entry)
+```
+
+`@ginkgolab/app-general` remains out of release scope (`private: true`); when needed, follow the same pattern.
+
+## 2. Release Form (per-package conventions)
+
+| Item | Convention |
+| --- | --- |
+| Dev-time exports | `exports` → `./src/*.ts` (the repo never depends on dist; a fresh clone can run verify directly) |
+| Release-time exports | `publishConfig` → `./dist/*.js` (applies to `pnpm pack` / `pnpm publish`; **npm ignores it**) |
+| Bundling | `tsup`, `format: esm`, `dts: true`, `platform: node`, `target: node22` |
+| External deps | Everything `external` (including `@ginkgolab/*`) — no inlining |
+| Server/client boundary | Client entries get a `"use client"` banner; server entries (`./server`, `./manifest`) do not |
+| Root entry | The two app packages **do not publish** a root entry (they inline client components); servers use `./manifest` / `./server`, the full app definition (client contract data + slot components) uses `./definition`, pure UI uses `./client` |
+| Code splitting | Multi-entry server packages enable `splitting`: harness-core `.js` went from 1226KB to 466KB (shared deps no longer inlined per entry) |
+| engines | `node >= 22.12` (`@ginkgolab/datasources` depends on `node:sqlite`, still experimental in Node 22) |
+
+## 3. Release: CI Is the Main Path (tag it)
+
+```bash
+# 1) Bump versions in lockstep (12 packages must share one version; the tag must match it)
+pnpm pkg:bump patch          # or minor / major / an explicit version like 0.1.2
+#    The script: asserts versions are consistent → batch-writes → reads back to verify
+#    If a previous batch-write was interrupted (half old, half new), it refuses and suggests:
+#      node scripts/bump-version.mjs <target-version> --force
+# 2) Run the full pre-flight locally
+pnpm verify
+pnpm -r --filter "./packages/**" run build
+pnpm pkg:verify        # packaging check: private/license/engines/whether export files exist
+pnpm pkg:smoke         # simulate a real consumer install + import with local tarballs
+
+# 3) Tag and push — triggers .github/workflows/publish.yml
+git tag -a v0.1.1 -m "v0.1.1"
+git push origin v0.1.1
+```
+
+The CI pipeline (`.github/workflows/publish.yml`) runs in order: tag/version consistency → npm credentials → `pnpm verify` → build → packaging check → local artifact smoke → **layered publishing** → post-publish reinstall-from-registry smoke.
+
+- **Idempotent**: `scripts/publish-packages.mjs` skips existing versions — just re-run the same tag after a failure;
+- **Required secret**: repo Settings → Secrets → `NPM_TOKEN` (granular token, Read and write + `@ginkgolab` scope);
+- To enable npm provenance: add `--provenance` to the publish step's script and declare `permissions: id-token: write`.
+
+## 3.1 Manual Publishing (without CI)
+
+```bash
+node scripts/publish-packages.mjs --dry-run   # preview the plan first
+node scripts/publish-packages.mjs             # publish by layer for real (skips existing versions)
+node scripts/smoke-published.mjs --version 0.1.1
+```
+
+## 3.2 Pre-publish Validation Detail (already covered by scripts)
+
+```bash
+# 1) Full gates
+pnpm verify
+
+# 2) Per-package build + pack, inspect the release manifest
+pnpm --filter @ginkgolab/app-sdk build
+pnpm --filter @ginkgolab/app-sdk pack --pack-destination /tmp/pk
+tar -xzOf /tmp/pk/*.tgz package/package.json | jq '.main, .exports'
+
+# 3) Consumer smoke (the only step that proves "what shipped actually works")
+mkdir -p /tmp/consumer && cd /tmp/consumer && npm init -y
+npm i /tmp/pk/*.tgz react@19 react-dom@19
+node -e 'await import("@ginkgolab/app-analytics/manifest"); await import("@ginkgolab/app-analytics/server")'
+```
+
+The smoke must cover 5 things: every package on the chain is importable, every subpath export exists, `./server` executes, the root entry is sealed (`ERR_PACKAGE_PATH_NOT_EXPORTED`), and `node:sqlite` loads.
+
+## 4. Publish Commands
+
+```bash
+# Layer 1 (parallelizable)
+pnpm --filter @ginkgolab/app-sdk  publish --access public --no-git-checks
+pnpm --filter @ginkgolab/models     publish --access public --no-git-checks
+pnpm --filter @ginkgolab/chart-spec publish --access public --no-git-checks
+pnpm --filter @ginkgolab/datasources publish --access public --no-git-checks
+
+# Layer 2
+pnpm --filter @ginkgolab/components   publish --access public --no-git-checks
+pnpm --filter @ginkgolab/harness-core publish --access public --no-git-checks
+
+# Layer 3
+pnpm --filter @ginkgolab/sandbox publish --access public --no-git-checks
+pnpm --filter @ginkgolab/llm     publish --access public --no-git-checks
+
+# Layer 4
+pnpm --filter @ginkgolab/app-analytics publish --access public --no-git-checks
+pnpm --filter @ginkgolab/app-design    publish --access public --no-git-checks
+```
+
+**You must use `pnpm publish`, not `npm publish`**: npm does not rewrite `workspace:*` (verified `EUNSUPPORTEDPROTOCOL`), nor does it apply the `publishConfig` `main`/`exports` overrides.
+
+## 5. Known Trade-offs
+
+1. **The `node:sqlite` artifact fix**: esbuild rewrites `node:sqlite` to bare `"sqlite"`; the datasources tsup `onSuccess` performs a fix **with an assertion** (throws if the pattern isn't found — never silently ships a broken package). Source stays on standard static imports — switching to `createRequire` makes the in-repo Next build fail with `Unsupported external type Url for commonjs reference`.
+2. **No root entry published**: an app package's root entry inlines client slot components, so it can only be a client artifact; the release form exposes explicit subpaths only, preventing consumers from triggering RSC boundary errors via accidental server-side imports.
+3. **`node:sqlite` is experimental**: Node 22 prints an ExperimentalWarning — expected.
+4. **`./definition` is a client artifact**: it contains slot components with the `"use client"` banner. When a server only needs the manifest/runtime capabilities, use `./manifest` / `./server` — never import `./definition`.
+5. **Versions must move in lockstep**: 12 packages share one version number; `release-version.mjs` enforces it. The single source of truth for the manifest is `scripts/published-packages.mjs` (shared by bump / release validation / packaging check / publishing; the flat order derives from the DAG layers) — **adding a published package changes only this one file**. We once missed app-ppt because four scripts each hardcoded their own list, letting a version drift silently pass the CI tag gate. Moving to changesets later would allow independent versions, but requires adjusting the script and pipeline together.
+6. **Plugin-form artifacts must self-contain critical runtime dependencies**: tsup makes package.json `dependencies` **auto-external** (removing entries from the `external` array alone has no effect; set `noExternal` explicitly). npm-install-form apps (like app-ppt) inline schema-construction dependencies (zod) and UI runtimes without exception — the consumer's plugins-directory dependency tree may drift from the manifest (e.g. zod@3 installed), and external deps would resolve to the old version at runtime and crash module-top-level registration (openui's assertV4Schema refuses to load). Rule of thumb: **data crossing bundles is consumed duck-typed → inline; runtimes explicitly injected by the host (react etc.) → external + shim**.
+
+## 6. License: MIT (landed)
+
+The repo root and all 10 published package directories each carry a `LICENSE` (MIT, `Copyright (c) 2026 Ginkgo contributors`); every package's `license` field is `"MIT"`, and the README ends with a licensing note.
+
+- Tarballs include `LICENSE` (npm/pnpm automatically include a LICENSE in the package directory — no `files` whitelist entry needed);
+- To change the copyright holder or year, edit the root `LICENSE` and sync it into the 12 package directories (`cp LICENSE <pkg>/`);
+- MIT requires "including the copyright and permission notice in all copies of the software" — shipping `LICENSE` in each package exists for exactly that.
+
+## 7. After Publishing
+
+- Re-run the §3 smoke from a clean environment with `npm i @ginkgolab/app-analytics`;
+- Versions are irreversible: only `npm deprecate`, or unpublish within 24h — so §3 must never be skipped;
+- Future releases should adopt changesets for multi-package version coordination.
+
+## 8. Troubleshooting
+
+| Symptom | Cause | Handling |
+| --- | --- | --- |
+| `ERR_PNPM_OTP_NON_INTERACTIVE` / `EOTP` | The account enables auth-and-writes 2FA; CI cannot type an OTP interactively | Use a Granular Access Token with **Bypass 2FA** as `NPM_TOKEN` (see below) |
+| `EOTP` only locally | The OTP from the same publish session timed out | Reuse the same OTP across consecutive publishes (~30s window) or switch to a bypass token |
+| `EPUBLISHCONFLICT` / version exists | Re-running the same tag | The script skips existing versions — just re-run |
+| `npm i` fails with `ETARGET`/`E404` after publishing | Registry propagation delay | Already handled: `smoke-published.mjs` polls with the **tarball direct-link HEAD 200** as the readiness signal (up to **300s** by default, adjustable via `SMOKE_WAIT_TIMEOUT_MS`) until every pending package is visible before installing (manifest in `scripts/published-packages.mjs`). Do not use `npm view` — during validating it sees nothing and misreads "not published" |
+| Post-publish smoke times out, but the publish step shows ✅ | npm validating/propagation incomplete (measured: normal packages ~4 minutes; the large `@ginkgolab/cli` v0.1.4 took **58 minutes** to become visible; meanwhile packument shows no new version, `time.modified` doesn't move, unpkg/jsdelivr 404 too — all normal) | **Not a failed release**. Once the tarball direct link returns 200: re-run the same workflow (idempotent, skips published versions) or run `node scripts/smoke-published.mjs --version <ver>` locally. Do not re-publish during validating — `exists()` won't find it and will publish again, creating a fake failure |
+| `private: true` refuses to publish | The private field was left in | `pnpm pkg:verify` catches it early |
+
+### 2FA and CI Publishing
+
+With npm auth-and-writes enabled, manual publishing works, but **CI cannot type an OTP**. Two correct fixes:
+
+1. **Granular Token with Bypass 2FA** (recommended, smallest change)
+   npmjs.com → Access Tokens → Granular Access Token → Read and write + `@ginkgolab` scope
+   → check **"Bypass two-factor authentication"** → replace the repo secret `NPM_TOKEN`.
+2. **Trusted Publishing (OIDC, tokenless)**
+   Bind the GitHub repo and workflow in the npm package settings; CI publishes directly with `id-token: write`, no secrets needed. Requires a newer npm CLI and per-package (or per-org) setup — worth migrating once the package count stabilizes.

@@ -1,0 +1,592 @@
+# Ginkgo Platform App Integration Guide
+
+> Applicable version: after the platform consolidation (llm domain-neutralization + the artifact protocol).
+> This document is the **single authoritative entry point** for adding/integrating a Ginkgo platform app,
+> explained through two instances: analytics (the deep app) and general (the light app).
+> The single source of truth for protocol types: `packages/ginkgo-app-sdk/src/types.ts`.
+> For the evolution roadmap of platform-side capability package extensions and third-party app
+> distribution, see the [Platform Ecosystem Roadmap](/en/platform-ecosystem-roadmap).
+
+## 1. Platform Architecture Overview
+
+```text
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ Host shell layer src/ (app-agnostic)                                           │
+│ ChatDashboard · AppSwitcher · ChatSidebar · MessageList ·                      │
+│ /api/analyze (unified entry) · middleware · sessionStore/dashboardStore        │
+├────────────────────────────────────────────────────────────────────────────────┤
+│ App plugin layer packages/apps/* (protocol: @ginkgolab/app-sdk)                │
+│   app-analytics: data intelligence (deep app, factory assembly)                │
+│   app-general: general assistant (light app, static package is complete)       │
+├────────────────────────────────────────────────────────────────────────────────┤
+│ Platform service layer                                                         │
+│ ① Agent orchestration: ginkgo-llm (domain-neutral) + harness-core (execution base) │
+│    Unified entry dispatches by appId across the four seams:                    │
+│    resolveAppPrompt / resolveAppTools / deliverable / onTaskFinish             │
+│ ② Data semantics layer: ginkgo-datasources (reusable by requiresDataTools apps) │
+│ ③ Declarative rendering: ginkgo-components (analyticsLibrary + serverLibrary   │
+│    + UiSpecRenderer + DSL validator)                                           │
+│ ④ Sandbox atomic tools: ginkgo-sandbox (five-tool default set × permission tiers) │
+│ ⑤ Workspace sandbox resolution: workspaceStore / workspaceResolver             │
+│ ⑥ Artifact protocol: AppArtifactItem / listArtifacts / refreshArtifact         │
+└────────────────────────────────────────────────────────────────────────────────┘
+```
+
+**Key invariants**:
+- `@ginkgolab/llm` has zero app-domain semantics (no built-in business prompts, no datasource
+  assembly, no deliverable copy); all domain logic is injected through the four seams.
+- Dependency direction is one-way: `apps → app-sdk + platform service packages`; app packages are
+  **forbidden** from reaching into the host `src/` (tsconfig must not map `@/*` to the host;
+  reusable UI primitives must **always** be consumed from `@ginkgolab/components/ui/*`, and
+  self-maintained copies inside app packages are forbidden — the primitives have all moved down
+  into the components package, and the host `src/components/ui/` has been deleted).
+- The host composition root (`src/lib/analyticsRuntime.ts` + `src/lib/apps/runtimeServers.ts` +
+  `src/app/api/analyze/route.ts`) is the **only** place where appId-specific assembly branching
+  may appear.
+
+## 2. App Package Structure Standard
+
+```text
+packages/apps/app-<id>/
+├── package.json          # dev-time source exports; publishConfig points to dist at publish time
+│                         # exports: ./manifest / ./server / ./definition / ./client (+ ./isomorphic)
+├── tsconfig.json         # no paths reaching into the host
+├── vitest.config.ts      # node environment, include src/**/*.test.ts
+└── src/
+    ├── index.ts          # defineApp(...) static package definition + default export
+    ├── manifest.ts       # manifest + client contract (incl. slot component declarations)
+    ├── client/           # client slot components (Workspace / InputAccessory / sidebar panels)
+    │   ├── index.ts
+    │   │                 # UI primitives always import @ginkgolab/components/ui/*,
+    │   │                 # never create a local ui/ directory (self-maintained copies are a violation)
+    ├── server/           # server side: prompt building / tool assembly / artifact services
+    │   └── index.ts      # createXxxServer(deps) factory (when runtime dependencies are needed)
+    └── evals/            # real-model evals (optional, auto-skipped without a Key)
+```
+
+**Static package vs runtime factory**:
+- **Light apps** (no runtime dependencies): provide `buildSystemPrompt` / `getTools` directly on
+  the `server` contract (see app-general). The static package is the whole implementation.
+- **Deep apps** (need host singletons: datasource manager, methodology library, artifact store,
+  …): the static package `server` carries only metadata (`requiresDataTools` /
+  `requiredCapabilities`), runtime logic is assembled via the `createXxxServer(deps)` factory,
+  and the host composition root injects dependencies and uses the factory instance (see
+  app-analytics's `createAnalyticsServer`).
+
+## 3. Manifest and Client Slots (AppClientContract)
+
+| Field | Required | Description |
+| --- | --- | --- |
+| `welcomeMessage` | ✓ | Welcome message for new sessions (app-owned; the host fallback copy is domain-neutral) |
+| `presetQueries` | ✓ | Static list of recommended questions (fallback when resolution fails if `resolvePresetQueries` is declared) |
+| `resolvePresetQueries` | | Runtime resolution slot for the recommendation list (`async () => AppPresetQuery[]`, e.g. the merged method-card set); the host calls it in an effect according to the app's conditions |
+| `defaultInteractionMode` | | `"plan"` (propose an approach first, default) / `"build"` (direct output) |
+| `WorkspaceComponent` | | Right-side workspace slot component (pure chat layout when not provided) |
+| `workspaceView` | | Workspace view semantics: `"canvas"` (analysis canvas; canvas-only requires a dashboard pinned first) / `"files"` (file artifacts, default) |
+| `workspaceMount` | | Whether sessions support mounting a local folder (render switch for the sidebar "Choose Folder" button) |
+| `InputAccessoryComponent` | | Input bar accessory slot (e.g. analytics's datasource selector) |
+| `sidebarTabs` | | Sidebar extension tabs; without a `Component`, the host's built-in panel is borrowed by key (`dashboards` favorites / `presets` recommendations); with one, the app renders fully on its own |
+| `sidebarQuickActions` | | Sidebar bottom quick actions: `onClick` is app-owned; **`Component` popover slot** (`{ open, onClose }`, the host manages the open state uniformly — e.g. the methodology viewer); the built-in capability key `component-catalog` remains host-resolved |
+| `settingsSections` | | Settings center app sections: the host appends declared sections after the platform tabs (model / datasources / …) and renders only the current app's section; Props are `AppSettingsSectionProps` (`appId` + an authenticated `request` issued by the host), and content and persistence are app-owned (save-as-you-change semantics, bypassing the host's bottom "Save configuration" button). Platform-level, cross-app shared settings (model / datasources / MCP) belong to the host and capability packages and are not declared here |
+| `dashboardToolbar` | | Capability declaration for the in-message dashboard block toolbar (`title`/`pin`/`favorite`/`exportPdf`); apps that don't declare it get no action buttons rendered |
+| `dashboardLibrary` | | **UiSpec component library instance** (the `createLibrary()` output) — once declared, the host enables extraction and rendering of ` ```ginkgo ` fences for this app and resolves components with this library. Without it, all code blocks render as Markdown body text. npm-distributed apps must **not** declare it here (runtime objects cannot be delivered via JSON projection); export it from the `clientEntry` IIFE instead, see §3.1 |
+| `clientEntry` | | **npm-distributed apps only**: client component entry (package-relative path, e.g. `dist/client-runtime.global.js`) — the host delivers the IIFE via `GET /api/apps/[appId]/client-entry`, and the browser loads it to recover the slot components. Build convention: IIFE + globalName `__GINKGO_PLUGIN__`; `react`/`react/jsx-runtime` resolve to `window.__GINKGO_RUNTIME__` (the same instance injected by the host); other dependencies are inlined. Without it, the workspace falls back to the host's generic file-artifact view |
+| `messageExtensions` | | Message-area extension declarations: `planConfirm` (pattern substring match → confirm button; unified semantics across apps — after a plan is ready, **typing a reply stays in Plan** (a revision comment is not a confirmation); the confirm button is the only path to escalate to Execute) / `completion` (summary card when finish_task ends without dashboard code) / `toolSettledHint` (transitional copy on tool completion); apps that don't declare them render neutrally |
+| `hasWorkspace` / `hasInputAccessory` | | Flag fields (quick checks, avoiding null-checking components) |
+
+**Semantic-declaration red line**: the host may only distinguish apps by consuming the declarative
+data in the table above (booleans / enums / substring patterns); appId comparisons, phrasing
+regexes, or hardcoded copy inside host components are forbidden. Any new interaction extension
+must first add a contract field, then have the host render according to the declaration.
+
+Slot component Props contracts: see `AppWorkspaceProps` / `AppInputAccessoryProps` /
+`AppSidebarTabProps`; the canvas pin payload type is the protocol-level `AppCanvasData`. Rendering
+infrastructure (`UiSpecRenderer`, `DashboardScopeProvider`, `filterBus`, component Defs) is always
+taken from `@ginkgolab/components` — client-side local tools take effect automatically through the
+host-mounted `<UiSpecToolProvider>`, with no per-layer prop drilling.
+
+### 3.1 Rendering UiSpec Components In-Chat (the ` ```ginkgo ` Fence)
+
+The ` ```ginkgo ` fence DSL emitted by the model is extracted by the host and handed to
+`UiSpecRenderer` to render as real React components, covering analytics dashboards and generation
+previews. **Division of labor: the platform supplies the rendering engine; each app owns its
+component library.**
+
+> 📘 For the full architecture, the fault-tolerance spec, and all constraints, see
+> **[ui-spec-rendering-spec](/en/ui-spec-rendering-spec)**.
+> This section keeps only the minimal set you must know for integration.
+
+**How to declare (choose one by distribution form)**
+
+| Form | Component library source | Declaration location |
+| --- | --- | --- |
+| Built-in (registered in the registry) | `createLibrary()` instance inside the app package (must contain `Root`) | `manifest.client.dashboardLibrary` |
+| npm distribution | Exported by the client IIFE | `clientRuntime` exports a `dashboardLibrary` with the same name |
+
+npm-distributed apps cannot declare it here: `dashboardLibrary` is a runtime object containing
+functions, which gets dropped during the `GET /api/apps` projection and can only arrive with the
+`clientEntry` bundle. You also need to shim `@openuidev/react-lang` onto
+`window.__GINKGO_RUNTIME__` (see the two mandatory steps and their rationale in §6.1 of the spec
+document).
+
+**The three most common integration mistakes**
+
+1. Writing the fence as `json` or a bare fence → rendered as ordinary code text;
+2. **Passing an object literal as the call argument** → silently parsed as empty props (no error):
+   `Comp(a1, a2, a3)` ✅ / `Comp({ a: 1 })` ❌;
+3. The component library lacks `Root` → the root node cannot be resolved.
+
+For the rest (dual-sided schema construction, the three fault-tolerance lines of defense,
+primitive ownership, the checklist), see the spec document.
+
+## 4. Server Contract (AppServerContract)
+
+```ts
+interface AppServerContract {
+  buildSystemPrompt?(ctx: AppServerContext): Promise<string> | string;
+  getTools?(ctx: AppServerContext): Promise<Record<string, unknown>> | Record<string, unknown>;
+  requiresDataTools?: boolean;
+  /**
+   * App deliverable contract (finish_task terminal-state semantics and evidence markers,
+   * AppDeliverableContract): once declared, the host orchestration layer consumes it
+   * declaratively per appId via this field (multi-app shared orchestration needs no
+   * per-app injection at the composition root); when undeclared, it falls back to the
+   * orchestration layer's neutral default copy + platform DSL evidence markers.
+   */
+  deliverable?: AppDeliverableContract;
+  /** Declares the need for a session sandbox (the host resolves the workspace and injects AppServerContext.workspace) */
+  needsWorkspace?: boolean;
+  /** Declares platform-level capabilities depended on (validated by the composition root against the KNOWN_APP_CAPABILITIES vocabulary) */
+  requiredCapabilities?: string[];
+  listArtifacts?(ctx: AppWorkspaceContext): Promise<AppArtifactItem[]>;
+  refreshArtifact?(input: { artifactId: string }): Promise<AppArtifactRefreshVerdict>;
+  /** App-owned action dispatch gateway (the host forwards after validating POST /api/apps/[appId]/action) */
+  dispatchAction?(action: string, payload: Record<string, unknown>, ctx: AppActionContext): Promise<unknown>;
+  /** Session-end hook (triggered when the host deletes a session; release session-scoped resources such as browser instances) */
+  onSessionEnd?(sessionId: string): Promise<void>;
+}
+```
+
+Don't build sandbox file/shell tools yourself: consume the `@ginkgolab/sandbox` capability
+package's `createSandboxTools({ sandboxDir, permission: "full" | "readonly" })`
+— the default assembly is the five-piece set (the read/edit/write/bash four atoms + list_dir
+read-only directory browsing); permission is the permission dimension (readonly assembles only
+read-only tools: read_file / list_dir /
+request_build_permission); build the tool-description prompt
+fragment with `sandboxToolsPromptSection(permission)` so it stays consistent with the assembly.
+
+Browser automation tools likewise come from the `@ginkgolab/browser` capability package (a
+Playwright driver based on dsh-browser-view + intent-based semantic locating):
+
+```ts
+import { createBrowserTools } from "@ginkgolab/browser";
+
+const browserPkg = createBrowserTools({
+  sessionId: ctx.sessionId,          // session namespace (dsh session scope isolates multi-session instances)
+  workspaceDir: sandboxDir,          // root directory for screenshots/downloads/baselines (derives subdirectories like screenshots/)
+  permissionLevel: ctx.mode === "plan" ? "readonly" : "full",
+  toolset: "core",                   // 25 high-frequency tools (saves always-on prompt tokens); "all" is the full set of 39
+  headless: true,
+});
+// Spread browserPkg.tools directly into the getTools return value; promptSection and tools
+// derive from the same permissionLevel (single-source decision, so the prompt's claims and
+// the actual capabilities never drift).
+```
+
+The read-only tier (plan mode) is trimmed at the **assembly layer** by the
+`READONLY_BROWSER_TOOLS` allowlist — write-side-effect tools (click/type/press/eval/forms, etc.)
+are simply never registered, rather than being constrained only by prompt; newly added dsh tools
+are excluded by default, so the safe default points the right way. Browser instances are reused
+per session (request 1 opens pages, request 2 takes screenshots on the shared instance); when a
+session is destroyed, the host triggers `onSessionEnd` (see §4.5) to release them explicitly.
+
+### 4.1 AppServerContext Field Reference
+
+| Field | Source | Purpose |
+| --- | --- | --- |
+| `appId` / `sessionId` | Platform | Identity and orchestration state lookup |
+| `mode` | Request body | The `direct` / `plan` / `execute` tri-state (semantics defined by the app) |
+| `messages` | Request body | Prior messages (including the plan card) |
+| `userQuery` | Extracted by the platform | The latest user question (semantic recall / certified-query matching) |
+| `enabledSources` | Request body | Datasource ids enabled by the session (used by requiresDataTools apps to assemble tools) |
+| `activeSources` | Platform | MCP source summaries (incl. loaded tool names), for rendering the prompt's data-access section |
+| `sessions` | Platform channel | Session context read/write (`pendingPlan` and other orchestration state, incremental-merge semantics) |
+| `workspace` | Resolved by the host | Sandbox directory (`sandboxDir`) and external binding path boundaries |
+| `schemaDigestText` / `methodologyText` | (reserved) | Text summary channels; deep apps usually compute these themselves |
+
+### 4.2 The Four Seams (Platform Orchestration Layer → App)
+
+| Seam | Timing | App responsibility |
+| --- | --- | --- |
+| `resolveAppPrompt(appId, ctx)` | Once per request, before projection | Return the app's System Prompt (undefined → platform neutral fallback; the platform force-appends the injected defense-discipline section, skipped if already present) |
+| `resolveAppTools(appId, ctx)` | Before the prompt | Return the app's tool set (wrapped by the telemetry aspect before mounting; datasource tools are assembled here by the app) |
+| `deliverable` (AppDeliverableContract) | Factory time | finish_task terminal-state semantics: tool description / refusal copy / wrap-up instruction / evidence markers (e.g. `["```ginkgo", "PlanReviewCard"]`) |
+| `onTaskFinish(event)` | After onFinish (fire-and-forget) | Record orchestration state (analytics: the plan round extracts method cards and writes `pendingPlan`) |
+
+**Platform fallbacks**: no injected prompt → neutral base prompt + injected defense section; no
+evidence-marker hit and zero text → finish_task `completed` is rejected (the no-op-run protection
+invariant).
+
+### 4.3 Data Capability Reuse (requiresDataTools-Class Apps)
+
+The datasource manager (`createDatasourceManager`), the query gateway (four-layer read-only
+guards), the Schema Card, and Certified Queries form the platform's data semantics layer,
+reusable by any data-driven app:
+
+```ts
+// Inside the app factory (dependency injection; the package builds no singleton)
+export function createXxxServer(deps: { datasources: DatasourceManager; ... }) {
+  return {
+    async getTools(ctx) {
+      const active = deps.datasources.resolveActive(ctx.enabledSources);
+      // Per source: tools(conf) → toAiTools(bindings, { sourceId }) (degrade-and-skip on failing sources)
+    },
+    async buildSystemPrompt(ctx) { /* schemaDigest + certified queries + domain rules section */ },
+  };
+}
+```
+
+Host composition root injection: `src/lib/analyticsRuntime.ts` is the reference example (the
+assembly point for the three dependency kinds: datasources / methodology / artifacts).
+
+**Tool-mode capability declaration (plan-tier safety boundary)**: each tool assembled by the app
+may optionally carry a `mutating: boolean` marker (the `ToolModeCapability` type is defined in
+`@ginkgolab/harness-core`) — `true` means it produces side effects (writing files / modifying
+data / executing commands) and the orchestration layer blocks it in the plan tier; `false` lets it
+through (even if the tool name looks like a write); when undeclared, it falls back to the
+"tool-name heuristic" and emits `TOOL_MUTATING_UNDECLARED` telemetry. Sandbox and datasource tools
+already carry markers; annotate app-owned tools as needed; MCP tools map automatically from
+`readOnlyHint` / `destructiveHint`.
+
+Use `permissionForMode(ctx.mode)` from `@ginkgolab/sandbox/permission` uniformly for
+permission-tier mapping (plan → readonly, build → full); this subpath has no Node side effects,
+so prompt assembly can safely reference it too.
+
+### 4.4 App Action Dispatch Gateway (dispatchAction)
+
+Front-end interaction commands from the workspace / settings sections go through the unified
+gateway `POST /api/apps/[appId]/action`: the host's thin shell performs whitelist validation →
+session ownership validation (preventing cross-session privilege escalation) → sandbox path
+safety normalization → delegating to the app's
+`dispatchAction(action, payload, ctx: AppActionContext)`. The app dispatches on the action string
+(command-dispatch pattern), and the return value is JSON-serialized back directly; for apps
+without this seam the gateway returns 501. Examples: `browser_status` /
+`browser_capture_screenshot` in `app-general/src/server/index.ts`.
+
+### 4.5 Session-End Hook (onSessionEnd)
+
+After the host deletes a session (`DELETE /api/sessions/:id`) successfully, it triggers
+`onSessionEnd(sessionId)` so the app can release session-scoped resources (browser instance
+caches, long-lived services, etc.). Cleanup failures are swallowed by the host and never block
+the deletion response; apps without this seam need no implementation. Convention: resources that
+must be reused across requests (e.g. the same session's browser instance) must **not** be
+released inside `getTools` — release them only in `onSessionEnd`.
+
+### 4.6 Platform-Level Capability Declaration (requiredCapabilities)
+
+`requiredCapabilities` declares the platform-level capabilities an app depends on; legal values
+take the app-sdk `KNOWN_APP_CAPABILITIES` vocabulary as the single source of truth
+(workspace_sandbox / filesystem / bash / browser / sql_query / chart_spec / methodology /
+claude_design / claude_design_system). The composition root validates each entry at app
+registration: unknown capabilities get a `console.warn` but are **not blocked** — forward
+compatible with third-party apps (new apps may declare capabilities an older platform doesn't
+know), while also guarding against spelling drift. Extend the vocabulary first when adding new
+platform capabilities.
+
+### 4.7 Protocol Projection Types (Cross-Layer Message and Result Contracts)
+
+- `AppWorkspaceMessage` / `AppWorkspaceToolInvocation`: the minimal read-only projection of the
+  `messages` injected by the host into the workspace slot — apps parse the tool-invocation trail
+  from it (e.g. the browser Tab's operation timeline); doing your own `unknown` narrowing inside
+  the app is forbidden;
+- `AppSessionDetailProjection`: the projection contract for the host's `GET /api/sessions/:id`
+  response shape; when an app consumes session messages over HTTP, it annotates with the same
+  source as the host;
+- `toolFailure(toolName, message)` / `ToolFailureResult` / `isToolFailureLike`: the protocol-level
+  factory and guard for "simple tool failure" results — producers such as capability-package
+  wrappers, orchestration safety aspects, and the app action gateway must all construct via the
+  factory (error carries a `[toolName]` prefix), and the host's tool cards detect failure state
+  through the lenient guard. Convention: **AbortError must be passed through at every layer** and
+  must not be collapsed into a failure result (cancellation semantics take priority over error
+  convergence). Command-level richly structured failures (bash's exitCode/stdout, etc.) are
+  outside this contract.
+
+### 4.8 Lifecycle Contract and Health Checks (Required Reading for Third-Party Apps)
+
+Apps may optionally declare install/uninstall/update hooks and a pre-run health check.
+**Ownership principle**: anything about "what external things this app depends on" is declared or
+probed by the app itself; the platform layer never guesses.
+
+```ts
+// manifest.lifecycle (install-time hooks, executed on the server)
+lifecycle: {
+  onInstall?: (ctx: AppInstallContext) => Promise<{ success: boolean; message?: string }>;
+  onUninstall?: (ctx: AppInstallContext) => Promise<void>;
+  onUpdate?: (ctx: AppInstallContext, from: string, to: string) => Promise<void>;
+}
+
+// server.healthCheck (runtime health check, server-only)
+server: {
+  healthCheck: async (ctx) => ({
+    healthy: false,
+    status: "missing_deps",              // ready | degraded | missing_deps
+    missingCapabilities: ["cli:my-cli"],
+    remediationGuide: "npm install -g my-cli",
+    message: "my-cli is missing; the export feature is unavailable",
+  }),
+}
+```
+
+**Why `healthCheck` lives on `server` and not `manifest`**: the manifest is referenced by the
+client component chain, while CLI probing depends on `node:child_process`; putting it in the
+manifest would drag Node built-in modules into the browser bundle. The server entry is where it
+belongs.
+
+- The host only judges capabilities **provided by the platform itself**
+  (`PLATFORM_PROVIDED_CAPABILITIES`: sandbox/filesystem/bash/browser/sql_query/chart_spec/methodology/duckdb);
+- All other capabilities (external CLIs/services) are delegated to `server.healthCheck`; if an app
+  declares a non-platform capability without implementing probing, `GET /api/apps` shows
+  `degraded` and prompts to complete it — **the platform will never fabricate an install command**;
+- Third-party apps may also implement it via `manifest.lifecycle.onHealthCheck`; it is adapted to
+  `server.healthCheck` at registration (only one call path at runtime);
+- Health-check results are cached host-side for 30s to avoid repeated probing from the list API.
+
+#### 4.8.1 Install-Time Environment Check (checkEnvironment, optional)
+
+`server.checkEnvironment` is the **install-time shallow-probe** outpost of healthCheck: the app
+declares the probing logic, and the base takes care of execution timing and guards. One
+implementation, consumed in two places — install-time shallow probing (seconds-level, zero
+network) + runtime healthCheck deep probing (the same probe function, 30s cache) — so copy and
+verdicts never drift.
+
+```ts
+// server.checkEnvironment (server-only; shallow probes are expected to be side-effect-free,
+// with the timeout guard as the backstop for violations)
+server: {
+  checkEnvironment: async () => ({
+    status: "ready",                      // ready | degraded | missing_deps (aggregated via aggregateEnvCheckStatus)
+    items: [
+      // id must be unique within a single report (UI keying and the audit trail depend on it; the base does not dedupe)
+      { id: "cli:my-cli", title: "My CLI", status: "ready", required: true, detail: "v1.2.0" },
+      { id: "ffmpeg", title: "ffmpeg", status: "degraded", required: false,
+        remediationGuide: "When missing, the CLI auto-downloads a static build on first use" },
+    ],
+    meta: { durationMs: 12 },             // the app may fill in its own duration; the base overrides with wall-clock time
+  }),
+}
+```
+
+**Responsibility split**: declaration belongs to the protocol (app-sdk provides only the
+`EnvCheckItem`/`EnvCheckReport` shapes and the aggregation helper), probing belongs to the app
+(what to probe, how to probe, whether it is required), execution belongs to the base (timing,
+guards, presentation, audit trail).
+
+Base execution semantics (`packageManager.runEnvironmentCheck`):
+
+- **Timing**: inside the npm install main flow, **before the permission handshake** — the 409
+  permission confirmation dialog and the environment check matrix are delivered on the same
+  screen, so the user confirms two things at once; success/failure responses carry them as well;
+- **Guards**: a 30s timeout (`Promise.race`) or a thrown probe error → **non-blocking
+  degradation** to a single-item degraded report (with the original error text and an
+  "retry via health status after install" hint); the install is never interrupted by the check
+  failing itself;
+- **Severity**: `required: true` + missing → strong red warning (the user's "install anyway"
+  decision right is preserved); `required: false` missing/degraded → soft yellow warning;
+- **Audit trail**: the report is written to `envCheckSnapshot` in `config/apps.json` (for
+  auditing);
+- **Rendering**: the host's `EnvCheckMatrix` is purely data-driven (icon/color/copy all determined
+  by item status), zero UI code in the app.
+
+Reference consumer: `packages/apps/app-video` (the first consumer — Node as a hard gate and
+dependency-tree version verification as required, ffmpeg/browser as degraded items). Apps that
+don't declare this contract see zero regression (the check is skipped).
+
+### 4.9 Permission Declaration and Tool Gating (Permission Model v1)
+
+Third-party apps that need to read datasources, write the workspace, execute commands, etc., must
+request permissions explicitly; **undeclared tools are never mounted (default deny)**.
+
+```ts
+manifest: {
+  permissions: ["datasources.read", "workspace.write"],   // request
+},
+server: {
+  toolPermissions: {          // tool → required permission (the host filters on this)
+    sql_query: "datasources.read",
+    write_file: "workspace.write",
+  },
+},
+```
+
+Rules:
+
+| Case | Host behavior |
+| --- | --- |
+| No `permissions` declared (platform built-in apps) | No filtering (zero regression) |
+| `permissions` declared | Only tools with a declared `toolPermissions` entry whose permission is inside `permissions` are let through |
+| Tool not listed in `toolPermissions` | **Dropped** (default deny) |
+
+Installation is a **two-step handshake**: the first submission returns `409` + the permission
+list; the app is registered and enabled only after the user confirms in the App Center and
+retries with `acknowledgedPermissions`; the confirmation is recorded in `config/apps.json`. The
+package is downloaded before confirmation but is **neither registered nor enabled**.
+
+### 4.10 Packaging and Export Form (Current State)
+
+The platform **consumes source code** (`exports` → `./src/*.ts`), with Next dividing RSC
+boundaries by **file-level** `"use client"`. `dist` exports are kept in `publishConfig` for
+future publishing, but in-repo builds do not depend on `dist`.
+
+> ⚠️ Do not switch to "whole-package bundle + a global `"use client"` banner": in practice this
+> turns the `manifest` received by the server-side composition root into a client reference
+> (`app.manifest` becomes undefined and the build fails during the page-data collection phase);
+> removing the banner instead pulls client UI dependencies (recharts) into RSC and throws 106
+> errors. For the publishing form, see the roadmap's "pre-packaged publishing" milestone.
+
+### 4.11 Publishing Exports (Entry Conventions for npm Distribution)
+
+On npm, app packages **do not expose a root entry**; they are split into explicit subpaths by
+purpose (to keep consumers from accidentally importing a mixed entry containing client components
+on the server):
+
+| Subpath | Contents | Runtime environment |
+| --- | --- | --- |
+| `./manifest` | Pure metadata (`AppManifest`) | Server-safe |
+| `./server` | Runtime capabilities (tool assembly, prompt, action dispatch) | Server |
+| `./definition` | Full app definition (manifest + client contract data + slot components) | Client (with `"use client"`) |
+| `./client` | Pure UI component collection | Client |
+| `./isomorphic/*` | Isomorphic utilities (e.g. dashboard snapshot capture) | Both |
+
+```ts
+// ✅ Server-side registration / capability negotiation
+import { analyticsManifest } from "@ginkgolab/app-analytics/manifest";
+import { createAnalyticsServer } from "@ginkgolab/app-analytics/server";
+
+// ✅ Client-side rendering (when the client contract and slot components are needed)
+import analyticsAppPackage from "@ginkgolab/app-analytics/definition";
+
+// ❌ The root entry does not exist in the published form (ERR_PACKAGE_PATH_NOT_EXPORTED)
+import analyticsAppPackage from "@ginkgolab/app-analytics";
+```
+
+#### Exception: the Root Entry of npm-Distributed Apps (install definition)
+
+When third-party apps are distributed through the "install" chain, the host installer resolves the
+**root export** from the plugins directory via `require.resolve(bare package name)`
+(`resolveInstalledPackage`), so such apps (first sample: `@ginkgolab/app-ppt`) **must** publish a
+root entry `"."` pointing to a **server-safe install definition** (manifest + pure-data client
+contract + full server, with tool assembly carried by the definition itself — third-party apps
+have no host runtimeServers branch). Also note:
+
+- The install definition's client contract is pure data (no `WorkspaceComponent`) with
+  `hasWorkspace: false` — the host currently does not load third-party client components, so the
+  installed form is a pure chat layout;
+- The exports conditions must declare both `"import"` and **`"default"`**: the installer resolves
+  via CJS `require.resolve` (missing the `"import"` condition throws
+  `No "exports" main defined`), and the loading side then falls back to an ESM dynamic import;
+- The `verify-pack.mjs` ROOTLESS blocklist only contains apps whose root entry inlines client
+  components; install-form apps are not on the list, and the smoke script asserts the opposite
+  (the root entry must be loadable, with `getTools`/`dispatchAction`/`deliverable` carried by the
+  definition itself).
+
+### 4.12 Datasource Ownership Model
+
+Datasources are a **platform-global asset** owned by no app; the consumption chain has three
+layers, and the host hardcodes no bindings:
+
+```
+Datasource inventory (platform-global)    config/datasources.json, a single global copy in the Settings Center
+   ↓ apps declare consumption             server.requiresDataTools: true → the host assembles SQL tools
+   ↓ session selection scope              the session record's enabledSources (undefined = follow globally enabled items)
+```
+
+| Concern | Owner |
+| --- | --- |
+| Config storage | `@ginkgolab/datasources`'s `createDatasourceManager` (the host only passes the path) |
+| Config UI | Host Settings Center (platform-level tab, visible to all apps; the form's dbType enum consumes the capability package's `SUPPORTED_DB_TYPES`) |
+| Tool assembly | Apps that declare `requiresDataTools` (the composition root injects the manager instance) |
+| Session granularity | `enabledSources` (a session record field) |
+
+**Apps that don't declare `requiresDataTools`**: datasources configured in the Settings Center
+remain visible and usable (a global asset), but the app assembles no SQL tools — the Settings
+Center shows a notice based on this declaration, so users are never left wondering "will what I
+configured actually work?". For finer "per-app source scoping", use the
+`permissions: ["datasources.read"]` + `toolPermissions` gate (which controls "can this app use
+datasource tools", not "which sources it can use").
+
+## 5. Workspace and Sandbox Boundaries
+
+- A session can bind a workspace (`data/workspaces/_workspaces.json`, `session.workspaceId` →
+  `WorkspaceRecord.path`); unbound sessions use the default sandbox
+  `data/workspaces/{appId}/{sessionId}`.
+- App file/command tools must funnel through `resolveSafeWorkspacePath` to stay inside the
+  sandbox (path-traversal protection); the high-risk command blocklist + timeout + output caps
+  follow `app-general/src/server/tools.ts`.
+
+## 6. Artifact Protocol (The Platform Artifact System)
+
+| Capability | Protocol | analytics implementation |
+| --- | --- | --- |
+| Ownership | `DashboardRecord.appId` (normalized to `analytics` when reading legacy records); lists filtered by `?appId=` | appId carried through the whole favorite/list/refresh chain |
+| Enumeration | `listArtifacts(ctx) → AppArtifactItem[]` | Dashboard favorites → `{type: "dashboard"}` projection |
+| Refresh | `refreshArtifact({artifactId}) → AppArtifactRefreshVerdict` (compute-only; the platform route handles persistence) | Live dashboard query replay + transforms recomputation + SpecChart materialization (zero LLM) |
+
+Failure reasons are normalized: `readonly` (static snapshot) / `not-found` / `unsupported`
+(refresh not enabled by the app) / `source-unavailable` / `replay-failed` / `dsl-invalid`. For
+the HTTP mapping see `src/app/api/dashboards/[id]/refresh/route.ts`.
+
+## 7. Registration and Composition-Root Wiring
+
+1. **Static registration**: the `src/lib/apps/registry.ts` constructor `register(xxxAppPackage)`
+   (import the static package).
+2. **Runtime assembly** (deep apps only): build the factory instance in
+   `src/lib/<app>Runtime.ts` and add one appId-specific line to `resolveRuntimeServer` in
+   `src/lib/apps/runtimeServers.ts`.
+3. **Seam wiring**: `createAnalyzeHandler` in `src/app/api/analyze/route.ts` injects the four
+   seams (already generalized: `resolveRuntimeServer` dispatches prompt/tools;
+   `deliverable`/`onTaskFinish` point to the app runtime instance).
+4. **Artifact wiring** (optional): once the app implements `refreshArtifact`, the artifact refresh
+   route dispatches automatically by `record.appId`.
+
+## 8. Testing and Evaluation Conventions
+
+- **Unit/integration**: app packages ship their own `vitest.config.ts` (node environment); prompt
+  snapshots and assembly behavior are locked inside the app package (see
+  `app-analytics/src/server/analyticsServer.test.ts`:
+  tool assembly degradation / cross-source registration / plan·build(+confirm) prompts /
+  pendingPlan and structured payload handoff / certified-query injection).
+- **Platform mechanism regression**: `packages/ginkgo-llm/src/handler.test.ts` +
+  `evals/trajectories.test.ts` are driven with `resolveAppTools`/`resolveAppPrompt` stubs
+  (mechanism/domain decoupling verification).
+- **Real-model evaluation (Tier B)**: `src/evals/tier-b.real-model.test.ts` (inside the app
+  package, auto-skipped without a Key): `pnpm eval:tier-b`. Run it once before and once after any
+  prompt/model change, and compare baseline compliance rate and cost.
+- Consistency between the few-shot examples and component schemas is guarded by
+  `promptExamples.test.ts` (full parsing via createParser).
+
+## 9. Integration Checklist
+
+- [ ] Define the static package with `defineApp()`; manifest.id matches `^[a-z0-9_-]{1,64}$`
+- [ ] Exports split by purpose (`./manifest` server-safe / `./server` runtime / `./definition` full definition / `./client` pure UI);
+      the published form **exposes no root entry**; tsconfig has no host paths reach-through
+- [ ] welcomeMessage / presetQueries configured; default interaction mode declared
+- [ ] Need data tools → `requiresDataTools: true` + factory-level resolveActive assembly (failing sources degrade)
+- [ ] System Prompt produced autonomously by `buildSystemPrompt` (don't rely on platform built-in
+      business sections; the injected defense section is force-appended by the platform — don't
+      inline it again)
+- [ ] Deliverable semantics → `AppDeliverableContract` (with evidence markers); plan→execute state
+      handed off via `sessions.pendingPlan` (cleared on consumption)
+- [ ] Artifacts (if any) → `appId` ownership + `listArtifacts` + (if refreshable) `refreshArtifact`
+- [ ] registry registration + (deep apps) runtimeServers assembly
+- [ ] External dependencies (CLIs/services) → self-probing via `server.healthCheck` (don't expect
+      the platform to know your command names)
+- [ ] (optional) Install-time environment check → `server.checkEnvironment` (shallow-probe
+      declaration, base executes + 30s guard + non-blocking degradation; reuses the same probe as
+      healthCheck, see §4.8.1)
+- [ ] Need data/sandbox/command capabilities → declare `manifest.permissions` +
+      `server.toolPermissions` as a pair
+- [ ] Need in-chat UiSpec component rendering → own a `createLibrary()` component library (must
+      contain Root); built-in apps declare `client.dashboardLibrary`, npm-distributed apps export
+      `dashboardLibrary` from `clientRuntime` instead and shim `@openuidev/react-lang` (see §3.1)
+- [ ] `pnpm verify` all green (lint + typecheck + test + build); run `pnpm eval:tier-b` once on
+      prompt changes

@@ -1,34 +1,50 @@
 /**
- * Ginkgo 文档站品牌色 —— 与产品主题同源（src/app/globals.css 的 brand 岩石墨紫，
- * oklch(50% 0.10 290)），亮暗双套覆写 VitePress 默认主色。
+ * Ginkgo 文档站品牌色 —— 与产品主题契约同源（packages/ginkgo-components/src/styles/theme.css）。
+ *
+ * brand = 青玉（oklch hue 172），产品结构色：亮 oklch(42% 0.072 172) 承载白字（白底 8.14:1），
+ * 暗 oklch(82% 0.075 172)（暗底 7.6:1+）。历史上这里是候选期的墨紫（hue 290），
+ * 主题定调迁移时漏改——本次与产品归队，注释同步重写。
  */
 
 :root {
-  --vp-c-brand-1: oklch(50% 0.1 290);
-  --vp-c-brand-2: oklch(44% 0.09 290);
-  --vp-c-brand-3: oklch(38% 0.08 290);
-  --vp-c-brand-soft: oklch(95% 0.018 290);
+  --vp-c-brand-1: oklch(42% 0.072 172);
+  --vp-c-brand-2: oklch(36% 0.068 172);
+  --vp-c-brand-3: oklch(34% 0.07 172);
+  --vp-c-brand-soft: oklch(96.6% 0.014 172);
 
+  /* 落地页 hero 由 HomePage.vue 自绘（金杏签名），此处只管内页的品牌色 */
   --vp-home-hero-name-color: transparent;
   --vp-home-hero-name-background: linear-gradient(
     120deg,
-    oklch(50% 0.1 290) 30%,
-    oklch(60% 0.15 320) 70%
+    oklch(42% 0.072 172) 30%,
+    oklch(46% 0.1 165) 70%
   );
 
   --vp-home-hero-image-background-image: linear-gradient(
     -45deg,
-    oklch(75% 0.09 290 / 0.6) 30%,
-    oklch(78% 0.12 320 / 0.6) 70%
+    oklch(78% 0.06 172 / 0.6) 30%,
+    oklch(80% 0.09 160 / 0.6) 70%
   );
   --vp-home-hero-image-filter: blur(56px);
+
+  /* 文本选区跟随品牌（产品 globals 同款手势） */
+  ::selection {
+    background: oklch(42% 0.072 172 / 0.22);
+  }
+
+  /* 键盘焦点环：浏览器默认 1px auto 偏弱，提到品牌青玉 2px（accessibility › Mobility 键盘路径） */
+  :focus-visible {
+    outline: 2px solid oklch(52% 0.08 172);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
 }
 
 .dark {
-  --vp-c-brand-1: oklch(72% 0.09 290);
-  --vp-c-brand-2: oklch(62% 0.1 290);
-  --vp-c-brand-3: oklch(52% 0.1 290);
-  --vp-c-brand-soft: oklch(30% 0.04 290 / 0.35);
+  --vp-c-brand-1: oklch(82% 0.075 172);
+  --vp-c-brand-2: oklch(74% 0.075 172);
+  --vp-c-brand-3: oklch(64% 0.072 172);
+  --vp-c-brand-soft: oklch(23% 0.022 172);
 }
 
 /* ============ 自定义落地页：全出血重置（layout: page + pageClass） ============ */
@@ -52,26 +68,44 @@
   display: none;
 }
 
-/* 落地页导航融入暖纸 hero：半透明纸色毛玻璃（仅本页覆写组件变量） */
+/* ============ 落地页导航（亮暗双套：底色与文字取自平台契约 token） ============ */
+/* 亮色：半透明暖纸毛玻璃。文字色走 VitePress 亮色变量（墨色）——与 --lp-ink 同源 */
 .ginkgo-landing {
-  --vp-nav-bg-color: oklch(96.8% 0.014 92 / 0.82);
-  --vp-nav-divider-color: oklch(28% 0.02 75 / 0.14);
-  background: oklch(96.8% 0.014 92);
+  --vp-nav-bg-color: color-mix(in oklch, var(--surface-page) 82%, transparent);
+  --vp-nav-divider-color: color-mix(in oklch, var(--foreground) 14%, transparent);
+  --vp-c-text-1: var(--foreground-strong);
+  --vp-c-text-2: var(--foreground-subtle);
+  background: var(--surface-page);
 }
 
 .ginkgo-landing .VPContent {
-  background: oklch(96.8% 0.014 92);
+  background: var(--surface-page);
 }
 
-/* 落地页页脚同步暖纸色 */
+/* 落地页页脚同步纸色 */
 .ginkgo-landing .VPFooter {
-  background: oklch(96.8% 0.014 92);
-  border-top: 1px solid oklch(28% 0.02 75 / 0.14);
+  background: var(--surface-page);
+  border-top: 1px solid var(--border);
 }
 
 .ginkgo-landing .VPNavBar {
   backdrop-filter: blur(14px);
-  border-bottom: 1px solid oklch(28% 0.02 75 / 0.1);
+  border-bottom: 1px solid var(--border);
+}
+
+/* 暗色：导航随产品暗色契约自动归队（此前硬编码亮底 + VitePress 暗色近白文字 = 1.1:1 不可读） */
+html.dark .ginkgo-landing {
+  --vp-nav-bg-color: color-mix(in oklch, var(--background) 82%, transparent);
+  --vp-nav-divider-color: color-mix(in oklch, var(--foreground) 12%, transparent);
+}
+
+html.dark .ginkgo-landing .VPNavBar {
+  border-bottom: 1px solid var(--border);
+}
+
+html.dark .ginkgo-landing .VPFooter {
+  background: var(--card);
+  border-top: 1px solid var(--border);
 }
 
 /* 首页特性卡 hover 微调 */

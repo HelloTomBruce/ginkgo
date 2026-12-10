@@ -1,0 +1,91 @@
+# Foundation Architecture
+
+Ginkgo is an **agent-application platform** (not a single bespoke product). Layers and dependency direction are always one-way: **Shell → Apps → Capabilities → Contracts** (reverse and cross-layer imports are forbidden).
+
+```text
+┌────────────────────────────────────────────────────────────────┐
+│ L4 Host shell src/ (Next.js 16 / React 19)                     │
+│  Composition root (registry / runtimeServers / thin API routes)│
+│  Shared UI framework: ChatDashboard · ChatSidebar · MessageList│
+│  Zero app domain semantics — everything renders by declaration │
+└──────────────┬─────────────────────────────────────────────────┘
+               │ POST /api/analyze (Data Stream Protocol, wired per appId)
+               ▼
+┌────────────────────────────────────────────────────────────────┐
+│ L3 App packages packages/apps/* (contract: ginkgo-app-sdk)     │
+│  app-analytics: three-mode prompts / data-source & cross-source│
+│                 tools / method cards / dashboard artifact domain│
+│                 (favorites · materialize · replay · templates) │
+│  app-design: Design Studio (boards / design-system token board)│
+│  app-general: sandbox + browser automation tools /             │
+│               ArtifactViewer multi-view workbench              │
+├────────────────────────────────────────────────────────────────┤
+│ L2 Capability packages packages/ginkgo-*                       │
+│  sandbox (atomic tools + permission scopes) · datasources      │
+│  (direct connections + read-only gateway)                      │
+│  browser (Playwright automation + scopes + session isolation)  │
+│  components (dashboard library + rendering infra + UI          │
+│  primitives) · chart-spec (spec contract)                      │
+│  methodology (method-card assets) · harness-core (generic      │
+│  agent base)                                                   │
+│  models (zero-dep isomorphic model & provider contract +       │
+│  metadata)                                                     │
+├────────────────────────────────────────────────────────────────┤
+│ L1 Orchestration ginkgo-llm (domain-neutral)                   │
+│  streamText + model-chain resilience + StreamHub relay +       │
+│  three-dimensional circuit breaking + context projection       │
+│  governance + four seams (prompt/tools/deliverable/onTaskFinish)│
+├────────────────────────────────────────────────────────────────┤
+│ L0 Contracts ginkgo-app-sdk: single source of truth (types +   │
+│ defineApp)                                                     │
+└────────────────────────────────────────────────────────────────┘
+               │ model output ```ginkgo code block
+               ▼
+        UiSpecRenderer streams progressively into interactive dashboards
+```
+
+## Package Structure
+
+| Package | Facade | Responsibility |
+| --- | --- | --- |
+| `packages/ginkgo-app-sdk` | `defineApp` / `AppPackageDefinition` | **L0 contract layer**: manifest, client slots, server contract, artifact protocol, message-area extensions |
+| `packages/apps/app-analytics` | `createAnalyticsServer` | Data Analyst app (deep app): three-mode prompts, schema summaries, method cards, cross-source mapping, data-source tools, fully self-owned dashboard artifact domain |
+| `packages/apps/app-design` | `getDesignTools` | Design Studio app: multi-viewport responsive visual boards (iframe), design-system token board, style compliance audits |
+| `packages/apps/app-general` | `getGeneralTools` | General Assistant app: sandbox atomic tools (ginkgo-sandbox) + browser automation (ginkgo-browser), ArtifactViewer multi-view workbench (files / Git / terminal / browser tabs) |
+| `packages/ginkgo-sandbox` | `createSandboxTools` | Sandbox workspace capability package: four atomic tools (read/edit/write/bash) + explorer read-only enhancement preset, full/readonly permission scopes, run_command env whitelist |
+| `packages/ginkgo-browser` | `createBrowserTools` / `buildBrowserPromptSection` | Browser automation capability package: dsh-browser-view (Playwright) → AI SDK Tool adapter, full/readonly permission scopes (allowlist pruning at wiring), core/all toolsets, session-scope isolation, prompt derived from the same source |
+| `packages/ginkgo-models` | `isReasoningModel` / `resolveContextWindow` / `findPreset` | **L2 contracts & metadata**: zero-dependency isomorphic model package. Provider preset catalog, model parameter normalization, reasoning detection, dynamic models.dev catalog merge & cache, context-window specs |
+| `packages/ginkgo-chart-spec` | `parseDashboardSpec` / `applyJsonPatch` | DashboardSpec 2.0 declarative state tree + RFC 6902 JSON Patch engine (zod-only) |
+| `packages/ginkgo-harness-core` | `ContextEngine` / `createTerminationTool` / `MCPClientManager` | Generic agent harness: context trimming & compression, onion-model tool aspects, task lifecycle assertions, 3D budget runaway protection, MCP connection pool, FinOps ledger |
+| `packages/ginkgo-datasources` | `createDatasourceManager` / `QueryGateway` | Structured data-source direct connections + QueryGateway safe gateway + read-only guard pipeline + Schema Card + Certified Queries semantic layer |
+| `packages/ginkgo-components` | `analyticsLibrary` | Dashboard presentation component library (24 components) + rendering infra (UiSpecRenderer / DSL validator / FilterBus) + shared UI primitives |
+| `packages/ginkgo-llm` | `createAnalyzeHandler` | **Domain-neutral** LLM orchestration: model-chain resilience, StreamHub relay, three-dimensional circuit breaking, context projection governance, four seams |
+
+The host `src/` keeps only: composition-root assembly, the shared UI framework (session flow / message timeline / settings center), and thin API routes (`analyze` / `dashboards` / `methodology` / `sessions` / `workspace` etc. are all package-forwarding).
+
+## Foundation Contract: Slots & Capabilities
+
+Apps **declare** client slots (the host renders per declaration), **implement** server seams (the host calls them), and **consume** capability-package factories. Full contract in the [Integration Guide](/en/app-integration-guide); summary:
+
+**Client slots** (`AppClientContract`): `welcomeMessage`, `presetQueries` + `resolvePresetQueries`, `WorkspaceComponent` / `InputAccessoryComponent`, `sidebarTabs` / `sidebarQuickActions`, `dashboardToolbar`, `dashboardLibrary` (UiSpec component library), `messageExtensions`, `workspaceView` / `workspaceMount`.
+
+**Server seams** (`AppServerContract`): `buildSystemPrompt` / `getTools` / `needsWorkspace` / `requiresDataTools` / `listArtifacts` / `refreshArtifact`; `ctx.mode` (direct/plan/execute) flows through prompts and tool wiring — plan mode collapses the sandbox to the read-only scope automatically.
+
+**Capability consumption**: sandbox tools (`@ginkgolab/sandbox`), browser automation (`@ginkgolab/browser`), the data-source gateway (datasources), dashboard rendering (components + chart-spec), method cards (methodology), and base facilities like `zodTool` (harness-core). Capability packages never import apps or the host — they decouple via protocol-layer types.
+
+## Rendering Pipeline
+
+In-chat UI is driven by the model's ` ```ginkgo ` fenced DSL, in four stages:
+
+```
+Extract   extractUiSpec()          recognizes ```ginkgo only; takes the last block; strips it from prose; detects fence closure
+Gate      Boolean(dashboardLibrary)  app declared no component library → the whole chain is off; the block renders as prose
+Render    UiSpecRenderer       streaming throttle (~8fps) + ErrorBoundary(resetKey=content) self-heal
+Library   app-owned createLibrary() instance (built-in declared via manifest / npm distribution exported via clientEntry)
+```
+
+The component library has **two faces**: a React face (browser rendering) and a Schema face (`component: () => null`, for prompt component-doc generation and AST validation), both sharing the same props definitions. The host only ferries the library and never interprets its contents (`unknown`), preserving zero app domain semantics.
+
+The existing enhancement chain on the dashboard side (`DashboardSpecRenderer` scenario): parse & validate → FilterBus cross-component linking → RFC 6902 JSON Patch incremental updates.
+
+Full spec in the [UiSpec Rendering Spec](/en/ui-spec-rendering-spec).
