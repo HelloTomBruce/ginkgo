@@ -7,6 +7,22 @@ import fsSync from "node:fs";
 const execFileAsync = promisify(execFile);
 
 /**
+ * bin 名 → 真实 npm 包名：本应用桥接的设计 CLI 由 scoped 包提供
+ * （bin 不带 scope，包名带 @hl/ 前缀），公共 registry 上裸 bin 名并不存在——
+ * ENOENT 修复指引必须指向可安装的真实包名，否则照指引 `npm install -g claude-design` 会直接失败。
+ */
+const BIN_PACKAGE_NAMES: Record<string, string> = {
+  "claude-design": "@hl/claude-design",
+  "claude-design-system": "@hl/claude-design-system",
+  "claude-data": "@hl/claude-data",
+};
+
+/** bin 名换算真实可安装的 npm 包名（未知 bin 原样返回，交给调用方兜底） */
+export function packageNameForBin(binName: string): string {
+  return BIN_PACKAGE_NAMES[binName] ?? binName;
+}
+
+/**
  * 候选可执行文件名：Windows 下 npm 生成的是 `foo.cmd`（部分工具是 `.exe`），
  * 直接找无后缀的 `foo` 会 miss。
  */
@@ -175,14 +191,14 @@ export class CliBridge {
         code?: number | string;
         message?: string;
       };
-      // 拦截未找到命令 (ENOENT) 并返回友好指引与状态码 127
+      // 拦截未找到命令 (ENOENT) 并返回友好指引与状态码 127（修复指引指向真实 scoped 包名）
       if (
         execErr.code === "ENOENT" ||
         (typeof execErr.message === "string" && execErr.message.includes("ENOENT"))
       ) {
         return {
           stdout: "",
-          stderr: `[依赖缺失] 未在系统环境或本地 node_modules 中检测到 CLI 工具 "${binName}"。在独立/npm分发运行模式下，请先执行 "npm install -g ${binName}" 进行补齐。`,
+          stderr: `[依赖缺失] 未在系统环境或本地 node_modules 中检测到 CLI 工具 "${binName}"。在独立/npm分发运行模式下，请先执行 "npm install -g ${packageNameForBin(binName)}" 进行补齐。`,
           code: 127,
         };
       }

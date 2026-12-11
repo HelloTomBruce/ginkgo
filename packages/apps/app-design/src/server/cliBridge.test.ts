@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { CliBridge, resolveBinExecutable } from "./cliBridge";
+import { CliBridge, packageNameForBin, resolveBinExecutable } from "./cliBridge";
 
 /**
  * 不依赖本仓 node_modules 的具体内容（旧用例断言 vite 被 hoist 到根目录，
@@ -51,5 +51,16 @@ describe("CliBridge 本地 bin 寻址与降级防护", () => {
     expect(res.stderr).toContain("[依赖缺失]");
     expect(res.stderr).toContain("completely_fake_cli_xyz_999");
     expect(res.stderr).toContain("npm install -g");
+  });
+
+  it("已知设计 CLI 的 bin 名映射到真实可安装的 scoped 包名（未知 bin 原样返回）", () => {
+    expect(packageNameForBin("claude-design")).toBe("@hl/claude-design");
+    expect(packageNameForBin("claude-design-system")).toBe(
+      "@hl/claude-design-system"
+    );
+    expect(packageNameForBin("claude-data")).toBe("@hl/claude-data");
+    expect(packageNameForBin("non_existent_tool_12345")).toBe(
+      "non_existent_tool_12345"
+    );
   });
 });
