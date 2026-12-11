@@ -5,6 +5,10 @@ import { getApp } from "@/lib/apps/registry";
 import type { AppDefinition } from "@/types/app";
 import type { DashboardSummary } from "@ginkgolab/app-analytics/server";
 
+// Phase 4：dev 客户端通道注册种子应用的 index 定义（环境单例不再预置内置字典）
+import { registerWorkspaceAppsForClient } from "@/lib/apps/workspaceAppsClientDev";
+registerWorkspaceAppsForClient();
+
 const baseProps = {
   // 当前应用由宿主组合根解析后传入（非内置应用不在客户端打包期 registry）
   currentApp: getApp("analytics")!,

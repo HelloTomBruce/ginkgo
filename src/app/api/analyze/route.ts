@@ -15,7 +15,6 @@ import {
   buildAnalyticsSummaryPrompt,
 } from "@ginkgolab/app-analytics/server";
 import { resolveRuntimeServer } from "@/lib/apps/runtimeServers";
-import { analyticsServer } from "@/lib/analyticsRuntime";
 import {
   resolveWorkspaceForSession,
   resolveSafeWorkspacePath,
@@ -165,7 +164,8 @@ export const POST = createAnalyzeHandler({
     return gated.tools as Record<string, never>;
   },
   onTaskFinish: (event) =>
-    analyticsServer.onTaskFinish({
+    resolveRuntimeServer(event.appId)?.onTaskFinish?.({
+      appId: event.appId,
       sessionId: event.sessionId,
       mode: event.mode,
       confirm: event.confirm,

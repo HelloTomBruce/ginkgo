@@ -16,11 +16,12 @@ describe("activeAppStorage（活跃应用持久化，两段式恢复契约）", 
   });
 
   it("localStorage 非空即乐观恢复——即使该应用尚未注册进客户端注册表", () => {
-    // 防御：确认测试环境里该 id 确实未注册（打包期注册表只有内置应用），
-    // 锁定「首屏不做注册表同步校验」的契约——否则刷新会丢失非内置应用的选择
-    expect(appRegistry.has("ppt")).toBe(false);
-    saveActiveAppId("ppt");
-    expect(getInitialAppId()).toBe("ppt");
+    // 防御：确认测试环境里该 id 确实未注册（种子应用已由 dev 源码通道注册，
+    // 换用任意未注册 id 锁定「首屏不做注册表同步校验」的契约——否则刷新会
+    // 丢失非注册应用的选择）
+    expect(appRegistry.has("custom_extension")).toBe(false);
+    saveActiveAppId("custom_extension");
+    expect(getInitialAppId()).toBe("custom_extension");
   });
 
   it("纯空白值不视为合法持久化，回落默认应用", () => {

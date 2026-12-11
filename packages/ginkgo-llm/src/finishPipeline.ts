@@ -7,9 +7,17 @@ import {
   type RunId,
   type TelemetrySink,
 } from "@ginkgolab/harness-core";
-import type { TurnMode } from "@ginkgolab/app-sdk";
+import type { AppTaskFinishEvent, TurnMode } from "@ginkgolab/app-sdk";
 import type { SessionContextStore } from "./contracts";
 import { RESUMABLE_TERMINATIONS } from "./resumable";
+
+/**
+ * HITL 挂起终态词汇（终止原因 + 状态）：
+ * 挂起是**正常收尾**（等用户回复），不是错误也不是截断——不得写 resumable 标记，
+ * 也不得发 STREAM_ERROR（历史缺陷：走预算中止通道 → 客户端收到流错误）。
+ */
+export const SUSPENSION_TERMINATION = "awaiting_human_input";
+export const SUSPENSION_STATUS = "paused";
 
 /** 从 step 结果的 providerMetadata 提取缓存命中的 prompt token 数。 */
 function extractCachedPromptTokens(providerMetadata: unknown): number | undefined {
@@ -63,14 +71,13 @@ export interface FinishStageDeps {
   tenantId: string;
   model: string;
   startTs: number;
-  onTaskFinish?: (event: {
-    appId: string;
-    sessionId?: string;
-    mode: TurnMode;
-    confirm: boolean;
-    finalText?: string;
-    sessions?: SessionContextStore;
-  }) => Promise<void> | void;
+  /**
+   * 收尾钩子（与 contracts.AnalyzeHandlerOptions.onTaskFinish 同型）：
+   * 事件形状以 app-sdk 的 AppTaskFinishEvent 为唯一事实来源。
+   */
+  onTaskFinish?: (
+    event: Omit<AppTaskFinishEvent, "sessions"> & { sessions?: SessionContextStore }
+  ) => Promise<void> | void;
 }
 
 /** 收尾阶段：终态工具 + 步级证据累计/预算熔断 + 收尾遥测/记账/落盘 */
@@ -78,6 +85,14 @@ export interface FinishStage {
   finishTaskTool: ReturnType<typeof createTerminationTool>;
   onStepFinish: (event: StepFinishEvent) => void;
   onFinish: (event: { usage?: { promptTokens?: number; completionTokens?: number } }) => void;
+  /**
+   * 标记本轮因 HITL 挂起而收尾：下发 `task_finish{awaiting_human_input, paused}`、
+   * 清 resumable、发遥测；随后的 provider 中止不再产生错误终态（onFinish 被抑制）。
+   * 幂等：重复调用只生效一次。
+   */
+  markSuspended: () => void;
+  /** 是否已挂起（编排层据此判断中止是否属于「正常收尾」） */
+  isSuspended: () => boolean;
 }
 
 /**
@@ -125,6 +140,8 @@ export function createFinishStage(deps: FinishStageDeps): FinishStage {
   let budgetExceeded = false;
   // 缓存命中 token 累计（anthropic cacheRead / openai cached，per-task 生命周期）
   let totalCachedPromptTokens = 0;
+  // HITL 挂起标记：一旦置位，本轮终态由 markSuspended 决定，onFinish 不再二次收尾
+  let suspended = false;
 
 // 双重终态机制：显式终态工具 finish_task（基于 @ginkgolab/harness-core 终态契约）
 const finishTaskTool = createTerminationTool({
@@ -252,6 +269,8 @@ const finishTaskTool = createTerminationTool({
   };
 
   const onFinish = ({ usage }: { usage?: { promptTokens?: number; completionTokens?: number } }): void => {
+    // 已按挂起收尾：中止后的 onFinish（若仍被调用）不得覆盖终态
+    if (suspended) return;
     const actualPromptTokens = lastStepPromptTokens ?? usage?.promptTokens;
     if (typeof actualPromptTokens === "number" && Number.isFinite(actualPromptTokens)) {
       dataStream.writeData({
@@ -409,5 +428,37 @@ const finishTaskTool = createTerminationTool({
         .catch(() => {});
     }
 };
-  return { finishTaskTool, onStepFinish, onFinish };
+  /**
+   * HITL 挂起收尾（幂等）：写终态 → 清 resumable → 遥测。
+   * 时序保证：调用方先持久化挂起态（pendingHumanInput）与时间线注解，再调本方法，
+   * 最后才中止 provider——客户端因此总能先拿到卡片再看到流自然结束。
+   */
+  const markSuspended = (): void => {
+    if (suspended) return;
+    suspended = true;
+    dataStream.writeData({
+      type: "task_finish",
+      termination: SUSPENSION_TERMINATION,
+      status: SUSPENSION_STATUS,
+      resumable: false,
+    });
+    // 挂起属正常暂停：清掉此前可能存在的 resumable 标记（用户回复即恢复，不靠"继续"入口）
+    persistResumable(SUSPENSION_TERMINATION, SUSPENSION_STATUS);
+    telemetry.emit({
+      type: "task_finish",
+      runId,
+      sessionId: sessionIdForEvents,
+      termination: SUSPENSION_TERMINATION,
+      status: SUSPENSION_STATUS,
+      durationMs: Date.now() - startTs,
+    });
+  };
+
+  return {
+    finishTaskTool,
+    onStepFinish,
+    onFinish,
+    markSuspended,
+    isSuspended: () => suspended,
+  };
 }

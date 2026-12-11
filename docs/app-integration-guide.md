@@ -366,43 +366,33 @@ server: {
 
 安装时是**两段握手**：首次提交返回 `409` + 权限清单，用户在应用中心确认后带 `acknowledgedPermissions` 重试才会注册启用；确认结果留痕在 `config/apps.json`。包在确认前已下载但**不注册、不启用**。
 
-### 4.10 打包与出口形态（当前形态）
+### 4.10 出口形态（单一应用模型，2026-12 落地）
 
-平台**消费源码**（`exports` → `./src/*.ts`），由 Next 按**文件级** `"use client"` 划分 RSC 边界。`publishConfig` 里保留 `dist` 出口供未来发布使用，但仓内构建不依赖 `dist`。
+所有应用（含首带五应用）统一为 **npm 安装形态**：workspace 开发期 `exports` 指向 `./src/*.ts`（Next 按**文件级** `"use client"` 划分 RSC 边界）；发布形态 `publishConfig.exports` 指向 **install 自包含 dist**（根出口 `"."` → `dist/install.js`）。
 
-> ⚠️ 不要改成"整包 bundle + 全局 `"use client"` banner"：实测会导致服务端组合根拿到的 `manifest` 变成 client reference（`app.manifest` 为 undefined，构建在 page data 收集阶段失败）；去掉 banner 则客户端 UI 依赖（recharts）进入 RSC 报 106 个错。发布形态见路线图「预打包发布」里程碑。
+- **根出口 `"."` 必须发布**，指向服务端安全的 install 定义（manifest + 纯数据 client 契约 + server 全量，工具装配随定义自带）——宿主安装器与 CLI 种子预装器都从 plugins 目录 `resolve(裸包名)` 加载它。exports 条件须同时声明 `"import"` 与 `"default"`（安装器用 CJS `require.resolve`）。
+- **install/server 产物自包含（Tier 2 规则）**：tsup `noExternal: [/^@ginkgolab\//, "zod", "ai"]` + 入口级 **createRequire banner**——不在发布清单内的 workspace 包一律内联（不依赖 plugins 快照完整性），被内联 CJS 链（cross-spawn 等）的 builtin/external require 由 banner 解锁。**banner 与 noExternal 必须成对存在**（拆掉 banner 触发 `Dynamic require of ... is not supported`）。
+- **Tier 3（已发布三方库）保持 external** 并声明在 dependencies（如 `dsh-browser-view`、pg/mysql2/@duckdb——后者含原生绑定绝不可内联）；安装形态的**可选原生依赖必须惰性导入**（静态 `import sharp` 会让缺二进制安装态的整个 install bundle 拒载）。
+- dev 源码通道（`NODE_ENV !== "production"`）：宿主 bootstrap 按 workspace 包解析应用（client 用 index 定义，server 用 install 合并定义，见 `src/lib/apps/workspaceAppsClientDev|InstallDev.ts`）；生产/CLI：plugins 快照 dist 解析。
 
-### 4.11 发布出口（npm 分发时的入口约定）
+> ⚠️ registry.ts 会被客户端组件链与服务端路由共同 import——**任何一侧的应用定义静态导入都会在另一侧炸掉**（index 定义在 server 条件触发模块级 `createContext`；install 定义把 pg/duckdb 拖进浏览器 bundle）。应用导入只允许出现在 dev 源码通道两文件（守卫断言）。
 
-应用包在 npm 上**不暴露根入口**，而是按用途拆成显式子路径（避免消费方在服务端误 import 到含客户端组件的混合入口）：
+### 4.11 发布出口（入口约定）
 
 | 子路径 | 内容 | 运行环境 |
 | --- | --- | --- |
-| `./manifest` | 纯元数据（`AppManifest`） | 服务端安全 |
-| `./server` | 运行时能力（工具装配、prompt、动作分发） | 服务端 |
-| `./definition` | 完整应用定义（manifest + client 契约数据 + 插槽组件） | 客户端（带 `"use client"`） |
+| `"."` | **install 定义**（npm 安装根出口，宿主 resolve 裸包名加载） | 服务端 |
+| `./manifest` | 纯元数据（`AppManifest`，服务端安全） | 服务端 |
+| `./server` | 运行时能力（工具装配、prompt、动作分发、`httpHandlers` 路由面） | 服务端 |
+| `./install` | install 定义（与 `"."` 同源，显式子路径） | 服务端 |
+| `./definition` | workspace 完整定义（manifest + client 契约 + 插槽组件，带 `"use client"`） | 客户端 |
 | `./client` | 纯 UI 组件集合 | 客户端 |
 | `./isomorphic/*` | 同构工具（如看板快照捕获） | 双端 |
+| `./client-runtime` | 插件 IIFE（`__GINKGO_PLUGIN__`，可选——工作台组件的安装形态载体） | 浏览器 |
 
-```ts
-// ✅ 服务端注册 / 能力协商
-import { analyticsManifest } from "@ginkgolab/app-analytics/manifest";
-import { createAnalyticsServer } from "@ginkgolab/app-analytics/server";
-
-// ✅ 客户端渲染（需要 client 契约与插槽组件时）
-import analyticsAppPackage from "@ginkgolab/app-analytics/definition";
-
-// ❌ 根入口在发布形态下不存在（ERR_PACKAGE_PATH_NOT_EXPORTED）
-import analyticsAppPackage from "@ginkgolab/app-analytics";
-```
-
-#### 例外：npm 分发应用的根入口（install 定义）
-
-第三方应用经「安装」链路分发时，宿主安装器从 plugins 目录 `require.resolve(裸包名)` 解析**根出口**（`resolveInstalledPackage`），因此这类应用（首个样本：`@ginkgolab/app-ppt`）**必须**发布根入口 `"."`，且指向**服务端安全的 install 定义**（manifest + 纯数据 client 契约 + server 全量，工具装配随定义自带——第三方应用没有宿主 runtimeServers 分支）。同时注意：
-
-- install 定义的 client 契约为纯数据（无 `WorkspaceComponent`）且 `hasWorkspace: false`——宿主当前不加载第三方应用的客户端组件，安装形态为纯对话布局；
-- exports 条件必须同时声明 `"import"` 与 **`"default"`**：安装器用 CJS `require.resolve` 解析（`"import"` 条件不命中会报 `No "exports" main defined`），加载侧再回退到 ESM 动态 import；
-- `verify-pack.mjs` 的 ROOTLESS 封禁名单只含「根入口内联客户端组件」的应用；install 形态应用不入名单，冒烟脚本断言恰好相反（根入口必须可加载，且 `getTools`/`dispatchAction`/`deliverable` 随定义自带）。
+- install 定义的 client 契约为**纯数据**（无组件/函数引用，`GET /api/apps` 的 JSON 投影可承载）；插槽组件经 `manifest.clientEntry`（IIFE，`__GINKGO_PLUGIN__`）在浏览器加载后由 `clientRuntimeMerge` 合并（runtime 覆盖 base）。
+- 工具装配、健康检查、`checkEnvironment`、`dispatchAction`、`listArtifacts`/`refreshArtifact`、`httpHandlers` **全部随 install 定义自带**——安装形态没有宿主 runtimeServers 分支，静态契约即运行时全量。
+- 根出口的 RSC 安全性由「纯数据 client 契约」保证（区别于早期「根入口内联客户端组件」的 ROOTLESS 约定——该约定已随五应用 install 根出口统一而消亡）。
 
 ### 4.12 数据源归属模型
 
@@ -425,6 +415,27 @@ import analyticsAppPackage from "@ginkgolab/app-analytics";
 但该应用不会装配任何 SQL 工具——设置中心有基于此声明的提示条，用户不会疑惑"配了能不能用"。
 需要更细的"按应用圈定源集合"时，使用 `permissions: ["datasources.read"]` +
 `toolPermissions` 门禁（控制"能否用数据源工具"，而非"能用哪些源"）。
+
+### 4.13 应用自治 HTTP 路由面（httpHandlers 接缝，Phase 5 新增）
+
+应用可在 server 契约声明**领域 REST 面**，宿主单文件 catch-all（`/api/apps/[appId]/[...path]`）做门禁与分发——宿主不再为每个应用手写业务 API 路由：
+
+```ts
+// AppServerContract 增补（app-sdk）
+interface AppHttpHandler {
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  /** 相对于挂载命名空间 /api/apps/<appId>/ 的路径（含 :param 段） */
+  pattern: string;
+  handler: (req: AppHttpRequest) => Promise<Response> | Response;
+  /** 可用模式预留位；缺省全部模式。plan 档只读收敛语义由 handler 自担 */
+  scope?: "direct" | "plan" | "execute";
+}
+```
+
+- `AppHttpRequest = { raw: Request; params: Record<string, string> }`——原始请求与 `:param` 捕获（已 decode）；handler 返回标准 `Response`（状态码/响应体应用自治，厚路由编排实现零适配复用）。
+- 宿主门禁三重：应用已注册 / 已启用 / method+pattern 匹配；鉴权由 middleware 统一拦截 `/api/*`；plan 档收敛由 handler 自担。
+- 首个消费者：analytics 的看板/方法卡面（`dashboards` CRUD、`:id/refresh`、`save-as-template`、`preview-query`、`from-template`、`methodology`，见 `@ginkgolab/app-analytics/server/httpRoutes`）。编排实现与动作网关（dispatchAction）可复用同一份厚路由 handler。
+
 
 ## 5. 工作区与沙箱边界
 

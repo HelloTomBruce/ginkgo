@@ -58,7 +58,12 @@ async function collectFiles(dir: string, out: string[] = []): Promise<string[]> 
 async function scan(
   dir: string,
   patterns: RegExp[],
-  options: { skipTests?: boolean; skip?: (file: string) => boolean } = {}
+  options: {
+    skipTests?: boolean;
+    skip?: (file: string) => boolean;
+    /** 跳过注释行（`//` / `*` 开头）——注释里引用历史路径是合法文档，不是分发路径 */
+    ignoreComments?: boolean;
+  } = {}
 ): Promise<Offense[]> {
   const files = await collectFiles(dir);
   const offenses: Offense[] = [];
@@ -69,6 +74,10 @@ async function scan(
 
     const content = await fs.readFile(file, "utf-8");
     content.split("\n").forEach((line, index) => {
+      if (options.ignoreComments) {
+        const text = line.trim();
+        if (text.startsWith("//") || text.startsWith("*") || text.startsWith("/*")) return;
+      }
       if (patterns.some((re) => re.test(line))) {
         offenses.push({
           file: path.relative(REPO_ROOT, file),
@@ -184,6 +193,197 @@ describe("架构守卫", () => {
     expect(
       all,
       `运行期目录不得作为模块 import（种子请放进 src/ 下的常量）：\n${format(all)}`
+    ).toEqual([]);
+  });
+
+  it("runtimeServers 零 appId 字面量（组合根坍缩为注册表透传，Phase 4）", async () => {
+    const file = path.join(REPO_ROOT, "src/lib/apps/runtimeServers.ts");
+    const content = await fs.readFile(file, "utf-8");
+    const APP_ID_LITERALS = /["'](analytics|general|design|ppt|video)["']/;
+    const offenses: string[] = [];
+    content.split("\n").forEach((line, index) => {
+      const text = line.trim();
+      // 跳过纯注释行（注释里讨论历史分支不算代码语义）
+      if (text.startsWith("//") || text.startsWith("*")) return;
+      if (APP_ID_LITERALS.test(line)) {
+        offenses.push(`  src/lib/apps/runtimeServers.ts:${index + 1}  ${text.slice(0, 120)}`);
+      }
+    });
+    expect(
+      offenses,
+      `runtimeServers.ts 出现 appId 字面量（组合根必须零 appId 分支）：\n${offenses.join("\n")}`
+    ).toEqual([]);
+  });
+
+  it("宿主装配链不得静态 import 应用包（唯一白名单：dev 源码通道两文件）", async () => {
+    // 单一应用模型 Phase 4：registry/runtimeServers/bootstrap/packageManager
+    // 不携带任何具体应用的静态导入——应用代码进宿主 bundle 的合法位置仅
+    // workspaceAppsDev.ts（client 安全面，index 定义）与
+    // workspaceAppsInstallDev.ts（server 富化面，bootstrap 服务端专属）。
+    const ALLOWED = new Set([
+      path.join(REPO_ROOT, "src/lib/apps/workspaceAppsClientDev.ts"),
+      path.join(REPO_ROOT, "src/lib/apps/workspaceAppsInstallDev.ts"),
+    ]);
+    const targets = [
+      "src/lib/apps/registry.ts",
+      "src/lib/apps/runtimeServers.ts",
+      "src/lib/apps/bootstrap.ts",
+      "src/lib/apps/packageManager.ts",
+      "src/lib/apps/seedInstaller.ts",
+      "src/lib/apps/appConfigServer.ts",
+    ];
+    const offenses: string[] = [];
+    for (const rel of targets) {
+      if (ALLOWED.has(path.join(REPO_ROOT, rel))) continue;
+      const content = await fs.readFile(path.join(REPO_ROOT, rel), "utf-8");
+      content.split("\n").forEach((line, index) => {
+      // @ginkgolab/app-sdk 是 L0 协议包（允许全层引用），只拦具体应用包
+      if (/from\s+["']@ginkgolab\/app-(?!sdk)/.test(line)) {
+          offenses.push(`  ${rel}:${index + 1}  ${line.trim().slice(0, 120)}`);
+        }
+      });
+    }
+    expect(
+      offenses,
+      `装配链出现静态应用包导入：\n${offenses.join("\n")}`
+    ).toEqual([]);
+  });
+
+  it("client 安全面不得拖 server 依赖图（workspaceAppsDev 禁止 install 导入）", async () => {
+    // registry.ts 会被客户端组件链 import（ChatDashboard 首屏目录）——
+    // workspaceAppsDev 一旦引入 install 定义（server 依赖图），pg/duckdb
+    // 会被拖进浏览器 bundle（next build 即失败，Phase 4 实测）。
+    // install 导入只允许出现在 workspaceAppsInstallDev.ts（bootstrap 专属）。
+    const clientSafeFile = path.join(REPO_ROOT, "src/lib/apps/workspaceAppsClientDev.ts");
+    const content = await fs.readFile(clientSafeFile, "utf-8");
+    const offenses: string[] = [];
+    content.split("\n").forEach((line, index) => {
+      if (/@ginkgolab\/app-[^"']*\/install/.test(line)) {
+        offenses.push(
+          `  src/lib/apps/workspaceAppsClientDev.ts:${index + 1}  ${line.trim().slice(0, 120)}`
+        );
+      }
+    });
+    expect(
+      offenses,
+      `client 安全面出现 install 导入（会拖 server 依赖图进浏览器 bundle）：\n${offenses.join("\n")}`
+    ).toEqual([]);
+  });
+
+  it("analytics 领域 REST 旧路由已删除（Phase 5 接缝化收编）", async () => {
+    // Phase 5：dashboards/methodology 面迁入 @ginkgolab/app-analytics 的
+    // httpHandlers 接缝（宿主 catch-all /api/apps/analytics/[...path] 分发）。
+    // 旧宿主路由文件必须删除（每残留一个就是一条绕过接缝的旁路）。
+    // /api/usage 保留：用量台账是宿主编排状态（harness costLedger），
+    // 非 analytics 领域逻辑——见 Phase 5 报告的实现差异说明。
+    const gone = [
+      "src/app/api/dashboards",
+      "src/app/api/methodology",
+    ];
+    const leftovers = [];
+    for (const dir of gone) {
+      try {
+        await fs.access(path.join(REPO_ROOT, dir));
+        leftovers.push(dir);
+      } catch {
+        // 已删除（期望态）
+      }
+    }
+    expect(leftovers, `analytics 领域旧路由残留: ${leftovers.join(", ")}`).toEqual([]);
+
+    // 源码（含客户端钩子/组件）不得直连旧命名空间——统一走
+    // /api/apps/<hostAppId>/[...path]（catch-all 分发）。
+    // **扫描范围含 packages/**：Phase 5 的 SpecChart 硬编码默认端点正是
+    // 漏在 packages/ 里（宿主 src 扫不到），导致筛选联动向已删除路由 POST。
+    const offenses = await scan(
+      path.join(REPO_ROOT, "src"),
+      [/["'`]\/api\/dashboards/, /["'`]\/api\/methodology/],
+      { ignoreComments: true }
+    );
+    offenses.push(
+      ...(await scan(
+        path.join(REPO_ROOT, "packages"),
+        [/["'`]\/api\/dashboards/, /["'`]\/api\/methodology/],
+        {
+          ignoreComments: true,
+          skip: (file) => file.includes(`${path.sep}dist${path.sep}`),
+        }
+      ))
+    );
+    expect(
+      offenses,
+      `源码直连 analytics 旧 REST 命名空间：\n${format(offenses)}`
+    ).toEqual([]);
+  });
+
+  it("运行时 shim 只允许一份（共享目录），应用内不得再存副本", async () => {
+    // shim 的符号面必须与宿主 clientRuntimeBridge 严格同源：复制一份就必然漂移
+    // （历史：ppt/video/analytics 三份 reactLang 已不同步）。
+    const shared = path.join(REPO_ROOT, "packages/apps/shims");
+    for (const file of ["react.ts", "jsxRuntime.ts", "reactLang.ts"]) {
+      await expect(
+        fs.access(path.join(shared, file)).then(() => true)
+      ).resolves.toBe(true);
+    }
+    const offenders: string[] = [];
+    for (const app of await fs.readdir(path.join(REPO_ROOT, "packages/apps"))) {
+      const dup = path.join(REPO_ROOT, "packages/apps", app, "src/shims");
+      try {
+        await fs.access(dup);
+        offenders.push(`packages/apps/${app}/src/shims`);
+      } catch {
+        // 期望态：不存在
+      }
+    }
+    expect(
+      offenders,
+      `运行时 shim 出现副本（应改用 packages/apps/shims）：\n${offenders.join("\n")}`
+    ).toEqual([]);
+  });
+
+  it("dev 通道双面映射必须同键集（静态映射取代 Next alias 的守卫）", async () => {
+    // Phase 5 实施差异：dev 源码通道用两份显式静态映射（client 面 index 定义 /
+    // server 面 install 定义）替代计划里的 Next alias——新增应用若只改一侧，
+    // 会得到"服务端有工具、客户端没插槽"或反之的半瘫应用，且只有点到才发现。
+    const extractKeys = async (rel: string): Promise<string[]> => {
+      const content = await fs.readFile(path.join(REPO_ROOT, rel), "utf-8");
+      const keys = [...content.matchAll(/"(@ginkgolab\/app-[a-z0-9-]+)":/g)].map(
+        (m) => m[1]
+      );
+      return [...new Set(keys)].sort();
+    };
+    const clientKeys = await extractKeys("src/lib/apps/workspaceAppsClientDev.ts");
+    const serverKeys = await extractKeys("src/lib/apps/workspaceAppsInstallDev.ts");
+    expect(clientKeys.length, "client 面映射为空（正则漂移？）").toBeGreaterThan(0);
+    expect(
+      serverKeys,
+      `dev 通道两侧映射键集不一致：\n  client = ${clientKeys.join(", ")}\n  server = ${serverKeys.join(", ")}`
+    ).toEqual(clientKeys);
+  });
+
+  it("宿主数据源路由面不得 import 应用包（§4.1 反向污染防倒退）", async () => {
+    // Phase 3 坍缩后 /api/datasources/** 与 /api/cross-source 只挂载 L2
+    // 工厂（@ginkgolab/datasources/http）——原「路由反向 import analytics
+    // 领域逻辑」（resolveCrossSourcePairs / getDistinctValues / 跨源厚路由）
+    // 已随下沉消除。本守卫防止同形态污染回潮。
+    const offenses = await scan(path.join(REPO_ROOT, "src/app/api/datasources"), [
+      /@ginkgolab\/app-/,
+    ]);
+    offenses.push(
+      ...(await scan(path.join(REPO_ROOT, "src/app/api/cross-source"), [
+        /@ginkgolab\/app-/,
+      ]))
+    );
+    // 薄壳自身的挂载模块（src/lib/datasourcesHttp）同样不得引应用包
+    offenses.push(
+      ...(await scan(path.join(REPO_ROOT, "src/lib"), [/@ginkgolab\/app-/], {
+        skip: (file) => !file.startsWith(path.join(REPO_ROOT, "src/lib/datasourcesHttp")),
+      }))
+    );
+
+    expect(
+      offenses,
+      `宿主数据源路由面出现应用包引用：\n${format(offenses)}`
     ).toEqual([]);
   });
 

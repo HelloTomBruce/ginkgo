@@ -123,11 +123,14 @@ async function ensureGinkgoHome(homeDir) {
 
   if (fssync.existsSync(SEEDS_DIR)) {
     try {
-      const seedFiles = await fs.readdir(SEEDS_DIR);
-      for (const file of seedFiles) {
-        const dest = path.join(configDir, file);
+      const seedFiles = await fs.readdir(SEEDS_DIR, { withFileTypes: true });
+      for (const entry of seedFiles) {
+        // 只拷贝顶层 .json 配置；seeds/apps/（种子应用 tarball）由宿主
+        // 种子预装器经 GINKGO_SEEDS_DIR 消费，不落存储根
+        if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
+        const dest = path.join(configDir, entry.name);
         if (!fssync.existsSync(dest)) {
-          await fs.copyFile(path.join(SEEDS_DIR, file), dest);
+          await fs.copyFile(path.join(SEEDS_DIR, entry.name), dest);
         }
       }
     } catch {
@@ -231,17 +234,29 @@ async function handleStart(args) {
     console.log(`\x1b[90m   环境变量文件: ${envFilePath}（${fileEnv.count} 项）\x1b[0m`);
   }
 
+  const childEnv = {
+    ...fileEnv.values,
+    ...process.env,
+    NODE_ENV: "production",
+    PORT: String(port),
+    HOSTNAME: host,
+    GINKGO_HOME: homeDir,
+    GINKGO_RESOLVED_HOME: homeDir,
+  };
+  // 种子应用 tarball 目录（单一应用模型 Phase 4）：宿主首启预装器据此幂等安装
+  // seeded 应用。**始终显式赋值或删除**——若仅在存在时覆盖，继承来的
+  // GINKGO_SEEDS_DIR（shell env / 用户 .env）会漏进来，让预装器信任一个任意
+  // 目录里的 tarball 作为"平台种子"。
+  const seedsAppsDir = path.join(SEEDS_DIR, "apps");
+  if (fssync.existsSync(seedsAppsDir)) {
+    childEnv.GINKGO_SEEDS_DIR = seedsAppsDir;
+  } else {
+    delete childEnv.GINKGO_SEEDS_DIR;
+  }
+
   const child = fork(SERVER_ENTRY, [], {
     cwd: RUNTIME_DIR,
-    env: {
-      ...fileEnv.values,
-      ...process.env,
-      NODE_ENV: "production",
-      PORT: String(port),
-      HOSTNAME: host,
-      GINKGO_HOME: homeDir,
-      GINKGO_RESOLVED_HOME: homeDir,
-    },
+    env: childEnv,
     stdio: "inherit",
   });
 

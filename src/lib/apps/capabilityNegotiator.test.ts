@@ -17,6 +17,10 @@ import { resetStorageRootCacheForTesting } from "@/lib/storagePaths";
 import { resetAppsBootstrapForTesting } from "./bootstrap";
 import type { AppPackageDefinition } from "@ginkgolab/app-sdk";
 
+// Phase 4：dev 客户端通道注册种子应用的 index 定义（环境单例不再预置内置字典）
+import { registerWorkspaceAppsForClient } from "@/lib/apps/workspaceAppsClientDev";
+registerWorkspaceAppsForClient();
+
 /**
  * 宿主零领域语义的硬约束：
  *   - 平台内置能力 → 宿主直接判定为就绪；

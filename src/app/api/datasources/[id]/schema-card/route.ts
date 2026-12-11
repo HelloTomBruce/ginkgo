@@ -1,33 +1,17 @@
-import { datasources } from "@/lib/datasources";
+import { getDatasourcesHttp } from "@/lib/datasourcesHttp";
 
 /**
- * GET /api/datasources/:id/schema-card — 结构卡详情。
- * 返回卡全文 + generatedAt + stale（标脏=后台重建中）；源不存在 404，未建卡 404 语义区分。
+ * /api/datasources/:id/schema-card 薄壳（Phase 3 坍缩）：L2 工厂挂载。
  */
+
+/** GET — 结构卡详情（未建卡 404 + pending 语义区分） */
 export async function GET(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  try {
-    const { id } = await params;
-    const source = datasources.get(id);
-    if (!source) {
-      return Response.json({ error: `数据源不存在: ${id}` }, { status: 404 });
-    }
-    const got = await datasources.getSchemaCard(id);
-    if (!got) {
-      return Response.json(
-        { error: `结构卡尚未生成: ${id}`, pending: true },
-        { status: 404 }
-      );
-    }
-    return Response.json({
-      card: got.card,
-      generatedAt: got.card.generatedAt,
-      stale: got.stale,
-    });
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err);
-    return Response.json({ error: message }, { status: 500 });
-  }
+  const { id } = await params;
+  return getDatasourcesHttp().handleDatasources(
+    "GET",
+    `/${encodeURIComponent(id)}/schema-card`
+  );
 }

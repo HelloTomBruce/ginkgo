@@ -26,23 +26,34 @@ const external = [
  *     `Unsupported external type Url for commonjs reference`（仓库内构建是源码直编）；
  *   - 源码保持标准静态 import，两条构建链各走各的。
  *
- * 与"静默字符串替换"的区别：找不到目标模式就**抛错**，不会悄悄产出坏包。
+ * 多入口版（Phase 3）：splitting 开启后 sqlite 方言可能落进任意共享 chunk
+ * （曾因只补 dist/index.js，chunk 里的裸 specifier 漏网、消费方载入即崩——
+ * pkg:smoke 拦截），故扫描 dist 全部 ESM 产物逐个替换。
+ *
+ * 与"静默字符串替换"的区别：一个可替换目标都找不到就**抛错**，不会悄悄
+ * 产出坏包（esbuild 行为修正后应删除本函数并重新验证）。
  */
 async function fixNodeSqliteSpecifier(): Promise<void> {
-  const target = path.resolve("dist/index.js");
-  let content: string;
-  try {
-    content = await fs.readFile(target, "utf-8");
-  } catch (err) {
-    throw new Error(`[tsup] 无法读取 ${target}: ${String(err)}`);
+  const distDir = path.resolve("dist");
+  let patched = 0;
+  for (const file of await fs.readdir(distDir)) {
+    if (!file.endsWith(".js")) continue;
+    const target = path.join(distDir, file);
+    const content = await fs.readFile(target, "utf-8");
+    if (!content.includes('from "sqlite"')) continue;
+    await fs.writeFile(
+      target,
+      content.replaceAll('from "sqlite"', 'from "node:sqlite"'),
+      "utf-8"
+    );
+    patched++;
   }
-  if (!content.includes('from "sqlite"')) {
+  if (patched === 0) {
     throw new Error(
-      '[tsup] 未在产物中找到 `from "sqlite"`——esbuild 行为可能已修正，' +
+      '[tsup] 未在任何产物中找到 `from "sqlite"`——esbuild 行为可能已修正，' +
         "请删除 fixNodeSqliteSpecifier 并重新验证消费方导入（预期产物含 node:sqlite）"
     );
   }
-  await fs.writeFile(target, content.replace('from "sqlite"', 'from "node:sqlite"'), "utf-8");
 }
 
 const shared = {
@@ -60,6 +71,6 @@ const shared = {
 export default defineConfig([
   {
     ...shared,
-    entry: {"index": "./src/index.ts", "adapters/ai": "./src/adapters/ai.ts", "schema/card": "./src/schema/card.ts", "schema/store": "./src/schema/store.ts", "sqlGuard": "./src/connectors/db/sqlGuard.ts", "parseToolResult": "./src/parseToolResult.ts", "gateway": "./src/gateway/queryGateway.ts", "certified": "./src/certified/certifiedStore.ts"},
+    entry: {"index": "./src/index.ts", "adapters/ai": "./src/adapters/ai.ts", "schema/card": "./src/schema/card.ts", "schema/store": "./src/schema/store.ts", "sqlGuard": "./src/connectors/db/sqlGuard.ts", "parseToolResult": "./src/parseToolResult.ts", "gateway": "./src/gateway/queryGateway.ts", "certified": "./src/certified/certifiedStore.ts", "crossSource": "./src/crossSource.ts", "queryRows": "./src/queryRows.ts", "distinctValues": "./src/distinctValues.ts", "http/datasourcesHttp": "./src/http/datasourcesHttp.ts"},
   },
 ]);

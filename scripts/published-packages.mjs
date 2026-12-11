@@ -33,3 +33,15 @@ export const PUBLISH_LAYERS = [
 
 /** 扁平清单（顺序即 bump 顺序），由分层派生——勿单独维护 */
 export const PUBLISHED_PACKAGES = PUBLISH_LAYERS.flat();
+
+/**
+ * 种子形态应用（单一应用模型迁移 Phase 1）：`private: true` 不走 npm registry
+ * 发布（general 是决策 1 的直接受益者），改由 CLI 种子 tarball 物理分发
+ * （Phase 4 落地，见 docs/single-app-model-plan.md §3.6）。
+ *
+ * 不进 PUBLISH_LAYERS：pkg:bump / release 校验 / publish 只管发布链；
+ * 但 pkg:verify 与 pkg:smoke（--from-pack）要覆盖其 install 产物——
+ * 种子 tarball 与发布 tarball 走同一条「pnpm pack → 干净目录安装 →
+ * 裸名 import + getTools 可调」验收，否则断裂只在用户首启才暴露。
+ */
+export const SEED_PACKAGES = ["packages/apps/app-general"];

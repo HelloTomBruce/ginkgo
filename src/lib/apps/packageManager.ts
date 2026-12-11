@@ -12,7 +12,7 @@ import {
   diffUnacknowledgedPermissions,
 } from "@ginkgolab/app-sdk";
 import { getPluginsDir, getConfigDir, getStoragePath } from "@/lib/storagePaths";
-import { appRegistry, BUILTIN_APP_PACKAGES } from "./registry";
+import { appRegistry, isSeededEntry } from "./registry";
 import type { AppConfigFile } from "./registry";
 import { loadAppsConfig, mutateAppsConfig } from "./appConfigServer";
 import {
@@ -75,7 +75,12 @@ const INSTALL_LOCK_POLL_MS = 250;
  * 并发 npm install 同一目录」（npm 对同目录并发安装自身不可靠）。
  * 锁文件带 pid + 时间戳，持有者暴毙超过陈旧阈值后可被安全抢占。
  */
-async function withPluginsDirLock<T>(fn: () => Promise<T>): Promise<T> {
+/**
+ * plugins 目录跨进程互斥（导出给种子预装器复用：预装与 npm 安装写的是同一棵
+ * 目录树与同一个 package.json，必须共用同一把锁，否则 rm/rename 与 npm reify
+ * 交叠会随机失败）。
+ */
+export async function withPluginsDirLock<T>(fn: () => Promise<T>): Promise<T> {
   const pluginsDir = await ensurePluginsDir();
   const lockPath = path.join(pluginsDir, ".install-lock");
   const startedAt = Date.now();
@@ -254,24 +259,29 @@ export class AppPackageManager {
   ): Promise<InstalledAppLoadFailure[]> {
     const failures: InstalledAppLoadFailure[] = [];
     const entries = Array.isArray(config?.apps) ? config.apps : [];
+    // 同一配置 pass 内的重复 id 防御：无论后条是否已被注册（dev 通道先注册/
+    // 前条安装解析成功），重复条目都是配置冒名/损坏，必须留痕而不是静默跳过
+    const seenIds = new Set<string>();
 
     for (const entry of entries) {
       if (!entry?.id) continue;
-      if (entry.builtin) continue; // 内置应用已由 initFromConfig 注册
+      if (seenIds.has(entry.id)) {
+        failures.push({
+          id: entry.id,
+          packageName: entry.package ?? "",
+          message: "配置存在重复 id 条目（疑似冒名或配置损坏），已拒绝后条载入",
+        });
+        continue;
+      }
+      seenIds.add(entry.id);
+      // dev 源码通道已在 initFromConfig 注册（workspace 合并形态）——生产路径
+      // 注册表为空，本循环才是唯一注册来源（种子预装先于引导完成物理安装）
+      if (appRegistry.has(entry.id)) continue;
       if (!entry.package) {
         failures.push({
           id: entry.id,
           packageName: "",
           message: "配置缺少 package 字段，无法载入",
-        });
-        continue;
-      }
-      if (BUILTIN_APP_PACKAGES[entry.id]) {
-        // 防「第三方包冒用内置 id」：配置声明的 id 已有内置实现时不覆盖
-        failures.push({
-          id: entry.id,
-          packageName: entry.package,
-          message: "该 id 已被内置应用占用，拒绝覆盖",
         });
         continue;
       }
@@ -419,13 +429,16 @@ export class AppPackageManager {
 
       const appId = loadedApp.manifest.id;
 
-      // 内置应用不可被动态覆盖（防「装 A 冒名 B」覆盖平台自带能力）
-      if (BUILTIN_APP_PACKAGES[appId]) {
+      // 平台种子应用不可被动态覆盖（防「装 A 冒名 B」覆盖平台自带能力；
+      // 种子的升级走 CLI 版本升级 + 首启幂等预装，不走动态安装）
+      const config = await loadAppsConfig();
+      const existingEntry = config.apps.find((item) => item.id === appId);
+      if (existingEntry && isSeededEntry(existingEntry)) {
         return {
           success: false,
           appId,
           code: "install_failed",
-          message: `应用 id [${appId}] 属于平台内置应用，不允许被动态包覆盖`,
+          message: `应用 id [${appId}] 属于平台种子应用，不允许被动态包覆盖`,
         };
       }
 
@@ -553,16 +566,18 @@ export class AppPackageManager {
     const configDir = getConfigDir();
     const workspaceDir = getStoragePath("data", "workspaces");
 
-    if (BUILTIN_APP_PACKAGES[appId]) {
+    const config = await loadAppsConfig();
+    const entry = config.apps.find((item) => item.id === appId);
+
+    // 平台种子应用不支持卸载（随 CLI 分发，首启会幂等重装；可改为停用）
+    if (entry && isSeededEntry(entry)) {
       return {
         success: false,
         status: 400,
-        message: `应用 [${appId}] 属于平台内置应用，不支持卸载（可改为停用）`,
+        message: `应用 [${appId}] 属于平台种子应用，不支持卸载（可改为停用）`,
       };
     }
 
-    const config = await loadAppsConfig();
-    const entry = config.apps.find((item) => item.id === appId);
     if (!app && !entry) {
       return { success: false, status: 404, message: `应用 [${appId}] 不存在` };
     }

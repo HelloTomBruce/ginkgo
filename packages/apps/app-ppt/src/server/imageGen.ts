@@ -2,9 +2,9 @@ import path from "node:path";
 import fs from "node:fs/promises";
 import { z } from "zod";
 import { zodTool } from "@ginkgolab/harness-core";
-import sharp from "sharp";
 import { toolFailure } from "@ginkgolab/app-sdk";
 import { assertSafePath } from "@ginkgolab/sandbox";
+import { loadSharp } from "./sharpRuntime";
 
 /**
  * generate_image：矢量描述 → PNG 配图（零外部环境依赖）。
@@ -47,7 +47,7 @@ export function buildGenerateImageTool(sandboxDir: string) {
         await fs.mkdir(path.join(sandboxDir, ASSETS_DIR), { recursive: true });
         // SVG 无固有时按 72dpi 栅格；width 参数经密度放大保持文字/线条清晰
         const density = width ? Math.max(72, Math.round((width / 1280) * 144)) : 144;
-        const out = await sharp(Buffer.from(svg), { density })
+        const out = await (await loadSharp())(Buffer.from(svg), { density })
           .resize(width || undefined, undefined, { fit: "inside" })
           .png()
           .toBuffer();

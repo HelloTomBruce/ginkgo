@@ -1,7 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { authHeaders } from "@/lib/auth";
+import { dashboardsBaseUrl } from "@/lib/apps/artifactHost";
+import { setPreviewQueryUrl } from "@ginkgolab/components";
 // 仅取类型（编译期擦除，不会把 server-only 的 dashboardStore 打进客户端包）
 import type {
   DashboardQuery,
@@ -55,7 +57,7 @@ async function fetchDashboardSummaries(
 ): Promise<DashboardSummary[] | null> {
   try {
     const query = appId ? `?appId=${encodeURIComponent(appId)}` : "";
-    const res = await fetch(`/api/dashboards${query}`, {
+    const res = await fetch(`${dashboardsBaseUrl()}${query}`, {
       headers: { ...authHeaders() },
       cache: "no-store",
     });
@@ -73,6 +75,15 @@ async function fetchDashboardSummaries(
  * 各应用的收藏互不可见）。
  */
 export function useDashboards(appId?: string) {
+  // 看板产物 REST 宿主由应用声明解析（`dashboardToolbar` 声明者即宿主，见
+  // lib/apps/artifactHost）——宿主不再写死 appId；解析结果同时注入图表组件包，
+  // 使筛选联动物化端点与列表/CRUD 共用同一个 base（历史 bug：组件内置了已删除
+  // 的宿主路由）。
+  const baseUrl = useMemo(() => dashboardsBaseUrl(), []);
+  useEffect(() => {
+    setPreviewQueryUrl(`${baseUrl}/preview-query`);
+  }, [baseUrl]);
+
   const [summaries, setSummaries] = useState<DashboardSummary[]>([]);
   // toggleTemplate 的当前形态判定用（state 读取的稳定引用）
   const summariesRef = useRef<DashboardSummary[]>([]);
@@ -103,7 +114,7 @@ export function useDashboards(appId?: string) {
   /** 拉取单条完整记录（含 dsl，预览用）；未知/失败返回 null */
   const get = useCallback(async (id: string): Promise<DashboardRecord | null> => {
     try {
-      const res = await fetch(`/api/dashboards/${encodeURIComponent(id)}`, {
+      const res = await fetch(`${baseUrl}/${encodeURIComponent(id)}`, {
         headers: { ...authHeaders() },
         cache: "no-store",
       });
@@ -118,13 +129,13 @@ export function useDashboards(appId?: string) {
     } catch {
       return null;
     }
-  }, []);
+  }, [baseUrl]);
 
   /** 收藏/覆盖收藏；成功后自动刷新列表 */
   const favorite = useCallback(
     async (input: FavoriteDashboardInput): Promise<FavoriteResult> => {
       try {
-        const res = await fetch("/api/dashboards", {
+        const res = await fetch(baseUrl, {
           method: "POST",
           headers: { "content-type": "application/json", ...authHeaders() },
           body: JSON.stringify(input),
@@ -141,14 +152,14 @@ export function useDashboards(appId?: string) {
         return { ok: false, error: "收藏失败：网络错误" };
       }
     },
-    [refresh]
+    [refresh, baseUrl]
   );
 
   /** 重命名；成功返回 true 并刷新 */
   const rename = useCallback(
     async (id: string, title: string): Promise<boolean> => {
       try {
-        const res = await fetch(`/api/dashboards/${encodeURIComponent(id)}`, {
+        const res = await fetch(`${baseUrl}/${encodeURIComponent(id)}`, {
           method: "PUT",
           headers: { "content-type": "application/json", ...authHeaders() },
           body: JSON.stringify({ title }),
@@ -160,14 +171,14 @@ export function useDashboards(appId?: string) {
         return false;
       }
     },
-    [refresh]
+    [refresh, baseUrl]
   );
 
   /** 删除；成功返回 true 并刷新 */
   const remove = useCallback(
     async (id: string): Promise<boolean> => {
       try {
-        const res = await fetch(`/api/dashboards/${encodeURIComponent(id)}`, {
+        const res = await fetch(`${baseUrl}/${encodeURIComponent(id)}`, {
           method: "DELETE",
           headers: { ...authHeaders() },
         });
@@ -178,11 +189,11 @@ export function useDashboards(appId?: string) {
         return false;
       }
     },
-    [refresh]
+    [refresh, baseUrl]
   );
 
   /**
-   * 活看板数据刷新（P2-A）：POST /api/dashboards/:id/refresh（零 LLM）。
+   * 活看板数据刷新（P2-A）：POST /api/apps/analytics/dashboards/:id/refresh（零 LLM）。
    * 成功回填摘要（dataUpdatedAt 已由服务端更新）并同步列表；stale 为保留旧数据的
    * 组件 statementId 列表（部分过期）。失败：400 静态快照 / 502 数据源不可用 / 其他。
    */
@@ -190,7 +201,7 @@ export function useDashboards(appId?: string) {
     async (id: string): Promise<DashboardRefreshResult> => {
       try {
         const res = await fetch(
-          `/api/dashboards/${encodeURIComponent(id)}/refresh`,
+          `${baseUrl}/${encodeURIComponent(id)}/refresh`,
           { method: "POST", headers: { ...authHeaders() } }
         );
         if (!res.ok) {
@@ -214,7 +225,7 @@ export function useDashboards(appId?: string) {
         return { ok: false, error: "刷新失败：网络错误" };
       }
     },
-    []
+    [baseUrl]
   );
 
   /**
@@ -226,9 +237,10 @@ export function useDashboards(appId?: string) {
       const current = summariesRef.current.find((s) => s.id === id);
       try {
         const isTemplate = current?.kind === "template";
+        const base = baseUrl;
         const url = isTemplate
-          ? `/api/dashboards/${encodeURIComponent(id)}`
-          : `/api/dashboards/${encodeURIComponent(id)}/save-as-template`;
+          ? `${base}/${encodeURIComponent(id)}`
+          : `${base}/${encodeURIComponent(id)}/save-as-template`;
         const res = await fetch(url, {
           // 取消模板走 PUT 合并 update（kind=favorite 即显式清空 templateMeta）
           method: isTemplate ? "PUT" : "POST",
@@ -249,7 +261,7 @@ export function useDashboards(appId?: string) {
         return { ok: false, error: "网络错误" };
       }
     },
-    []
+    [baseUrl]
   );
 
   /** 用模板新建（M3-4）：from-template 换源重绑定 → 新看板入列表头部 */
@@ -259,7 +271,7 @@ export function useDashboards(appId?: string) {
       targetSourceId: string
     ): Promise<{ ok: boolean; error?: string; newId?: string }> => {
       try {
-        const res = await fetch("/api/dashboards/from-template", {
+        const res = await fetch(`${baseUrl}/from-template`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ templateId, targetSourceId }),
@@ -277,7 +289,7 @@ export function useDashboards(appId?: string) {
         return { ok: false, error: "网络错误" };
       }
     },
-    []
+    [baseUrl]
   );
 
   return { summaries, loaded, refresh, get, favorite, rename, remove, refreshOne, toggleTemplate, createFromTemplate };

@@ -12,6 +12,10 @@ import { resetStorageRootCacheForTesting } from "@/lib/storagePaths";
 import { resetAppsBootstrapForTesting } from "./bootstrap";
 import type { AppPackageDefinition } from "@ginkgolab/app-sdk";
 
+// Phase 4：dev 客户端通道注册种子应用的 index 定义（环境单例不再预置内置字典）
+import { registerWorkspaceAppsForClient } from "@/lib/apps/workspaceAppsClientDev";
+registerWorkspaceAppsForClient();
+
 /**
  * npm 调用全部拦在进程外：测试不得真的跑 npm（慢且会污染本机缓存）。
  * `execFile` 是回调风格，`promisify` 依赖其 (err, result) 形状。
@@ -27,10 +31,16 @@ const execFileMock = vi.fn(
   }
 );
 
-vi.mock("node:child_process", () => ({
-  execFile: (...args: unknown[]) =>
-    (execFileMock as unknown as (...a: unknown[]) => void)(...args),
-}));
+vi.mock("node:child_process", async (importOriginal) => {
+  // 部分 mock：execFile 走测试接缝，其余保持真实实现——dev 源码通道把应用包
+  // 依赖图（sandbox 等使用 node:child_process 其他出口）拉进了本测试的模块图
+  const actual = await importOriginal<typeof import("node:child_process")>();
+  return {
+    ...actual,
+    execFile: (...args: unknown[]) =>
+      (execFileMock as unknown as (...a: unknown[]) => void)(...args),
+  };
+});
 
 function makeApp(overrides: Partial<AppPackageDefinition["manifest"]> = {}): AppPackageDefinition {
   return {
@@ -141,7 +151,7 @@ describe("AppPackageManager 运行时包管理器", () => {
     });
 
     expect(result.success).toBe(false);
-    expect(result.message).toContain("内置应用");
+    expect(result.message).toContain("种子应用");
     // 内置实现未被替换
     expect(appRegistry.get("analytics")?.manifest.name).not.toBe("冒名应用");
   });

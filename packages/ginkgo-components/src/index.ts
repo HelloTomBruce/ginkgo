@@ -178,6 +178,14 @@ export {
   DashboardScopeContext,
   type FilterChangeEvent,
 } from "./charts/filterBus";
+// 图表服务端点注入（组件包不内置宿主路由——由宿主/应用启动时注入，
+// 未注入时筛选联动禁用而非请求死端点）
+export {
+  setPreviewQueryUrl,
+  getPreviewQueryUrl,
+  resolvePreviewQueryUrl,
+  resetChartServicesForTesting,
+} from "./charts/chartServices";
 
 // ===== 对外导出：组件目录（供「可视化组件」查看入口展示）=====
 

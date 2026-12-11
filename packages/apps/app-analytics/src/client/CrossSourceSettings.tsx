@@ -14,7 +14,7 @@ import {
 import type { AppSettingsSectionProps } from "@ginkgolab/app-sdk";
 import { Hint } from "@ginkgolab/components/ui/hint";
 
-/** 查看契约：GET /api/cross-source 的 mappings 项（见 server/crossSourceRoutes） */
+/** 查看契约：GET /api/cross-source 的 mappings 项（编排见 @ginkgolab/datasources/http 工厂） */
 interface MappingView {
   projectSource: string;
   project: string;

@@ -1,0 +1,77 @@
+import type { AppClientContract } from "@ginkgolab/app-sdk";
+
+/**
+ * general 客户端契约的纯数据部分（不含组件与函数引用，服务端/安装入口安全）。
+ *
+ * 与 ./manifest.ts（完整客户端契约，仅多出 WorkspaceComponent / toolRenderers
+ * 组件渲染器）分离——npm 安装形态下本文件随 install
+ * 定义交付（`GET /api/apps` 的 JSON 序列化投影可承载），组件类字段由宿主
+ * 通用文件产物工作台（FilesWorkbenchPanel）兜底，待 client-runtime IIFE
+ * 通道接入后与运行期组件合并（app-ppt 同款双通道）。
+ */
+export const generalClientData: Pick<
+  AppClientContract,
+  | "welcomeMessage"
+  | "presetQueries"
+  | "defaultInteractionMode"
+  | "workspaceView"
+  | "workspaceMount"
+  | "workspaceTitle"
+  | "hasWorkspace"
+  | "hasInputAccessory"
+  | "sidebarTabs"
+  | "messageExtensions"
+  | "approvalRules"
+> = {
+  welcomeMessage:
+    "你好！我是通用智能助手。我可以协助你编写代码、撰写方案、自动化浏览与操作网页、解答技术与业务问题。有什么我可以帮你的？",
+  presetQueries: [
+    { text: "帮我审查并重构一段代码，提升可维护性", category: "代码工程" },
+    { text: "撰写一份软件系统架构设计方案提纲", category: "方案写作" },
+    { text: "打开 Hacker News (https://news.ycombinator.com) 浏览首页并总结今日排名前三的技术热点", category: "网页浏览" },
+    { text: "解释分布式事务中 2PC 与 TCC 的核心差异", category: "技术问答" },
+  ],
+  // 声明通用助手的工作区插槽（组件侧由宿主 FilesWorkbenchPanel 兜底）
+  hasWorkspace: true,
+  // 工作区视图语义：文件产物工作台（canvas-only 不依赖钉选看板）
+  workspaceView: "files",
+  // 支持挂载本地文件夹为会话工作区（侧栏「选择文件夹」按钮）
+  workspaceMount: true,
+  workspaceTitle: "工作区产物",
+  hasInputAccessory: false,
+  defaultInteractionMode: "plan",
+  sidebarTabs: [
+    {
+      key: "presets",
+      label: "推荐",
+      icon: "Compass",
+      description: "常用指令与探索场景",
+    },
+  ],
+  // 人机协同审批（Human-in-the-Loop）：**可序列化声明**，workspace 与安装/种子
+  // 形态共用同一份（argsMatch = condition 的数据化等价物，见 app-sdk 类型注释）。
+  // 语义：命中高危终端命令模式时拦截，等用户批准再执行。
+  approvalRules: [
+    {
+      toolName: "run_command",
+      riskLevel: "danger",
+      title: "高危终端命令审批",
+      argsMatch: {
+        field: "command",
+        pattern: "\\brm\\s+-[rf]{1,2}\\b|\\bgit\\s+reset\\s+--hard\\b|\\bgit\\s+clean\\b|\\bkill\\b",
+        flags: "i",
+      },
+      defaultRejectFeedback:
+        "用户拒绝执行该高危终端命令，请尝试使用更安全或非破坏性的替代方案。",
+    },
+  ],
+  // 消息流扩展：Plan 规划模式快捷确认与工具执行过渡
+  messageExtensions: {
+    planConfirm: {
+      patterns: ["请确认", "是否按此方案", "确认方案", "分步实施计划", "若认可上述方案"],
+      label: "确认方案并开始构建",
+      actionPrompt: "方案已确认，请严格按照上述规划执行落地构建代码与产物。",
+    },
+    toolSettledHint: "沙箱文件读写与命令执行已完成，大模型正在组织代码与方案输出...",
+  },
+};

@@ -65,8 +65,18 @@ describe("GET /api/apps/[appId]/client-entry 客户端入口下发", () => {
     const res = await GET(new Request("http://x"), routeCtx("entry-demo"));
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toContain("application/javascript");
-    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    // 强校验器 + no-cache：升级后立刻生效（ETag 变），同时省掉每次全量重下
+    expect(res.headers.get("Cache-Control")).toBe("no-cache");
+    const etag = res.headers.get("ETag");
+    expect(etag).toMatch(/^W\/"/);
     expect(await res.text()).toContain("__GINKGO_PLUGIN__");
+
+    // 带 If-None-Match 复核 → 304（不进 body）
+    const revalidate = await GET(
+      new Request("http://x", { headers: { "if-none-match": String(etag) } }),
+      routeCtx("entry-demo")
+    );
+    expect(revalidate.status).toBe(304);
   });
 
   it("未注册应用 → 404", async () => {

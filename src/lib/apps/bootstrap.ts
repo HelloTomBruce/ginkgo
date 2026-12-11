@@ -1,4 +1,5 @@
 import { appRegistry } from "./registry";
+import { isDevWorkspaceSource, resolveWorkspaceInstallDevApp } from "./workspaceAppsInstallDev";
 import { loadAppsConfigWithFallback } from "./appConfigServer";
 import {
   AppPackageManager,
@@ -43,10 +44,30 @@ async function runBootstrap(): Promise<AppsBootstrapReport> {
   const storageRoot = getGinkgoHomeDir();
   const { config, warning } = await loadAppsConfigWithFallback();
 
-  // 1. 重置注册表并注册内置应用（幂等）
+  // 1. 重置注册表（幂等）：只登记顺序与启用态。应用定义注册见下一步。
   appRegistry.initFromConfig(config);
 
-  // 2. 载入配置声明的第三方应用（单个失败不阻断其余）
+  // 1.5 dev 源码通道（bootstrap 服务端专属）：注册 install 合并定义
+  //     （全量 server + 纯数据 client——manifestMeta/clientContract 服务端安全
+  //     文件，无组件引用，RSC 双面安全）。clientEntry 在 dev 剥离（客户端
+  //     插槽由 workspaceAppsClientDev 的 index 定义供给，不走 dist IIFE）。
+  //     富化后注册表内每个应用都自带 server——runtimeServers 得以透传。
+  //     生产路径跳过（应用由安装解析统一载入，server 本就随定义自带）。
+  if (isDevWorkspaceSource()) {
+    for (const entry of config.apps ?? []) {
+      const installDef = resolveWorkspaceInstallDevApp(entry);
+      if (!installDef) continue;
+      appRegistry.register(
+        {
+          ...installDef,
+          manifest: { ...installDef.manifest, clientEntry: undefined },
+        },
+        { enabled: entry.enabled !== false }
+      );
+    }
+  }
+
+  // 2. 载入配置声明的第三方应用（单个失败不阻断其余；dev 通道已注册的 id 跳过）
   const failures = await AppPackageManager.registerInstalledApps(config);
 
   const report: AppsBootstrapReport = {
@@ -71,6 +92,18 @@ async function runBootstrap(): Promise<AppsBootstrapReport> {
       `[apps] 应用 [${failure.id}] 载入失败（${
         failure.packageName || "无 package"
       }）: ${failure.message}`
+    );
+  }
+
+  if (report.registeredAppIds.length === 0) {
+    // 空注册表 = 界面会落到中性兜底（列表为空、欢迎语提示"注册表不可用"）。
+    // 这是配置/安装环境问题的确定性信号，必须显眼——否则只能等到用户发现
+    // 应用中心是空的。常见成因：生产进程未设置 GINKGO_SEEDS_DIR（CLI 启动器
+    // 之外的 `next start`）且 plugins 里没有已安装应用。
+    console.error(
+      "[apps] 注册表为空：未载入任何应用。请检查 " +
+        "`config/apps.json` 条目、plugins 目录安装态，" +
+        "以及（CLI 形态）GINKGO_SEEDS_DIR 是否指向 seeds/apps。"
     );
   }
 

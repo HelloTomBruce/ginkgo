@@ -38,7 +38,10 @@ import {
 export const SPEC_ROW_CAP = 200;
 
 /** 表名白名单：schema.table 最多两段（标识符形态，正则即转义） */
-export const TABLE_RE = /^[A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*){0,2}$/;
+// 合法表名（schema-qualified 至多三段）词汇已下沉 L2（§4.1，distinct 共用）；
+// 本文件 re-export 保持既有出口形态稳定
+export { TABLE_RE } from "@ginkgolab/datasources/distinctValues";
+import { TABLE_RE } from "@ginkgolab/datasources/distinctValues";
 
 export type DbType = "postgres" | "mysql" | "sqlite" | "clickhouse";
 

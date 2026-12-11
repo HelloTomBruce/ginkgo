@@ -10,7 +10,11 @@
     "./sqlGuard": "./src/connectors/db/sqlGuard.ts",
     "./parseToolResult": "./src/parseToolResult.ts",
     "./gateway": "./src/gateway/queryGateway.ts",
-    "./certified": "./src/certified/certifiedStore.ts"
+    "./certified": "./src/certified/certifiedStore.ts",
+    "./crossSource": "./src/crossSource.ts",
+    "./queryRows": "./src/queryRows.ts",
+    "./distinctValues": "./src/distinctValues.ts",
+    "./http": "./src/http/datasourcesHttp.ts"
   },
   "scripts": {
     "test": "vitest run",
@@ -79,6 +83,22 @@
       "./certified": {
         "types": "./dist/certified.d.ts",
         "import": "./dist/certified.js"
+      },
+      "./crossSource": {
+        "types": "./dist/crossSource.d.ts",
+        "import": "./dist/crossSource.js"
+      },
+      "./queryRows": {
+        "types": "./dist/queryRows.d.ts",
+        "import": "./dist/queryRows.js"
+      },
+      "./distinctValues": {
+        "types": "./dist/distinctValues.d.ts",
+        "import": "./dist/distinctValues.js"
+      },
+      "./http": {
+        "types": "./dist/http/datasourcesHttp.d.ts",
+        "import": "./dist/http/datasourcesHttp.js"
       }
     }
   },

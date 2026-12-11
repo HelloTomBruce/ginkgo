@@ -41,7 +41,10 @@ try {
   process.exit(0);
 }
 
-// ---------- 目标应用：config 里非内置、package 指向 workspace 包 ----------
+// ---------- 目标应用：config 里非种子、package 指向 workspace 包 ----------
+// 种子应用（seeded / legacy builtin）在 dev 走 workspace 源码通道
+// （workspaceAppsDev），不需要 plugins 快照——本脚本保留用于「生产模拟 /
+// 预装演练」（GINKGO_HOME 指向非仓库根时的安装形态演练，§3.5）。
 let config = { apps: [] };
 try {
   config = JSON.parse(readFileSync(appsConfigFile, "utf8"));
@@ -50,10 +53,11 @@ try {
   process.exit(0);
 }
 const onlyArg = process.argv.slice(2);
+const isSeeded = (a) => a.seeded === true || a.builtin === true;
 const targets = (config.apps ?? []).filter(
   (a) =>
     a?.id &&
-    !a.builtin &&
+    !isSeeded(a) &&
     typeof a.package === "string" &&
     a.package.startsWith("@ginkgolab/") &&
     (onlyArg.length === 0 || onlyArg.includes(a.id))

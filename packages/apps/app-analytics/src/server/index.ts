@@ -17,6 +17,7 @@ import type { CoreMessage } from "ai";
 import type {
   AppDeliverableContract,
   AppServerContext,
+  AppTaskFinishEvent,
 } from "@ginkgolab/app-sdk";
 import {
   getUiSpecPlanPrompt,
@@ -35,6 +36,12 @@ import {
   getDefaultCrossSourceRegistry,
   CrossSourceRegistry,
 } from "./crossSource";
+import {
+  handlePreviewQuery,
+  handleCreateFromTemplate,
+} from "./dashboardRoutes";
+import { buildAnalyticsHttpHandlers } from "./httpRoutes";
+import { dashboardStore } from "./dashboardStore";
 
 export * from "./prompt";
 export * from "./layoutRouter";
@@ -272,8 +279,43 @@ export function createAnalyticsServer(deps: AnalyticsServerDeps) {
     return { tools: loadedTools, summaries };
   }
 
+  /** 活产物刷新实现（server.refreshArtifact 与 REST 面 dashboards/:id/refresh 同源） */
+  const refreshArtifactImpl = async (input: {
+    artifactId: string;
+  }): Promise<
+    | { ok: true; payload: string; stale?: string[] }
+    | { ok: false; reason: string; error?: string }
+  > => {
+    const { artifacts } = deps;
+    if (!artifacts?.refreshDashboard) {
+      return { ok: false, reason: "unsupported", error: "未注入刷新引擎" };
+    }
+    const record = await artifacts.dashboards.get(input.artifactId);
+    if (!record) {
+      return { ok: false, reason: "not-found", error: `产物不存在: ${input.artifactId}` };
+    }
+    const verdict = await artifacts.refreshDashboard(
+      record,
+      deps.datasources as unknown
+    );
+    if (!verdict.ok) {
+      return { ok: false, reason: verdict.reason, error: verdict.error };
+    }
+    return { ok: true, payload: verdict.dsl, stale: verdict.stale };
+  };
+
   return {
     requiresDataTools: true as const,
+
+    /**
+     * 领域 REST 面（AppHttpHandler 接缝，Phase 5）：宿主 catch-all
+     * （/api/apps/analytics/[...path]）门禁 + 路由匹配后分发；
+     * 编排实现见 ./httpRoutes（原 /api/dashboards/** 厚路由逐字迁移）。
+     */
+    httpHandlers: buildAnalyticsHttpHandlers({
+      datasources,
+      refreshArtifact: refreshArtifactImpl,
+    }),
 
     /** 应用自治工具装配：数据源直连工具 + 跨源映射工具（配对成立时） */
     async getTools(
@@ -391,15 +433,7 @@ export function createAnalyticsServer(deps: AnalyticsServerDeps) {
     },
 
     /** 任务收尾钩子：plan 阶段从最终文本提取结构化 methods，登记为 pendingPlan */
-    async onTaskFinish(event: {
-      sessionId?: string;
-      mode: "plan" | "build";
-      confirm?: boolean;
-      finalText?: string;
-      sessions?: {
-        updateContext(sessionId: string, patch: { pendingPlan?: { methodIds: string[] } }): Promise<void>;
-      };
-    }): Promise<void> {
+    async onTaskFinish(event: AppTaskFinishEvent): Promise<void> {
       const { sessionId, mode, finalText, sessions } = event;
       if (mode !== "plan" || !sessionId || !sessions) return;
       const planIds = extractPlanMethods(finalText ?? "");
@@ -432,30 +466,51 @@ export function createAnalyticsServer(deps: AnalyticsServerDeps) {
     },
 
     /** 活产物刷新（平台产物协议，compute-only）：委托宿主刷新引擎重放取数回填 DSL */
-    async refreshArtifact(input: {
-      artifactId: string;
-    }): Promise<
-      | { ok: true; payload: string; stale?: string[] }
-      | { ok: false; reason: string; error?: string }
-    > {
-      const { artifacts } = deps;
-      if (!artifacts?.refreshDashboard) {
-        return { ok: false, reason: "unsupported", error: "未注入刷新引擎" };
+    refreshArtifact: refreshArtifactImpl,
+
+    /**
+     * 应用自治动作分发网关（RPC 通道，AppServerContract.dispatchAction）：
+     * 复用 dashboardRoutes 厚路由编排实现——preview-query / from-template 的
+     * 编排逻辑只有一份，REST 命名空间（/api/dashboards/*）与本动作网关是同一
+     * 能力的两条传输通道（Phase 5 httpHandlers 接缝化时由接缝统一收编）。
+     * 动作网关契约要求可 JSON 序列化的 plain object 返回，故对 handler 的
+     * Response 做解包适配（错误语义进 payload.error，不抛宿主 500）。
+     */
+    async dispatchAction(
+      action: string,
+      payload: Record<string, unknown>
+    ): Promise<unknown> {
+      const request = new Request("http://analytics.local/action", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload ?? {}),
+      });
+      switch (action) {
+        case "preview_query":
+          return unwrapActionResponse(
+            await handlePreviewQuery(request, { datasources })
+          );
+        case "create_from_template":
+          return unwrapActionResponse(
+            await handleCreateFromTemplate(request, {
+              datasources,
+              dashboardStore,
+            })
+          );
+        default:
+          throw new Error(`Unknown analytics action: ${action}`);
       }
-      const record = await artifacts.dashboards.get(input.artifactId);
-      if (!record) {
-        return { ok: false, reason: "not-found", error: `产物不存在: ${input.artifactId}` };
-      }
-      const verdict = await artifacts.refreshDashboard(
-        record,
-        deps.datasources as unknown
-      );
-      if (!verdict.ok) {
-        return { ok: false, reason: verdict.reason, error: verdict.error };
-      }
-      return { ok: true, payload: verdict.dsl, stale: verdict.stale };
     },
   };
+}
+
+/** 动作网关的 Response → plain object 适配（handler 的 JSON 语义原样透传） */
+async function unwrapActionResponse(res: Response): Promise<unknown> {
+  try {
+    return await res.json();
+  } catch {
+    return { ok: res.ok };
+  }
 }
 
 export type AnalyticsServer = ReturnType<typeof createAnalyticsServer>;
@@ -476,21 +531,15 @@ export {
   materializeSpecRows,
   TABLE_RE,
 } from "./specMaterialize";
+// 字段去重值已下沉 L2（§4.1）：宿主 /api/datasources/:id/distinct 经
+// @ginkgolab/datasources/http 工厂消费，本包不再保留该能力的 re-export
 export { refreshDashboard } from "./dashboardRefresh";
-export { getDistinctValues, clearDistinctCache } from "./distinctValues";
 export { retargetTemplate } from "./templateRetarget";
 export {
   handlePreviewQuery,
   handleCreateFromTemplate,
   type DashboardRouteDeps,
 } from "./dashboardRoutes";
-// 跨源映射设置：宿主 /api/cross-source 为薄壳，入参校验与注册表读写在此自治
-export {
-  handleListCrossSource,
-  handleReplaceCrossSource,
-  type CrossSourceRouteDeps,
-  type CrossSourceSettingsPayload,
-} from "./crossSourceRoutes";
 export type {
   DashboardOrigin,
   DashboardQuery,

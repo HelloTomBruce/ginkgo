@@ -3,7 +3,7 @@ import { renderHook, act, cleanup } from "@testing-library/react";
 import { useDashboards } from "./useDashboards";
 import { ACCESS_TOKEN_STORAGE_KEY } from "@/lib/auth";
 
-/** 路由式 fetch mock：按 method 分发到 /api/dashboards 的各端点 */
+/** 路由式 fetch mock：按 method 分发到 /api/apps/analytics/dashboards 的各端点 */
 function jsonResponse(status: number, body: unknown) {
   return new Response(JSON.stringify(body), {
     status,
@@ -36,9 +36,9 @@ function installRouter(routes: {
   fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method ?? "GET";
-    if (!url.includes("/api/dashboards")) return jsonResponse(404, {});
+    if (!url.includes("/api/apps/analytics/dashboards")) return jsonResponse(404, {});
     if (method === "POST") {
-      // 活看板刷新端点（/api/dashboards/:id/refresh）与收藏端点区分路由
+      // 活看板刷新端点（/api/apps/analytics/dashboards/:id/refresh）与收藏端点区分路由
       if (url.endsWith("/refresh")) return routes.refresh ?? jsonResponse(500, {});
       return routes.post ?? jsonResponse(201, { dashboard: SUMMARY });
     }
@@ -70,7 +70,7 @@ describe("useDashboards", () => {
     expect(result.current.summaries).toEqual([SUMMARY]);
     expect(result.current.loaded).toBe(true);
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe("/api/dashboards");
+    expect(url).toBe("/api/apps/analytics/dashboards");
     expect((init.headers as Record<string, string>).authorization).toBe(
       "Bearer secret-token"
     );
@@ -207,7 +207,7 @@ describe("useDashboards", () => {
       const postCall = fetchMock.mock.calls.find(
         (c) => String(c[0]).endsWith("/refresh")
       ) as [string, RequestInit];
-      expect(postCall[0]).toBe("/api/dashboards/dash_ab12cd34/refresh");
+      expect(postCall[0]).toBe("/api/apps/analytics/dashboards/dash_ab12cd34/refresh");
       expect(postCall[1].method).toBe("POST");
     });
 

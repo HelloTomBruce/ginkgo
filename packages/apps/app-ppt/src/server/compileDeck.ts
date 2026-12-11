@@ -1,7 +1,7 @@
 import path from "node:path";
+import { loadSharp } from "./sharpRuntime";
 import fs from "node:fs/promises";
 import { assertSafePath } from "@ginkgolab/sandbox";
-import sharp from "sharp";
 import { exportSvgDocument } from "@ginkgolab/diagram";
 import {
   DECKS_DIR,
@@ -77,6 +77,8 @@ export async function resolveImageAssets(
       );
     }
     const buf = await fs.readFile(safePath);
+    // 每个调用点只加载一次（模块缓存让 import 廉价，但双重 await 是热路径里最贵的读法）
+    const sharp = await loadSharp();
 
     if (bgSrcs.has(src)) {
       // 背景图：预裁剪为 16:9（1280×720）cover——铺满页面、宽高永远正确、体积可控；
@@ -169,6 +171,7 @@ export async function resolveDiagramAssets(
     if (warnings.length > 0) {
       flattenWarnings.push(`[${src}] ${warnings.join("；")}`);
     }
+    const sharp = await loadSharp();
     const png = await sharp(Buffer.from(svg, "utf8"), {
       density: DIAGRAM_RASTER_DENSITY,
     })

@@ -6,7 +6,7 @@
 
 > 📖 落地页与完整文档：<https://hellotombruce.github.io/ginkgo/>
 
-用自然语言提问，由 LLM 编排 **PostgreSQL / MySQL / SQLite / ClickHouse / GitLab / 禅道 / 文件（CSV·Excel → DuckDB）** 多路数据源取数，流式生成**看板 DSL** 声明式可视化界面（KPI 卡、漏斗、热力图、雷达图、预算模拟器等）并实时渲染。**数据分析（analytics）**、**体验设计（design）** 与 **通用助手（general）** 是平台内置的标准应用——新应用接入零宿主改动，见 [docs/app-integration-guide.md](docs/app-integration-guide.md)。
+用自然语言提问，由 LLM 编排 **PostgreSQL / MySQL / SQLite / ClickHouse / GitLab / 禅道 / 文件（CSV·Excel → DuckDB）** 多路数据源取数，流式生成**看板 DSL** 声明式可视化界面（KPI 卡、漏斗、热力图、雷达图、预算模拟器等）并实时渲染。**数据分析（analytics）**、**体验设计（design）**、**通用助手（general）**、**演示工坊（ppt）** 与 **视频创作工坊（video）** 是平台预装的标准应用（种子：随 CLI 分发，首启物理预装；dev 走 workspace 源码通道）——新应用接入零宿主改动，见 [docs/app-integration-guide.md](docs/app-integration-guide.md)。
 
 ## 底座架构
 
@@ -15,7 +15,7 @@
 ```text
 ┌────────────────────────────────────────────────────────────────┐
 │ L4 宿主壳 src/（Next.js 16 / React 19）                        │
-│  装配组合根（registry / runtimeServers / API 薄壳路由）         │
+│  装配组合根（registry / runtimeServers 透传 / 薄壳+catch-all）  │
 │  通用 UI 框架：ChatDashboard · ChatSidebar · MessageList 时间线 │
 │  零应用领域语义——一切按应用声明渲染                              │
 └──────────────┬─────────────────────────────────────────────────┘
@@ -27,7 +27,8 @@
 │                 看板产物域（收藏·物化·重放·模板，全自持）        │
 │  app-general：沙箱+浏览器自动化工具 / ArtifactViewer 多维工作台  │
 │  app-design：claude-design 画板 / Design Token 审计              │
-│  app-ppt（npm 分发样本）：spec→PPTX/HTML 编译 / 元素级动效       │
+│  app-ppt / app-video：npm 安装形态样本（spec→PPTX/HTML 编译 /   │
+│  元素级动效 / HyperFrames 渲染），全部随 CLI 种子预装             │
 ├────────────────────────────────────────────────────────────────┤
 │ L2 能力包 packages/ginkgo-*                                     │
 │  sandbox（沙箱原子工具+权限档）· datasources（直连+只读网关）    │
@@ -50,7 +51,7 @@
 **五条底座原则**（裁决一切新代码，详见 [AGENTS.md](AGENTS.md)）：
 
 1. **契约先行**——一切扩展点在 app-sdk 声明：client 声明 UI 能力，server 声明运行时能力；
-2. **组合根唯一**——appId→实现的绑定只在 registry / runtimeServers / API 薄壳路由；
+2. **组合根唯一**——应用注册只经 bootstrap（dev 源码通道/安装解析）与种子预装；`runtimeServers` 为注册表透传（零 appId 分支，守卫断言）；
 3. **语义声明化**——宿主区分应用的判断必须是应用声明的数据（布尔/枚举/子串 pattern），禁止 appId 比较、话术正则、硬编码文案；
 4. **API 薄壳化**——Next.js 文件路由只做「拆包 → 委托包内 handler → 状态码映射」，业务校验与编排归包；
 5. **依赖单向**——应用间、能力间互不 import（经协议层类型）。

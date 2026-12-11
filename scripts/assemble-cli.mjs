@@ -20,6 +20,7 @@
 import fs from "node:fs/promises";
 import fssync from "node:fs";
 import path from "node:path";
+import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -258,7 +259,29 @@ async function resolveRepoPackageVersion(name) {
  * 注意：若将来启用了运行时编译（如 MDX/自定义 loader 的 runtime 模式），
  * 需要把它移回 NATIVE_HOST_PACKAGES 由 optionalDependencies 分发。
  */
-const BUILD_TIME_ONLY_PLATFORM_PKGS = [/^@next\/swc-/];
+const BUILD_TIME_ONLY_PLATFORM_PKGS = [
+  /^@next\/swc-/,
+  // esbuild / 打包器平台二进制（Phase 4）：dev 源码通道把 app-video/install →
+  // hyperframes 的依赖边 trace 进 standalone。
+  //
+  // **注意（勿按旧注释推理）**：种子预装的依赖并不是"插件树 tarball 自身的 npm
+  // 依赖"，而是由 seedInstaller 从**本 runtime 的 hoisted node_modules** 符号链接
+  // 供给——即 runtime 是种子闭包的唯一来源。因此这里的剔除是有条件的：
+  //   - @esbuild/*：当前唯一消费者 hyperframes 的 esbuild 调用点被
+  //     `existsSync(runtime/entry.ts)` 保护，而该文件不在发布包内 → 今天安全；
+  //     上游一旦随包发 runtime/，video 渲染会报 "@esbuild/<platform> not found"。
+  //   - 若将来启用运行时编译链路，必须把对应平台包移回 NATIVE_HOST_PACKAGES
+  //     由 optionalDependencies 分发，而不是继续留在此清单。
+  //   - `cli:smoke` 的「种子闭包可加载」探针会在消费者真需要它时先失败。
+  /^@esbuild\//,
+  // 种子依赖闭包带入的打包器原生包（同上有条件剔除；当前无消费者）
+  /^@rolldown\//,
+  /^@rollup\//,
+  /^@lightningcss\//,
+  /^lightningcss-/,
+  /^fsevents$/,
+  /^@tailwindcss\/oxide-/,
+];
 
 /** 遍历 runtime node_modules 顶层与 scoped 一层，返回带 os/cpu 的平台限定包 */
 async function findPlatformPackages(runtimeNm) {
@@ -491,6 +514,8 @@ async function rebuildNodeModulesHoisted(runtimeDir) {
 
 async function main() {
   console.log(`📦 [assemble-cli] 正在组装 @ginkgolab/cli 产物...`);
+  // 种子应用 package 名 → workspace 目录（9.5 打包与 9.6 闭包物化共用）
+  const seedAppDirs = new Map();
 
   // 1. 前置检查
   if (!fssync.existsSync(STANDALONE_DIR)) {
@@ -583,6 +608,217 @@ async function main() {
     }
   }
 
+  // 9. 拷贝种子配置文件
+  if (fssync.existsSync(CONFIG_DIR)) {
+    console.log(`   - 拷贝种子配置模板...`);
+    const files = await fs.readdir(CONFIG_DIR);
+    for (const f of files) {
+      if (!f.endsWith(".json")) continue;
+      const srcPath = path.join(CONFIG_DIR, f);
+      const destPath = path.join(CLI_SEEDS_DIR, f);
+      // apps.json 特殊：seeds 只承载**种子应用**——npm 安装的第三方应用是用户
+      // 本地运行态（其包不在 CLI 分发内），烘进 seeds 会让全新安装的 bootstrap
+      // 报包解析失败。拷贝时投影为仅种子条目（seeded === true；legacy
+      // `builtin: true` 兼容等价——Phase 4 迁移期一个版本后配置将只有 seeded）。
+      if (f === "apps.json") {
+        const cfg = await readJsonSafe(srcPath);
+        if (cfg && Array.isArray(cfg.apps)) {
+          const seededOnly = {
+            ...cfg,
+            apps: cfg.apps.filter((a) => a.seeded === true || a.builtin === true),
+          };
+          await fs.writeFile(destPath, JSON.stringify(seededOnly, null, 2) + "\n");
+          continue;
+        }
+      }
+      await fs.copyFile(srcPath, destPath);
+    }
+  }
+
+  // 9.5 种子应用 tarball（单一应用模型迁移 Phase 4，§3.6）：对 seeds/apps.json
+  // 中 seeded 应用逐个 pnpm pack 物理放进 CLI 包 + manifest.json（版本 + sha256）。
+  // 首启由宿主种子预装器解包安装（离线完成，不依赖 npm registry）。
+  {
+    const seedsAppsFile = path.join(CLI_SEEDS_DIR, "apps.json");
+    const seedsApps = fssync.existsSync(seedsAppsFile) ? await readJsonSafe(seedsAppsFile) : null;
+    const seededEntries = (seedsApps?.apps ?? []).filter(
+      (a) => a.seeded === true || a.builtin === true
+    );
+    if (seededEntries.length === 0) {
+      throw new Error(
+        "组装校验失败：seeds/apps.json 无 seeded 应用条目（种子预装链路缺少清单，首启将没有任何应用）"
+      );
+    }
+
+    // 包名 → workspace 目录（通用扫描，零硬编码清单）
+    const nameToDir = new Map();
+    for (const scope of ["packages/apps", "packages"]) {
+      const scopeDir = path.join(REPO_ROOT, scope);
+      if (!fssync.existsSync(scopeDir)) continue;
+      for (const entry of await fs.readdir(scopeDir, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        const pkgFile = path.join(scopeDir, entry.name, "package.json");
+        if (!fssync.existsSync(pkgFile)) continue;
+        try {
+          const pkg = JSON.parse(await fs.readFile(pkgFile, "utf-8"));
+          if (pkg.name && !nameToDir.has(pkg.name)) {
+            nameToDir.set(pkg.name, path.join(scopeDir, entry.name));
+          }
+        } catch {
+          // 不可读的 package.json 不是应用包，跳过
+        }
+      }
+    }
+
+    const seedsAppsDir = path.join(CLI_SEEDS_DIR, "apps");
+    await fs.rm(seedsAppsDir, { recursive: true, force: true });
+    await fs.mkdir(seedsAppsDir, { recursive: true });
+
+    console.log(`   - 打包种子应用 tarball（${seededEntries.length} 个）...`);
+    const manifestApps = [];
+    for (const entry of seededEntries) {
+      const appDir = nameToDir.get(entry.package);
+      if (!appDir) {
+        throw new Error(
+          `组装校验失败：种子应用 ${entry.id} 的包 ${entry.package} 在 workspace 中不存在`
+        );
+      }
+      seedAppDirs.set(entry.package, appDir);
+      // dist 缺失直接失败（CI 干净 checkout 漏建包 dist 会产出坏种子，宁可组装失败）
+      if (!fssync.existsSync(path.join(appDir, "dist", "install.js"))) {
+        throw new Error(
+          `组装校验失败：${entry.package} 缺少 dist/install.js——先构建应用包（pnpm --filter ${entry.package} build）再 assemble`
+        );
+      }
+      // pack（pnpm 10 起 --json 为多行 pretty JSON，且前置可能有告警行）：
+      // 定位首个 "{" 解析到结尾，兼容 pnpm 9/10 两种输出形态
+      const pack = await execFileAsync(
+        "pnpm",
+        ["pack", "--json", "--pack-destination", seedsAppsDir],
+        { cwd: appDir, maxBuffer: 64 * 1024 * 1024 }
+      );
+      const jsonStart = pack.stdout.indexOf("{");
+      const tarball = JSON.parse(pack.stdout.slice(jsonStart)).filename;
+      const tgzPath = path.isAbsolute(tarball) ? tarball : path.join(seedsAppsDir, tarball);
+
+      // 安装根出口必须真实在 tarball 内（坏种子到用户首启才崩，代价过高）
+      const listing = await execFileAsync("tar", ["-tzf", tgzPath], { maxBuffer: 32 * 1024 * 1024 });
+      if (!listing.stdout.split("\n").some((f) => f === "package/dist/install.js")) {
+        throw new Error(`组装校验失败：种子 tarball ${path.basename(tgzPath)} 缺少 dist/install.js`);
+      }
+
+      const content = await fs.readFile(tgzPath);
+      const sha256 = crypto.createHash("sha256").update(content).digest("hex");
+      const appPkg = JSON.parse(await fs.readFile(path.join(appDir, "package.json"), "utf-8"));
+      manifestApps.push({
+        id: entry.id,
+        name: entry.name ?? entry.id,
+        package: entry.package,
+        version: appPkg.version,
+        file: path.basename(tgzPath),
+        sha256,
+        // 未发布到 registry 的种子（private）首启预装后必须以 file: 形态登记依赖，
+        // 否则 npm 语义下的 plugins/package.json 会指向一个 registry 上不存在的
+        // 包名——目录缺失时任何 npm install（含 D1 自愈）都会 E404。
+        ...(appPkg.private === true ? { private: true } : {}),
+      });
+      console.log(`     ✓ ${entry.id}@${appPkg.version}（sha256 ${sha256.slice(0, 12)}…）`);
+    }
+
+    const cliPkg = JSON.parse(
+      await fs.readFile(path.join(CLI_PKG_DIR, "package.json"), "utf-8")
+    );
+    const manifest = {
+      generatedAt: new Date().toISOString(),
+      cliVersion: cliPkg.version,
+      apps: manifestApps,
+    };
+    await fs.writeFile(
+      path.join(seedsAppsDir, "manifest.json"),
+      JSON.stringify(manifest, null, 2) + "\n"
+    );
+    console.log(`     ✓ seeds/apps/manifest.json 写入（${manifestApps.length} 个种子应用）`);
+  }
+
+
+  // 9.6 种子依赖闭包物化（Phase 4）：seeded 应用的三方依赖（pptxgenjs/exceljs/
+  // dsh-browser-view…）不在宿主 trace 图里——把它们所在的 .pnpm 店内条目复制进
+  // runtime/.pnpm，步骤 7 的 hoisted 重建即会自动平铺（含传递闭包与冲突嵌套）。
+  // 缺此步：首启种子预装的包在 plugins 树解析不到三方依赖（pkg:smoke/cli:smoke 拦截）。
+  {
+    const seedsAppsFile = path.join(CLI_SEEDS_DIR, "apps.json");
+    const seedsApps = fssync.existsSync(seedsAppsFile) ? await readJsonSafe(seedsAppsFile) : null;
+    const seededEntries = (seedsApps?.apps ?? []).filter(
+      (a) => a.seeded === true || a.builtin === true
+    );
+    // 目标 = STANDALONE 源树的 .pnpm（rebuild 的 collectPinnedDeps 从这里收集，
+    // runtime 副本会在重建时整体删除——Phase 4 实测物化到 runtime 副本无效）
+    const standalonePnpm = path.join(STANDALONE_DIR, "node_modules", ".pnpm");
+
+    // BFS：app 直接依赖 → 店内条目 → 该条目的依赖边（相对软链 realpath）
+    const visitedEntries = new Set();
+    const queue = [];
+    // 依赖入队（scoped 容器下钻一层取真实包条目）——for 循环与下方 while
+    // 闭包遍历共用同一份（此前两处各存一份，作用域不同才没炸）
+    const pushDep = async (dir, name, isLink, isDir) => {
+      if (name.startsWith(".")) return;
+      if (name.startsWith("@") && isDir && !isLink) {
+        for (const inner of await fs.readdir(path.join(dir, name), { withFileTypes: true })) {
+          queue.push(path.join(dir, name, inner.name));
+        }
+        return;
+      }
+      queue.push(path.join(dir, name));
+    };
+    for (const entry of seededEntries) {
+      const appDir = seedAppDirs.get(entry.package);
+      if (!appDir) {
+        throw new Error(`组装校验失败：${entry.package} 的 workspace 目录未登记（种子打包步缺失）`);
+      }
+      const appNm = path.join(appDir, "node_modules");
+      if (!fssync.existsSync(appNm)) {
+        throw new Error(
+          `组装校验失败：${entry.package} 的 node_modules 不存在（先 pnpm install）`
+        );
+      }
+      for (const dep of await fs.readdir(appNm, { withFileTypes: true })) {
+        await pushDep(appNm, dep.name, dep.isSymbolicLink(), dep.isDirectory());
+      }
+    }
+
+    let copied = 0;
+    while (queue.length > 0) {
+      const linkPath = queue.shift();
+      const real = await fs.realpath(linkPath).catch(() => null);
+      if (!real) continue;
+      // 店内条目根 = realpath 向上两层（.../node_modules/<name> → .pnpm/<entry>）
+      const nmIndex = real.lastIndexOf(`${path.sep}node_modules${path.sep}`);
+      if (nmIndex === -1) continue;
+      const entryRoot = real.slice(0, nmIndex);
+      const entryName = path.basename(entryRoot);
+      // 去重键用店内条目名（含版本/peer 后缀），不能用包名——同名多版本
+      // 只走一遍会漏物化另一份副本（历史上以 depName 去重）
+      if (visitedEntries.has(entryName)) continue;
+      visitedEntries.add(entryName);
+
+      // standalone 店内已存在同名条目：只续走它的依赖边（版本以平铺为准）
+      const runtimeEntry = path.join(standalonePnpm, entryName);
+      const needCopy = !fssync.existsSync(runtimeEntry);
+      const probeNm = needCopy ? path.join(entryRoot, "node_modules") : path.join(runtimeEntry, "node_modules");
+      const subs = await fs.readdir(probeNm, { withFileTypes: true }).catch(() => []);
+      for (const sub of subs) {
+        await pushDep(probeNm, sub.name, sub.isSymbolicLink(), sub.isDirectory());
+      }
+      if (!needCopy) continue;
+
+      // 复制店内条目（相对软链随复制保留，目标条目名一致即可解析）
+      await fs.mkdir(path.dirname(runtimeEntry), { recursive: true });
+      await fs.cp(entryRoot, runtimeEntry, { recursive: true });
+      copied++;
+    }
+    console.log(`   - 物化种子依赖闭包到 standalone/.pnpm：${visitedEntries.size} 个包（新复制店内条目 ${copied} 个）...`);
+  }
+
   // 7. 以 hoisted 布局重建 node_modules（全实体、零软链，registry 可上传、
   // Node 经典解析可用）。旧 pnpm 布局的软链会让 publish 被 415 拒收，
   // 简单物化软链又会破坏 realpath 解析，故整体重建。
@@ -596,32 +832,6 @@ async function main() {
       throw new Error(
         `组装校验失败：runtime 不应包含 ${forbidden}/（可能夹带了本机用户数据，禁止发布）`
       );
-    }
-  }
-
-  // 9. 拷贝种子配置文件
-  if (fssync.existsSync(CONFIG_DIR)) {
-    console.log(`   - 拷贝种子配置模板...`);
-    const files = await fs.readdir(CONFIG_DIR);
-    for (const f of files) {
-      if (!f.endsWith(".json")) continue;
-      const srcPath = path.join(CONFIG_DIR, f);
-      const destPath = path.join(CLI_SEEDS_DIR, f);
-      // apps.json 特殊：seeds 只承载**内置应用**——npm 安装的第三方应用是用户
-      // 本地运行态（其包不在 CLI 分发内），烘进 seeds 会让全新安装的 bootstrap
-      // 报包解析失败。拷贝时投影为仅内置条目（builtin !== false）。
-      if (f === "apps.json") {
-        const cfg = await readJsonSafe(srcPath);
-        if (cfg && Array.isArray(cfg.apps)) {
-          const builtinOnly = {
-            ...cfg,
-            apps: cfg.apps.filter((a) => a.builtin !== false),
-          };
-          await fs.writeFile(destPath, JSON.stringify(builtinOnly, null, 2) + "\n");
-          continue;
-        }
-      }
-      await fs.copyFile(srcPath, destPath);
     }
   }
 

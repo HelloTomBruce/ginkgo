@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { appRegistry, listApps } from "@/lib/apps/registry";
+import { registerWorkspaceAppsForClient } from "@/lib/apps/workspaceAppsClientDev";
 import type { AppDefinition } from "@/types/app";
 
 /**
@@ -20,6 +21,10 @@ export function useClientAppCatalog(): {
   apps: AppDefinition[];
   refresh: () => Promise<void>;
 } {
+  // dev 源码通道：客户端注册表先登记 workspace index 定义（含真实插槽组件），
+  // 生产环境本调用立即返回（目录由投影 + clientEntry IIFE 驱动）
+  registerWorkspaceAppsForClient();
+
   const [apps, setApps] = useState<AppDefinition[]>(() => listApps());
 
   const refresh = useCallback(async (): Promise<void> => {

@@ -138,7 +138,9 @@ export function writeConfigFile(
   fs.renameSync(tmp, target);
 }
 
-const SOURCE_ID_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
+/** 数据源 id 词汇（与 chart-spec SOURCE_ID_RE 同一规则——导出供包内 distinct 等
+ *  入参校验复用，避免跨层反向引用图表包） */
+export const SOURCE_ID_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
 const CONN_PATTERN = /^[\w+.-]+:\/\//;
 
 export type ValidateResult =

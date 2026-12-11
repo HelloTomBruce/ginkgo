@@ -1,7 +1,9 @@
-import { KNOWN_APP_CAPABILITIES, type AppPackageDefinition, type EnvCheckItem, type EnvCheckReport } from "@ginkgolab/app-sdk";
-import analyticsAppPackage from "@ginkgolab/app-analytics";
-import generalAppPackage from "@ginkgolab/app-general";
-import designAppPackage from "@ginkgolab/app-design";
+import {
+  KNOWN_APP_CAPABILITIES,
+  type AppPackageDefinition,
+  type EnvCheckItem,
+  type EnvCheckReport,
+} from "@ginkgolab/app-sdk";
 import { DEFAULT_APPS_CONFIG } from "./defaultAppsConfig";
 
 /**
@@ -14,6 +16,14 @@ export interface AppConfigEntry {
   name?: string;
   package?: string;
   enabled?: boolean;
+  /**
+   * 平台种子应用（单一应用模型迁移 Phase 4）：随 CLI 分发种子 tarball，
+   * 首启物理预装进 plugins（跳过交互式权限握手，信任自有应用）。
+   */
+  seeded?: boolean;
+  /** 种子版本（首启幂等预装的新鲜度判定，随 seeds manifest 回写） */
+  seedVersion?: string;
+  /** @deprecated legacy 字段（兼容读取一个版本）：`builtin: true` 等价 `seeded: true` */
   builtin?: boolean;
   /** 安装时用户确认过的权限集合（审计留痕，不参与运行时判定） */
   permissions?: string[];
@@ -29,13 +39,33 @@ export interface AppConfigFile {
   apps: AppConfigEntry[];
 }
 
+/** 条目是否为平台种子应用（legacy `builtin: true` 兼容等价读取） */
+export function isSeededEntry(entry: AppConfigEntry): boolean {
+  return entry.seeded === true || entry.builtin === true;
+}
+
 /**
- * 内置标准应用包字典
+ * 注册表异常兜底（领域中立）：仅在 bootstrap 全部失败、注册表为空时撑住
+ * getOrDefault / listApps 调用方（防 crash + 让界面能自我诊断）。
+ *
+ * **零应用领域语义**：不复制任何应用的名字/描述/图标/欢迎语——历史版本这里
+ * 抄过 analytics 的文案，既违反「组合根零应用语义」，也必然与真实 manifest
+ * 漂移（实测已漂移）。兜底只声明"注册表不可用"这一平台事实。
  */
-export const BUILTIN_APP_PACKAGES: Record<string, AppPackageDefinition> = {
-  analytics: analyticsAppPackage,
-  general: generalAppPackage,
-  design: designAppPackage,
+const NEUTRAL_FALLBACK_PACKAGE: AppPackageDefinition = {
+  manifest: {
+    id: DEFAULT_APP_ID,
+    name: "应用注册表不可用",
+    description: "启动引导未载入任何应用（详见服务端日志与 /api/apps 载入报告）",
+    icon: "Box",
+    version: "0.0.0",
+  },
+  client: {
+    welcomeMessage:
+      "应用注册表暂不可用（启动引导失败）。请检查 config/apps.json 与 plugins 目录后重启。",
+    presetQueries: [],
+  },
+  server: {},
 };
 
 export class AppRegistry {
@@ -52,6 +82,15 @@ export class AppRegistry {
    *
    * 仅供进程启动引导使用：会清空已注册应用、启用态与顺序后重放配置。
    * 运行期改启用态请走 `setEnabled`，不要调用本方法。
+   *
+   * **本模块零应用包导入**（RSC 双面约束）：registry 被客户端组件链与服务端
+   * 路由共同 import——任何一侧的应用定义静态导入都会在另一侧的求值语境炸掉
+   * （index 定义在 server 条件下触发模块级 createContext；install 定义把
+   * pg/duckdb 拖进浏览器 bundle，Phase 4 双双实测）。应用定义的注册来源：
+   *   - 服务端 bootstrap：dev 源码通道（install 合并定义，见
+   *     workspaceAppsInstallDev）/ 生产安装解析（plugins 树）；
+   *   - 客户端目录：workspaceAppsClientDev（dev index 定义）/ 服务端投影。
+   * 本方法只登记顺序与启用态。
    */
   public initFromConfig(config: AppConfigFile): void {
     this.apps.clear();
@@ -64,21 +103,8 @@ export class AppRegistry {
       if (!entry.id) continue;
       this.appOrder.push(entry.id);
       this.enabledStates.set(entry.id, entry.enabled !== false);
-
-      // 若为已知内置应用，自动注册
-      if (BUILTIN_APP_PACKAGES[entry.id]) {
-        this.register(BUILTIN_APP_PACKAGES[entry.id], {
-          enabled: entry.enabled !== false,
-        });
-      }
-    }
-
-    // 保证内置默认应用必定注册兜底
-    if (!this.apps.has(DEFAULT_APP_ID) && BUILTIN_APP_PACKAGES[DEFAULT_APP_ID]) {
-      this.register(BUILTIN_APP_PACKAGES[DEFAULT_APP_ID], { enabled: true });
     }
   }
-
   /**
    * 注册应用包（同时校验 requiredCapabilities 词汇表：
    * 未知能力仅告警不拦截——前向兼容第三方应用，防拼写漂移）
@@ -169,7 +195,8 @@ export class AppRegistry {
    * `clientProjection`（纯数据客户端契约）补注册，使切换器/工作台渲染链路可达。
    * 与服务端 register 的差异：投影定义无服务端运行时（server 为空对象），
    * 不可用于任何执行路径（工具装配 / 动作分发 / 产物刷新）。
-   * 内置应用**不要**走本方法——本地静态定义（含真实插槽组件）优先。
+   * 种子应用**不要**走本方法——dev 源码通道（workspaceAppsClientDev）或
+   * 本地静态定义（含真实插槽组件）优先。
    */
   public registerProjection(
     app: AppPackageDefinition,
@@ -185,7 +212,7 @@ export class AppRegistry {
     if (id && this.apps.has(id) && this.isAppEnabled(id)) {
       return this.apps.get(id)!;
     }
-    return this.apps.get(DEFAULT_APP_ID) ?? analyticsAppPackage;
+    return this.apps.get(DEFAULT_APP_ID) ?? NEUTRAL_FALLBACK_PACKAGE;
   }
 
   /**

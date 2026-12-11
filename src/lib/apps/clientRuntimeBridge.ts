@@ -10,7 +10,13 @@
  */
 import * as React from "react";
 import * as jsxRuntime from "react/jsx-runtime";
-import { createLibrary, defineComponent, useTriggerAction } from "@openuidev/react-lang";
+import {
+  createLibrary,
+  defineComponent,
+  useTriggerAction,
+  useSetFieldValue,
+  Renderer,
+} from "@openuidev/react-lang";
 
 export interface GinkgoClientRuntime {
   React: typeof React;
@@ -29,6 +35,14 @@ export interface GinkgoClientRuntime {
    * 仅在 Renderer 上下文内可用（上下文外 undefined，消费方需容错）。
    */
   useTriggerAction: typeof useTriggerAction;
+  /**
+   * 字段值直改 hooks（底座能力）：插件侧筛选联动控件（如 analytics 的
+   * AnalyticsFilterBar）与宿主渲染引擎共用同一实现（G2a 双端补出口模式）。
+   * 旧宿主未暴露时插件侧相关控件降级（消费方需容错）。
+   */
+  useSetFieldValue: typeof useSetFieldValue;
+  /** UiSpec DSL 渲染器（底座能力）：插件侧自绘 UiSpec 面共用同一实现 */
+  Renderer: typeof Renderer;
 }
 
 /** 插件 IIFE 的约定全局名（tsup globalName） */
@@ -42,5 +56,13 @@ declare global {
 }
 
 if (typeof window !== "undefined") {
-  window.__GINKGO_RUNTIME__ = { React, jsxRuntime, createLibrary, defineComponent, useTriggerAction };
+  window.__GINKGO_RUNTIME__ = {
+    React,
+    jsxRuntime,
+    createLibrary,
+    defineComponent,
+    useTriggerAction,
+    useSetFieldValue,
+    Renderer,
+  };
 }

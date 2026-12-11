@@ -1,5 +1,5 @@
 import type { CoreMessage, CoreTool } from "ai";
-import type { AppDeliverableContract, TurnMode } from "@ginkgolab/app-sdk";
+import type { AppDeliverableContract, AppTaskFinishEvent, TurnMode } from "@ginkgolab/app-sdk";
 import {
   type CostLedger,
   type MCPClientManager,
@@ -214,15 +214,16 @@ export interface AnalyzeHandlerOptions {
   /**
    * 任务收尾钩子（可选注入）：onFinish 后异步触发（fire-and-forget），
    * 应用用于登记编排状态（如 plan 阶段提取规划写入 pendingPlan）。
+   *
+   * 事件形状的唯一事实来源是 app-sdk 的 `AppTaskFinishEvent`（与
+   * AppServerContract.onTaskFinish 同一声明）；本层只把 `sessions` 收窄为
+   * llm 自己的 `SessionContextStore`（结构上是其超集），不重复声明字段。
    */
-  onTaskFinish?: (event: {
-    appId: string;
-    sessionId?: string;
-    mode: TurnMode;
-    confirm: boolean;
-    finalText?: string;
-    sessions?: SessionContextStore;
-  }) => Promise<void> | void;
+  onTaskFinish?: (
+    event: Omit<AppTaskFinishEvent, "sessions"> & {
+      sessions?: SessionContextStore;
+    }
+  ) => Promise<void> | void;
 }
 
 export interface AnalyzeRequestBody {

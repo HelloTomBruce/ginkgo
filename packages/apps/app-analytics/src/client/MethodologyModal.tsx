@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@ginkgolab/components/ui/dialog";
 
-/** 查看契约：GET /api/methodology 的 cards 项（不含 executeGuidance——LLM prompt 内部件） */
+/** 查看契约：GET /api/apps/analytics/methodology 的 cards 项（不含 executeGuidance——LLM prompt 内部件） */
 interface MethodCardView {
   id: string;
   name: string;
@@ -38,7 +38,7 @@ type MethodologyPayload = MethodologyResponse | string;
 
 async function fetchMethodology(): Promise<MethodologyPayload> {
   try {
-    const res = await fetch("/api/methodology");
+    const res = await fetch("/api/apps/analytics/methodology");
     if (!res.ok) return `HTTP ${res.status}`;
     const body: unknown = await res.json();
     if (

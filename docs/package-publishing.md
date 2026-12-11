@@ -30,7 +30,14 @@
 第 5 层    @ginkgolab/cli（standalone 运行时组装产物）
 ```
 
-`@ginkgolab/app-general` 仍在发布范围之外（`private: true`），需要发布时按同样模式改造。
+`@ginkgolab/app-general` 不在 npm 发布范围（`private: true` 种子形态，见
+`scripts/published-packages.mjs` 的 `SEED_PACKAGES`）——它随 CLI 分发：pkg:verify 与
+pkg:smoke（--from-pack）覆盖其 tarball 质量（与发布包同标准），发布链路把它打成种子
+tarball 放进 CLI 包（见 §2 末「种子应用链路」）。
+
+**单一应用模型迁移（2026-12）后**：五个首带应用的根出口 `"."` 统一为 install 定义
+（服务端安全：manifest + 纯数据 client + 全量 server 自包含），不再遵循旧「根入口
+不发布」约定（该约定的前提是根入口内联客户端组件，已由纯数据 client 契约取代）。
 
 ## 2. 发布形态（每个包的约定）
 
@@ -39,11 +46,28 @@
 | 开发期出口 | `exports` → `./src/*.ts`（仓内不依赖 dist，全新克隆可直接 verify） |
 | 发布期出口 | `publishConfig` → `./dist/*.js`（`pnpm pack` / `pnpm publish` 生效；**npm 不生效**） |
 | 打包 | `tsup`，`format: esm`，`dts: true`，`platform: node`，`target: node22` |
-| 外部依赖 | 全部 `external`（含 `@ginkgolab/*`）——不再内联 |
+| 外部依赖 | 库包（datasources/harness-core 等）全部 `external`；**应用包的 server/install 入口例外**：`noExternal: [/^@ginkgolab\//, "zod", "ai"]` + 入口级 createRequire banner（install 产物自包含，plugins 快照漂移免疫；banner 与 noExternal 必须成对存在） |
 | 服务端/客户端边界 | 客户端入口加 `"use client"` banner；服务端入口（`./server`、`./manifest`）不加 |
-| 根入口 | 两个应用包**不发布**根入口（混合了客户端组件）；服务端用 `./manifest` / `./server`，完整应用定义（含 client 契约数据与插槽组件）用 `./definition`，纯 UI 用 `./client` |
+| 根入口 | 五个应用包统一**发布**根入口 `"."` → `dist/install.js`（服务端安全 install 定义，客户端插槽经 `clientEntry` IIFE 双通道）；workspace 完整定义（含组件）在 `./definition` |
 | 代码分割 | 多入口的服务端包开启 `splitting`：harness-core 的 `.js` 从 1226KB 降到 466KB（同一批依赖不再按入口重复内联） |
 | engines | `node >= 22.12`（`@ginkgolab/datasources` 依赖 `node:sqlite`，Node 22 仍为 experimental） |
+
+## 2.5 种子应用链路（单一应用模型，2026-12）
+
+首带五应用不进 npm registry 的也可发布性之外，由 **CLI 种子**完成开箱分发：
+
+- `pnpm cli:assemble` 额外做两件事：① 把 seeds/apps.json 的 seeded 条目逐个
+  `pnpm pack` 物理放进 `packages/ginkgo-cli/seeds/apps/`（`manifest.json` 记录
+  version + sha256，坏 tarball / 缺 dist/install.js / workspace 目录缺失都会让组装
+  直接失败）；② 把种子应用的**三方依赖闭包**（不在宿主 Turbopack trace 图里的
+  pptxgenjs/exceljs/dsh-browser-view 等）从仓库 .pnpm 店内物化进 standalone 源树，
+  保证 CLI runtime 的 hoisted node_modules 里含全部种子依赖——首启预装器（宿主
+  `seedInstaller.ts`）据此做**离线符号链接供给**，断网环境可完成预装。
+- 首启幂等：plugins 包目录在位 + apps.json `seedVersion` 与清单一致即跳过；
+  种子 tarball 随 CLI 分发（不依赖 registry），`ginkgo` 启动器经 `GINKGO_SEEDS_DIR`
+  下发目录；预装失败不阻断宿主启动（bootstrap D1 自愈兜底重装）。
+- 种子应用信任分级（single-app-model-plan §2.1）：跳过交互式权限握手（平台信任
+  自有应用），envCheck 快照照记写入 apps.json。
 
 ## 3. 发布：CI 为主路径（打 tag）
 

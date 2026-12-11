@@ -11,6 +11,16 @@ export interface HumanInputToolDeps {
   dataStream: DataStreamWriter;
   sessions?: SessionContextStore;
   clientSessionId?: string;
+  /**
+   * 挂起生效回调（编排层注入）：execute 完成持久化与时间线下发后调用。
+   * 真实接线 = 写挂起终态 + 切独立的 suspendAbortController 让本轮**正常暂停**
+   * （不复用用户停止/预算通道——那会把挂起记成 aborted 错误终态）。
+   * 不把「停止输出」寄托给模型自觉（实测失效：模型挂起后流持续悬挂，客户端
+   * 输入框被 streaming 态锁死，用户无法回复）。
+   *
+   * **契约：实现不得抛错**（抛错会被就地吞掉并留 SUSPEND_HOOK_FAILED 遥测）。
+   */
+  onSuspended?: () => void;
 }
 
 /**
@@ -20,7 +30,7 @@ export interface HumanInputToolDeps {
  * Input 系统段并清除标记——从对话流自然恢复。
  */
 export function createHumanInputTool(deps: HumanInputToolDeps) {
-  const { telemetry, runId, sessionIdForEvents, dataStream, sessions, clientSessionId } = deps;
+  const { telemetry, runId, sessionIdForEvents, dataStream, sessions, clientSessionId, onSuspended } = deps;
   return zodTool({
     description:
       "任务执行中需要用户补充信息/凭证/二次确认时，发起人工输入请求。发起后本轮任务暂停：" +
@@ -55,6 +65,21 @@ export function createHumanInputTool(deps: HumanInputToolDeps) {
         sessionId: sessionIdForEvents,
         purpose,
       });
+      // 挂起生效：通知编排层收尾并切断 provider 生成（正常暂停，不是错误）。
+      // 放在持久化与时间线下发之后：即便回调抛错，挂起态也已可靠落盘；抛错本身
+      // 不得让工具执行失败（否则模型会重试 request_human_input，产生第二张卡片
+      // 并覆盖 pendingHumanInput 槽位），故就地吞掉并留遥测。
+      try {
+        onSuspended?.();
+      } catch (err: unknown) {
+        telemetry.emit({
+          type: "warn",
+          runId,
+          sessionId: sessionIdForEvents,
+          code: "SUSPEND_HOOK_FAILED",
+          detail: err instanceof Error ? err.message : String(err),
+        });
+      }
       return {
         success: true,
         pending: true,

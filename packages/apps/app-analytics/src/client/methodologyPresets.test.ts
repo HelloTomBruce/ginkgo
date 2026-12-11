@@ -17,7 +17,7 @@ describe("resolveMethodologyPresets（AppClientContract.resolvePresetQueries 插
     vi.mocked(globalThis.fetch).mockRejectedValue(new Error("offline"));
     const presets = await resolveMethodologyPresets();
 
-    expect(globalThis.fetch).toHaveBeenCalledWith("/api/methodology");
+    expect(globalThis.fetch).toHaveBeenCalledWith("/api/apps/analytics/methodology");
     expect(presets.length).toBe(
       builtinMethodCards.filter((c) => c.presetQuery).length
     );

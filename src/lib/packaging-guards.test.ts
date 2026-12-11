@@ -48,22 +48,24 @@ describe("打包/分发守卫", () => {
         fs.readFile(path.join(SEEDS_DIR, file), "utf-8"),
       ]);
       if (file === "apps.json") {
-        // apps.json 语义升级：npm 安装的第三方应用条目（builtin !== false）是
-        // 用户本地运行态，**不进 seeds**（其包不在 CLI 分发内）——双方都投影为
-        // 仅内置条目后做结构比较；assemble-cli 拷贝时做同样的投影。
-        const builtinProjection = (src: string) => {
+        // apps.json 语义升级（Phase 4）：种子应用条目（seeded/legacy builtin）是
+        // CLI 随包分发物（首启物理预装）——双方都投影为仅种子条目后做结构比较；
+        // 用户自装的第三方应用是本地运行态，不进 seeds（assemble-cli 同规则投影）。
+        const seededProjection = (src: string) => {
           const parsed = JSON.parse(src) as {
-            apps?: Array<{ builtin?: boolean }>;
+            apps?: Array<{ seeded?: boolean; builtin?: boolean }>;
           } & Record<string, unknown>;
           return {
             ...parsed,
-            apps: (parsed.apps ?? []).filter((a) => a.builtin !== false),
+            apps: (parsed.apps ?? []).filter(
+              (a) => a.seeded === true || a.builtin === true
+            ),
           };
         };
         expect(
-          builtinProjection(seedSrc),
-          `seeds/${file} 内置应用与 config/${file} 漂移（跑 pnpm cli:assemble）`
-        ).toEqual(builtinProjection(configSrc));
+          seededProjection(seedSrc),
+          `seeds/${file} 种子应用与 config/${file} 漂移（跑 pnpm cli:assemble）`
+        ).toEqual(seededProjection(configSrc));
       } else {
         expect(
           seedSrc,
@@ -232,5 +234,39 @@ describe("打包/分发守卫", () => {
       ).toBe(true);
     }
     expect(checked, "packages/ 目录应存在能力包").toBeGreaterThan(0);
+  });
+
+  it("私有种子在 seeds/apps/manifest.json 中必须标记 private（依赖登记走 file: 的判据）", async () => {
+    // 私有种子（未发布到 registry）在首启预装后若以版本号登记进
+    // plugins/package.json，npm 在目录缺失/版本漂移时会回源 registry → E404，
+    // 并连带让 D1 自愈与第三方应用安装全盘失败。assemble-cli 必须把
+    // package.json 的 private 透传进清单，预装器据此改用 file: 规格。
+    const manifestPath = path.join(SEEDS_DIR, "apps", "manifest.json");
+    let manifest: { apps?: Array<{ package: string; private?: boolean }> } | null = null;
+    try {
+      manifest = JSON.parse(await fs.readFile(manifestPath, "utf-8"));
+    } catch {
+      // CI 干净 checkout 未 assemble：本守卫在 assemble 后才有意义，跳过
+      return;
+    }
+    const offenders: string[] = [];
+    for (const entry of manifest?.apps ?? []) {
+      const pkgJsonPath = path.join(
+        REPO_ROOT,
+        "packages/apps",
+        entry.package.replace("@ginkgolab/", ""),
+        "package.json"
+      );
+      const pkgJson = JSON.parse(await fs.readFile(pkgJsonPath, "utf-8")) as {
+        private?: boolean;
+      };
+      if (pkgJson.private === true && entry.private !== true) {
+        offenders.push(`${entry.package}（private 未透传）`);
+      }
+    }
+    expect(
+      offenders,
+      `私有种子缺少 private 标记（重跑 pnpm cli:assemble）：${offenders.join(", ")}`
+    ).toEqual([]);
   });
 });

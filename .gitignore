@@ -65,3 +65,6 @@ packages/ginkgo-cli/runtime/
 
 # 应用包内误执行的 npm install 产物（plugins 目录只应存在于仓库根）
 packages/apps/*/plugins/
+
+# CLI 种子应用 tarball（pnpm cli:assemble 生成，不入库；seeds/apps.json 入库）
+packages/ginkgo-cli/seeds/apps/

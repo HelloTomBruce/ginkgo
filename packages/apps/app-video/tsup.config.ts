@@ -1,40 +1,20 @@
-import path from "node:path";
 import { defineConfig } from "tsup";
+import { createRuntimeShimPlugin } from "../../../scripts/tsup-shims.mjs";
 
 /**
- * 发布构建（路线 B）：`@ginkgolab/*` 依赖链已发布，统一 external——不再内联。
+ * 发布构建：`@ginkgolab/*` 一律内联（noExternal），与 app-ppt/general 同规则——
+ * 宁可产物大一点，也不让插件运行期解析到列表外的副本。
  *
  * ⚠ zod 不在此列（全部内联）：插件运行环境的依赖树可能与清单漂移
  * （如消费方装有 zod@3），external 会在运行时解析到旧版。内联后产物自包含
  * （app-ppt 同款决策，详见其 tsup.config.ts 注释）。
  */
-const external = [/^@ginkgolab\//, "react", "react-dom", "lucide-react"];
-
 /**
  * 插件运行时 shim：把 react / react/jsx-runtime / @openuidev/react-lang 改写
  * 到读取 window.__GINKGO_RUNTIME__ 的本地 shim——插件 IIFE 与宿主共用同一
  * React 实例（否则 hooks 报 Invalid hook call），UI 运行时同理由宿主提供。
  */
-const runtimeShimPlugin = {
-  name: "ginkgo-runtime-shims",
-  setup(build: {
-    onResolve: (
-      opts: { filter: RegExp },
-      cb: (args: { path: string }) => { path: string } | undefined
-    ) => void;
-  }) {
-    const shims = path.resolve(__dirname, "src/shims");
-    build.onResolve({ filter: /^react$/ }, () => ({
-      path: path.join(shims, "react.ts"),
-    }));
-    build.onResolve({ filter: /^react\/jsx-runtime$/ }, () => ({
-      path: path.join(shims, "jsxRuntime.ts"),
-    }));
-    build.onResolve({ filter: /^@openuidev\/react-lang$/ }, () => ({
-      path: path.join(shims, "reactLang.ts"),
-    }));
-  },
-};
+const runtimeShimPlugin = createRuntimeShimPlugin(import.meta.dirname);
 
 export default defineConfig([
   {

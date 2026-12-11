@@ -13,6 +13,7 @@ import type {
 import { APPROVE_BUILD_ACTION_TYPE } from "@ginkgolab/app-sdk";
 import { isToolFailureLike } from "@ginkgolab/app-sdk";
 import { CopyButton } from "@ginkgolab/components/ui/copy-button";
+import { matchesApprovalRule } from "@/lib/apps/approvalRules";
 import { DiffViewer, ApprovalCard, ModeApprovalCard, TerminalViewer, JsonViewer } from "@ginkgolab/components";
 
 export interface ToolInvocationCardProps {
@@ -159,18 +160,10 @@ export function ToolInvocationCard({
     );
   }
 
-  // 1. 匹配审批规则
-  const matchedApprovalRule = approvalRules?.find((rule) => {
-    if (rule.toolName !== tool.toolName && rule.toolName !== "*") return false;
-    if (rule.condition && tool.args) {
-      try {
-        return rule.condition(tool.args);
-      } catch {
-        return false;
-      }
-    }
-    return true;
-  });
+  // 1. 匹配审批规则（宿主唯一求值实现：condition（源码形态）/ argsMatch（可序列化））
+  const matchedApprovalRule = approvalRules?.find((rule) =>
+    matchesApprovalRule(rule, tool.toolName, tool.args)
+  );
 
   // 2. 匹配自定义渲染器
   const matchedRenderer = toolRenderers?.find((spec) => {

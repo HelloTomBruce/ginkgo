@@ -1,7 +1,8 @@
 # 单一应用模型迁移实施方案
 
-> **状态**：Proposed（评审中）｜ **类型**：架构决策记录（ADR）+ 分阶段实施计划
+> **状态**：✅ 已落地（2026-12，Phase 0–5 全部完成并验收）｜ **类型**：架构决策记录（ADR）+ 分阶段实施计划
 > **提出**：2026-12-10，基于应用分发管线审查（diagram 载入故障 + cross-spawn 崩溃 + 快照漂移三起关联事故的架构性复盘）
+> **实施**：Phase 1–5 依次落地（install 入口自包含 → 跨源下沉 + HTTP 工厂 → CLI 种子预装 + 宿主切换 → httpHandlers 接缝化 + dev 源码通道），验收门禁（lint/typecheck/test/build + pkg:verify/pkg:smoke + cli:smoke 双场景）全绿；实施期排坑与**四处有意实现差异**记录在案：①种子信任通道由预装器承载、②`/api/usage` 保留宿主薄壳、③Tier 2 内联范围扩到全部 workspace 包（§3.1）、④dev 通道用静态映射而非 Next alias（§3.5）
 > **关联**：[应用接入规范](./app-integration-guide.md) §4.10/§4.11 · [平台生态路线图](./platform-ecosystem-roadmap.md)「预打包发布」里程碑 · [包发布手册](./package-publishing.md) §5.6 · 设计模式 §4.2
 
 ---
@@ -64,7 +65,7 @@
 | 层 | 内容 | 供给机制 | 判定规则（程序化，非人工） |
 |---|---|---|---|
 | **Tier 1** | 平台契约：app-sdk、（未来的）harness-core/llm 面 | **宿主注入**（peer 语义）：加载器改写解析到宿主持有的实例 | L0 契约 = 兼容边界（与 VS Code 的 `vscode` 模块同模式）；P1 期先以内联 + createRequire banner 过渡，P3 切换注入 |
-| **Tier 2** | 应用领域代码 + 未发布 workspace 包 | **内联进产物** | 不在 `published-packages.mjs` 清单内的 `@ginkgolab/*` 一律内联（构建期从清单推导，零手工） |
+| **Tier 2** | 应用领域代码 + **全部 `@ginkgolab/*` workspace 包**（含已发布的 L2） | **内联进产物** | 程序化规则 `noExternal: [/^@ginkgolab\//]`——workspace 包一律内联，唯一例外是带资产的 `@ginkgolab/diagram`（见下方说明）。**实施差异**：本计划原先规定"仅未发布包内联（从清单推导）"，落地时改为"全部内联"——出发点是 plugins 快照的零漂移（历史事故 §1.2-2 正是快照缺包），代价是 install 产物 1.2–1.9MB/包。若将来要求瘦身，需改为从 `published-packages.mjs` 清单推导并把已发布 L2 声明进 `dependencies`（同时重跑 `pkg:smoke` 全链路） |
 | **Tier 3** | 已发布三方库 | **npm external**（声明在 dependencies，消费方安装） | CJS 传递依赖链的包禁止入此层（进 Tier 2），白名单维护于各 tsup 配置 |
 
 > Tier 1 的注入本期以内联过渡（见 §7 Phase 1），P3 才切换为真注入——但解析策略、shim 机制、esbuild 插件三件基础设施本期全部就位，P3 只需把 shim 的取值源从「内联副本」换成「宿主实例」。
@@ -118,17 +119,19 @@ GET /api/apps/<appId>/client-entry（三重门禁）→ 下发 dist/client-runti
 
 analytics 的 dashboardLibrary 从「宿主注册表直连注册」迁移到该通道——ppt 已完整验证（含 `@openuidev/react-lang` shim）。
 
-### 3.5 dev 源码通道（Next alias，机制级统一）
+### 3.5 dev 源码通道（**实施差异：静态通道映射，而非 Next alias**）
 
 ```
-开发模式（NODE_ENV=development）：
-  Next resolve alias @ginkgolab/app-* → workspace src/index.ts
-  → 宿主以源码加载全部应用（Turbopack 编译 TS，全应用 HMR）
+开发模式（NODE_ENV !== "production"）：
+  bootstrap（服务端）→ workspaceAppsInstallDev：5 个 install 定义的静态映射
+                     → 注册表内每个应用自带全量 server 契约
+  useClientAppCatalog（客户端）→ workspaceAppsClientDev：5 个 index 定义的静态映射
+                     → 客户端插槽组件走 workspace 源码（Turbopack 编译 + HMR）
 生产 / CLI：
-  无 alias → plugins 快照 dist 解析（安装形态语义）
+  两条通道都短路 → plugins 快照 dist 解析（安装形态语义）
 ```
 
-一个 next.config 条件分支，机制级统一，无 per-app 特判。dev-install-apps.mjs 保留（生产模拟、预装演练、无 workspace 场景），dev 日常调试不再依赖快照新鲜度。
+**实施差异说明**：本计划原先设计为 `next.config` 的 resolve alias（"机制级统一、无 per-app 特判"），落地时改为**两份显式静态映射**。原因：registry 同时被 RSC 服务端链与客户端组件链 import，alias 会把 install 定义（含 pg/duckdb）拖进浏览器 bundle（实测 `next build` 直接失败）；只能用"客户端面只引 index 定义、服务端面只引 install 定义"的文件级隔离。代价是新增应用要同步改 2 份映射（`workspaceAppsClientDev` / `workspaceAppsInstallDev`）+ `defaultAppsConfig`，因此用**守卫测试**固定两份映射的键集相等（architecture-guards「dev 通道双面映射必须同键集」）。dev-install-apps.mjs 保留（生产模拟、预装演练、无 workspace 场景）。
 
 ### 3.6 种子预装机制（CLI）
 
@@ -225,34 +228,34 @@ ginkgo 首启（storage root 初始化后，幂等）：
 - ✅ dev-install-apps pnpm 10 兼容（JSON 解析 + 绝对路径）
 - ✅ 发布手册分层图勘误（diagram/web/cli + 12→15）
 
-### Phase 1 · general / design 安装入口（S1 前半，~1 天）
+### Phase 1 · ✅ 已落地（2026-12）· general / design 安装入口
 
 - 两个应用补 install 入口（复用 `./server` 既有装配）+ tsup 自包含策略（ppt 同款 serverEntry 模式）
 - `pnpm pkg:verify` / `pkg:smoke` 覆盖新出口
 - **验收**：干净目录 tarball 安装 → 裸名 import + getTools 可调
 - **回滚点**：入口为新增文件，revert 即回
 
-### Phase 2 · analytics install 产物（S1 后半，~2 天）
+### Phase 2 · ✅ 已落地（2026-12）· analytics install 产物（含跨源下沉前置）
 
 - install 入口 + client-runtime IIFE + datasources 管理器内移
 - 依赖前置：跨源注册表下沉（Phase 3 的 §4.1 部分——analytics 包内改引 datasources）
 - **验收**：干净目录安装 → getTools 含数据源工具 + dispatchAction 可调；IIFE 挂载 `__GINKGO_PLUGIN__`
 - **风险**：datasources 管理器单例语义（多应用实例化后行为核对）
 
-### Phase 3 · 跨源下沉 + datasources HTTP 面（S4a，~1 天）
+### Phase 3 · ✅ 已落地（2026-12）· 跨源下沉 + datasources HTTP 面
 
 - `crossSource.ts` 下沉 datasources 包；`resolveCrossSourcePairs` 改由 datasources 导出（app-analytics 改引 L2）
 - `createDatasourceHttpHandlers` 工厂 + 宿主 `/api/datasources/*` 坍缩为挂载
 - **验收**：现有 datasources 路由单测迁移为包内测试全绿；设置中心功能无回归
-- **回滚点**：宿主路由保留一份实现切换开关（环境变量回退一周后删）
+- **回滚点**：~~宿主路由保留一份实现切换开关~~ → **实施时改为不保留**：Phase 3 尚未发布，无"已上线的旧实现"可回退；411 行平行实现（仅 GET 有测试、守卫还得为它开白名单）本身比回退价值更危险。回退手段 = `git revert` 整个 Phase 3 提交。
 
-### Phase 4 · CLI 种子预装 + 宿主切换（S2 + S3，~2 天）
+### Phase 4 · ✅ 已落地（2026-12）· CLI 种子预装 + 宿主切换
 
 - assemble 种子 tarball + 首启预装器；apps.json `builtin` → `seeded`；runtimeServers 坍缩；守卫升级
 - **验收**：`cli:smoke` 首启后 5 应用在位 + 全功能；`pnpm verify` 全绿；architecture-guards 新断言生效
 - **回滚点**：apps.json legacy 兼容读取保留一个版本；runtimeServers 透传前先并行双跑
 
-### Phase 5 · analytics HTTP 面接缝化 + dev alias（S5 + S4b，~3 天）
+### Phase 5 · ✅ 已落地（2026-12）· analytics HTTP 面接缝化 + dev 源码通道
 
 - analytics 领域 REST 面（dashboards/methodology/usage）迁 `httpHandlers`；宿主 catch-all 挂载；dev alias
 - **验收**：宿主 `/api/dashboards/*` 旧路由删除，新命名空间全功能等价；dev 模式全应用 HMR

@@ -1,8 +1,9 @@
 import React from "react";
-import { describe, it, expect, afterEach, vi } from "vitest";
+import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { SpecChart } from "./SpecChart";
 import { emitFilterChange } from "./filterBus";
+import { resetChartServicesForTesting, setPreviewQueryUrl } from "./chartServices";
 import type { ChartSpec } from "@ginkgolab/chart-spec";
 
 // jsdom 下 recharts 需要显式尺寸才会渲染表面与图例（与 registry.test 同法）
@@ -18,7 +19,10 @@ vi.mock("recharts", async (importOriginal) => {
   };
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  resetChartServicesForTesting();
+});
 
 const spec: ChartSpec = {
   dims: [{ field: "province" }],
@@ -106,6 +110,9 @@ describe("SpecChart", () => {
 });
 
 describe("SpecChart 筛选联动（M2-4）", () => {
+  // 组件包不内置端点：承载方（宿主 / 应用 client-runtime）启动时注入。
+  beforeEach(() => setPreviewQueryUrl("/api/apps/demo-app/dashboards/preview-query"));
+
   const spec: ChartSpec = {
     dims: [{ field: "province" }],
     meas: [{ field: "capacity", agg: "sum" }],
@@ -232,5 +239,48 @@ describe("SpecChart 筛选联动（M2-4）", () => {
     };
     render(<SpecChart spec={inlineSpec} />);
     expect(screen.queryByText("暂无图表数据")).not.toBeInTheDocument();
+  });
+});
+
+describe("SpecChart 筛选联动端点未注入（回归防线）", () => {
+  const spec: ChartSpec = {
+    dims: [{ field: "province" }],
+    meas: [{ field: "capacity", agg: "sum" }],
+    chartType: "table",
+    sourceId: "pg1",
+  };
+
+  it("未注入端点时不发任何请求（绝不向猜测路径 POST）", async () => {
+    const fetchSpy = vi.fn(() => Promise.resolve({ json: () => Promise.resolve({}) }));
+    vi.stubGlobal("fetch", fetchSpy as unknown as typeof fetch);
+    render(<SpecChart spec={spec} table="power_stats" data={[{ province: "广东", capacity: 1 }]} />);
+    emitFilterChange({ field: "province", value: "江苏" });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(fetchSpy).not.toHaveBeenCalled();
+    // 原数据保留（联动关闭但图表照常渲染）
+    expect(screen.getByText("1")).toBeInTheDocument();
+  });
+
+  it("显式 prop 优先于注入端点", async () => {
+    setPreviewQueryUrl("/api/apps/demo-app/dashboards/preview-query");
+    const urls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        urls.push(String(url));
+        return Promise.resolve({ json: () => Promise.resolve({ rows: [{ province: "江苏", capacity: 7 }] }) });
+      }) as unknown as typeof fetch
+    );
+    render(
+      <SpecChart
+        spec={spec}
+        table="power_stats"
+        data={[{ province: "广东", capacity: 1 }]}
+        materializeUrl="/custom/preview"
+      />
+    );
+    emitFilterChange({ field: "province", value: "江苏" });
+    await waitFor(() => expect(screen.getByText("7")).toBeInTheDocument());
+    expect(urls).toEqual(["/custom/preview"]);
   });
 });

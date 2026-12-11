@@ -57,11 +57,22 @@ export async function GET(
 
   try {
     const source = await fs.readFile(target, "utf-8");
+    // 强校验器：应用版本变化即 ETag 变化（analytics IIFE ≈1.2MB，no-store 会让
+    // 浏览器每次加载都全量重下重解析）。no-cache + ETag = 每次以 304 复核，
+    // 升级后立刻失效——既拿到缓存收益，又保住「应用升级必须立刻生效」。
+    const etag = `W/"${appId}-${app?.manifest.version ?? "0"}-${source.length}"`;
+    const request = _req;
+    if (request.headers.get("if-none-match") === etag) {
+      return new Response(null, {
+        status: 304,
+        headers: { ETag: etag, "Cache-Control": "no-cache" },
+      });
+    }
     return new Response(source, {
       headers: {
         "Content-Type": "application/javascript; charset=utf-8",
-        // 应用升级后必须立刻生效：不做共享缓存
-        "Cache-Control": "no-store",
+        "Cache-Control": "no-cache",
+        ETag: etag,
         "X-Content-Type-Options": "nosniff",
       },
     });

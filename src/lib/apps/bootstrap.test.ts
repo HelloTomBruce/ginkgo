@@ -92,9 +92,9 @@ describe("应用启动引导 bootstrapApps", () => {
 
   it("磁盘配置为唯一事实来源：引导后启用态与顺序与配置一致", async () => {
     await writeConfig([
-      { id: "analytics", enabled: true, builtin: true },
-      { id: "general", enabled: false, builtin: true },
-      { id: "design", enabled: true, builtin: true },
+      { id: "analytics", package: "@ginkgolab/app-analytics", enabled: true, builtin: true },
+      { id: "general", package: "@ginkgolab/app-general", enabled: false, builtin: true },
+      { id: "design", package: "@ginkgolab/app-design", enabled: true, builtin: true },
     ]);
 
     await bootstrapApps();
@@ -105,12 +105,24 @@ describe("应用启动引导 bootstrapApps", () => {
     ]);
     expect(appRegistry.isAppEnabled("general")).toBe(false);
     expect(getAppsBootstrapReport()?.storageRoot).toBe(tmpHome);
+
+    // Phase 4 server 富化：bootstrap 后注册表内每个应用自带全量 server
+    // （runtimeServers 透传的前提）；client 为纯数据投影（安装形态语义）——
+    // dev 的组件侧由 workspaceAppsClientDev 在浏览器注册（registry.test 覆盖）
+    const analytics = appRegistry.get("analytics");
+    expect(analytics?.server.getTools).toBeTypeOf("function");
+    expect(analytics?.server.buildSystemPrompt).toBeTypeOf("function");
+    const design = appRegistry.get("design");
+    expect(design?.server.getTools).toBeTypeOf("function");
+    expect(design?.server.listArtifacts).toBeTypeOf("function");
+    expect(design?.client.WorkspaceComponent).toBeUndefined();
+    expect(design?.client.welcomeMessage).toBeTruthy();
   });
 
   it("已安装的第三方应用在重启后重新注册（安装不等于一次性有效）", async () => {
     await installFakePackage("@demo/app");
     await writeConfig([
-      { id: "analytics", enabled: true, builtin: true },
+      { id: "analytics", package: "@ginkgolab/app-analytics", enabled: true, builtin: true },
       { id: "demo", package: "@demo/app", enabled: true, builtin: false },
     ]);
 
@@ -125,7 +137,7 @@ describe("应用启动引导 bootstrapApps", () => {
 
   it("单个应用载入失败不阻断引导，失败原因可查询", async () => {
     await writeConfig([
-      { id: "analytics", enabled: true, builtin: true },
+      { id: "analytics", package: "@ginkgolab/app-analytics", enabled: true, builtin: true },
       { id: "ghost", package: "@ghost/missing", enabled: true, builtin: false },
     ]);
 
@@ -142,7 +154,7 @@ describe("应用启动引导 bootstrapApps", () => {
   it("配置声明的 id 与包 manifest.id 不一致时拒绝注册（防冒名）", async () => {
     await installFakePackage("@demo/app");
     await writeConfig([
-      { id: "analytics", enabled: true, builtin: true },
+      { id: "analytics", package: "@ginkgolab/app-analytics", enabled: true, builtin: true },
       // 配置写 demo2，但包内 manifest.id 是 demo
       { id: "demo2", package: "@demo/app", enabled: true, builtin: false },
     ]);
@@ -153,19 +165,19 @@ describe("应用启动引导 bootstrapApps", () => {
     expect(report.failures[0].message).toContain("不一致");
   });
 
-  it("第三方包不得占用内置 id（防覆盖平台能力）", async () => {
+  it("第三方包不得占用种子 id（防覆盖平台能力）", async () => {
     await installFakePackage("@demo/app");
     await writeConfig([
-      { id: "analytics", enabled: true, builtin: true },
-      // builtin:false 但 id 与内置 analytics 冲突
+      { id: "analytics", package: "@ginkgolab/app-analytics", enabled: true, builtin: true },
+      // builtin:false 但 id 与种子 analytics 冲突（重复 id 条目）
       { id: "analytics", package: "@demo/app", enabled: true, builtin: false },
     ]);
 
     const report = await bootstrapApps();
 
-    // 内置 analytics 仍是内置实现
+    // 种子 analytics 仍是 workspace/install 实现
     expect(appRegistry.get("analytics")?.manifest.name).not.toBe("演示插件");
-    expect(report.failures.some((f) => f.message.includes("内置应用占用"))).toBe(
+    expect(report.failures.some((f) => f.message.includes("重复 id 条目"))).toBe(
       true
     );
   });
@@ -173,7 +185,7 @@ describe("应用启动引导 bootstrapApps", () => {
   it("幂等单飞：重复调用复用同一 Promise，只解析一次包", async () => {
     await installFakePackage("@demo/app");
     await writeConfig([
-      { id: "analytics", enabled: true, builtin: true },
+      { id: "analytics", package: "@ginkgolab/app-analytics", enabled: true, builtin: true },
       { id: "demo", package: "@demo/app", enabled: true, builtin: false },
     ]);
 

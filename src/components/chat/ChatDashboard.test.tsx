@@ -984,10 +984,10 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     };
     server = installSessionServer((url, init) => {
       const method = (init?.method ?? "GET").toUpperCase();
-      if (url.startsWith("/api/dashboards") && !/\/dashboards\/[^/]+/.test(url) && method === "GET") {
+      if (url.startsWith("/api/apps/analytics/dashboards") && !/\/dashboards\/[^/]+/.test(url) && method === "GET") {
         return json({ dashboards: [summary] });
       }
-      if (url === `/api/dashboards/${record.id}`) {
+      if (url === `/api/apps/analytics/dashboards/${record.id}`) {
         if (method === "GET") return json({ dashboard: record });
         if (method === "PUT") {
           const body = JSON.parse(String(init?.body ?? "{}")) as {
@@ -1052,10 +1052,10 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     const summary = { ...record, dsl: undefined };
     server = installSessionServer((url, init) => {
       const method = (init?.method ?? "GET").toUpperCase();
-      if (url.startsWith("/api/dashboards") && !/\/dashboards\/[^/]+/.test(url) && method === "GET") {
+      if (url.startsWith("/api/apps/analytics/dashboards") && !/\/dashboards\/[^/]+/.test(url) && method === "GET") {
         return json({ dashboards: [summary] });
       }
-      if (url === `/api/dashboards/${record.id}` && method === "GET") {
+      if (url === `/api/apps/analytics/dashboards/${record.id}` && method === "GET") {
         return json({ dashboard: record });
       }
       // 重连探测端点：仅原会话模拟「服务端有在途任务」（probe 守卫的触发前提）；

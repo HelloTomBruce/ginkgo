@@ -8,14 +8,14 @@
   - **L2 能力包 `packages/ginkgo-*`**：`llm`（领域中立编排）/ `sandbox`（沙箱原子工具）/ `datasources` / `components` / `chart-spec` / `methodology` / `app-sdk`（L0 协议层：契约唯一事实来源）。
 - **五条底座原则**（裁决一切新代码）：
   1. **契约先行**：一切扩展点在 app-sdk 声明——client 声明 UI 能力（`dashboardToolbar`/`workspaceView`/`workspaceMount`/`messageExtensions`/`resolvePresetQueries`/快捷动作 `Component`），server 声明运行时能力（`buildSystemPrompt`/`getTools`/`needsWorkspace`/`listArtifacts`/`refreshArtifact`）；
-  2. **组合根唯一**：appId→实现的绑定只在 `src/lib/apps/registry.ts` / `runtimeServers.ts` / API 薄壳路由；宿主其余代码禁止 appId 比较、缺省值散布（一律 import registry 的 `DEFAULT_APP_ID`/`getOrDefault`）；
+  2. **组合根唯一**：应用注册只发生在 bootstrap（dev 源码通道 / 安装解析）与 CLI 种子预装器（`seedInstaller.ts`）；`runtimeServers.ts` 是注册表透传（**零 appId 字面量**，守卫断言固化）；宿主其余代码禁止 appId 比较、缺省值散布（一律 import registry 的 `DEFAULT_APP_ID`/`getOrDefault`）；
   3. **语义声明化**：宿主区分应用的判断必须是应用声明的**数据**（布尔/枚举/子串 pattern），禁止话术正则与硬编码文案；
-  4. **API 薄壳化**：Next.js 文件路由只做「拆包 → 委托应用/能力包 handler → 状态码映射」，业务校验与编排归包（如 `/api/dashboards/*` → `@ginkgolab/app-analytics/server`，datasources 管理器经 deps 注入）；
+  4. **API 薄壳化**：Next.js 文件路由只做「拆包 → 委托应用/能力包 handler → 状态码映射」，业务校验与编排归包（如 `/api/datasources/*` → `@ginkgolab/datasources/http` 工厂挂载、`/api/apps/[appId]/[...path]` catch-all → 应用声明的 `httpHandlers` 接缝、`/api/cross-source` → L2 跨源注册表）；
   5. **依赖单向**：壳→应用→能力→协议；应用间、能力间互不 import（经协议层类型）。
 - 领域中立红线：`packages/ginkgo-llm` 禁止任何应用领域语义——prompt/工具/交付物文案一律经 `resolveAppPrompt`/`resolveAppTools`/`deliverable`/`onTaskFinish` 四接缝由应用包注入。
 - 新应用接入（manifest/插槽/服务端契约/产物协议/注册）唯一规范：[docs/app-integration-guide.md](docs/app-integration-guide.md)；平台能力包扩展与第三方应用分发路线：[docs/platform-ecosystem-roadmap.md](docs/platform-ecosystem-roadmap.md)。
 - 应用包**禁止**穿透宿主：tsconfig 不得配置 `@/*` 指向宿主 `src/`；需要的共享渲染/UI 基建从 `@ginkgolab/components` 取或包内自持（**全部 UI 原语已下沉组件包**——宿主不再保留 `src/components/ui/`，宿主与应用包一律直连 `@ginkgolab/components/ui/*`；`select-radix`/`tabs-radix` 为 Radix compound 形态、不可用于插件 IIFE，自绘版 `select`/`tabs` 面向插件场景，模态插件场景用 `dialog-plain`（零 Radix，内置焦点陷阱/滚动锁），宿主用 `dialog`）。**后续新增可复用 UI 组件统一在 `@ginkgolab/components` 维护**（实现 + 测试 + `exports`/`publishConfig.exports`/tsup entry 出口三件套同步登记），宿主与应用包不得自持同名实现或拷贝。
-- 宿主组合根：`src/lib/apps/registry.ts`（注册表与 DEFAULT_APP_ID 唯一定义）、`src/lib/apps/runtimeServers.ts`（运行时 server 装配）、`src/app/api/analyze|dashboards|methodology|datasources/*/route.ts`（API 薄壳）——appId 装配特判仅允许在这些位置。
+- 宿主组合根：`src/lib/apps/registry.ts`（注册表与 DEFAULT_APP_ID 唯一定义，**零应用包导入**）、`src/lib/apps/runtimeServers.ts`（注册表透传，零 appId 分支——守卫断言）、`src/lib/apps/seedInstaller.ts`（CLI 种子首启幂等预装）、`src/app/api/analyze|apps/[appId]/[...path]|datasources/*|cross-source/route.ts`（API 薄壳 / catch-all 挂载）——宿主装配链不得静态 import 应用包（唯一白名单：dev 源码通道 `workspaceAppsClientDev` / `workspaceAppsInstallDev`）。
 
 ## 主题维护
 
@@ -33,7 +33,7 @@
 ## 数据源零硬编码
 
 - **代码里不写死任何数据源**（id/名称/产品名）：数据源全部由用户在「设置 → 数据源」或 `config/datasources.json` 配置，代码不得用关键词嗅探源 id/name 来推断能力。
-- **跨源联合分析**：由 `config/cross-source-map.json` 的 `mappings` 驱动（注册表在 `packages/apps/app-analytics/src/server/crossSource.ts`）——每条映射自带双侧数据源 id；「映射存在且双侧源当前激活」时 `cross_source_link` 工具、提示词规则段、欢迎语宣称三处经 `resolveCrossSourcePairs()` 同一判定联动开启，否则全部不出现。
+- **跨源联合分析**：由 `config/cross-source-map.json` 的 `mappings` 驱动（注册表在 L2 `@ginkgolab/datasources/crossSource`——§4.1 下沉，analytics 与宿主路由面均从 L2 引用）——每条映射自带双侧数据源 id；「映射存在且双侧源当前激活」时 `cross_source_link` 工具、提示词规则段、欢迎语宣称三处经 `resolveCrossSourcePairs()` 同一判定联动开启，否则全部不出现。
 - **能力宣称**：由应用自治——`client.welcomeMessage` 是 defineApp 必填项（宿主兜底欢迎语领域中立，仅防 registry 异常形态）；依赖数据源的特性开关由服务端 `/api/datasources` 的 `features` 下发，客户端不做本地推断。
 - **推荐列表**：应用经 `client.resolvePresetQueries` 插槽运行时解析（analytics = 方法卡 `presetQuery` 合并集，实现在 `@ginkgolab/app-analytics/client`）；未声明则回落静态 `client.presetQueries`。新增方法卡即新增推荐项，不维护硬编码场景列表。
 
@@ -74,7 +74,9 @@
 1. 宿主 `src/**` 不得出现具体应用的厂商 CLI 名（平台层保持零应用领域语义）；
 2. 宿主 `src/**` 不得自己拼 `process.cwd() + data/config`（存储根唯一出口 `src/lib/storagePaths.ts`）；
 3. 应用包/能力包不得 import 宿主 `@/`（依赖单向）；
-4. `/api/apps/install` 必须保留安装开关与独立令牌门禁。
+4. `/api/apps/install` 必须保留安装开关与独立令牌门禁；
+5. `runtimeServers.ts` 零 appId 字面量；宿主装配链（registry/runtimeServers/bootstrap/packageManager/seedInstaller）不得静态 import 应用包（唯一白名单：dev 源码通道两文件；client 面文件禁 install 导入——RSC 双面实测死路）；
+6. analytics 领域旧 REST 路由（`/api/dashboards/*`、`/api/methodology`）不得回潮——已收编进应用 `httpHandlers` 接缝 + 宿主 catch-all；宿主数据源路由面不得 import 应用包。
 
 ## 代码提交红线
 

@@ -12,18 +12,18 @@ function jsonResponse(status: number, body: unknown) {
 
 /** 模拟服务端返回的第三方应用条目（npm 安装形态，纯数据投影） */
 const THIRD_PARTY_ITEM = {
-  id: "ppt",
+  id: "third_app",
   enabled: true,
   isRegistered: true,
   manifest: {
-    id: "ppt",
-    name: "演示工坊",
+    id: "third_app",
+    name: "第三方演示应用",
     description: "npm 安装的第三方应用",
-    icon: "Presentation",
+    icon: "Boxes",
     category: "演示创作",
   },
   clientProjection: {
-    welcomeMessage: "你好！我是演示工坊。",
+    welcomeMessage: "你好！我是第三方演示应用。",
     presetQueries: [{ text: "做一份发布会演示", category: "发布演示" }],
     defaultInteractionMode: "plan",
     hasWorkspace: false,
@@ -48,28 +48,28 @@ describe("useClientAppCatalog 客户端应用目录", () => {
 
   afterEach(() => {
     // 单例是模块级状态：测试间互不影响必须显式注销
-    if (appRegistry.has("ppt")) appRegistry.unregister("ppt");
+    if (appRegistry.has("third_app")) appRegistry.unregister("third_app");
     cleanup();
     vi.unstubAllGlobals();
   });
 
   it("把客户端 registry 缺失的第三方应用投影补注册进目录", async () => {
-    expect(appRegistry.has("ppt")).toBe(false);
+    expect(appRegistry.has("third_app")).toBe(false);
     fetchMock.mockResolvedValue(jsonResponse(200, { apps: [THIRD_PARTY_ITEM] }));
 
     const { result } = renderHook(() => useClientAppCatalog());
 
     await waitFor(() => {
-      expect(result.current.apps.some((a) => a.manifest.id === "ppt")).toBe(true);
+      expect(result.current.apps.some((a) => a.manifest.id === "third_app")).toBe(true);
     });
 
-    const ppt = appRegistry.get("ppt");
-    expect(ppt?.manifest.name).toBe("演示工坊");
-    expect(ppt?.client.welcomeMessage).toBe("你好！我是演示工坊。");
-    expect(ppt?.client.presetQueries).toHaveLength(1);
-    expect(ppt?.client.messageExtensions?.planConfirm?.label).toContain("确认大纲");
+    const projected = appRegistry.get("third_app");
+    expect(projected?.manifest.name).toBe("第三方演示应用");
+    expect(projected?.client.welcomeMessage).toBe("你好！我是第三方演示应用。");
+    expect(projected?.client.presetQueries).toHaveLength(1);
+    expect(projected?.client.messageExtensions?.planConfirm?.label).toContain("确认大纲");
     // 投影不含组件引用
-    expect(ppt?.client.WorkspaceComponent).toBeUndefined();
+    expect(projected?.client.WorkspaceComponent).toBeUndefined();
   });
 
   it("内置应用不被投影覆盖（以本地含组件的定义为准）", async () => {
@@ -92,7 +92,7 @@ describe("useClientAppCatalog 客户端应用目录", () => {
     renderHook(() => useClientAppCatalog());
 
     await waitFor(() => {
-      expect(appRegistry.has("ppt")).toBe(true);
+      expect(appRegistry.has("third_app")).toBe(true);
     });
     const after = appRegistry.get("general");
     expect(after?.manifest.name).toBe(before?.manifest.name);
@@ -108,7 +108,7 @@ describe("useClientAppCatalog 客户端应用目录", () => {
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalled();
     });
-    expect(appRegistry.has("ppt")).toBe(false);
+    expect(appRegistry.has("third_app")).toBe(false);
 
     fetchMock.mockRejectedValue(new Error("network down"));
     const { result } = renderHook(() => useClientAppCatalog());
@@ -122,12 +122,12 @@ describe("useClientAppCatalog 客户端应用目录", () => {
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
-    expect(appRegistry.has("ppt")).toBe(false);
+    expect(appRegistry.has("third_app")).toBe(false);
 
     fetchMock.mockResolvedValue(jsonResponse(200, { apps: [THIRD_PARTY_ITEM] }));
     await act(async () => {
       await result.current.refresh();
     });
-    expect(result.current.apps.some((a) => a.manifest.id === "ppt")).toBe(true);
+    expect(result.current.apps.some((a) => a.manifest.id === "third_app")).toBe(true);
   });
 });

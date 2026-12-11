@@ -155,6 +155,8 @@ export function createAnalyzeHandler(
   const POST = async function (req: Request) {
     const runId = newRunId();
     let releaseAdmission: (() => void) | undefined;
+    /** 本轮是否因 HITL 挂起而收尾（跨 createDataStreamResponse 作用域传递） */
+    let suspendedThisRun = false;
     try {
       const prepared = await prepareTurn({
         req,
@@ -408,6 +410,10 @@ export function createAnalyzeHandler(
       // provider 生成,流自然收尾(客户端已收到 task_finish,订阅不得 error)
       const taskAbortController = new AbortController();
       const budgetAbortController = new AbortController();
+      // HITL 挂起独立控制器：语义是「正常暂停」，绝不复用预算/用户停止通道——
+      // 复用会让中止落进 abort 白名单 → onError → STREAM_ERROR + resumable(aborted)，
+      // 把一次干净的挂起写成失败终态（历史缺陷）。
+      const suspendAbortController = new AbortController();
       // 参数死锁熔断的签名失败计数（per-task 生命周期，跨模型链 fallback 重试存活）
       const deadlockState = createToolDeadlockState();
 
@@ -455,6 +461,14 @@ export function createAnalyzeHandler(
             dataStream,
             sessions,
             clientSessionId,
+            // 挂起生效：先写挂起终态（task_finish / awaiting_human_input / paused，
+            // 并清 resumable），再切断 provider 生成。中止造成的流中断在下方被
+            // 识别为「正常收尾」吞掉——不产生 error 分块、不写 STREAM_ERROR。
+            onSuspended: () => {
+              suspendedThisRun = true;
+              finishStage.markSuspended();
+              suspendAbortController.abort("human_input_suspended");
+            },
           });
 
           // WS-9 模型链循环：主模型 fetch 层重试用尽后按序切换 fallback ModelSpec 重发整个
@@ -493,6 +507,7 @@ export function createAnalyzeHandler(
                 abortSignal: anySignal([
                   taskAbortController.signal,
                   budgetAbortController.signal,
+                  suspendAbortController.signal,
                 ]),
                 tools: {
                   // 参数死锁熔断守卫：同参连续失败的工具调用第 3 次起不再真实执行
@@ -581,6 +596,9 @@ export function createAnalyzeHandler(
               await pumpDataStream(result, dataStream);
               return;
             } catch (err) {
+              // 挂起中止：终态已由 markSuspended 写入，流在此自然结束（不 rethrow、
+              // 不切 fallback、不进 onError）——客户端输入框因此立刻解锁。
+              if (finishStage.isSuspended()) return;
               const outcome = await handleAttemptFailure({
                 err,
                 spec,
@@ -589,7 +607,8 @@ export function createAnalyzeHandler(
                 emittedContent,
                 aborted:
                   taskAbortController.signal.aborted ||
-                  budgetAbortController.signal.aborted,
+                  budgetAbortController.signal.aborted ||
+                  suspendAbortController.signal.aborted,
                 telemetry,
                 runId,
                 sessionIdForEvents,
@@ -614,6 +633,9 @@ export function createAnalyzeHandler(
           }
         },
         onError: (err: unknown) => {
+          // 挂起中止不是错误：终态已写入，这里只保留无噪声的收束（理论不可达，
+          // 因为 execute 内已吞掉挂起中止；保留分支防未来重构回退）
+          if (suspendedThisRun) return "";
           // 用户停止/中止类流错误：onFinish 不再触发，resumable 标记在此持久化
           // （预算/步数类终态已由 onFinish persistResumable 覆盖，此处去重无害——
           // 同值增量合并）
@@ -643,6 +665,7 @@ export function createAnalyzeHandler(
       }
       return rawResponse;
     } catch (err: unknown) {
+      if (suspendedThisRun) return new Response(null, { status: 204 });
       telemetry.emit({
         type: "error",
         runId,

@@ -380,8 +380,10 @@ describe("createAnalyticsServer.onTaskFinish", () => {
       '思路确认（方法：pareto）\n```ginkgo\nroot = Root([plan])\nplan = PlanReviewCard("投放 ROI 思路", undefined, undefined, [], undefined, "确认", ["pareto"])\n```';
 
     await server.onTaskFinish({
+      appId: "analytics",
       sessionId: "sess_plan",
       mode: "plan",
+      confirm: false,
       finalText: planText,
       sessions: { updateContext } as never,
     });
@@ -397,8 +399,22 @@ describe("createAnalyticsServer.onTaskFinish", () => {
     const server = createAnalyticsServer({ datasources: manager });
     const updateContext = vi.fn(async () => {});
 
-    await server.onTaskFinish({ sessionId: "s", mode: "build", finalText: "x", sessions: { updateContext } as never });
-    await server.onTaskFinish({ sessionId: "s", mode: "plan", finalText: "纯文字规划", sessions: { updateContext } as never });
+    await server.onTaskFinish({
+      appId: "analytics",
+      sessionId: "s",
+      mode: "build",
+      confirm: false,
+      finalText: "x",
+      sessions: { updateContext } as never,
+    });
+    await server.onTaskFinish({
+      appId: "analytics",
+      sessionId: "s",
+      mode: "plan",
+      confirm: false,
+      finalText: "纯文字规划",
+      sessions: { updateContext } as never,
+    });
 
     expect(updateContext).not.toHaveBeenCalled();
   });

@@ -171,11 +171,7 @@ const PAIRS: Array<[string, string, string]> = [
 /** 单套 token 表的完整校验；mode 仅用于报错文案 */
 async function checkSet(mode: "亮色" | "暗色"): Promise<string[]> {
   const { light, dark } = await parseTheme();
-  const tokens: Tokens =
-    mode === "亮色"
-      ? light
-      : new Map([...light, ...dark].filter(([k]) => !light.has(k) || dark.has(k)));
-  // 注：暗色取「暗色块覆写的值；未覆写的回落亮色」——直接用 merged 语义：
+  // 暗色取「暗色块覆写的值；未覆写的回落亮色」——merged 即该语义
   const merged: Tokens = mode === "亮色" ? light : new Map([...light, ...dark]);
   const base = linearOf(merged, "--background");
   if (!base) return ["画布底 --background 解析失败"];

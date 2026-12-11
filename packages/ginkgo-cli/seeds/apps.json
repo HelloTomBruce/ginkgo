@@ -5,21 +5,40 @@
       "name": "智能数据分析",
       "package": "@ginkgolab/app-analytics",
       "enabled": true,
-      "builtin": true
+      "seeded": true
     },
     {
       "id": "general",
       "name": "通用智能助手",
       "package": "@ginkgolab/app-general",
       "enabled": true,
-      "builtin": true
+      "seeded": true
     },
     {
       "id": "design",
       "name": "体验设计工坊",
       "package": "@ginkgolab/app-design",
       "enabled": true,
-      "builtin": true
+      "seeded": true
+    },
+    {
+      "id": "ppt",
+      "name": "演示工坊",
+      "package": "@ginkgolab/app-ppt",
+      "enabled": true,
+      "seeded": true
+    },
+    {
+      "id": "video",
+      "name": "视频创作工坊",
+      "package": "@ginkgolab/app-video",
+      "enabled": true,
+      "seeded": true,
+      "permissions": [
+        "workspace.write",
+        "shell.execute",
+        "network.outbound"
+      ]
     }
   ]
 }

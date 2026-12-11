@@ -431,63 +431,64 @@ list; the app is registered and enabled only after the user confirms in the App 
 retries with `acknowledgedPermissions`; the confirmation is recorded in `config/apps.json`. The
 package is downloaded before confirmation but is **neither registered nor enabled**.
 
-### 4.10 Packaging and Export Form (Current State)
+### 4.10 Export Form (Single-App Model, landed 2026-12)
 
-The platform **consumes source code** (`exports` → `./src/*.ts`), with Next dividing RSC
-boundaries by **file-level** `"use client"`. `dist` exports are kept in `publishConfig` for
-future publishing, but in-repo builds do not depend on `dist`.
+All apps (including the five first-party apps) take the **npm install form** uniformly: in
+workspace development `exports` point to `./src/*.ts` (Next divides RSC boundaries by
+**file-level** `"use client"`); in the published form `publishConfig.exports` point to
+**self-contained install dist** (the root export `"."` → `dist/install.js`).
 
-> ⚠️ Do not switch to "whole-package bundle + a global `"use client"` banner": in practice this
-> turns the `manifest` received by the server-side composition root into a client reference
-> (`app.manifest` becomes undefined and the build fails during the page-data collection phase);
-> removing the banner instead pulls client UI dependencies (recharts) into RSC and throws 106
-> errors. For the publishing form, see the roadmap's "pre-packaged publishing" milestone.
+- **The root export `"."` must be published**, pointing to a server-safe install definition
+  (manifest + pure-data client contract + full server, tool assembly carried by the definition
+  itself) — both the host installer and the CLI seed preinstaller load it by resolving the bare
+  package name from the plugins directory. The exports conditions must declare both `"import"`
+  and `"default"` (the installer resolves via CJS `require.resolve`).
+- **Install/server artifacts are self-contained (Tier 2 rule)**: tsup
+  `noExternal: [/^@ginkgolab\//, "zod", "ai"]` + an entry-level **createRequire banner** —
+  workspace packages not on the published list are always inlined (independent of plugins
+  snapshot integrity), and builtin/external requires of the inlined CJS chain (cross-spawn
+  etc.) are unlocked by the banner. **The banner and noExternal must come in pairs** (dropping
+  the banner throws `Dynamic require of ... is not supported`).
+- **Tier 3 (published third-party libraries) stay external** and are declared in dependencies
+  (e.g. `dsh-browser-view`, pg/mysql2/@duckdb — the latter contains native bindings and must
+  never be inlined); in the install form, **optional native dependencies must be lazily
+  imported** (a static `import sharp` makes the entire install bundle fail to load in an
+  install missing the platform binary).
+- dev source channel (`NODE_ENV !== "production"`): the host bootstrap resolves apps from
+  workspace packages (client uses index definitions, server uses install merged definitions —
+  see `src/lib/apps/workspaceAppsClientDev|InstallDev.ts`); production/CLI: plugins snapshot
+  dist resolution.
 
-### 4.11 Publishing Exports (Entry Conventions for npm Distribution)
+> ⚠️ registry.ts is imported by both the client component chain and server-side routes —
+> **a static import of app definitions on either side blows up the other** (index definitions
+> trigger a module-level `createContext` under the server condition; install definitions drag
+> pg/duckdb into the browser bundle). App imports are allowed only in the two dev source
+> channel files (enforced by architecture guards).
 
-On npm, app packages **do not expose a root entry**; they are split into explicit subpaths by
-purpose (to keep consumers from accidentally importing a mixed entry containing client components
-on the server):
+### 4.11 Publishing Exports (Entry Conventions)
 
 | Subpath | Contents | Runtime environment |
 | --- | --- | --- |
-| `./manifest` | Pure metadata (`AppManifest`) | Server-safe |
-| `./server` | Runtime capabilities (tool assembly, prompt, action dispatch) | Server |
-| `./definition` | Full app definition (manifest + client contract data + slot components) | Client (with `"use client"`) |
+| `"."` | **Install definition** (npm install root export, loaded by the host resolving the bare package name) | Server |
+| `./manifest` | Pure metadata (`AppManifest`, server-safe) | Server |
+| `./server` | Runtime capabilities (tool assembly, prompt, action dispatch, `httpHandlers` route surface) | Server |
+| `./install` | Install definition (same source as `"."`, explicit subpath) | Server |
+| `./definition` | Full workspace definition (manifest + client contract + slot components, with `"use client"`) | Client |
 | `./client` | Pure UI component collection | Client |
 | `./isomorphic/*` | Isomorphic utilities (e.g. dashboard snapshot capture) | Both |
+| `./client-runtime` | Plugin IIFE (`__GINKGO_PLUGIN__`, optional — the install-form carrier of workspace components) | Browser |
 
-```ts
-// ✅ Server-side registration / capability negotiation
-import { analyticsManifest } from "@ginkgolab/app-analytics/manifest";
-import { createAnalyticsServer } from "@ginkgolab/app-analytics/server";
-
-// ✅ Client-side rendering (when the client contract and slot components are needed)
-import analyticsAppPackage from "@ginkgolab/app-analytics/definition";
-
-// ❌ The root entry does not exist in the published form (ERR_PACKAGE_PATH_NOT_EXPORTED)
-import analyticsAppPackage from "@ginkgolab/app-analytics";
-```
-
-#### Exception: the Root Entry of npm-Distributed Apps (install definition)
-
-When third-party apps are distributed through the "install" chain, the host installer resolves the
-**root export** from the plugins directory via `require.resolve(bare package name)`
-(`resolveInstalledPackage`), so such apps (first sample: `@ginkgolab/app-ppt`) **must** publish a
-root entry `"."` pointing to a **server-safe install definition** (manifest + pure-data client
-contract + full server, with tool assembly carried by the definition itself — third-party apps
-have no host runtimeServers branch). Also note:
-
-- The install definition's client contract is pure data (no `WorkspaceComponent`) with
-  `hasWorkspace: false` — the host currently does not load third-party client components, so the
-  installed form is a pure chat layout;
-- The exports conditions must declare both `"import"` and **`"default"`**: the installer resolves
-  via CJS `require.resolve` (missing the `"import"` condition throws
-  `No "exports" main defined`), and the loading side then falls back to an ESM dynamic import;
-- The `verify-pack.mjs` ROOTLESS blocklist only contains apps whose root entry inlines client
-  components; install-form apps are not on the list, and the smoke script asserts the opposite
-  (the root entry must be loadable, with `getTools`/`dispatchAction`/`deliverable` carried by the
-  definition itself).
+- The install definition's client contract is **pure data** (no component/function references,
+  serializable by `GET /api/apps`'s JSON projection); slot components are loaded in the browser
+  via `manifest.clientEntry` (IIFE, `__GINKGO_PLUGIN__`) and merged by `clientRuntimeMerge`
+  (runtime overrides base).
+- Tool assembly, health check, `checkEnvironment`, `dispatchAction`,
+  `listArtifacts`/`refreshArtifact`, and `httpHandlers` are **all carried by the install
+  definition itself** — there is no host runtimeServers branch in the install form; the static
+  contract is the runtime totality.
+- RSC safety of the root entry is guaranteed by the "pure-data client contract" (unlike the
+  earlier "root entry inlines client components" ROOTLESS convention — that convention has
+  died with the unification of the five apps onto the install root export).
 
 ### 4.12 Datasource Ownership Model
 
@@ -513,6 +514,37 @@ Center shows a notice based on this declaration, so users are never left wonderi
 configured actually work?". For finer "per-app source scoping", use the
 `permissions: ["datasources.read"]` + `toolPermissions` gate (which controls "can this app use
 datasource tools", not "which sources it can use").
+
+### 4.13 App-Owned HTTP Route Surface (the httpHandlers Seam, added in Phase 5)
+
+An app may declare a **domain REST surface** in its server contract; a single host catch-all
+(`/api/apps/[appId]/[...path]`) does gating and dispatch — the host no longer hand-writes
+business API routes per app:
+
+```ts
+// AppServerContract addition (app-sdk)
+interface AppHttpHandler {
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  /** Path relative to the mount namespace /api/apps/<appId>/ (with :param segments) */
+  pattern: string;
+  handler: (req: AppHttpRequest) => Promise<Response> | Response;
+  /** Reserved slot for available modes; default is all modes. plan-mode read-only
+      convergence is owned by the handler itself */
+  scope?: "direct" | "plan" | "execute";
+}
+```
+
+- `AppHttpRequest = { raw: Request; params: Record<string, string> }` — the raw request plus
+  `:param` captures (decoded); the handler returns a standard `Response` (status codes/body are
+  app-owned; thick-route orchestration implementations are reused with zero adaptation).
+- Host gating is triple: app registered / app enabled / method+pattern matched; authentication
+  is uniformly intercepted by middleware over `/api/*`; plan-mode convergence is owned by the
+  handler.
+- First consumer: analytics' dashboard/methodology surface (`dashboards` CRUD,
+  `:id/refresh`, `save-as-template`, `preview-query`, `from-template`, `methodology` — see
+  `@ginkgolab/app-analytics/server/httpRoutes`). Orchestration implementations may share one
+  thick-route handler with the action gateway (dispatchAction).
+
 
 ## 5. Workspace and Sandbox Boundaries
 

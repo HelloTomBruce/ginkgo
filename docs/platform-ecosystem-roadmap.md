@@ -138,6 +138,29 @@ factory 级测试 + 接入规范增量章节。
 
 剩余待办：首版发布后引入 changesets 做多包版本协同（许可证已定为 MIT）。
 
+### P2.6 · 单一应用模型（✅ 已落地 · 2026-12 · 见 docs/single-app-model-plan.md）
+
+「预打包发布」里程碑的完成形态——**全部五应用统一为 npm 安装形态**，宿主零 appId
+分支：
+
+- **单一载入路径**：全部应用经「plugins 快照 + resolveInstalledPackage」载入；
+  `builtin` 概念消亡（legacy 兼容读取一个版本），代之以 `seeded`（CLI 种子预装）；
+- **CLI 种子预装**：assemble 把五应用逐个 pnpm pack 进 `seeds/apps/`（manifest 带
+  version + sha256），首启幂等物理预装（tar 解包零剪枝 + 依赖闭包离线符号链接供给 +
+  envCheck 快照照记），断网环境可完成开箱；
+- **统一能力面**：四接缝 + HTTP 路由接缝（`httpHandlers`）+ client-runtime IIFE
+  （`__GINKGO_PLUGIN__`）——install/server 产物自包含（Tier 2 内联规则 + createRequire
+  banner）；analytics 领域 REST 面（看板/方法卡）经宿主 catch-all
+  `/api/apps/[appId]/[...path]` 分发，宿主不再持有 analytics 业务 API 路由；
+- **能力面下沉**：跨源注册表与 distinct 读取归位 L2（`@ginkgolab/datasources/crossSource|http`），
+  宿主 `/api/datasources/*` 坍缩为工厂挂载；宿主装配链零应用包导入（RSC 双面安全，
+  dev 源码通道白名单两文件）；
+- **dev 源码通道**：非生产环境按 workspace 包解析（client 用 index 定义、server 用
+  install 合并定义），全应用源码级 HMR，不依赖 plugins 快照新鲜度。
+
+P3 的「运行时沙箱分发」不变（本阶段维持「安装即信任 + 权限门禁」信任模型，见
+single-app-model-plan §11）。
+
 ### P3 · 运行时沙箱分发（远期 · 应用商店终态 · 前两段验证生态成立后再投入）
 
 - **应用包格式规范**：`ginkgo-app.tgz` = `manifest.json + client.js + server.js`

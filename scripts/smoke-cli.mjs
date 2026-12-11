@@ -13,8 +13,9 @@
  * /api/datasources 必须探测：它加载 duckdb 等外部原生包，是跨平台分发是否
  * 正确的关键信号（只测首页会漏掉 native 缺失）。
  */
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
+import fssync from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import net from "node:net";
@@ -175,12 +176,93 @@ async function runScenario(tgz, { label, omitOptional, requireDuckDB }) {
         const data = await res.json();
         if (Array.isArray(data.apps) && data.apps.length > 0) {
           console.log(`   ✅ /api/apps 正常，应用数: ${data.apps.length}`);
+          // Phase 4 种子预装断言：首启后 plugins 含全部种子应用，/api/apps 全量在位
+          // （单一应用模型迁移 §7 Phase 4 验收）。清单来源 = 分发产物的 seeds
+          // manifest（唯一事实来源）——hardcode 会让"新增第 6 个应用"静默漏检。
+          const seededManifestPath = path.join(
+            REPO_ROOT,
+            "packages/ginkgo-cli/seeds/apps/manifest.json"
+          );
+          const seededIds = fssync.existsSync(seededManifestPath)
+            ? JSON.parse(fssync.readFileSync(seededManifestPath, "utf-8")).apps.map(
+                (app) => app.id
+              )
+            : [];
+          if (seededIds.length === 0) {
+            throw new Error(
+              `种子清单缺失或为空（${seededManifestPath}）——先跑 pnpm cli:assemble`
+            );
+          }
+          const SEEDED_IDS = seededIds;
+          const missingSeeded = SEEDED_IDS.filter(
+            (id) => !data.apps.some((a) => a.id === id)
+          );
+          if (missingSeeded.length > 0) {
+            throw new Error(
+              `/api/apps 缺少种子应用: ${missingSeeded.join(", ")}（首启预装链路失效）\n输出片段：\n${output.slice(-1200)}`
+            );
+          }
+          console.log(
+            `   ✅ 种子应用 ${SEEDED_IDS.length}/${SEEDED_IDS.length} 在位（${SEEDED_IDS.join("/")}）`
+          );
+          const seedsPreinstallMatch = output.match(
+            /\[seeds\] 种子预装完成（installed=(\d+) skipped=(\d+) failures=(\d+)）/
+          );
+          if (!seedsPreinstallMatch) {
+            throw new Error(
+              "启动输出缺少种子预装日志（[seeds] 种子预装完成（installed=… skipped=… failures=…））——预装器未运行或日志格式变了\n输出片段：\n" +
+                output.slice(-1200)
+            );
+          }
+          // 计数断言（不只是"日志出现"）：物理安装成功但依赖声明失败时，应用仍能
+          // 被 bootstrap 载入（包已在 plugins 树），于是"应用数 5"会掩盖预装失败。
+          const [, installedRaw, , failuresRaw] = seedsPreinstallMatch;
+          if (Number(failuresRaw) !== 0 || Number(installedRaw) + Number(seedsPreinstallMatch[2]) !== SEEDED_IDS.length) {
+            throw new Error(
+              `种子预装结果不符：installed=${installedRaw} skipped=${seedsPreinstallMatch[2]} failures=${failuresRaw}（期望 ${SEEDED_IDS.length} 个全部无失败）\n输出片段：\n${output.slice(-1600)}`
+            );
+          }
+          // 种子闭包可加载探针（Phase 4）：种子依赖由预装器从 CLI runtime 的
+          // hoisted node_modules 符号链接供给——runtime 若剪掉了闭包需要的平台
+          // 包，应用会在**用户渲染时**才炸。这里对每个种子应用做一次真实的
+          // `require` 冒烟（含其声明依赖），把静默错误提前到 CI。
+          for (const seed of seededIds) {
+            const pkgName = (() => {
+              const entry = JSON.parse(
+                fssync.readFileSync(seededManifestPath, "utf-8")
+              ).apps.find((app) => app.id === seed);
+              return entry?.package;
+            })();
+            if (!pkgName) continue;
+            const probe = spawnSync(
+              process.execPath,
+              [
+                "-e",
+                `require(${JSON.stringify(pkgName)});` +
+                  `process.stdout.write("ok");`,
+              ],
+              {
+                // 真实消费者路径：从预装产物的 plugins 树解析（含闭包符号链接），
+                // 而不是直接读 CLI runtime——后者无法暴露"链接缺失/被剪枝"。
+                cwd: path.join(homeDir, "plugins"),
+                env: { ...process.env, NODE_PATH: path.join(homeDir, "plugins", "node_modules") },
+                encoding: "utf-8",
+              }
+            );
+            if (probe.status !== 0) {
+              throw new Error(
+                `种子闭包不可加载：${pkgName}\n${(probe.stderr || "").slice(0, 800)}`
+              );
+            }
+          }
+          console.log(`   ✅ 种子闭包可加载（${seededIds.length} 个应用的 require 探针）`);
+
           // diagram 能力健康断言：驱动 assetResolver 在 CLI runtime 布局下
           // 真实定位 references/assets/scripts 并提取规范控制器——
           // 该链路不通过则图表功能在安装态静默不可用。
           const general = data.apps.find((a) => a.id === "general");
           if (!general) {
-            throw new Error("/api/apps 未返回 general 应用（内置应用缺失）");
+            throw new Error("/api/apps 未返回 general 应用（种子应用缺失）");
           }
           const health = general.health ?? {};
           if (health.healthy !== true) {

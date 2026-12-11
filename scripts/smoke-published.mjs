@@ -16,7 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
-import { PUBLISH_LAYERS } from "./published-packages.mjs";
+import { PUBLISH_LAYERS, SEED_PACKAGES } from "./published-packages.mjs";
 
 const execFileAsync = promisify(execFile);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -25,9 +25,14 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 // 此前本文件自带一份硬编码副本、漏了 diagram/web——冒烟覆盖面静默缩水，且依赖
 // 它们的包在 --from-pack 模式下必然 ETARGET（本地没打它的 tarball）。
 const PACKAGE_DIRS = PUBLISH_LAYERS.flat();
+// 种子形态应用（private 不发布，CLI 种子 tarball 分发）：仅 --from-pack 模式覆盖
+const SEED_DIRS = SEED_PACKAGES;
 
 const CLI_PACKAGE = "@ginkgolab/cli";
 const PACKAGES = PACKAGE_DIRS.map((dir) =>
+  JSON.parse(readFileSync(path.resolve(HERE, "..", dir, "package.json"), "utf8")).name
+);
+const SEED_NAMES = SEED_DIRS.map((dir) =>
   JSON.parse(readFileSync(path.resolve(HERE, "..", dir, "package.json"), "utf8")).name
 );
 
@@ -88,10 +93,11 @@ async function resolveVersion() {
   return pkg.version;
 }
 
-/** 打包本地产物并用 tarball 安装（发布前的同一套检查） */
-async function packAll(packDir) {
+/** 打包本地产物并用 tarball 安装（发布前的同一套检查）；dirs 由调用方给定
+ *  （--from-pack 时含种子形态应用） */
+async function packAll(packDir, dirs) {
   const tarballs = [];
-  for (const dir of PACKAGE_DIRS) {
+  for (const dir of dirs) {
     const { stdout } = await execFileAsync(
       "pnpm",
       ["pack", "--pack-destination", packDir],
@@ -176,9 +182,36 @@ async function verifyPluginsContext(entries, npmCache) {
       2
     )
   );
+  // 种子数据源（最小 sqlite 源，node:sqlite 内置零外部依赖）：数据源零硬编码
+  // 红线要求工具面由用户配置驱动——「干净目录安装 → getTools 含数据源工具」
+  // 的验收前提是「用户已配置数据源」，故冒烟自备 GINKGO_HOME 种子配置。
+  const configDir = path.join(dir, "config");
+  await fs.mkdir(configDir, { recursive: true });
+  await fs.writeFile(
+    path.join(configDir, "datasources.json"),
+    JSON.stringify(
+      {
+        sources: [
+          {
+            id: "smoke-sqlite",
+            name: "Smoke SQLite",
+            kind: "db",
+            dbType: "sqlite",
+            connectionString: ":memory:",
+            enabled: true,
+          },
+        ],
+      },
+      null,
+      2
+    )
+  );
   const env = {
     ...process.env,
-    npm_config_cache: path.join(dir, "npm-cache"),
+    npm_config_cache: npmCache,
+    // 存储根锚定到 plugins 冒烟目录：应用包 storage 契约（GINKGO_HOME）据此
+    // 读到上面的种子数据源配置，与宿主生产语境同构
+    GINKGO_HOME: dir,
   };
   console.log(`插件语境冒烟：${dir}（${entries.length} 个安装形态应用）`);
   try {
@@ -188,12 +221,31 @@ async function verifyPluginsContext(entries, npmCache) {
         ["install", spec, "--save", "--no-audit", "--no-fund"],
         { cwd: dir, maxBuffer: 256 * 1024 * 1024, env }
       );
-      // 裸名加载 = 宿主 resolveInstalledPackage 同语义；同时断言 manifest 形态
+      // 裸名加载 = 宿主 resolveInstalledPackage 同语义；断言 manifest 形态 +
+      // server.getTools 可调（安装形态工具必须随定义自带）+ analytics 领域
+      // 断言（数据源工具装配 + 动作网关）——单一应用模型迁移 Phase 1/2 验收
       const probe = [
-        `import('${name}').then(m => {`,
+        `import('${name}').then(async m => {`,
         `  const pkg = m.default ?? m;`,
         `  if (!pkg || !pkg.manifest || !pkg.manifest.id) throw new Error('非法应用包：manifest.id 缺失');`,
-        `  console.log('  ✅ ${name} 裸名加载 OK（id=' + pkg.manifest.id + '）');`,
+        `  let note = '';`,
+        `  if (typeof pkg.server?.getTools === 'function') {`,
+        `    const tools = await pkg.server.getTools({ sessionId: 'smoke-plugins', mode: 'execute' });`,
+        `    const keys = Object.keys(tools ?? {});`,
+        `    if (keys.length === 0) throw new Error('server.getTools 返回空工具集');`,
+        `    note = '，getTools 可调（' + keys.length + ' 个工具）';`,
+        `    if (pkg.manifest.id === 'analytics') {`,
+        `      const dataTools = keys.filter(k => k.startsWith('smoke-sqlite'));`,
+        `      if (dataTools.length === 0) throw new Error('analytics 安装形态 getTools 不含数据源工具（种子 sqlite 源应装配）: ' + keys.join(','));`,
+        `      note += '，含数据源工具 ' + dataTools.join('/');`,
+        `    }`,
+        `  }`,
+        `  if (pkg.manifest.id === 'analytics' && typeof pkg.server?.dispatchAction === 'function') {`,
+        `    const verdict = await pkg.server.dispatchAction('preview_query', {});`,
+        `    if (!verdict || typeof verdict !== 'object') throw new Error('dispatchAction 未返回结构化结果');`,
+        `    note += '，dispatchAction 可调';`,
+        `  }`,
+        `  console.log('  ✅ ${name} 裸名加载 OK（id=' + pkg.manifest.id + note + '）');`,
         `}).catch(e => { console.error('  ❌ ' + (e.code || '') + ' ' + String(e.message).split('\\n')[0]); process.exit(1); })`,
       ].join("\n");
       await execFileAsync("node", ["-e", probe], {
@@ -217,9 +269,15 @@ async function main() {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "smoke-published-"));
   console.log(`临时工程：${dir}`);
 
+  // 打包目标：发布链 + 种子形态应用（后者仅 --from-pack 模式——private 包
+  // 不上 registry，--version 模式无从安装）
+  const targetDirs = fromPack ? [...PACKAGE_DIRS, ...SEED_DIRS] : PACKAGE_DIRS;
+  const targetNames = fromPack ? [...PACKAGES, ...SEED_NAMES] : PACKAGES;
+
   // 安装形态应用（dist/install.js 存在）：插件语境冒烟的对象
-  const installFormEntries = PACKAGE_DIRS.map((dir, i) => ({ dir, i, name: PACKAGES[i] }))
-    .filter(({ dir }) => existsSync(path.resolve(HERE, "..", dir, "dist", "install.js")))
+  const installFormEntries = targetDirs
+    .map((pkgDir, i) => ({ dir: pkgDir, i, name: targetNames[i] }))
+    .filter(({ dir: pkgDir }) => existsSync(path.resolve(HERE, "..", pkgDir, "dist", "install.js")))
     .map(({ i, name }) => ({
       name,
       spec: fromPack ? null : `${name}@${version}`, // from-pack 模式在拿到 tarball 路径后回填
@@ -236,7 +294,7 @@ async function main() {
   if (fromPack) {
     const packDir = path.join(dir, "packs");
     await fs.mkdir(packDir, { recursive: true });
-    installSpecs = await packAll(packDir);
+    installSpecs = await packAll(packDir, targetDirs);
     console.log(`已打包 ${installSpecs.length} 个本地 tarball`);
   } else {
     await waitForAvailability(PACKAGES, version);
@@ -268,7 +326,13 @@ async function main() {
   await fs.copyFile(path.join(HERE, "smoke-published.child.mjs"), child);
 
   try {
-    const { stdout } = await execFileAsync("node", [child], { cwd: dir, maxBuffer: 32 * 1024 * 1024 });
+    const { stdout } = await execFileAsync(
+      "node",
+      [child],
+      // SMOKE_INCLUDE_SEEDS：种子形态应用只在 --from-pack 模式的安装集里，
+      // 子脚本据此跳过其检查（registry 模式装不到 general）
+      { cwd: dir, maxBuffer: 32 * 1024 * 1024, env: { ...process.env, SMOKE_INCLUDE_SEEDS: fromPack ? "1" : "" } }
+    );
     console.log(stdout.trim());
     // 库包出口验证通过后再验 CLI（bin 型，不走 import）
     await verifyCli(dir, version);

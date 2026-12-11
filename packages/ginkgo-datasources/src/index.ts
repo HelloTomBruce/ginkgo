@@ -42,6 +42,14 @@ export * from "./certified/types";
 export * from "./certified/certifiedStore";
 export * from "./certified/semanticRouter";
 
+// 跨源联合分析映射注册表（§4.1 下沉：数据源能力而非 analytics 领域；
+// 读 config/cross-source-map.json + 源激活状态，node:fs 在此入口内聚）
+export * from "./crossSource";
+
+// 字段去重值拉取与查询行提取（§4.1 下沉：数据源读取能力而非 analytics 领域）
+export * from "./queryRows";
+export * from "./distinctValues";
+
 /**
  * 受支持的关系型 dbType 词汇表（由 `connectors/db/*Dialect.ts` 的事实存在派生）。
  *

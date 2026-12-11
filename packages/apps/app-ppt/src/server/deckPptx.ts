@@ -1,5 +1,5 @@
 import PptxGenJS from "pptxgenjs";
-import sharp from "sharp";
+import { loadSharp } from "./sharpRuntime";
 import type { DeckPalette, TypeScale } from "./deckStyles";
 import { applyDeckOverrides, STYLE_PROFILES } from "./deckStyles";
 import { applySlideTransitions, applySlideAnimations } from "./slideMotion";
@@ -154,7 +154,7 @@ async function renderChartPptx(
         border: `#${ST.border}`,
         muted: `#${ST.muted}`,
       });
-      const png = await sharp(Buffer.from(svg, "utf8")).png().toBuffer();
+      const png = await (await loadSharp())(Buffer.from(svg, "utf8")).png().toBuffer();
       slide.addImage({
         data: `data:image/png;base64,${png.toString("base64")}`,
         ...box,

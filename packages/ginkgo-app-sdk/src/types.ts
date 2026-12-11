@@ -402,9 +402,29 @@ export interface AppToolApprovalRule {
   title: string;
   /**
    * 触发审批的条件谓词（可选）：
-   * 不配置时全量拦截；配置时仅在特定参数下拦截（如匹配到某些高危命令或路径）
+   * 不配置时全量拦截；配置时仅在特定参数下拦截（如匹配到某些高危命令或路径）。
+   *
+   * **仅 workspace 源码形态可用**：函数不可 JSON 序列化，经 `GET /api/apps`
+   * 投影或随 npm 安装定义交付时会丢失。跨形态（安装/种子）必须改用
+   * `argsMatch` 声明同一判定；两者并存时宿主以 `condition` 优先。
    */
   condition?: (args: Record<string, unknown>) => boolean;
+  /**
+   * 触发审批的**可序列化**条件（可选）：对工具参数 `args[field]` 的字符串值
+   * 做正则匹配，命中才拦截。等价于声明式的 `condition`，能在安装形态与
+   * 客户端投影中完整存活（§3.1 契约先行 / 语义声明化的具体落地）。
+   *
+   * 约定：`pattern` 必须是无状态、线性风险的简单正则（逐次以 `new RegExp` 编译，
+   * 不使用 `g`/`y` 标志）；非法正则按"不拦截"降级并留遥测告警。
+   */
+  argsMatch?: {
+    /** 参与匹配的参数键（如 "command" / "path"） */
+    field: string;
+    /** 正则源（无分隔符，如 "\\brm\\s+-[rf]{1,2}\\b"） */
+    pattern: string;
+    /** 正则标志（仅允许 i / m / s；g / y 被忽略以免状态泄漏） */
+    flags?: string;
+  };
   /** 拒绝时的默认反馈提示词 */
   defaultRejectFeedback?: string;
 }
@@ -856,8 +876,72 @@ export interface AppServerContract {
     artifactId: string;
   }): Promise<AppArtifactRefreshVerdict>;
 
+  /**
+   * 应用自治 HTTP 路由面（可选，单一应用模型迁移 Phase 5 新增接缝，§3.3）：
+   * 应用声明 method + pattern + handler，宿主单文件 catch-all
+   * （/api/apps/[appId]/[...path]）做门禁（已注册/已启用）与路由匹配后分发。
+   * 领域 REST 面由此随包交付，宿主不再为每个应用手写业务 API 路由。
+   */
+  httpHandlers?: AppHttpHandler[];
+
+  /**
+   * 任务收尾钩子（可选，平台接缝）：一轮任务收尾时由宿主编排层回调
+   * （fire-and-forget）。应用据此登记自身编排状态（如 plan 阶段从最终文本
+   * 提取的方法 id 写入 `pendingPlan`），下一轮由应用自行消费。
+   *
+   * 本钩子是**契约唯一事实来源**：宿主与 `@ginkgolab/llm` 均引用本声明，
+   * 不得各自手抄事件形状（历史教训：三份手抄形状静默漂移）。
+   */
+  onTaskFinish?(event: AppTaskFinishEvent): Promise<void> | void;
+
   /** 声明依赖的平台底层能力 */
   requiredCapabilities?: string[];
+}
+
+/**
+ * 任务收尾事件（AppServerContract.onTaskFinish 的载荷）。
+ * `sessions` 与会话上下文通道同构（应用侧只读写自身编排状态字段）。
+ */
+export interface AppTaskFinishEvent {
+  /** 本轮所属应用 id */
+  appId: string;
+  /** 宿主会话 id（可能缺省：客户端未建立会话时） */
+  sessionId?: string;
+  /** 本轮档位（plan 规划 / build 构建） */
+  mode: TurnMode;
+  /** 本轮由用户确认动作发起（与 AppServerContext.confirm 同义） */
+  confirm: boolean;
+  /** 本轮最终模型文本（应用据此提取结构化编排状态） */
+  finalText?: string;
+  /** 会话上下文通道（宿主注入；应用编排状态的持久化出口） */
+  sessions?: AppSessionContextChannel;
+}
+
+/** HTTP 方法词汇（AppHttpHandler.method） */
+export type AppHttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
+/**
+ * AppHttpHandler 的请求载荷：原始 Request（query/body 由 handler 自行消费）
+ * + 宿主按 pattern 匹配后注入的路径参数（`:id` 段，已 decode）。
+ */
+export interface AppHttpRequest {
+  raw: Request;
+  params: Record<string, string>;
+}
+
+/**
+ * 应用 HTTP 路由声明。handler 返回标准 Response（状态码/响应体由应用自治——
+ * 厚路由编排实现可直接复用，零适配成本）。
+ *
+ * scope：可用模式预留位（缺省全部模式）。plan 档的只读收敛语义由 handler
+ * 自担（与工具装配的 permissionForMode 同一哲学）；宿主 v1 不做模式过滤。
+ */
+export interface AppHttpHandler {
+  method: AppHttpMethod;
+  /** 相对于挂载命名空间 /api/apps/<appId>/ 的路径（含 :param 段，如 "dashboards/:id"） */
+  pattern: string;
+  handler: (req: AppHttpRequest) => Promise<Response> | Response;
+  scope?: "direct" | "plan" | "execute";
 }
 
 /**

@@ -6,6 +6,7 @@ import { defineComponent } from "@openuidev/react-lang";
 import { parseChartSpec, type ChartSpec } from "@ginkgolab/chart-spec";
 import { parseArrayProp } from "../internal/parseProp";
 import { ComponentSafeWrapper } from "../internal/ComponentSafeWrapper";
+import { resolvePreviewQueryUrl } from "./chartServices";
 import { onFilterChange, useDashboardScope } from "./filterBus";
 import { getChartRenderer } from "./registry";
 import { tryRepairTruncatedJson, normalizeLooseSpec } from "./specTolerance";
@@ -30,8 +31,9 @@ export interface SpecChartProps {
   data?: Array<Record<string, unknown>>;
   height?: number;
   /**
-   * 筛选联动重物化端点（组件包不感知宿主路由；缺省保留宿主现网路径以零变更，
-   * 宿主/应用可显式传入自托管物化端点实现部署解耦）
+   * 筛选联动重物化端点（组件包不感知宿主路由）：显式传值优先；缺省读取承载方
+   * 经 `setPreviewQueryUrl` 注入的端点；两者都没有时不发请求（联动禁用），
+   * 不会向任何猜测路径发 POST。
    */
   materializeUrl?: string;
 }
@@ -45,8 +47,10 @@ export const SpecChart: React.FC<SpecChartProps> = ({
   table,
   data = EMPTY_DATA,
   height = 280,
-  materializeUrl = "/api/dashboards/preview-query",
+  materializeUrl,
 }) => {
+  // 端点解析：显式 prop > 承载方注入 > 禁用（见 chartServices）
+  const effectiveMaterializeUrl = materializeUrl ?? resolvePreviewQueryUrl();
   // spec 可能是对象或 JSON 字符串（LLM 输出容错，与 parseArrayProp 同哲学）。
   // 按原始字符串形态 memo 解析结果：zod 解析（尤其内联 data 大数组）是热路径，
   // 且解析产物的引用稳定性是筛选联动 baseData 比对的前提——每渲染重建会让
@@ -120,6 +124,7 @@ export const SpecChart: React.FC<SpecChartProps> = ({
       ...parsedSpec.dims.map((d) => d.field),
       ...(parsedSpec.filters ?? []).map((f) => f.field),
     ]);
+    if (!effectiveMaterializeUrl) return () => {}; // 未接线：不发请求（见 chartServices）
     let seq = 0; // 竞态守卫：快速连续筛选时仅最新请求可回填
     const off = onFilterChange((event) => {
       if (!owns.has(event.field)) return; // 声明式作用域：字段不属于本图表则不响应
@@ -133,7 +138,7 @@ export const SpecChart: React.FC<SpecChartProps> = ({
             : [...rest, { field: event.field, op: "eq", value: event.value }],
       };
       const mySeq = ++seq;
-      fetch(materializeUrl, {
+      fetch(effectiveMaterializeUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sourceId: merged.sourceId, table: effectiveTable, spec: merged }),
@@ -156,7 +161,7 @@ export const SpecChart: React.FC<SpecChartProps> = ({
     return off;
     // specKey 稳定化：parsedSpec 对象每渲染重建，用序列化串做依赖
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [specKey, effectiveTable, scopeId, materializeUrl]);
+  }, [specKey, effectiveTable, scopeId, effectiveMaterializeUrl]);
 
   // 当 data 引用变化（dashboardRefresh 回填新数组）或 specKey 变化时，陈旧筛选行自然失效并展示最新 data
   const activeFilteredRows =

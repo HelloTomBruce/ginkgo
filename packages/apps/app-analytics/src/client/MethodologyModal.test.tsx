@@ -48,13 +48,13 @@ afterEach(() => {
 });
 
 describe("MethodologyModal 方法论查看", () => {
-  it("打开时拉取 /api/methodology 并渲染卡列表（名称/步骤/配对/来源徽章）", async () => {
+  it("打开时拉取 /api/apps/analytics/methodology 并渲染卡列表（名称/步骤/配对/来源徽章）", async () => {
     fetchMock.mockResolvedValue(jsonResponse(200, PAYLOAD));
     vi.stubGlobal("fetch", fetchMock);
 
     renderModal();
 
-    expect(fetchMock).toHaveBeenCalledWith("/api/methodology");
+    expect(fetchMock).toHaveBeenCalledWith("/api/apps/analytics/methodology");
     expect(
       await screen.findByText("趋势与同比环比")
     ).toBeInTheDocument();

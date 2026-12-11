@@ -32,6 +32,15 @@ export async function register(): Promise<void> {
   }
 
   try {
+    // CLI 种子预装先于 bootstrap（§3.6）：幂等物理安装 seeded 应用到 plugins，
+    // 使 bootstrap 的安装解析路径能载入全部首带应用。失败不阻断宿主启动。
+    const { preinstallSeedApps } = await import("@/lib/apps/seedInstaller");
+    await preinstallSeedApps();
+  } catch (err) {
+    console.error("[seeds] 种子预装异常（已忽略，宿主继续启动）:", err);
+  }
+
+  try {
     const { bootstrapApps } = await import("@/lib/apps/bootstrap");
     await bootstrapApps();
   } catch (err) {
