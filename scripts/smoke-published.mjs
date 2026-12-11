@@ -110,6 +110,43 @@ async function packAll(packDir, dirs) {
   return tarballs;
 }
 
+/** 读取包目录的 dependencies + optionalDependencies 名单（闭包 BFS 用） */
+function readDepNames(pkgDir) {
+  const pkg = JSON.parse(
+    readFileSync(path.resolve(HERE, "..", pkgDir, "package.json"), "utf8")
+  );
+  return Object.keys({
+    ...(pkg.dependencies ?? {}),
+    ...(pkg.optionalDependencies ?? {}),
+  });
+}
+
+/**
+ * 计算 pkgDir 对打包集内 @ginkgolab/* 的依赖闭包（BFS），返回本地 tarball 路径。
+ *
+ * 为什么需要：pnpm pack 把 `workspace:*` 重写为精确版本，发布前（--from-pack）
+ * 这些版本在 registry 上不存在——独立 plugins 目录逐应用安装时兄弟依赖只能去
+ * registry 解析，必然 ETARGET（0.2.1 bump 实测）。把闭包 tarball 与应用一起
+ * 装入，arborist 用在树节点满足精确版本依赖，与主安装（全量 tarball 同装，
+ * 已验证）同机制。打包集外的依赖（外部生态 / registry 已发布）原样走 registry。
+ */
+async function siblingClosureFor(pkgDir, { targetDirs, targetNames, tarballByName }) {
+  const out = [];
+  const visited = new Set();
+  const queue = readDepNames(pkgDir);
+  while (queue.length > 0) {
+    const name = queue.shift();
+    if (visited.has(name)) continue;
+    visited.add(name);
+    const tarball = tarballByName.get(name);
+    if (!tarball) continue;
+    out.push(tarball);
+    const idx = targetNames.indexOf(name);
+    if (idx >= 0) queue.push(...readDepNames(targetDirs[idx]));
+  }
+  return out;
+}
+
 /**
  * 验证 CLI 分发包：bin 可执行 + 版本正确 + 本平台原生依赖已装上。
  *
@@ -215,10 +252,13 @@ async function verifyPluginsContext(entries, npmCache) {
   };
   console.log(`插件语境冒烟：${dir}（${entries.length} 个安装形态应用）`);
   try {
-    for (const { name, spec } of entries) {
+    for (const { name, spec, siblings } of entries) {
+      // --from-pack：连同兄弟闭包 tarball 一起装（发布前 registry 上还没有
+      // 本版本号，见 siblingClosureFor 注释）；--version（发布后）siblings
+      // 为空，传递依赖按真实消费者语义从 registry 落地
       await execFileAsync(
         "npm",
-        ["install", spec, "--save", "--no-audit", "--no-fund"],
+        ["install", spec, ...(siblings ?? []), "--save", "--no-audit", "--no-fund"],
         { cwd: dir, maxBuffer: 256 * 1024 * 1024, env }
       );
       // 裸名加载 = 宿主 resolveInstalledPackage 同语义；断言 manifest 形态 +
@@ -296,6 +336,17 @@ async function main() {
     await fs.mkdir(packDir, { recursive: true });
     installSpecs = await packAll(packDir, targetDirs);
     console.log(`已打包 ${installSpecs.length} 个本地 tarball`);
+    // 兄弟闭包映射：tarball 产物顺序与 targetDirs/targetNames 一一对应
+    const tarballByName = new Map(
+      installSpecs.map((tarball, i) => [targetNames[i], tarball])
+    );
+    for (const entry of installFormEntries) {
+      entry.siblings = await siblingClosureFor(targetDirs[entry.index], {
+        targetDirs,
+        targetNames,
+        tarballByName,
+      });
+    }
   } else {
     await waitForAvailability(PACKAGES, version);
     installSpecs = PACKAGES.map((n) => `${n}@${version}`);
@@ -338,7 +389,9 @@ async function main() {
     await verifyCli(dir, version);
     // 插件语境冒烟（安装形态应用，2026-12 新增 D2 门禁）
     await verifyPluginsContext(
-      installFormEntries.map(({ name, spec }) => ({ name, spec })),
+      // 保留 siblings：--from-pack 模式逐应用安装必须连同本地闭包 tarball
+      // （发布前 registry 上没有本版本号，见 siblingClosureFor 注释）
+      installFormEntries.map(({ name, spec, siblings }) => ({ name, spec, siblings })),
       npmCache
     );
   } catch (err) {
