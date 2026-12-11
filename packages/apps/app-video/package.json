@@ -1,6 +1,6 @@
 {
   "name": "@ginkgolab/app-video",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "视频创作工坊：对话式生成 HyperFrames 视频——方案卡定故事线与风格、HTML 工程搭建、多级预览确认、确定性渲染 MP4",
   "type": "module",
   "exports": {
