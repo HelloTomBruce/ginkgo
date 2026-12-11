@@ -49,8 +49,16 @@ jobs:
       - name: Quality gates (lint / typecheck / test / next build)
         run: pnpm verify
 
-      # @ginkgolab/cli 的 runtime 依赖 .next/standalone（由上一步 next build 产出），
-      # 且 runtime 被 gitignore——不在 CI 现场组装就会发布出只有 bin 壳的坏包
+      # 必须先于 assemble：种子应用 tarball 由 assemble 现场 pnpm pack 打包，
+      # 而应用包的产物（dist/install.js）只在 tsup 构建后存在（prepublishOnly
+      # 在 pack 时不触发）。顺序颠倒会让 assemble 在干净 checkout 上直接失败
+      # （v0.2.0 之所以通过，是当时 assemble 还没有 dist/install.js 校验）。
+      - name: Build publishable packages
+        run: pnpm -r --filter "./packages/**" run build
+
+      # @ginkgolab/cli 的 runtime 依赖 .next/standalone（由 verify 的 next build
+      # 产出）与应用包 dist（由上一步产出），且 runtime 被 gitignore——不在 CI
+      # 现场组装就会发布出只有 bin 壳的坏包
       - name: Assemble @ginkgolab/cli runtime
         run: node scripts/assemble-cli.mjs
 
@@ -60,9 +68,6 @@ jobs:
         env:
           # CI 冷启动（无缓存、低配 runner）慢于本地，放宽启动等待上限
           CLI_SMOKE_TIMEOUT_MS: 60000
-
-      - name: Build publishable packages
-        run: pnpm -r --filter "./packages/**" run build
 
       - name: Validate packed manifests
         run: node scripts/verify-pack.mjs
