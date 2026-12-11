@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
+import path from "node:path";
 import { sortPinnedFirst } from "@/lib/pinnedOrder";
 import { getWorkspaceStorageFile, writeJsonAtomic } from "@/lib/storagePaths";
 
@@ -21,6 +22,21 @@ export const DEFAULT_WORKSPACE_ID = "ws_default";
 
 function generateWorkspaceId(): string {
   return `ws_${crypto.randomBytes(4).toString("hex")}`;
+}
+
+/**
+ * 规范化工作区路径（存储与去重比较统一入口）：
+ * macOS osascript 的 POSIX path 自带尾部 "/"（系统选择器入口），手输入口经
+ * normalize 后没有——同一物理目录的两个入口若不归一，会重复建工作区。
+ * 根目录（"/"、Windows 盘根）原样保留，不剥成空串。
+ */
+function normalizeWorkspacePath(p: string): string {
+  const normalized = path.normalize(p.trim());
+  const root = path.parse(normalized).root;
+  if (normalized.length > root.length && normalized.endsWith(path.sep)) {
+    return normalized.slice(0, -path.sep.length);
+  }
+  return normalized;
 }
 
 export class WorkspaceStore {
@@ -82,16 +98,26 @@ export class WorkspaceStore {
     appId: string;
   }): Promise<WorkspaceRecord> {
     const all = await this.load();
-    // 检查是否已有相同路径的工作区
-    if (data.path) {
-      const existing = all.find((w) => w.path === data.path);
+    // 路径归一后去重，且去重范围必须限定同一 appId：
+    // 工作区列表是按应用过滤下发的（GET /api/workspaces?appId=...），若跨应用
+    // 复用旧记录，新会话绑定的 workspaceId 不在当前应用的列表里，侧栏兜底
+    // 逻辑会把会话归入默认工作区（用户可见症状：挂载成功但新会话「跑到」
+    // 默认工作区，且新工作区分组不出现）。
+    const normalizedPath = data.path ? normalizeWorkspacePath(data.path) : undefined;
+    if (normalizedPath) {
+      const existing = all.find(
+        (w) =>
+          w.path !== undefined &&
+          w.appId === data.appId &&
+          normalizeWorkspacePath(w.path) === normalizedPath
+      );
       if (existing) return existing;
     }
 
     const newRecord: WorkspaceRecord = {
       id: generateWorkspaceId(),
       name: data.name,
-      path: data.path,
+      path: normalizedPath,
       appId: data.appId,
       createdAt: Date.now(),
       updatedAt: Date.now(),
