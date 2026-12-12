@@ -144,6 +144,13 @@ The repo root and all 10 published package directories each carry a `LICENSE` (M
   registry per the declared range on the next `npm install`. To debug new builds of an install-form app locally,
   use the "bump → publish → reinstall" flow; boot-time snapshot drift is repaired by the host's self-heal
   (targeted reinstall, see packageManager) guarded by the cross-process `withPluginsDirLock`.
+- **The runtime flat root equals the host's resolved direct-dependency versions** (`scripts/assemble-cli.mjs`):
+  the plugins installer treats the runtime as "the platform version", so `runtime/node_modules`' flat root must
+  match what the host itself resolved for the repo-root `dependencies`; other versions of the same package are
+  materialized per dependency edge into the consumer's private `node_modules`. Canonical case: `lucide-react`
+  (platform `^1.73` vs `@openuidev/devtools` pinning `0.575`) — without pinning, the flat root is decided by
+  pnpm-store readdir order and an app declaring `^1.73` gets flagged as a major-version drift. Assembly has a
+  **post-install assertion**: a flat root that disagrees with the host aborts the build.
 
 ## 8. Troubleshooting
 

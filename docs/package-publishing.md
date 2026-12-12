@@ -185,11 +185,21 @@ pnpm --filter @ginkgolab/app-design    publish --access public --no-git-checks
 - 干净环境 `npm i @ginkgolab/app-analytics` 复跑 §3 的冒烟；
 - 版本不可回收：只能 `npm deprecate` 或 24h 内 unpublish，故 §3 不可跳；
 - 后续版本建议引入 changesets 做多包版本协同；
-- **plugins 目录由 npm 管理**（`<storage root>/plugins/node_modules` 是安装快照）：
-  手工覆盖其中的包产物（如本地 rebuild 后直接 cp dist）会在下一次 `npm install`
-  时按声明从 registry 恢复——本地调试安装形态应用的新构建，请走「升版本 → 发布 →
-  重装」链路；启动期快照漂移由宿主自愈逻辑定向重装修复（见 packageManager）。
-  伴随的跨进程安装锁见 packageManager 的 `withPluginsDirLock`。
+- **plugins 目录由平台独占**（`<storage root>/plugins/node_modules` 是安装快照，npm 不参与建树，
+  见 `src/lib/apps/pluginTree.ts`）：手工覆盖其中的包产物（如本地 rebuild 后直接 cp dist）会在
+  下一次安装/自愈时按声明从 registry 恢复——本地调试安装形态应用的新构建，请走「升版本 → 发布 →
+  重装」链路；启动期快照漂移由宿主自愈逻辑（同一条取物路径）定向修复。伴随的跨进程安装锁见
+  packageManager 的 `withPluginsDirLock`。
+- **发布清单按构建产物重写**（`scripts/lib/app-runtime-deps.mjs` + `publish-packages.mjs`）：应用包 tarball 的
+  `dependencies` 精确等于服务端产物的真外部依赖——构建期内联的声明（`@ginkgolab/*`、`zod`、`ai`、客户端件依赖）
+  在发布时被剥掉，漏声明的由 `pnpm pkg:verify` 提前拦住（`verify-pack` 走同一份推导）。仓库内的源清单保持不变，
+  继续服务 workspace 开发/构建（tsup 的自动 external 依赖它）。
+- **runtime 平铺根 = 宿主直接依赖的实装版本**（`scripts/assemble-cli.mjs`）：
+  plugins 安装器以 runtime 判定"平台版本"，所以 `runtime/node_modules` 的平铺根必须等于仓库根
+  `dependencies` 在宿主里实际解析到的版本；同名多版本的其它版本按依赖边物化成消费者的私有副本。
+  典型：`lucide-react`（平台 `^1.73`，而 `@openuidev/devtools` 精确钉 `0.575`）——不钉住的话，
+  平铺根由 pnpm 店内的 readdir 顺序决定，应用声明的 `^1.73` 会被误判成大版本漂移。
+  组装期有**安装后校验**：平铺根实际版本与宿主不一致即中断组装。
 
 ## 8. 排障
 

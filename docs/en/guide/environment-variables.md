@@ -138,7 +138,7 @@ Changes to the file require **restarting the service** to take effect (env vars 
 
 ## App Installation (High-Risk Capability)
 
-App installation runs `npm install` and `import()`s third-party code — equivalent to executing arbitrary code on the host — so it is **disabled by default**.
+App installation downloads the package from the registry and `import()`s third-party code — equivalent to executing arbitrary code on the host — so it is **disabled by default**.
 
 | Variable | Description | Default |
 | --- | --- | --- |

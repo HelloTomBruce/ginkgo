@@ -76,16 +76,49 @@ async function readJsonSafe(file) {
 }
 
 /**
+ * 宿主（平台本体）**直接依赖**的实装版本：`runtime/node_modules` 平铺根的权威来源。
+ *
+ * 为什么需要它：`runtime/` 是"平台服务端跑起来所需的那一棵树"，其平铺根必须与
+ * **宿主自己构建时解析到的版本**一致（登记在仓库根 package.json → 仓库根
+ * node_modules）。否则同名多版本（典型：lucide-react，平台用 ^1.73，而
+ * `@openuidev/devtools` 精确钉 0.575）会按 **readdir 顺序**随机决定哪一版落到
+ * 平铺根——插件安装器随后把 runtime 误当"平台版本"，应用声明的 ^1.73 会被判成
+ * 大版本漂移（0.575 胜出），进而影响运行期解析。实测已发生过。
+ */
+async function collectHostDirectVersions() {
+  const rootPkg = await readJsonSafe(path.join(REPO_ROOT, "package.json"));
+  const declared = {
+    ...(rootPkg?.dependencies ?? {}),
+    ...(rootPkg?.optionalDependencies ?? {}),
+  };
+  const versions = {};
+  for (const [name, spec] of Object.entries(declared)) {
+    // `workspace:*` 是仓库内工作区包（应用/能力包），不进 runtime 依赖清单：
+    // runtime 只用 registry 可解析的包（应用本体走 seeds tarball 分发）
+    if (String(spec).startsWith("workspace:")) continue;
+    const manifest = await readJsonSafe(
+      path.join(REPO_ROOT, "node_modules", ...name.split("/"), "package.json")
+    );
+    if (manifest?.name === name && manifest.version) versions[name] = manifest.version;
+  }
+  return versions;
+}
+
+/**
  * 从 standalone 的 pnpm 布局 node_modules 收集全部依赖的精确版本。
  * 必须在删除 node_modules 之前调用。顶层（应用直接依赖）优先，店内
  * （传递依赖）补齐；同名多版本时记录依赖边（用于按消费者物化嵌套副本，
  * 平铺只能留一个版本，另一个按 pnpm 原解析关系嵌进对应消费者私有 node_modules）。
  */
-async function collectPinnedDeps(standaloneNm) {
+async function collectPinnedDeps(standaloneNm, hostVersions = {}) {
   const pinned = {};
   const conflicts = [];
   const edges = [];
   const storePackages = new Set();
+
+  // 宿主直接依赖的版本先钉住：平铺根 = 平台自己构建时用的版本（见
+  // collectHostDirectVersions 的注释）。店内的其它版本随后按依赖边嵌套。
+  Object.assign(pinned, hostVersions);
 
   const record = (name, version) => {
     if (pinned[name] && pinned[name] !== version) {
@@ -443,7 +476,11 @@ async function rebuildNodeModulesHoisted(runtimeDir) {
   const nm = path.join(runtimeDir, "node_modules");
   // 必须读 standalone 源树收集：runtime 副本的 node_modules 马上会被删除，
   // 依赖边上记录的 realpath 若指向 runtime 会悬空（standalone 源树恒等且不动）
-  const { pinned, conflicts, edges } = await collectPinnedDeps(path.join(STANDALONE_DIR, "node_modules"));
+  const hostVersions = await collectHostDirectVersions();
+  const { pinned, conflicts, edges } = await collectPinnedDeps(
+    path.join(STANDALONE_DIR, "node_modules"),
+    hostVersions
+  );
 
   if (!pinned.next || !pinned.react) {
     throw new Error("未能从 standalone node_modules 收集到 next/react 精确版本，中断重建");
@@ -460,7 +497,10 @@ async function rebuildNodeModulesHoisted(runtimeDir) {
     console.log(`     ✓ 补齐运行时外部包 ${name}@${version}（Turbopack 未 tracing）`);
   }
   for (const c of conflicts) console.warn(`     ⚠️ 版本冲突: ${c}`);
-  console.log(`     ✓ 收集到 ${Object.keys(pinned).length} 个依赖的精确版本`);
+
+  console.log(
+    `     ✓ 收集到 ${Object.keys(pinned).length} 个依赖的精确版本（宿主直接依赖 ${Object.keys(hostVersions).length} 个已钉在平铺根）`
+  );
 
   await fs.writeFile(
     path.join(runtimeDir, "package.json"),
@@ -498,6 +538,27 @@ async function rebuildNodeModulesHoisted(runtimeDir) {
 
   const nested = await nestConflictingDeps(nm, edges, pinned);
   if (nested > 0) console.log(`     ✓ 按依赖边嵌套了 ${nested} 个冲突版本的私有副本`);
+
+  // 后置校验（**真实生效**的对齐断言）：平铺根实际装出来的版本必须等于宿主
+  // 直接依赖的版本——插件安装器以 runtime 作为"平台版本"，一旦被 pnpm 的 peer
+  // 解析或店内顺序掰弯，应用声明的依赖就会被误判成大版本漂移。
+  const misaligned = [];
+  for (const [name, expected] of Object.entries(hostVersions)) {
+    const manifest = await readJsonSafe(
+      path.join(nm, ...name.split("/"), "package.json")
+    );
+    if (manifest?.version !== expected) {
+      misaligned.push(`${name}（期望 ${expected}，实际 ${manifest?.version ?? "缺失"}）`);
+    }
+  }
+  if (misaligned.length > 0) {
+    throw new Error(
+      `运行时平铺根与宿主直接依赖版本不一致（插件安装器会把 runtime 当平台版本）：${misaligned.join("，")}`
+    );
+  }
+  console.log(
+    `     ✓ 平铺根与宿主直接依赖对齐（${Object.keys(hostVersions).length} 个包已校验）`
+  );
 
   // 剔除平台原生包并同步 CLI 包的 optionalDependencies（用户安装时按平台获取）
   const nativeSync = await syncNativeOptionalDependencies(runtimeDir, CLI_PKG_DIR);
@@ -870,6 +931,30 @@ async function main() {
     }
   }
   console.log(`     ✓ 平台原生包已剔除，纯 JS 侧完整（native 由 optionalDependencies 分发）`);
+
+  // **关键依赖可解析性**：runtime 启动第一行就是 `require("next")`，它要求
+  // next 包的 `main`（dist/server/next.js）真实存在。pnpm 的 dir-clone 缓存或
+  // 中断的安装都可能留下"半截包"（package.json 在、main 不在），表现为启动期
+  // `Cannot find module .../next/dist/server/next.js`——只在用户跑 CLI 时才炸。
+  // 这里在组装期用与运行时**完全相同**的解析路径探一次，坏包当场失败。
+  {
+    const probeTargets = ["next", "react", "react-dom"];
+    for (const target of probeTargets) {
+      try {
+        await execFileAsync(
+          process.execPath,
+          ["-e", `require.resolve(${JSON.stringify(target)});`],
+          { cwd: CLI_RUNTIME_DIR, timeout: 60_000 }
+        );
+      } catch (err) {
+        throw new Error(
+          `组装校验失败：runtime 无法解析 ${target}（包可能被截断/缓存损坏）：` +
+            `${err instanceof Error ? err.message.split("\n")[0] : String(err)}`
+        );
+      }
+    }
+    console.log(`     ✓ 关键依赖可解析（${probeTargets.join(" / ")}，与运行时同一解析路径）`);
+  }
 
   // 12. diagram 能力包资产断言：发布态必须携带完整规范/模板/提取脚本，
   // 且被剪成运行时形态（无 src/dist/test-fixtures）。缺失即图表能力在 CLI 安装态不可用。
