@@ -206,7 +206,7 @@ describe("AppPackageManager 运行时包管理器", () => {
     expect(missing.status).toBe(404);
   });
 
-  it("uninstallPackage 触发钩子、真正 npm uninstall、注销并清配置", async () => {
+  it("uninstallPackage 触发钩子、真正摘掉磁盘目录、注销并清配置", async () => {
     const onUninstallSpy = vi.fn().mockResolvedValue(undefined);
     await AppPackageManager.installPackage("@demo/removable", {
       mockPackage: makeApp({
@@ -216,17 +216,23 @@ describe("AppPackageManager 运行时包管理器", () => {
     });
     expect(appRegistry.isAppEnabled("removable_app")).toBe(true);
 
+    // 模拟包已落地（mockPackage 通道不经过真实安装链路）
+    const installedDir = path.join(tmpHome, "plugins", "node_modules", "@demo", "removable");
+    await fs.mkdir(installedDir, { recursive: true });
+    await fs.writeFile(path.join(installedDir, "package.json"), "{\"name\":\"@demo/removable\"}");
+
     const result = await AppPackageManager.uninstallPackage("removable_app");
 
     expect(result.success).toBe(true);
     expect(onUninstallSpy).toHaveBeenCalled();
 
-    // 真卸载：包从磁盘摘除（此处断言 npm uninstall 被调用）
-    expect(execFileMock).toHaveBeenCalledWith(
+    // 真卸载：包目录从插件树摘除（卸载不再经过 npm）
+    await expect(fs.stat(installedDir)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(execFileMock).not.toHaveBeenCalledWith(
       "npm",
-      ["uninstall", "@demo/removable"],
-      expect.objectContaining({ cwd: expect.any(String) }),
-      expect.any(Function)
+      expect.arrayContaining(["uninstall"]),
+      expect.anything(),
+      expect.anything()
     );
 
     // 注销（不是仅停用）：动作网关不再放行

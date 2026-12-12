@@ -15,6 +15,22 @@ import { AppPackageManager } from "./packageManager";
 import { resetStorageRootCacheForTesting } from "@/lib/storagePaths";
 
 /**
+ * 引导期的 D1 自愈会去 registry 取包；单元测试必须与网络隔离（否则在满负载的
+ * 全量跑里会踩测试超时）。这里让"重装"立即失败，断言仍覆盖「失败原因可查询」。
+ */
+vi.mock("./pluginTree", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./pluginTree")>();
+  return {
+    ...actual,
+    installAppPackage: async () => ({
+      ok: false,
+      code: "fetch_failed" as const,
+      message: "测试环境不联网：跳过自愈重装",
+    }),
+  };
+});
+
+/**
  * 启动引导的核心承诺（对应 R1 / R3）：
  *   1. 磁盘配置是唯一事实来源——引导后注册表与之对齐；
  *   2. 已安装的第三方应用重启后重新注册（安装不等于一次性有效）；

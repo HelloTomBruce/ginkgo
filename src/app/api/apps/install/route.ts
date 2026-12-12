@@ -4,7 +4,7 @@ import { validatePackageSpec } from "@/lib/apps/appSpec";
 import type { AppPermission } from "@ginkgolab/app-sdk";
 
 /**
- * 动态安装应用包（高危：`npm install` + 模块求值 = 任意代码执行）。
+ * 动态安装应用包（高危：取 npm tarball 落地 + 模块求值 = 任意代码执行）。
  *
  * 三重闸门（缺一不可）：
  *   1. `GINKGO_ALLOW_APP_INSTALL=1` 显式开启，默认关闭；

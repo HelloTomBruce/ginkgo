@@ -1,7 +1,5 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import type {
   AppPermission,
   AppPackageDefinition,
@@ -17,12 +15,14 @@ import type { AppConfigFile } from "./registry";
 import { loadAppsConfig, mutateAppsConfig } from "./appConfigServer";
 import {
   ensurePluginsDir,
-  readPluginDependencies,
   resolveInstalledPackage,
   validatePackageSpec,
 } from "./appSpec";
-
-const execFileAsync = promisify(execFile);
+import {
+  installAppPackage,
+  removeAppPackage,
+  resolveRuntimeNodeModules,
+} from "./pluginTree";
 
 export interface InstallResult {
   success: boolean;
@@ -50,7 +50,7 @@ export interface InstalledAppLoadFailure {
   message: string;
 }
 
-// ========== 进程内安装互斥：避免并发 npm install 竞争同一 plugins 目录 ==========
+// ========== 进程内安装互斥：避免并发安装竞争同一 plugins 目录 ==========
 
 let installChain: Promise<unknown> = Promise.resolve();
 
@@ -72,7 +72,7 @@ const INSTALL_LOCK_POLL_MS = 250;
 /**
  * plugins 目录级跨进程锁：O_EXCL 创建 + 轮询等待 + 陈旧抢占。
  * 进程内互斥仍由 withInstallLock 承担；此锁防「多副本共享 storage root 时
- * 并发 npm install 同一目录」（npm 对同目录并发安装自身不可靠）。
+ * 并发写同一目录」（两次安装会争用同一批 staging/目录）。
  * 锁文件带 pid + 时间戳，持有者暴毙超过陈旧阈值后可被安全抢占。
  */
 /**
@@ -215,12 +215,11 @@ export class AppPackageManager {
   }
 
   /**
-   * D1 自愈：plugins 快照漂移（缺包 / 缺依赖）时，按配置声明的包名
-   * 定向重装一次——npm 会按该包的 manifest 重建整棵依赖树。
+   * D1 自愈：插件快照漂移（缺包 / 缺依赖）时，按配置声明的包名定向重装一次。
    *
-   * 典型场景：发布 validating 窗口内安装导致传递依赖未落地（如 diagram）、
-   * 手动清理残留。file: 形态不重装（本地路径无 registry 语义）。
-   * 跨进程锁 + 进程内互斥双重防护。
+   * 走的是与手动安装**同一条**路径（取物 → 解包 → 原子换入 → 闭包供给），
+   * 因此不会出现「装的时候一种树、自愈时另一种树」。file: 形态不重装
+   * （本地路径无 registry 语义）。跨进程锁 + 进程内互斥双重防护。
    */
   private static async repairInstalledSnapshot(
     packageName: string
@@ -232,10 +231,13 @@ export class AppPackageManager {
     );
     return withInstallLock(() =>
       withPluginsDirLock(async () => {
-        await execFileAsync("npm", ["install", packageName, "--save"], {
-          cwd: pluginsDir,
-          timeout: 120_000,
+        const outcome = await installAppPackage({
+          pluginsDir,
+          spec: packageName,
+          runtimeNm: resolveRuntimeNodeModules(),
+          expectedPackageName: packageName,
         });
+        if (!outcome.ok) throw new Error(outcome.message);
         return true;
       })
     ).catch((err: unknown) => {
@@ -370,43 +372,28 @@ export class AppPackageManager {
       const configDir = getConfigDir();
       const workspaceDir = getStoragePath("data", "workspaces");
 
-      // D4：跨进程锁——多副本共享 storage root 时防止并发 npm install 同一目录
+      // D4：跨进程锁——多副本共享 storage root 时防止并发写同一 plugins 目录
       return withPluginsDirLock(async () => {
         let loadedApp: AppPackageDefinition | undefined = options?.mockPackage;
         let packageName = spec.packageName ?? "";
 
       if (!loadedApp) {
-        // tarball 安装前包名未知：记录安装前依赖集合，安装后 diff 出新增项
-        const depsBefore = await readPluginDependencies();
-
-        try {
-          await execFileAsync("npm", ["install", spec.spec, "--save"], {
-            cwd: pluginsDir,
-            timeout: 120_000,
-          });
-        } catch (err: unknown) {
+        // 平台独占 plugins 树的唯一安装路径（取物 → 解包 → 原子换入 → 闭包供给）：
+        // npm 只负责把 spec 解析成 tarball，不参与建树（见 pluginTree 模块注释）。
+        const outcome = await installAppPackage({
+          pluginsDir,
+          spec: spec.spec,
+          runtimeNm: resolveRuntimeNodeModules(),
+          expectedPackageName: spec.packageName,
+        });
+        if (!outcome.ok) {
           return {
             success: false,
             code: "install_failed" as const,
-            message: `npm 安装失败: ${err instanceof Error ? err.message : String(err)}`,
+            message: outcome.message,
           };
         }
-
-        if (!packageName) {
-          const depsAfter = await readPluginDependencies();
-          const added = Object.keys(depsAfter).filter((k) => !(k in depsBefore));
-          if (added.length !== 1) {
-            return {
-              success: false,
-              code: "install_failed" as const,
-              message:
-                added.length === 0
-                  ? "安装完成但未识别到新增依赖，无法确定包名"
-                  : `安装完成但新增了多个依赖（${added.join(", ")}），请改用显式包名安装`,
-            };
-          }
-          packageName = added[0];
-        }
+        packageName = outcome.installed.packageName;
 
         try {
           loadedApp = await this.resolveInstalledPackage(packageName);
@@ -553,7 +540,7 @@ export class AppPackageManager {
   }
 
   /**
-   * 卸载已安装应用：钩子 → npm uninstall → 注销 → 配置移除。
+   * 卸载已安装应用：钩子 → 摘包目录与声明 → 注销 → 配置移除。
    *
    * 「卸载」必须真的把包从 plugins 目录摘掉，否则磁盘上的第三方代码会一直
    * 留在进程可 import 的路径上。
@@ -595,18 +582,16 @@ export class AppPackageManager {
       }
     }
 
-    // 真正摘掉磁盘上的包（仅对能从配置反查到包名的安装有效）
+    // 真正摘掉磁盘上的包（仅对能从配置反查到包名的安装有效）：删目录 + 摘声明。
+    // 共享闭包不回收——其余应用可能仍在用，且它是 runtime 的视图而非本包资产。
     const packageName = entry?.package;
-    if (packageName && !packageName.startsWith("file:")) {
+    if (packageName) {
       try {
-        await execFileAsync("npm", ["uninstall", packageName], {
-          cwd: pluginsDir,
-          timeout: 120_000,
-        });
+        await removeAppPackage(pluginsDir, packageName);
       } catch (err: unknown) {
-        // 包本就不在磁盘上时 npm 会报错；不因此阻断配置清理，但要告知
+        // 目录本就不在时也不阻断配置清理，但要留痕
         console.warn(
-          `[packageManager] npm uninstall ${packageName} 未成功（继续清理注册表）:`,
+          `[packageManager] 移除 ${packageName} 的磁盘文件未成功（继续清理注册表）:`,
           err instanceof Error ? err.message : String(err)
         );
       }

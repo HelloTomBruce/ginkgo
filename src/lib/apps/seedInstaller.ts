@@ -1,9 +1,7 @@
 import { createHash } from "node:crypto";
-import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import fssync from "node:fs";
 import path from "node:path";
-import { promisify } from "node:util";
 import { ensurePluginsDir } from "./appSpec";
 import { mutateAppsConfig, loadAppsConfig } from "./appConfigServer";
 import {
@@ -12,9 +10,18 @@ import {
   withPluginsDirLock,
 } from "./packageManager";
 import { isSeededEntry, type AppConfigEntry } from "./registry";
+import { upgradeClosureLinks } from "./closureProvision";
+import {
+  assertInside,
+  declarePluginDependencies,
+  dropLegacyNpmArtifacts,
+  extractPackageTarball,
+  installPackageDirectory,
+  provisionDependencyClosure,
+  readPackageIdentity,
+  resolveRuntimeNodeModules,
+} from "./pluginTree";
 import { getGinkgoHomeDir } from "@/lib/storagePaths";
-
-const execFileAsync = promisify(execFile);
 
 /**
  * CLI 种子预装器（单一应用模型迁移 Phase 4，§3.6）。
@@ -24,10 +31,11 @@ const execFileAsync = promisify(execFile);
  * 种子目录经 `GINKGO_SEEDS_DIR` 下发 → 宿主首启（存储根初始化后、bootstrap
  * 之前）**幂等**预装：
  *   1. sha256 校验种子 tarball；
- *   2. tar 解包物理安装到 plugins/node_modules（零剪枝，不触碰兄弟应用——
- *      这是与 npm install 的关键差异）；
- *   3. 依赖闭包从 CLI runtime 的 hoisted node_modules **符号链接**供给
- *      （离线可完成，不依赖 npm registry），并写入 plugins/package.json
+ *   2. 解包 → 身份校验 → 原子换入 plugins/node_modules（零剪枝，不触碰兄弟应用；
+ *      与动态安装共用 pluginTree 的同一套物理原语）；
+ *   3. 依赖闭包从 CLI runtime 的 hoisted node_modules 供给（离线可完成，不依赖
+ *      npm registry）：npm 会执行/改写的依赖落地为真实文件、纯库用符号链接
+ *      （设计理由见 closureProvision），并写入 plugins/package.json
  *      dependencies 保持 npm 语义自洽；
  *   4. envCheck 快照照记（种子应用跳过交互式权限握手——平台信任自有应用）；
  *   5. apps.json 写入 seeded 条目（legacy `builtin` 就地迁移为 `seeded`）。
@@ -69,14 +77,6 @@ export function validateSeedEntry(seed: SeedAppManifestEntry): string | null {
   return null;
 }
 
-/** 绝对路径必须落在 base 之内（fs.rm 前的最后一道防线） */
-function assertInside(base: string, target: string, what: string): void {
-  const rel = path.relative(base, target);
-  if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) {
-    throw new Error(`${what} 越界：${target} 不在 ${base} 之内`);
-  }
-}
-
 interface SeedManifest {
   generatedAt: string;
   cliVersion?: string;
@@ -108,123 +108,11 @@ async function isSeedCurrent(
   return Boolean(entry && isSeededEntry(entry) && entry.seedVersion === seed.version);
 }
 
-/** 解包产物身份校验：manifest 声称的 name/version 必须与 package.json 一致 */
-async function readExtractedManifest(
-  packageDir: string
-): Promise<{ name?: string; version?: string; private?: boolean }> {
-  const raw = await fs.readFile(path.join(packageDir, "package.json"), "utf-8");
-  return JSON.parse(raw) as { name?: string; version?: string; private?: boolean };
-}
-
 async function sha256File(file: string): Promise<string> {
   const content = await fs.readFile(file);
   return createHash("sha256").update(content).digest("hex");
 }
 
-/**
- * runtime 内的特殊包源映射：diagram 的资产目录随 CLI runtime 以 monorepo 镜像
- * 形态放在 <runtime>/packages/ginkgo-diagram（资产不可打包内联）——plugins 树
- * 链接它之后，install bundle 内联的 diagram 代码经 createRequire 即可定位资产
- * （assetResolver 的 package-json 策略），健康检查与图表导入链路在安装态可用。
- */
-function resolveRuntimePackageSource(name: string, runtimeNm: string): string | null {
-  if (name === "@ginkgolab/diagram") {
-    const candidate = path.join(runtimeNm, "..", "packages", "ginkgo-diagram");
-    return fssync.existsSync(path.join(candidate, "package.json")) ? candidate : null;
-  }
-  const candidate = path.join(runtimeNm, name);
-  return fssync.existsSync(path.join(candidate, "package.json")) ? candidate : null;
-}
-
-/**
- * 从 CLI runtime 的 hoisted node_modules 链接依赖闭包（BFS）。
- * 返回写入 plugins/package.json 的完整依赖映射（含传递闭包）。
- */
-async function linkDependencyClosure(
-  pluginsDir: string,
-  appPackageName: string,
-  runtimeNm: string
-): Promise<{ declared: Record<string, string>; missing: string[] }> {
-  const declared: Record<string, string> = {};
-  const missing: string[] = [];
-  const visited = new Set<string>();
-  const queue: string[] = [];
-
-  const readDeps = async (nmName: string, realDir: string): Promise<string[]> => {
-    const pkgFile = path.join(realDir, "package.json");
-    try {
-      const pkg = JSON.parse(await fs.readFile(pkgFile, "utf-8")) as {
-        version?: string;
-        dependencies?: Record<string, string>;
-        optionalDependencies?: Record<string, string>;
-      };
-      declared[nmName] = pkg.version ?? "*";
-      // optionalDependencies 缺失属预期（平台相关二进制），不进硬失败清单
-      return [
-        ...Object.keys(pkg.dependencies ?? {}),
-        ...Object.keys(pkg.optionalDependencies ?? {}).map((name) => `?${name}`),
-      ];
-    } catch {
-      return [];
-    }
-  };
-
-  const appPkgFile = path.join(
-    pluginsDir,
-    "node_modules",
-    appPackageName,
-    "package.json"
-  );
-  try {
-    const appPkg = JSON.parse(await fs.readFile(appPkgFile, "utf-8")) as {
-      dependencies?: Record<string, string>;
-    };
-    queue.push(...Object.keys(appPkg.dependencies ?? {}));
-  } catch {
-    // 包 manifest 不可读：跳过依赖供给（bootstrap 报告会暴露问题）
-  }
-
-  while (queue.length > 0) {
-    const raw = queue.shift()!;
-    const optional = raw.startsWith("?");
-    const name = optional ? raw.slice(1) : raw;
-    if (visited.has(name)) continue;
-    visited.add(name);
-    if (name.startsWith("node:")) continue;
-
-    const linkPath = path.join(pluginsDir, "node_modules", name);
-    if (fssync.existsSync(linkPath)) {
-      // 已在位（此前种子/用户安装）：只补声明，不覆盖物理形态
-      const source0 = resolveRuntimePackageSource(name, runtimeNm);
-      if (source0 && !declared[name]) {
-        await readDeps(name, source0).then((deps) => queue.push(...deps));
-      }
-      continue;
-    }
-    // Tier 2 契约：`@ginkgolab/*` workspace 包在构建期被内联进 install 产物
-    // （tsup noExternal /^@ginkgolab\//），运行期**不需要**它们出现在 plugins
-    // 树——因此不是"缺失"，不能计入失败（曾把每个种子都误报成依赖不完整）。
-    // 唯一例外是 @ginkgolab/diagram：其资产目录不能内联，需从 runtime 镜像
-    // 链接（resolveRuntimePackageSource 内有专门分支）。
-    if (name.startsWith("@ginkgolab/") && name !== "@ginkgolab/diagram") continue;
-
-    const source = resolveRuntimePackageSource(name, runtimeNm);
-    if (!source) {
-      if (optional) continue; // 可选依赖（平台二进制等）缺失属正常
-      // 硬依赖缺失 = 本次安装不完整，不能报"已预装"（否则问题延后到载入期才暴露）
-      missing.push(name);
-      continue;
-    }
-    await fs.mkdir(path.dirname(linkPath), { recursive: true });
-    // Windows 目录链接用 junction（无需特权）；POSIX 用 symlink
-    await fs.symlink(source, linkPath, process.platform === "win32" ? "junction" : "dir");
-    const transitive = await readDeps(name, source);
-    for (const dep of transitive) {
-      if (!visited.has(dep)) queue.push(dep);
-    }
-  }
-  return { declared, missing };
-}
 
 /**
  * 私有种子 tarball 归档：复制到 `plugins/.seed-tarballs/`（GINKGO_HOME 内、与
@@ -243,33 +131,6 @@ async function stashSeedTarball(
   return fileName;
 }
 
-/**
- * 把依赖映射合并进 plugins/package.json（npm 语义自洽：后续 `npm install --save`
- * 不会把种子依赖当 extraneous 剪掉）。
- *
- * 私有种子（registry 上不存在）必须以 `file:` 规格登记：写版本号会让 npm 在
- * 目录缺失/版本漂移时回源 registry，直接 E404 并让**所有** npm 操作（含 D1 自愈）
- * 全盘失败。tarball 由预装器复制到 `plugins/.seed-tarballs/`，规格用相对路径，
- * 离线可解析。
- */
-async function declarePluginDependencies(
-  pluginsDir: string,
-  additions: Record<string, string>
-): Promise<void> {
-  const pkgFile = path.join(pluginsDir, "package.json");
-  let pkg: Record<string, unknown> = {};
-  try {
-    pkg = JSON.parse(await fs.readFile(pkgFile, "utf-8")) as Record<string, unknown>;
-  } catch {
-    pkg = { name: "ginkgo-plugins", private: true, version: "0.0.0" };
-  }
-  const dependencies = {
-    ...((pkg.dependencies as Record<string, string>) ?? {}),
-    ...additions,
-  };
-  pkg.dependencies = Object.fromEntries(Object.entries(dependencies).sort(([a], [b]) => a.localeCompare(b)));
-  await fs.writeFile(pkgFile, JSON.stringify(pkg, null, 2) + "\n", "utf-8");
-}
 
 /**
  * 首启种子预装（幂等）。返回 null = 未启用（无 GINKGO_SEEDS_DIR，如 dev 仓库形态）。
@@ -293,7 +154,7 @@ export async function preinstallSeedApps(): Promise<SeedPreinstallReport | null>
   }
 
   const pluginsDir = await ensurePluginsDir();
-  const runtimeNm = path.resolve(process.cwd(), "node_modules");
+  const runtimeNm = resolveRuntimeNodeModules();
   const config = await loadAppsConfig();
   const report: SeedPreinstallReport = {
     seedsDir,
@@ -306,6 +167,36 @@ export async function preinstallSeedApps(): Promise<SeedPreinstallReport | null>
   // （plan §6「种子信任通道…仍走物理安装与锁」）。整段持锁，避免 rm/rename 与
   // 并发的 npm reify 交叠。
   await withPluginsDirLock(async () => {
+  // 前置 A：清理 npm 时代遗留的 lock。npm 已不再 reify 这棵树，残留的
+  // package-lock.json 只会让人（或手动 npm install）按旧语义改写插件树。
+  await dropLegacyNpmArtifacts(pluginsDir);
+
+  // 前置 B：存量树升级。历史版本把**所有**闭包依赖都做成了符号链接，而 npm 会对
+  // link 节点执行 prepare（且在 --ignore-scripts 之外）。这里在用户点「安装」之前
+  // 就地补成真实文件，否则动态安装仍会报 `ts-scripts: command not found`。
+  // 幂等且只碰符号链接条目；已是真实目录/纯库链接的零写入。
+  try {
+    const upgrade = await upgradeClosureLinks(pluginsDir, runtimeNm);
+    if (upgrade.upgraded.length > 0) {
+      console.log(
+        `[seeds] 已把 ${upgrade.upgraded.length} 个依赖从符号链接升级为真实文件（npm 安装兼容）`
+      );
+    }
+    if (upgrade.failed.length > 0) {
+      console.warn(
+        `[seeds] ${upgrade.failed.length} 个依赖升级失败（动态安装可能受影响）: ${upgrade.failed
+          .slice(0, 3)
+          .join("; ")}`
+      );
+    }
+  } catch (err: unknown) {
+    // 升级失败不阻断预装：种子照常装，动态安装会暴露真实原因
+    console.warn(
+      "[seeds] 依赖闭包形态升级失败（不阻断预装）:",
+      err instanceof Error ? err.message : String(err)
+    );
+  }
+
   for (const seed of manifest.apps) {
     try {
       // 0. 清单字段词汇校验（路径注入防线，见 validateSeedEntry）
@@ -327,19 +218,13 @@ export async function preinstallSeedApps(): Promise<SeedPreinstallReport | null>
         );
       }
 
-      // 2. tar 解包物理安装（零剪枝：不触碰 plugins 里其他应用/桩）
-      const tmp = await fs.mkdtemp(path.join(getGinkgoHomeDir(), "seed-extract-"));
+      // 2. 解包 → 身份校验 → 原子换入（与动态安装**同一条物理安装路径**，
+      //    只是 tarball 来自随包分发的 seeds 而不是 registry）
+      const staging = await fs.mkdtemp(path.join(getGinkgoHomeDir(), "seed-extract-"));
       try {
-        await execFileAsync("tar", ["-xzf", tgz, "-C", tmp], { timeout: 120_000 });
-        const extracted = path.join(tmp, "package");
-        if (!fssync.existsSync(extracted)) {
-          throw new Error("tarball 缺少 package/ 根目录（非 npm pack 产物？）");
-        }
-        const target = path.join(pluginsDir, "node_modules", seed.package);
-        assertInside(path.join(pluginsDir, "node_modules"), target, `种子 ${seed.id} 的安装目标`);
-
+        const extracted = await extractPackageTarball(tgz, staging);
         // 身份校验：manifest 声称的包名/版本必须与解包产物一致
-        const identity = await readExtractedManifest(extracted);
+        const identity = await readPackageIdentity(extracted);
         if (identity.name !== seed.package) {
           throw new Error(
             `种子 ${seed.id} 包名不符：manifest=${seed.package}，tarball=${identity.name ?? "(缺 name)"}`
@@ -350,39 +235,10 @@ export async function preinstallSeedApps(): Promise<SeedPreinstallReport | null>
             `种子 ${seed.id} 版本不符：manifest=${seed.version}，tarball=${identity.version ?? "(缺 version)"}`
           );
         }
+        await installPackageDirectory(pluginsDir, seed.package, extracted);
 
-        // **原子交换**：先在同卷 staging 目录完成落盘，再 rename 到位；
-        // 旧目录先挪成 .bak，失败则回滚。直接 rm→rename 会让崩溃窗口里的应用
-        // "凭空消失"，只能等下一轮 npm/自愈（而私有种子无法自愈）。
-        await fs.mkdir(path.dirname(target), { recursive: true });
-        const staging = path.join(
-          path.dirname(target),
-          `.seed-staging-${seed.id}-${process.pid}-${Date.now()}`
-        );
-        await fs.rm(staging, { recursive: true, force: true });
-        try {
-          await fs.rename(extracted, staging).catch(async () => {
-            // 跨设备 rename 退化为复制（复制目标是同卷 staging，后续 rename 原子）
-            await fs.cp(extracted, staging, { recursive: true });
-          });
-        } catch (err: unknown) {
-          await fs.rm(staging, { recursive: true, force: true }).catch(() => {});
-          throw err;
-        }
-        const backup = `${target}.bak-${process.pid}-${Date.now()}`;
-        const hadTarget = fssync.existsSync(target);
-        if (hadTarget) await fs.rename(target, backup);
-        try {
-          await fs.rename(staging, target);
-        } catch (err: unknown) {
-          if (hadTarget) await fs.rename(backup, target).catch(() => {});
-          await fs.rm(staging, { recursive: true, force: true }).catch(() => {});
-          throw err;
-        }
-        if (hadTarget) await fs.rm(backup, { recursive: true, force: true }).catch(() => {});
-
-        // 3. 依赖闭包离线供给（runtime hoisted node_modules → 符号链接 + 声明）
-        const { declared, missing } = await linkDependencyClosure(
+        // 3. 依赖闭包离线供给（runtime hoisted node_modules → 两档形态）
+        const { declared, missing } = await provisionDependencyClosure(
           pluginsDir,
           seed.package,
           runtimeNm
@@ -394,8 +250,8 @@ export async function preinstallSeedApps(): Promise<SeedPreinstallReport | null>
               .join(", ")}${missing.length > 5 ? "…" : ""}）——不记为已预装`
           );
         }
-        // 私有种子：把 tarball 复制到 plugins/.seed-tarballs 并按 file: 规格登记，
-        // 使 npm 语义下永不回源 registry（详见 declarePluginDependencies 注释）。
+        // 私有种子（registry 上不存在）以 `file:` 规格登记并归档 tarball，
+        // 保证「按声明重装」时仍能离线解析；已发布种子记精确版本。
         const declaredSpec = seed.private
           ? `file:${path.posix.join(
               ".seed-tarballs",
@@ -460,7 +316,7 @@ export async function preinstallSeedApps(): Promise<SeedPreinstallReport | null>
         report.installed.push({ id: seed.id, package: seed.package, version: seed.version });
         console.log(`[seeds] 已预装 ${seed.id}@${seed.version} → plugins`);
       } finally {
-        await fs.rm(tmp, { recursive: true, force: true }).catch(() => {});
+        await fs.rm(staging, { recursive: true, force: true }).catch(() => {});
       }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);

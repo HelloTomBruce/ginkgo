@@ -1,0 +1,944 @@
+import { createHash } from "node:crypto";
+import { execFile } from "node:child_process";
+import fs from "node:fs/promises";
+import fssync from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { promisify } from "node:util";
+import {
+  provisionDependency,
+  resolveRuntimePackageSource,
+} from "./closureProvision";
+
+const execFileAsync = promisify(execFile);
+
+/**
+ * plugins 树的**唯一所有者**：应用包的物理安装、依赖闭包供给与声明。
+ *
+ * ============================ 设计前提（必读） ============================
+ *
+ * `plugins/` 这棵树只由本模块（与种子预装器，二者共用本模块）写入，**npm 不再
+ * 参与树的构建**。npm 在这里只做一件事：`npm pack`——把 spec 解析成 tarball
+ * （registry 标签/范围/私有源鉴权 + integrity），不 reify、不写 package-lock、
+ * 不执行包脚本。
+ *
+ * 为什么必须独占到这一步：
+ *   - npm reify 会用**它自己的理想树**重算整棵树并剪枝，而插件树里既有种子
+ *     应用（tarball 解包）、又有 runtime 供给的闭包——与 `npm install --save`
+ *     的语义互相矛盾（剪枝 vs 零剪枝、手写 dependencies vs 权威 lock），
+ *     实测一次 reify 就删掉了 155 个不在理想树里的目录；
+ *   - 符号链接条目会被当成 link 节点并执行 `prepare`（且在 `--ignore-scripts`
+ *     之外，npm/cli#4186），`path-to-regexp@8` 这类包的 dev 构建脚本会在只读
+ *     分发目录里执行并整体失败；
+ *   - npm 写出的 lock 会把全局 CLI 的绝对路径（305 条 link）与无 integrity 的
+ *     条目混在一起，既不可复现也不可校验。
+ *
+ * 安装语义收敛为一条路径（与种子预装共用同一套物理原语）：
+ *   1. **解析**：`npm install --package-lock-only`（只算版本图，不建树、不跑脚本）；
+ *   2. **可达性裁剪**：只供给应用真正可达的闭包；`@ginkgolab/*` 按发布契约已内联，
+ *      连同其依赖子树一起跳过（否则整套 UI 依赖会被拉进用户磁盘）；
+ *   3. **取物**：`npm pack` 下载 tarball，按 lock 的 SRI 校验；
+ *   4. **供给**：runtime 命中 → 链接/落地（零下载）；否则落地真实文件；
+ *      optional 依赖缺失即跳过（平台相关二进制）；
+ *   5. **声明**：version 记已解析版本或本地 tarball 路径（不写 lock，不做 reify）。
+ *
+ * 依赖契约（配套 docs/app-integration-guide.md §4.10）：
+ *   - 内联进产物的依赖**不必**声明（声明了只多几次无害的解析）；
+ *   - 真实 external 必须声明，且**大版本**要与平台运行时一致，否则 runtime 胜出
+ *     并在日志里点名（应用需要别的大版本就把该依赖内联进产物）；
+ *   - 平台包 `@ginkgolab/*` 一律内联（唯一例外 diagram 的资产目录）。
+ */
+
+/** `npm pack --json` 的单条输出 */
+export interface NpmPackEntry {
+  name: string;
+  version: string;
+  filename: string;
+  integrity?: string;
+  shasum?: string;
+  id?: string;
+}
+
+/** 已取到本地的应用 tarball 及其身份 */
+export interface PackedPackage {
+  name: string;
+  version: string;
+  /** tarball 绝对路径 */
+  tarball: string;
+  integrity?: string;
+  shasum?: string;
+}
+
+/**
+ * 纯函数：解析 `npm pack --json` 的 stdout。
+ *
+ * npm 的历史版本在输出前后夹带 notice 行（写 stderr，但代理/包装脚本可能合并），
+ * 因此从第一个 `[`/`{` 起截取，避免一行噪音让整个安装失败。
+ */
+export function parsePackOutput(stdout: string): NpmPackEntry[] {
+  const text = String(stdout ?? "").trim();
+  if (!text) throw new Error("npm pack 无输出（无法解析包元数据）");
+  const start = text.search(/[[{]/);
+  if (start < 0) throw new Error(`npm pack 输出不可解析: ${text.slice(0, 200)}`);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text.slice(start));
+  } catch (err: unknown) {
+    throw new Error(
+      `npm pack 输出不是合法 JSON: ${err instanceof Error ? err.message : String(err)}`
+    );
+  }
+  const entries = Array.isArray(parsed) ? parsed : [parsed];
+  return entries.map((entry, index) => {
+    const record = entry as Partial<NpmPackEntry> | null;
+    if (!record || typeof record.name !== "string" || typeof record.version !== "string") {
+      throw new Error(`npm pack 输出第 ${index + 1} 项缺少 name/version`);
+    }
+    if (typeof record.filename !== "string" || !record.filename.endsWith(".tgz")) {
+      throw new Error(`npm pack 输出第 ${index + 1} 项缺少 tarball 文件名`);
+    }
+    return {
+      name: record.name,
+      version: record.version,
+      filename: record.filename,
+      ...(record.integrity ? { integrity: record.integrity } : {}),
+      ...(record.shasum ? { shasum: record.shasum } : {}),
+      ...(record.id ? { id: record.id } : {}),
+    };
+  });
+}
+
+/**
+ * 纯函数：构造 `npm pack` 参数。
+ *
+ * `--pack-destination` 让 tarball 落到我们的临时目录（不碰 cwd 以外的任何树）；
+ * `--prefer-offline` 优先用缓存（离线可装已缓存的包）。
+ */
+export function buildPackArgs(spec: string, destination: string): string[] {
+  return [
+    "pack",
+    spec,
+    "--json",
+    "--pack-destination",
+    destination,
+    "--prefer-offline",
+    "--no-audit",
+    "--no-fund",
+  ];
+}
+
+/** 取包失败的归类（供 UI/日志给出可执行提示，而不是抛出原始 stderr） */
+export type FetchFailureKind =
+  | "npm_missing"
+  | "not_found"
+  | "network"
+  | "auth"
+  | "npm_cache"
+  | "unknown";
+
+export interface FetchFailure {
+  kind: FetchFailureKind;
+  message: string;
+}
+
+function classifyFetchError(err: unknown): FetchFailure {
+  const e = err as { code?: string; stderr?: string; stdout?: string; message?: string };
+  const detail = `${e.stderr ?? ""}\n${e.stdout ?? ""}\n${e.message ?? ""}`;
+  if (e.code === "ENOENT") {
+    return {
+      kind: "npm_missing",
+      message: "未找到 npm：安装应用需要用它从 registry 下载包（Node.js 官方发行版自带 npm）",
+    };
+  }
+  if (/\bE404\b|404 Not Found|is not in this registry|No matching version/i.test(detail)) {
+    return {
+      kind: "not_found",
+      message: "包在 registry 上不存在（检查包名/版本，或该包是否已发布）",
+    };
+  }
+  if (/cache folder contains root-owned|_cacache|EEXIST.*_cacache/i.test(detail)) {
+    return {
+      kind: "npm_cache",
+      message:
+        "npm 缓存目录不可写（常见于曾经用 sudo 安装过全局包留下的 root 属主文件）：" +
+        "请修复该目录权限，或把 npm_config_cache 指向可写目录后重试",
+    };
+  }
+  if (/E401|E403|ENEEDAUTH|authentication|authenticated/i.test(detail)) {
+    return {
+      kind: "auth",
+      message: "registry 鉴权失败：私有源的令牌未配置或已过期",
+    };
+  }
+  if (/EAI_AGAIN|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|network|timed out/i.test(detail)) {
+    return { kind: "network", message: "无法连接 registry（网络不可达或被代理拦截）" };
+  }
+  const tail = detail.trim().split("\n").slice(-4).join(" ");
+  return { kind: "unknown", message: `取包失败: ${tail || String(err)}` };
+}
+
+/** 用 npm 只做「取物」：把 spec 解析并下载为本地 tarball（不 reify、不写 lock） */
+async function fetchPackageTarball(
+  spec: string,
+  destination: string
+): Promise<PackedPackage> {
+  await fs.mkdir(destination, { recursive: true });
+  let stdout: string;
+  try {
+    ({ stdout } = await execFileAsync("npm", buildPackArgs(spec, destination), {
+      timeout: 180_000,
+      maxBuffer: 32 * 1024 * 1024,
+      env: { ...process.env, npm_config_audit: "false", npm_config_fund: "false" },
+    }));
+  } catch (err: unknown) {
+    const failure = classifyFetchError(err);
+    throw new Error(failure.message);
+  }
+  const entry = parsePackOutput(stdout)[0];
+  const tarball = path.join(destination, entry.filename);
+  if (!fssync.existsSync(tarball)) {
+    throw new Error(`npm pack 声称生成 ${entry.filename}，但文件不存在`);
+  }
+  return {
+    name: entry.name,
+    version: entry.version,
+    tarball,
+    ...(entry.integrity ? { integrity: entry.integrity } : {}),
+    ...(entry.shasum ? { shasum: entry.shasum } : {}),
+  };
+}
+
+/** 绝对路径必须落在 base 之内（所有 rm/rename 前的最后一道防线） */
+export function assertInside(base: string, target: string, what: string): void {
+  const rel = path.relative(base, target);
+  if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) {
+    throw new Error(`${what} 越界：${target} 不在 ${base} 之内`);
+  }
+}
+
+/** npm pack 产物的包名/版本（身份校验：manifest 与 tarball 必须一致） */
+export async function readPackageIdentity(
+  packageDir: string
+): Promise<{ name?: string; version?: string; private?: boolean }> {
+  const raw = await fs.readFile(path.join(packageDir, "package.json"), "utf-8");
+  return JSON.parse(raw) as { name?: string; version?: string; private?: boolean };
+}
+
+/**
+ * tarball 成员名的安全校验（**路径穿越防线**，纯函数，导出即可测）。
+ *
+ * 为什么必须有：解包用的是系统 `tar`，而成员名由**远端包**决定。恶意/破损包放进
+ * `../../etc/x`、`/abs/path` 或 `package/../../../x` 就能写到插件树之外——种子
+ * tarball 有 sha256 校验，动态安装（registry / 私有镜像 / 代理）没有。
+ *
+ * 规则：只允许 `package/…` 之下的相对路径，拒绝绝对路径、盘符、`..` 段与空名。
+ */
+export function assertSafeTarballEntries(entries: readonly string[]): void {
+  for (const raw of entries) {
+    const entry = raw.replace(/\r$/, "");
+    if (!entry || entry === "package" || entry === "package/") continue;
+    const normalized = entry.replace(/\\/g, "/");
+    const segments = normalized.split("/");
+    const unsafe =
+      normalized.startsWith("/") ||
+      /^[A-Za-z]:/.test(normalized) ||
+      segments.includes("..") ||
+      segments[0] !== "package";
+    if (unsafe) {
+      throw new Error(`tarball 成员名越界（拒绝解包）：${raw}`);
+    }
+  }
+}
+
+/**
+ * 解包 tarball 到临时目录，返回 `package/` 根。
+ *
+ * 用系统 tar（与种子预装同一条链路）：npm tarball 是标准 gzip tar，Windows 10+
+ * 与所有 POSIX 均自带。**解包前先列成员做路径穿越校验**（见
+ * assertSafeTarballEntries），不把远端 tarball 的成员名直接交给 tar。
+ */
+export async function extractPackageTarball(
+  tarball: string,
+  destination: string
+): Promise<string> {
+  const { stdout: listing } = await execFileAsync("tar", ["-tzf", tarball], {
+    timeout: 120_000,
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  assertSafeTarballEntries(listing.split("\n"));
+
+  await fs.mkdir(destination, { recursive: true });
+  await execFileAsync("tar", ["-xzf", tarball, "-C", destination], {
+    timeout: 120_000,
+  });
+  const extracted = path.join(destination, "package");
+  if (!fssync.existsSync(extracted)) {
+    throw new Error("tarball 缺少 package/ 根目录（不是 npm pack 产物？）");
+  }
+  return extracted;
+}
+
+/**
+ * 原子换入插件树：同卷 staging → 旧目录挪 `.bak` → rename 到位，失败回滚。
+ *
+ * 直接 rm→rename 会让崩溃窗口里的应用"凭空消失"；这里保证任一时刻磁盘上要么是
+ * 旧版本、要么是新版本。
+ */
+export async function installPackageDirectory(
+  pluginsDir: string,
+  packageName: string,
+  sourceDir: string
+): Promise<string> {
+  const nodeModules = path.join(pluginsDir, "node_modules");
+  const target = path.join(nodeModules, packageName);
+  assertInside(nodeModules, target, `应用包 ${packageName} 的安装目标`);
+
+  await fs.mkdir(path.dirname(target), { recursive: true });
+  const safe = packageName.replace(/[/@]/g, "_");
+  const staging = path.join(
+    path.dirname(target),
+    `.install-staging-${safe}-${process.pid}-${Date.now()}`
+  );
+  await fs.rm(staging, { recursive: true, force: true });
+  try {
+    await fs.rename(sourceDir, staging).catch(async () => {
+      // 跨设备 rename 退化为复制（复制目标是同卷 staging，后续 rename 原子）
+      await fs.cp(sourceDir, staging, { recursive: true });
+    });
+  } catch (err: unknown) {
+    await fs.rm(staging, { recursive: true, force: true }).catch(() => {});
+    throw err;
+  }
+
+  const backup = `${target}.bak-${process.pid}-${Date.now()}`;
+  const hadTarget = fssync.existsSync(target);
+  if (hadTarget) await fs.rename(target, backup);
+  try {
+    await fs.rename(staging, target);
+  } catch (err: unknown) {
+    if (hadTarget) await fs.rename(backup, target).catch(() => {});
+    await fs.rm(staging, { recursive: true, force: true }).catch(() => {});
+    throw err;
+  }
+  if (hadTarget) await fs.rm(backup, { recursive: true, force: true }).catch(() => {});
+  return target;
+}
+
+/** 解包 + 身份校验 + 原子换入（安装的物理部分） */
+async function installPackedPackage(
+  pluginsDir: string,
+  packed: PackedPackage,
+  workDir: string
+): Promise<string> {
+  const extractDir = path.join(workDir, "extract");
+  const sourceDir = await extractPackageTarball(packed.tarball, extractDir);
+  const identity = await readPackageIdentity(sourceDir);
+  if (identity.name !== packed.name) {
+    throw new Error(
+      `tarball 包名与 pack 输出不一致：pack=${packed.name}，package.json=${identity.name ?? "(缺 name)"}`
+    );
+  }
+  if (identity.version !== packed.version) {
+    throw new Error(
+      `tarball 版本与 pack 输出不一致：pack=${packed.version}，package.json=${identity.version ?? "(缺 version)"}`
+    );
+  }
+  return installPackageDirectory(pluginsDir, packed.name, sourceDir);
+}
+
+/**
+ * 从 runtime 的 hoisted node_modules 供给依赖闭包（BFS）。
+ *
+ * 物理形态由 `provisionDependency` 决定：带可执行入口（bin）的依赖
+ * bin）落地为真实文件，纯库保持符号链接。已在位的条目只补声明、不覆盖形态，
+ * 但历史符号链接会就地升级（见 closureProvision）。
+ */
+export async function provisionDependencyClosure(
+  pluginsDir: string,
+  packageName: string,
+  runtimeNm: string
+): Promise<{ declared: Record<string, string>; missing: string[] }> {
+  const declared: Record<string, string> = {};
+  const missing: string[] = [];
+  const visited = new Set<string>();
+  const queue: string[] = [];
+
+  const readDeps = async (nmName: string, realDir: string): Promise<string[]> => {
+    try {
+      const pkg = JSON.parse(
+        await fs.readFile(path.join(realDir, "package.json"), "utf-8")
+      ) as {
+        version?: string;
+        dependencies?: Record<string, string>;
+        optionalDependencies?: Record<string, string>;
+      };
+      declared[nmName] = pkg.version ?? "*";
+      // optionalDependencies 缺失属预期（平台相关二进制），不进硬失败清单
+      return [
+        ...Object.keys(pkg.dependencies ?? {}),
+        ...Object.keys(pkg.optionalDependencies ?? {}).map((name) => `?${name}`),
+      ];
+    } catch {
+      return [];
+    }
+  };
+
+  try {
+    const appPkg = JSON.parse(
+      await fs.readFile(
+        path.join(pluginsDir, "node_modules", packageName, "package.json"),
+        "utf-8"
+      )
+    ) as { dependencies?: Record<string, string> };
+    queue.push(...Object.keys(appPkg.dependencies ?? {}));
+  } catch {
+    // 包 manifest 不可读：跳过依赖供给（调用方会因载入失败暴露问题）
+  }
+
+  while (queue.length > 0) {
+    const raw = queue.shift()!;
+    const optional = raw.startsWith("?");
+    const name = optional ? raw.slice(1) : raw;
+    if (visited.has(name)) continue;
+    visited.add(name);
+    if (name.startsWith("node:")) continue;
+
+    const linkPath = path.join(pluginsDir, "node_modules", name);
+    const existing = await fs.lstat(linkPath).catch(() => null);
+    const source = resolveRuntimePackageSource(name, runtimeNm);
+
+    if (existing) {
+      // 已在位（此前种子/用户安装）：只补声明，不覆盖物理形态；历史符号链接
+      // 仍按供给规则就地升级（npm 会执行 link 节点的 prepare / chmod bin 目标）
+      if (source) {
+        await provisionDependency(source, linkPath);
+        if (!declared[name]) {
+          await readDeps(name, source).then((deps) => queue.push(...deps));
+        }
+      }
+      continue;
+    }
+
+    // Tier 2 契约：`@ginkgolab/*` workspace 包在构建期被内联进 install 产物
+    // （tsup noExternal /^@ginkgolab\//），运行期**不需要**它们出现在插件树——
+    // 因此不是"缺失"，不能计入失败。唯一例外是 @ginkgolab/diagram：其资产目录
+    // 不能内联，需从 runtime 镜像链接（resolveRuntimePackageSource 有专门分支）。
+    if (name.startsWith("@ginkgolab/") && name !== "@ginkgolab/diagram") continue;
+
+    if (!source) {
+      if (optional) continue; // 可选依赖（平台二进制等）缺失属正常
+      // 硬依赖缺失 = 本次安装不完整，绝不能静默放行
+      missing.push(name);
+      continue;
+    }
+    await fs.mkdir(path.dirname(linkPath), { recursive: true });
+    await provisionDependency(source, linkPath);
+    for (const dep of await readDeps(name, source)) {
+      if (!visited.has(dep)) queue.push(dep);
+    }
+  }
+  return { declared, missing };
+}
+
+/**
+ * 纯函数：`plugins/package.json` 里该给这个包记什么规格。
+ *
+ * - 本地 tarball（`file:` / 绝对 .tgz 路径）→ 原样记录：registry 上没有它，
+ *   记版本号会让 D1 自愈回源 registry 并直接 E404；
+ * - 其余（registry 规格 / tarball 解出的包）→ 记**已解析的精确版本**，
+ *   这样"按声明重装"是可复现的（requested 与 resolved 不再混为一谈）。
+ */
+export function recordedSpecFor(spec: string, resolvedVersion: string): string {
+  const isLocalTarball =
+    spec.startsWith("file:") || /(\.tgz|\.tar\.gz)$/i.test(spec);
+  return isLocalTarball ? spec : resolvedVersion;
+}
+
+/** 把依赖映射合并进 plugins/package.json（**唯一写者**是宿主，npm 不再 --save） */
+export async function declarePluginDependencies(
+  pluginsDir: string,
+  additions: Record<string, string>
+): Promise<void> {
+  const pkgFile = path.join(pluginsDir, "package.json");
+  let pkg: Record<string, unknown> = {};
+  try {
+    pkg = JSON.parse(await fs.readFile(pkgFile, "utf-8")) as Record<string, unknown>;
+  } catch {
+    pkg = { name: "ginkgo-plugins", private: true };
+  }
+  const dependencies = {
+    ...((pkg.dependencies as Record<string, string>) ?? {}),
+    ...additions,
+  };
+  pkg.dependencies = Object.fromEntries(
+    Object.entries(dependencies).sort(([a], [b]) => a.localeCompare(b))
+  );
+  await fs.writeFile(pkgFile, JSON.stringify(pkg, null, 2) + "\n", "utf-8");
+}
+
+/** 从 plugins/package.json 摘掉若干包声明（其余闭包条目保留：多应用共享） */
+async function removeDeclaredDependencies(
+  pluginsDir: string,
+  names: readonly string[]
+): Promise<void> {
+  const pkgFile = path.join(pluginsDir, "package.json");
+  let pkg: Record<string, unknown>;
+  try {
+    pkg = JSON.parse(await fs.readFile(pkgFile, "utf-8")) as Record<string, unknown>;
+  } catch {
+    return;
+  }
+  const dependencies = { ...((pkg.dependencies as Record<string, string>) ?? {}) };
+  for (const name of names) delete dependencies[name];
+  pkg.dependencies = Object.fromEntries(
+    Object.entries(dependencies).sort(([a], [b]) => a.localeCompare(b))
+  );
+  await fs.writeFile(pkgFile, JSON.stringify(pkg, null, 2) + "\n", "utf-8");
+}
+
+/**
+ * 从插件树摘掉一个包：删目录 + 摘声明。
+ *
+ * 不回收共享闭包（其余应用可能仍在使用，且闭包是 runtime 的视图而不是本包资产）。
+ */
+export async function removeAppPackage(
+  pluginsDir: string,
+  packageName: string
+): Promise<boolean> {
+  const nodeModules = path.join(pluginsDir, "node_modules");
+  const target = path.join(nodeModules, packageName);
+  assertInside(nodeModules, target, `应用包 ${packageName} 的卸载目标`);
+  const existed = fssync.existsSync(target);
+  if (existed) await fs.rm(target, { recursive: true, force: true });
+  await removeDeclaredDependencies(pluginsDir, [packageName]);
+  return existed;
+}
+
+/**
+ * 清理 npm 时代遗留物：`package-lock.json` / `node_modules/.package-lock.json`。
+ *
+ * 它们现在只是**误导**：lock 里记着 305 条指向全局 CLI 绝对路径的 link 与 346 条
+ * 无 integrity 的条目，任何手动 `npm install` 都会据此把树改写成另一套语义。
+ */
+export async function dropLegacyNpmArtifacts(pluginsDir: string): Promise<void> {
+  await fs.rm(path.join(pluginsDir, "package-lock.json"), { force: true }).catch(() => {});
+  await fs
+    .rm(path.join(pluginsDir, "node_modules", ".package-lock.json"), { force: true })
+    .catch(() => {});
+}
+
+/** 平台运行时依赖根（应用闭包的唯一来源）：显式覆盖 > cwd/node_modules */
+export function resolveRuntimeNodeModules(cwd: string = process.cwd()): string {
+  const explicit = process.env.GINKGO_RUNTIME_NODE_MODULES?.trim();
+  if (explicit) return path.resolve(cwd, explicit);
+  return path.resolve(cwd, "node_modules");
+}
+
+export type InstallAppFailureCode =
+  | "fetch_failed"
+  | "resolve_failed"
+  | "package_invalid"
+  | "dependency_fetch_failed";
+
+/** 解析出的单个依赖（来自 npm 的 lock，而不是我们自己猜） */
+export interface ResolvedDependency {
+  name: string;
+  version: string;
+  integrity?: string;
+  /** lock 里标了 optional（平台相关二进制等）：运行时没有就跳过，不算失败 */
+  optional?: boolean;
+  /** 覆盖取物 spec（本地 tarball / 测试注入）；缺省用 `name@version` */
+  spec?: string;
+}
+
+/** 依赖解析器（默认真实实现；测试可注入，避免联网） */
+export type DependencyResolver = (
+  spec: string,
+  workDir: string,
+  appName?: string
+) => Promise<ResolvedDependency[]>;
+
+export interface InstalledAppPackage {
+  packageName: string;
+  version: string;
+  targetDir: string;
+  declared: Record<string, string>;
+  /** runtime 供给（零下载）的包名 */
+  fromRuntime: string[];
+  /** 由 registry 取物落地的包名 */
+  downloaded: string[];
+  /** 运行时缺失且声明为 optional 的包（跳过，属预期） */
+  skippedOptional: string[];
+  /** lock 版本与 runtime 版本不一致的包（runtime 胜出，但必须留痕） */
+  versionDrift: Array<{ name: string; wanted: string; provided: string }>;
+  integrity?: string;
+}
+
+export type InstallAppPackageOutcome =
+  | { ok: true; installed: InstalledAppPackage }
+  | {
+      ok: false;
+      code: InstallAppFailureCode;
+      message: string;
+      missing?: string[];
+    };
+
+/** 安装期"必须联网/取物失败"的人读提示 */
+function describeDependencyFailure(
+  packageName: string,
+  failing: string,
+  reason: string
+): string {
+  return (
+    `应用包 [${packageName}] 的依赖 ${failing} 安装失败：${reason}。` +
+    "该依赖既不在平台运行时闭包中，也无法从 registry 取到——请检查包是否已发布/网络是否可用。"
+  );
+}
+
+/** 单个依赖的下载落地：取物（可校验 integrity）→ 解包 → 原子换入 */
+async function installDependencyFromRegistry(
+  pluginsDir: string,
+  dep: ResolvedDependency,
+  workDir: string
+): Promise<void> {
+  const safe = dep.name.replace(/[/@]/g, "_");
+  const spec = dep.spec ?? `${dep.name}@${dep.version}`;
+  const slug = `${safe}-${dep.version}`.replace(/[^\w.-]+/g, "_");
+  const downloaded = await fetchPackageTarball(spec, path.join(workDir, `pack-${slug}`));
+  if (downloaded.name !== dep.name) {
+    throw new Error(
+      `取到的包名与解析结果不一致：期望 ${dep.name}，实际 ${downloaded.name}`
+    );
+  }
+  if (dep.integrity) await verifyTarballIntegrity(downloaded.tarball, dep.integrity);
+  await installPackedPackage(pluginsDir, downloaded, path.join(workDir, `extract-${slug}`));
+}
+
+/**
+ * 校验 tarball 的 SRI（`sha512-<base64>`）。
+ *
+ * 旧实现（npm reify）留下 346 条无 integrity 的条目——树无法被校验；现在每个
+ * 下载来的包都对 lock 里的 SRI 验货，坏包在安装期就失败而不是运行期。
+ */
+async function verifyTarballIntegrity(
+  tarball: string,
+  integrity: string
+): Promise<void> {
+  const [algorithm, expected] = integrity.split("-", 2);
+  const normalized = (algorithm || "sha512").toLowerCase();
+  if (!expected || !["sha512", "sha384", "sha256", "sha1"].includes(normalized)) {
+    throw new Error(`无法识别的 integrity 形式: ${integrity.slice(0, 32)}`);
+  }
+  const actual = createHash(normalized).update(await fs.readFile(tarball)).digest("base64");
+  if (actual !== expected) {
+    throw new Error(
+      `tarball 完整性校验失败（${path.basename(tarball)}）：期望 ${expected.slice(0, 12)}…，实际 ${actual.slice(0, 12)}…`
+    );
+  }
+}
+
+interface NpmLockPackage {
+  version?: string;
+  integrity?: string;
+  optional?: boolean;
+  link?: boolean;
+  resolved?: string;
+  dependencies?: Record<string, string>;
+  optionalDependencies?: Record<string, string>;
+}
+
+/**
+ * 用 npm 做**解析**（只算版本图，不建树）：`npm install --package-lock-only`。
+ *
+ * 这是把 npm 放回它真正的能力域：解析版本与 peer 关系。它只写 scratch 目录里的
+ * lock，不 reify、不执行包脚本、不碰插件树。`--legacy-peer-deps` 让解析结果确定
+ * （平台闭包本来就是"单版本扁平时空"，不让 peer 冲突把安装卡死）。
+ */
+export async function resolveDependencyTree(
+  spec: string,
+  workDir: string,
+  appName?: string
+): Promise<ResolvedDependency[]> {
+  await fs.mkdir(workDir, { recursive: true });
+  await fs.writeFile(
+    path.join(workDir, "package.json"),
+    JSON.stringify({ name: "ginkgo-app-resolve", private: true }, null, 2)
+  );
+  try {
+    await execFileAsync(
+      "npm",
+      [
+        "install",
+        spec,
+        "--package-lock-only",
+        "--ignore-scripts",
+        "--no-audit",
+        "--no-fund",
+        "--legacy-peer-deps",
+        "--prefer-offline",
+      ],
+      {
+        cwd: workDir,
+        timeout: 180_000,
+        maxBuffer: 32 * 1024 * 1024,
+        env: { ...process.env, npm_config_audit: "false", npm_config_fund: "false" },
+      }
+    );
+  } catch (err: unknown) {
+    const failure = classifyFetchError(err);
+    throw new Error(`依赖解析失败：${failure.message}`);
+  }
+
+  const lock = JSON.parse(
+    await fs.readFile(path.join(workDir, "package-lock.json"), "utf-8")
+  ) as { packages?: Record<string, NpmLockPackage> };
+  const entries = lock.packages ?? {};
+  const appEntry = entries[`node_modules/${appName}`] ?? entries[`node_modules/${spec}`];
+  if (!appEntry) {
+    throw new Error(`解析结果里没有目标包（${appName}）：npm 未把它写进 package-lock`);
+  }
+  return selectReachablePackages(entries, `node_modules/${appName}`);
+}
+
+/**
+ * 纯函数：从 lock 的 `packages` 里挑出**应用真正可达**的依赖闭包。
+ *
+ * 不是"lock 里有什么就装什么"：`@ginkgolab/*` 按发布契约（Tier 2 noExternal）
+ * 已内联进产物，连同它们的依赖子树一起跳过——否则会把整套 UI 依赖
+ * （radix/pptxgenjs…）拉进用户磁盘。唯一例外是 `@ginkgolab/diagram`：它的资产
+ * 目录不可内联，需要从 runtime 镜像供给。
+ *
+ * 扁平树语义：同名包只放一份，优先取 lock 的顶层版本（npm 的多数派选择）；
+ * 只有嵌套条目时才用嵌套版本。
+ */
+export function selectReachablePackages(
+  entries: Record<string, NpmLockPackage>,
+  appPath: string
+): ResolvedDependency[] {
+  const byPath = new Map(Object.entries(entries));
+  const topByName = new Map<string, NpmLockPackage>();
+  for (const [key, entry] of byPath) {
+    const match = /^node_modules\/([^/]+(?:\/[^/]+)?)$/.exec(key);
+    if (match && !match[1].includes("node_modules/")) topByName.set(match[1], entry);
+  }
+
+  const resolved = new Map<string, ResolvedDependency>();
+  const visited = new Set<string>();
+  const queue: Array<{ path: string; deps: Record<string, string> }> = [];
+  const pushDeps = (entry: NpmLockPackage | undefined, at: string) => {
+    if (!entry) return;
+    queue.push({
+      path: at,
+      deps: { ...(entry.dependencies ?? {}), ...(entry.optionalDependencies ?? {}) },
+    });
+  };
+  pushDeps(byPath.get(appPath), appPath);
+
+  while (queue.length > 0) {
+    const { path: requirerPath, deps } = queue.shift()!;
+    for (const name of Object.keys(deps)) {
+      if (visited.has(name)) continue;
+      visited.add(name);
+      const nestedKey = `${requirerPath}/node_modules/${name}`;
+      const entry = byPath.get(nestedKey) ?? topByName.get(name);
+      if (!entry?.version) continue;
+      if (name.startsWith("@ginkgolab/") && name !== "@ginkgolab/diagram") continue;
+      const flat = topByName.get(name) ?? entry;
+      resolved.set(name, {
+        name,
+        version: flat.version ?? entry.version,
+        ...(flat.integrity ? { integrity: flat.integrity } : {}),
+        ...(flat.optional ? { optional: true } : {}),
+      });
+      pushDeps(entry, nestedKey);
+    }
+  }
+  return [...resolved.values()];
+}
+
+/**
+ * 安装一个应用包（**唯一安装路径**；种子预装器共用同一套物理原语）。
+ *
+ * 依赖供给顺序（决定"谁能赢"）：
+ *   1. **runtime 优先**：平台固定分发的闭包是唯一被验证过的版本组合，命中即
+ *      链接/落地（零下载、离线可用）；版本与 lock 不一致只告警不阻断；
+ *   2. 其余按 npm 解析结果取物，**逐个校验 lock 里的 integrity**；
+ *   3. optional 依赖（平台相关二进制）运行时没有就跳过——它们本就允许缺失。
+ *
+ * 这样既有 npm 的解析正确性，又保持"插件树只有一个所有者"。
+ */
+export async function installAppPackage(args: {
+  pluginsDir: string;
+  spec: string;
+  runtimeNm: string;
+  /** 期望的包名（配置已知时用于交叉校验，tarball 形态则从 pack 输出得到） */
+  expectedPackageName?: string | null;
+  /** 测试注入：替换 npm 解析（默认走真实 registry） */
+  resolveTree?: DependencyResolver;
+}): Promise<InstallAppPackageOutcome> {
+  const { pluginsDir, spec, runtimeNm } = args;
+  const resolveTree = args.resolveTree ?? resolveDependencyTree;
+  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), "ginkgo-app-install-"));
+
+  try {
+    let packed: PackedPackage;
+    try {
+      packed = await fetchPackageTarball(spec, path.join(workDir, "pack"));
+    } catch (err: unknown) {
+      return {
+        ok: false,
+        code: "fetch_failed",
+        message: err instanceof Error ? err.message : String(err),
+      };
+    }
+    if (args.expectedPackageName && packed.name !== args.expectedPackageName) {
+      return {
+        ok: false,
+        code: "package_invalid",
+        message: `包名与配置不一致：配置=${args.expectedPackageName}，tarball=${packed.name}`,
+      };
+    }
+
+    let tree: ResolvedDependency[];
+    try {
+      tree = await resolveTree(spec, path.join(workDir, "resolve"), packed.name);
+    } catch (err: unknown) {
+      return {
+        ok: false,
+        code: "resolve_failed",
+        message: err instanceof Error ? err.message : String(err),
+      };
+    }
+
+    let targetDir: string;
+    try {
+      targetDir = await installPackedPackage(pluginsDir, packed, workDir);
+    } catch (err: unknown) {
+      return {
+        ok: false,
+        code: "package_invalid",
+        message: `应用包安装失败: ${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
+
+    const declared: Record<string, string> = {};
+    const fromRuntime: string[] = [];
+    const downloaded: string[] = [];
+    const skippedOptional: string[] = [];
+    const versionDrift: InstalledAppPackage["versionDrift"] = [];
+
+    for (const dep of tree) {
+      if (dep.name === packed.name) continue;
+      const source = resolveRuntimePackageSource(dep.name, runtimeNm);
+      const target = path.join(pluginsDir, "node_modules", dep.name);
+      if (source) {
+        try {
+          await provisionDependency(source, target);
+          fromRuntime.push(dep.name);
+          // 以**盘上实际生效**的版本声明：已在位的真实目录（历史安装）优先保留，
+          // 声明必须与磁盘一致，否则下一次重装按错误版本推断
+          const effectiveVersion =
+            (await fs
+              .readFile(path.join(target, "package.json"), "utf-8")
+              .then((raw) => (JSON.parse(raw) as { version?: string }).version)
+              .catch(() => undefined)) ?? dep.version;
+          declared[dep.name] = effectiveVersion;
+          if (effectiveVersion !== dep.version) {
+            versionDrift.push({
+              name: dep.name,
+              wanted: dep.version,
+              provided: effectiveVersion,
+            });
+          }
+        } catch (err: unknown) {
+          await fs.rm(targetDir, { recursive: true, force: true }).catch(() => {});
+          return {
+            ok: false,
+            code: "dependency_fetch_failed",
+            message: describeDependencyFailure(
+              packed.name,
+              dep.name,
+              err instanceof Error ? err.message : String(err)
+            ),
+            missing: [dep.name],
+          };
+        }
+        continue;
+      }
+      if (dep.optional) {
+        skippedOptional.push(dep.name);
+        continue;
+      }
+      try {
+        await installDependencyFromRegistry(
+          pluginsDir,
+          dep,
+          path.join(workDir, "deps")
+        );
+        declared[dep.name] = dep.version;
+        downloaded.push(dep.name);
+      } catch (err: unknown) {
+        await fs.rm(targetDir, { recursive: true, force: true }).catch(() => {});
+        return {
+          ok: false,
+          code: "dependency_fetch_failed",
+          message: describeDependencyFailure(
+            packed.name,
+            `${dep.name}@${dep.version}`,
+            err instanceof Error ? err.message : String(err)
+          ),
+          missing: [dep.name],
+        };
+      }
+    }
+
+    // 平台运行时固定主版本（扁平单版本树，不支持 npm 的嵌套多版本）。
+    // 补丁/次版本漂移属正常（runtime 是发布时的锁定组合），大版本漂移才是真风险。
+    const majorOf = (version: string) => version.replace(/^[^0-9]*/, "").split(".")[0];
+    const majorDrift = versionDrift.filter(
+      (d) => majorOf(d.wanted) !== majorOf(d.provided)
+    );
+    // 只对**直接声明**的依赖告警：间接依赖多为内联产物的传递树，噪音大于信号
+    const directDeps = new Set(
+      Object.keys(
+        ((await fs
+          .readFile(path.join(targetDir, "package.json"), "utf-8")
+          .then(JSON.parse)
+          .catch(() => ({}))) as { dependencies?: Record<string, string> }).dependencies ?? {}
+      )
+    );
+    const actionable = majorDrift.filter((d) => directDeps.has(d.name));
+    if (actionable.length > 0) {
+      console.warn(
+        `[apps] ${packed.name} 有 ${actionable.length} 个直接依赖的大版本与平台运行时不同（runtime 胜出，应把该依赖内联进产物）: ` +
+          actionable
+            .slice(0, 4)
+            .map((d) => `${d.name}(want ${d.wanted}, have ${d.provided})`)
+            .join(", ")
+      );
+    }
+
+    const recordedSpec = recordedSpecFor(spec, packed.version);
+    await declarePluginDependencies(pluginsDir, {
+      ...declared,
+      [packed.name]: recordedSpec,
+    });
+
+    return {
+      ok: true,
+      installed: {
+        packageName: packed.name,
+        version: packed.version,
+        targetDir,
+        declared,
+        fromRuntime,
+        downloaded,
+        skippedOptional,
+        versionDrift,
+        ...(packed.integrity ? { integrity: packed.integrity } : {}),
+      },
+    };
+  } finally {
+    await fs.rm(workDir, { recursive: true, force: true }).catch(() => {});
+  }
+}

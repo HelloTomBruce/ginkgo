@@ -3,7 +3,6 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {
-  readPluginDependencies,
   resolveInstalledPackage,
   validatePackageSpec,
 } from "./appSpec";
@@ -172,20 +171,6 @@ describe("appSpec 包标识校验与模块解析", () => {
       await expect(resolveInstalledPackage("@ghost/missing")).rejects.toThrow(
         /无法在插件目录解析包/
       );
-    });
-
-    it("readPluginDependencies 读取 plugins/package.json 声明", async () => {
-      const pluginsDir = path.join(tmpHome, "plugins");
-      await fs.mkdir(pluginsDir, { recursive: true });
-      await fs.writeFile(
-        path.join(pluginsDir, "package.json"),
-        JSON.stringify({ name: "ginkgo-plugins", dependencies: { "@demo/app": "1.0.0" } }),
-        "utf-8"
-      );
-
-      await expect(readPluginDependencies()).resolves.toEqual({
-        "@demo/app": "1.0.0",
-      });
     });
   });
 });

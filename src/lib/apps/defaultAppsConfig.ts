@@ -20,7 +20,7 @@ import type { AppConfigFile } from "./registry";
  * （随 CLI 打包 tarball 预装）；design / ppt / video 已发布 npm，标记
  * `seeded: false`——不进 CLI 种子清单，用户经应用中心按包名安装。
  * 注意：非种子条目**不能**以 enabled 形态混进 CLI 首启配置，否则 D1 自愈
- * 会在首启时把缺失包自动 `npm install` 回来，预装收敛即失效。
+ * 会在首启时把缺失包自动取物重装回来，预装收敛即失效。
  */
 export const DEFAULT_APPS_CONFIG: AppConfigFile = {
   apps: [

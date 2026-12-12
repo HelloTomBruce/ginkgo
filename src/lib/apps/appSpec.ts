@@ -9,8 +9,8 @@ import { getPluginsDir } from "@/lib/storagePaths";
  * 应用包 spec 的校验与模块解析（单一实现）。
  *
  * 这是安装链路的**信任边界**：`packageSpec` 直接来自 HTTP 请求体，最终会喂给
- * `npm install` 并被 `import()` 执行。因此校验必须白名单化（只接受
- * `@scope/name[@semver]` 与显式开启时的本地 tarball），而不是黑名单过滤。
+ * npm 取物（`npm pack`，见 pluginTree）并被 `import()` 执行。因此校验必须白名单化
+ * （只接受 `@scope/name[@semver]` 与显式开启时的本地 tarball），而不是黑名单过滤。
  */
 
 /** npm 包名长度上限（与 npm 规范一致） */
@@ -24,7 +24,7 @@ export type PackageSpecKind = "npm" | "tarball";
 
 export interface ValidPackageSpec {
   kind: PackageSpecKind;
-  /** 原样传给 npm install 的 spec */
+  /** 原样传给 npm 取物（`npm pack`）的 spec */
   spec: string;
   /** npm 包名；tarball 形态安装前未知，为 null */
   packageName: string | null;
@@ -198,14 +198,3 @@ export async function resolveInstalledPackage(
   return (imported.default ?? imported) as AppPackageDefinition;
 }
 
-/** 读取插件目录已声明的依赖（用于 tarball 安装后反查包名、以及安装前后 diff） */
-export async function readPluginDependencies(): Promise<Record<string, string>> {
-  const pluginsDir = await ensurePluginsDir();
-  try {
-    const raw = await fs.readFile(path.join(pluginsDir, "package.json"), "utf-8");
-    const parsed = JSON.parse(raw) as { dependencies?: Record<string, string> };
-    return parsed.dependencies ?? {};
-  } catch {
-    return {};
-  }
-}
