@@ -1,7 +1,6 @@
 "use client";
 
 import { authHeaders } from "@/lib/auth";
-import { DEFAULT_APP_ID } from "@/lib/apps/registry";
 // 仅取类型（编译期擦除，不会把 server-only 的 sessionStore 打进客户端包）
 import type {
   SessionContextMeta,
@@ -263,64 +262,35 @@ async function migrateLegacySessions(): Promise<{
   return { migratedCount, activeId: newActiveId };
 }
 
-/** 空库时的初始会话创建入参 */
-export interface EnsureInitialInput {
-  title: string;
-  messages: SessionRecord["messages"];
+/**
+ * 空库 bootstrap 入参：**只**声明作用域，不携带任何待落库内容。
+ *
+ * 契约（欢迎态模型）：空库**不再**自动创建会话。首屏只拉列表，没有会话时
+ * 界面进入「欢迎空态」；会话由用户的显式动作落地（新建会话 / 首条消息提交，
+ * 见 useSessionManager.ensureSessionId）。这样欢迎语永远不会被当成会话数据
+ * 写进磁盘，也就不会出现「客户端注册表还没就绪 → 兜底文案被固化进会话」。
+ */
+export interface EnsureSessionsInput {
   appId?: string;
 }
 
-const ensureInFlightMap = new Map<
-  string,
-  Promise<{
-    list: SessionListResult;
-    created: SessionRecord | null;
-  } | null>
->();
+const ensureInFlightMap = new Map<string, Promise<SessionListResult | null>>();
 
 /**
- * bootstrap 幂等保证（迁移 + 空库创建初始会话）：
+ * bootstrap 幂等保证（仅迁移 + 列表拉取）：
  * 并发调用共享同一在途 Promise——React StrictMode 双调用 effect、
- * 快速重挂载等场景下副作用（迁移 POST / 初始会话 POST）只执行一次；
- * 在途期结束后新的调用重新拉取，保证数据新鲜。按 appId 隔离在途状态。
+ * 快速重挂载等场景下迁移副作用只执行一次；在途期结束后新的调用重新拉取，
+ * 保证数据新鲜。按 appId 隔离在途状态。
  */
 export function ensureSessionsReady(
-  initial: EnsureInitialInput
-): Promise<{ list: SessionListResult; created: SessionRecord | null } | null> {
-  const flightKey = initial.appId || "default";
+  input: EnsureSessionsInput = {}
+): Promise<SessionListResult | null> {
+  const flightKey = input.appId || "default";
   let inFlight = ensureInFlightMap.get(flightKey);
   if (!inFlight) {
     inFlight = (async () => {
       await migrateLegacySessions();
-      let list = await fetchSessionList(
-        initial.appId ? { appId: initial.appId } : undefined
-      );
-      if (!list) return null;
-
-      let created: SessionRecord | null = null;
-      if (list.sessions.length === 0) {
-        created = await createSessionApi({
-          appId: initial.appId ?? DEFAULT_APP_ID,
-          title: initial.title,
-          messages: initial.messages,
-        });
-        if (!created) return null;
-        list = {
-          sessions: [
-            {
-              id: created.id,
-              appId: created.appId ?? DEFAULT_APP_ID,
-              title: created.title,
-              createdAt: created.createdAt,
-              updatedAt: created.updatedAt,
-              messageCount: created.messages.length,
-            },
-          ],
-          activeId: created.id,
-        };
-        void setActiveSessionApi(created.id);
-      }
-      return { list, created };
+      return fetchSessionList(input.appId ? { appId: input.appId } : undefined);
     })().finally(() => {
       ensureInFlightMap.delete(flightKey);
     });

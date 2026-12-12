@@ -85,6 +85,64 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     ).toBeInTheDocument();
   });
 
+  it("首屏空库：不自动创建会话（不 POST /api/sessions），欢迎屏就绪且不露出 registry 诊断文案", async () => {
+    // 欢迎态模型：useChat 初始无消息（真实实现 initialMessages=[]），空库渲染欢迎屏
+    vi.mocked(useChat).mockImplementation(() => buildUseChatResult([]) as never);
+    render(<ChatDashboard />);
+
+    const welcome = await screen.findByTestId("welcome-state");
+    await waitFor(() =>
+      expect(welcome).toHaveAttribute("data-welcome-state", "ready")
+    );
+    // 应用身份来自应用声明（analytics），不是 registry 兜底定义
+    expect(
+      screen.getByRole("heading", { name: "智能数据分析师" })
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/应用注册表暂不可用/)).toBeNull();
+
+    const sessionPosts = vi
+      .mocked(fetch)
+      .mock.calls.filter(
+        ([url, init]) =>
+          String(url) === "/api/sessions" &&
+          (init?.method ?? "GET").toUpperCase() === "POST"
+      );
+    expect(sessionPosts).toHaveLength(0);
+    expect(server.records.size).toBe(0);
+  });
+
+  it("欢迎态提交首条消息：先落库建空会话（不写欢迎语），再把 sessionId 随本轮请求下发", async () => {
+    const handleSubmit = vi.fn((e?: { preventDefault?: () => void }) =>
+      e?.preventDefault?.()
+    );
+    vi.mocked(useChat).mockImplementation(
+      () => ({ ...buildUseChatResult([]), handleSubmit }) as never
+    );
+    render(<ChatDashboard />);
+    await screen.findByTestId("welcome-state");
+
+    const form = document.querySelector("form") as HTMLFormElement;
+    fireEvent.submit(form);
+
+    await waitFor(() => expect(handleSubmit).toHaveBeenCalled());
+    expect(handleSubmit).toHaveBeenLastCalledWith(expect.anything(), {
+      body: { mode: "plan", sessionId: expect.any(String) },
+    });
+
+    const sessionPosts = vi
+      .mocked(fetch)
+      .mock.calls.filter(
+        ([url, init]) =>
+          String(url) === "/api/sessions" &&
+          (init?.method ?? "GET").toUpperCase() === "POST"
+      );
+    expect(sessionPosts).toHaveLength(1);
+    const body = JSON.parse(String((sessionPosts[0][1] as RequestInit).body));
+    // 欢迎语是界面空态，不得落库
+    expect(body.messages).toEqual([]);
+    expect(body.appId).toBe("analytics");
+  });
+
   it("用户消息的图片附件渲染为缩略图（引用 URL 直连）", async () => {
     // bootstrap 恢复历史经 setMessages 注入 mock useChat —— 需要真正接收消息的有状态 mock
     const state: { messages: unknown[] } = { messages: [DEFAULT_WELCOME_MESSAGE] };
@@ -697,11 +755,13 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
       await screen.findByPlaceholderText(/先出思路模式/)
     ).closest("form") as HTMLFormElement;
 
-    // 默认开：plan
+    // 默认开：plan（欢迎态首条提交会先落库建会话，sessionId 随本轮请求下发）
     fireEvent.submit(form);
-    expect(handleSubmit).toHaveBeenLastCalledWith(expect.anything(), {
-      body: { mode: "plan" },
-    });
+    await waitFor(() =>
+      expect(handleSubmit).toHaveBeenLastCalledWith(expect.anything(), {
+        body: { mode: "plan", sessionId: expect.any(String) },
+      })
+    );
 
     // 关闭「先出思路」（输入框内无边框开关按钮，aria-pressed 标识态）
     const planToggle = screen.getByRole("button", { name: /先出思路/ });
@@ -709,9 +769,11 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     fireEvent.click(planToggle);
     expect(planToggle).toHaveAttribute("aria-pressed", "false");
     fireEvent.submit(form);
-    expect(handleSubmit).toHaveBeenLastCalledWith(expect.anything(), {
-      body: { mode: "build" },
-    });
+    await waitFor(() =>
+      expect(handleSubmit).toHaveBeenLastCalledWith(expect.anything(), {
+        body: { mode: "build", sessionId: expect.any(String) },
+      })
+    );
   });
 
   it("规划待确认（最后 assistant 含 PlanReviewCard）：键入答复保持 Plan（修订意见不是确认，全应用统一）；预设场景始终直出", async () => {
@@ -747,9 +809,11 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
       await screen.findByRole("button", { name: /发送/ })
     ).closest("form") as HTMLFormElement;
     fireEvent.submit(form);
-    expect(handleSubmit).toHaveBeenLastCalledWith(expect.anything(), {
-      body: { mode: "plan" },
-    });
+    await waitFor(() =>
+      expect(handleSubmit).toHaveBeenLastCalledWith(expect.anything(), {
+        body: { mode: "plan", sessionId: expect.any(String) },
+      })
+    );
 
     // 预设场景：只填入输入框不直接发送（提交时与手输一致走常规判定）
     // （侧栏三 tab 改版后文案为「历史 / 看板 / 推荐」；推荐项由方法卡 presetQuery 生成）
@@ -792,9 +856,11 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
       await screen.findByRole("button", { name: /发送/ })
     ).closest("form") as HTMLFormElement;
     fireEvent.submit(form);
-    expect(handleSubmit).toHaveBeenLastCalledWith(expect.anything(), {
-      body: { mode: "plan" },
-    });
+    await waitFor(() =>
+      expect(handleSubmit).toHaveBeenLastCalledWith(expect.anything(), {
+        body: { mode: "plan", sessionId: expect.any(String) },
+      })
+    );
   });
 
   it("兜底确认按钮：切 Build + 以 confirm 语义发起本轮 + 会话落盘 planMode=false", async () => {
@@ -1154,8 +1220,8 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     localStorage.setItem("ginkgo_active_app_id", "design");
     render(<ChatDashboard />);
 
-    // 侧栏 AppSwitcher 应渲染体验设计工坊
-    expect(await screen.findByText("体验设计工坊")).toBeInTheDocument();
+    // 侧栏 AppSwitcher / 标题栏 / 欢迎屏都会显示应用名（3 处同文案，允许重复）
+    expect((await screen.findAllByText("体验设计工坊")).length).toBeGreaterThan(0);
   });
 
   it("乐观恢复的未注册应用（刷新前的非内置选择）在服务端启用态就绪后回落默认应用并修正持久化", async () => {
@@ -1399,8 +1465,11 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
 
       // 4. 工作台打开并收到 /api/workspace?action=context 注入的 workspace 上下文
       fireEvent.click(screen.getByRole("button", { name: "工作台" }));
-      expect(await screen.findByTestId("plugin-workspace")).toHaveTextContent(
-        "插件工作台:插件沙箱:/tmp/plugin-sandbox"
+      // 欢迎态（无会话）打开工作台会先落库建会话，再解析工作区上下文 → 断言需等待
+      await waitFor(() =>
+        expect(screen.getByTestId("plugin-workspace")).toHaveTextContent(
+          "插件工作台:插件沙箱:/tmp/plugin-sandbox"
+        )
       );
     } finally {
       localStorage.removeItem("ginkgo_active_app_id");

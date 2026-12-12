@@ -14,13 +14,31 @@ const userMessage: Message = { id: "m1", role: "user", content: "分析一下上
 
 let server: SessionServer;
 
+/** analytics 声明的默认会话标题（宿主 ChatDashboard 装配时传入） */
+const APP_DEFAULT_TITLE = "营销获客与商业分析会话";
+
 async function renderLoaded() {
-  // 模拟宿主 ChatDashboard 装配：传入应用声明的 defaultSessionTitle（analytics 声明值）
+  // 模拟宿主 ChatDashboard 装配：传入应用声明的 defaultSessionTitle（analytics 声明值）。
+  // 注意：空库**不再**自动建会话（欢迎态模型），需要既有会话的用例用 renderWithSession。
   const utils = renderHook(() =>
-    useSessionManager({ defaultSessionTitle: "营销获客与商业分析会话" })
+    useSessionManager({ defaultSessionTitle: APP_DEFAULT_TITLE })
   );
   await waitFor(() => expect(utils.result.current.loaded).toBe(true));
   return utils;
+}
+
+/** 预置一条既有会话后渲染（会话含一条用户消息，避免落在"空白会话"上） */
+async function renderWithSession(
+  overrides: Parameters<typeof makeSessionRecord>[0] = {}
+) {
+  const seeded = makeSessionRecord({
+    title: APP_DEFAULT_TITLE,
+    messages: [userMessage],
+    ...overrides,
+  });
+  server.seed([seeded], seeded.id);
+  const utils = await renderLoaded();
+  return { result: utils.result, seeded };
 }
 
 beforeEach(() => {
@@ -35,14 +53,14 @@ afterEach(() => {
 });
 
 describe("bootstrap 初始化", () => {
-  it("空库：创建初始会话（含欢迎语）、设为活跃、loaded 置位", async () => {
+  it("空库：进入欢迎态（不建会话、不落任何欢迎语），loaded 置位", async () => {
     const { result } = await renderLoaded();
 
-    expect(result.current.sessions).toHaveLength(1);
-    expect(result.current.sessions[0].title).toBe("营销获客与商业分析会话");
-    expect(result.current.currentSessionId).toBe(result.current.sessions[0].id);
-    expect(server.activeId).toBe(result.current.sessions[0].id);
-    expect(server.records.size).toBe(1);
+    expect(result.current.loaded).toBe(true);
+    expect(result.current.sessions).toHaveLength(0);
+    expect(result.current.currentSessionId).toBe("");
+    expect(server.records.size).toBe(0);
+    expect(server.activeId).toBeNull();
   });
 
   it("已有会话：载入列表；活跃指针失效时回落到首条并回写服务端", async () => {
@@ -119,60 +137,80 @@ describe("bootstrap 初始化", () => {
     expect(localStorage.getItem("ginkgo_chat_sessions_v1")).toBeNull();
   });
 
-  it("并发 bootstrap（StrictMode 双调用）：初始会话只创建一次", async () => {
-    // 同 renderLoaded：模拟宿主传入应用声明的默认标题
+  it("并发 bootstrap（StrictMode 双调用）：空库同样不产生任何会话", async () => {
     const a = renderHook(() =>
-      useSessionManager({ defaultSessionTitle: "营销获客与商业分析会话" })
+      useSessionManager({ defaultSessionTitle: APP_DEFAULT_TITLE })
     );
     const b = renderHook(() =>
-      useSessionManager({ defaultSessionTitle: "营销获客与商业分析会话" })
+      useSessionManager({ defaultSessionTitle: APP_DEFAULT_TITLE })
     );
     await waitFor(() => {
       expect(a.result.current.loaded).toBe(true);
       expect(b.result.current.loaded).toBe(true);
     });
 
-    const titles = [...server.records.values()].map((r) => r.title);
-    expect(titles).toEqual(["营销获客与商业分析会话"]);
+    expect(a.result.current.sessions).toHaveLength(0);
+    expect(b.result.current.sessions).toHaveLength(0);
+    expect(server.records.size).toBe(0);
   });
 });
 
 describe("会话增删改", () => {
-  it("新建会话：落服务端、设为活跃、同步消息列表", async () => {
+  it("新建会话：落服务端、设为活跃、同步消息列表，且不写入任何欢迎语", async () => {
     const setMessages = vi.fn();
     const { result } = await renderLoaded();
     act(() => result.current.registerSetMessages(setMessages));
-    const before = result.current.sessions.length;
+    expect(result.current.sessions).toHaveLength(0);
 
     await act(async () => {
       await result.current.handleCreateNewChat();
     });
 
-    expect(result.current.sessions).toHaveLength(before + 1);
+    expect(result.current.sessions).toHaveLength(1);
     expect(result.current.currentSessionId).toBe(result.current.sessions[0].id);
     expect(server.activeId).toBe(result.current.currentSessionId);
-    expect(setMessages).toHaveBeenCalled();
+    expect(setMessages).toHaveBeenCalledWith([]);
+    // 欢迎语是界面空态，不是会话数据：新会话必须零消息
+    expect(server.records.get(result.current.currentSessionId)?.messages).toHaveLength(0);
   });
 
-  it("删除仅剩的一条会话：替换为新会话，被删会话不复活", async () => {
+  it("已在空白会话时再次新建：复用当前会话，不堆积空会话", async () => {
     const { result } = await renderLoaded();
-    const onlyId = result.current.sessions[0].id;
+    await act(async () => {
+      await result.current.handleCreateNewChat();
+    });
+    const firstId = result.current.currentSessionId;
+
+    await act(async () => {
+      await result.current.handleCreateNewChat();
+    });
+
+    expect(result.current.sessions).toHaveLength(1);
+    expect(result.current.currentSessionId).toBe(firstId);
+    expect(server.records.size).toBe(1);
+  });
+
+  it("删除仅剩的一条会话：回到欢迎态，不自动补建会话", async () => {
+    const { result, seeded } = await renderWithSession();
+    const onlyId = seeded.id;
 
     await act(async () => {
       await result.current.handleDeleteSession(fakeEvent, onlyId);
     });
 
-    expect(result.current.sessions).toHaveLength(1);
-    expect(result.current.sessions[0].id).not.toBe(onlyId);
+    expect(result.current.sessions).toHaveLength(0);
+    expect(result.current.currentSessionId).toBe("");
     expect(server.records.has(onlyId)).toBe(false);
-    expect(server.records.has(result.current.sessions[0].id)).toBe(true);
+    expect(server.records.size).toBe(0);
+    expect(server.activeId).toBeNull();
   });
 
   it("删除中间会话：活跃会话切换到第一条", async () => {
-    const { result } = await renderLoaded();
+    const { result } = await renderWithSession();
     await act(async () => {
       await result.current.handleCreateNewChat();
     });
+    expect(result.current.sessions).toHaveLength(2);
     const newId = result.current.currentSessionId;
 
     await act(async () => {
@@ -184,8 +222,8 @@ describe("会话增删改", () => {
     expect(server.records.has(newId)).toBe(false);
   });
 
-  it("清空全部会话：旧会话不复活", async () => {
-    const { result } = await renderLoaded();
+  it("清空全部会话：旧会话不复活，回到欢迎态", async () => {
+    const { result } = await renderWithSession();
     await act(async () => {
       await result.current.handleCreateNewChat();
     });
@@ -195,13 +233,69 @@ describe("会话增删改", () => {
       await result.current.handleClearAllSessions();
     });
 
+    expect(result.current.sessions).toHaveLength(0);
+    expect(result.current.currentSessionId).toBe("");
+    expect(server.records.size).toBe(0);
+  });
+
+  it("ensureSessionId：欢迎态首条消息前落库，空会话 + 激活，重复调用复用同一会话", async () => {
+    const { result } = await renderLoaded();
+    expect(result.current.currentSessionId).toBe("");
+
+    let first: string | null = null;
+    await act(async () => {
+      first = await result.current.ensureSessionId();
+    });
+
+    expect(first).toBeTruthy();
+    expect(result.current.currentSessionId).toBe(first);
     expect(result.current.sessions).toHaveLength(1);
+    expect(server.records.get(first!)?.messages).toHaveLength(0);
+    expect(server.activeId).toBe(first);
+
+    let second: string | null = null;
+    await act(async () => {
+      second = await result.current.ensureSessionId();
+    });
+    expect(second).toBe(first);
     expect(server.records.size).toBe(1);
-    expect([...server.records.values()][0].title).toBe("新分析会话");
+  });
+
+  it("欢迎态切换档位：planMode 立即生效，并随会话创建落库", async () => {
+    const { result } = await renderLoaded();
+    expect(result.current.planMode).toBe(true);
+
+    act(() => result.current.setInteractionMode("build"));
+    expect(result.current.planMode).toBe(false);
+    expect(result.current.interactionMode).toBe("build");
+
+    let created: string | null = null;
+    await act(async () => {
+      created = await result.current.ensureSessionId();
+    });
+    expect(created).toBeTruthy();
+    expect(server.records.get(created!)?.planMode).toBe(false);
+  });
+
+  it("ensureSessionId：并发提交只创建一个会话（共享在途 Promise）", async () => {
+    const { result } = await renderLoaded();
+
+    let ids: Array<string | null> = [];
+    await act(async () => {
+      ids = await Promise.all([
+        result.current.ensureSessionId(),
+        result.current.ensureSessionId(),
+      ]);
+    });
+
+    expect(ids[0]).toBeTruthy();
+    expect(ids[1]).toBe(ids[0]);
+    expect(server.records.size).toBe(1);
+    expect(result.current.sessions).toHaveLength(1);
   });
 
   it("重命名会话后落盘服务端", async () => {
-    const { result } = await renderLoaded();
+    const { result } = await renderWithSession();
     const id = result.current.sessions[0].id;
 
     act(() => result.current.handleStartRename(fakeEvent, result.current.sessions[0]));
@@ -236,7 +330,7 @@ describe("isDefaultSessionTitle 判定", () => {
 
 describe("消息保存", () => {
   it("保存消息：写回服务端、标题由首条用户消息生成、列表按 updatedAt 排序", async () => {
-    const { result } = await renderLoaded();
+    const { result } = await renderWithSession({ messages: [] });
     const id = result.current.currentSessionId;
 
     act(() => {
@@ -279,7 +373,7 @@ describe("消息保存", () => {
   });
 
   it("已手动自定义标题的会话，新消息保存时不覆盖自定义标题", async () => {
-    const { result } = await renderLoaded();
+    const { result } = await renderWithSession({ title: "自定义核心报表" });
     const id = result.current.currentSessionId;
 
     act(() => result.current.handleStartRename(fakeEvent, result.current.sessions[0]));
@@ -305,7 +399,7 @@ describe("消息保存", () => {
   });
 
   it("流式期间切换会话：指定 sessionId 保存时写回发起会话而非当前会话", async () => {
-    const { result } = await renderLoaded();
+    const { result } = await renderWithSession();
     const originId = result.current.currentSessionId;
 
     await act(async () => {
@@ -332,7 +426,7 @@ describe("消息保存", () => {
 
 describe("数据源选择", () => {
   it("updateSessionSources：设置与恢复全选（null 清除）", async () => {
-    const { result } = await renderLoaded();
+    const { result } = await renderWithSession();
     const id = result.current.currentSessionId;
 
     act(() => result.current.updateSessionSources(id, ["postgres"]));
@@ -351,12 +445,12 @@ describe("数据源选择", () => {
 
 describe("先出思路（planMode）", () => {
   it("默认开（无 planMode 字段的会话视为 true）", async () => {
-    const { result } = await renderLoaded();
+    const { result } = await renderWithSession();
     expect(result.current.planMode).toBe(true);
   });
 
   it("setPlanMode：乐观更新 + 持久化到服务端，随会话恢复", async () => {
-    const { result } = await renderLoaded();
+    const { result } = await renderWithSession();
     const id = result.current.currentSessionId;
 
     act(() => result.current.setPlanMode(false));
@@ -385,7 +479,7 @@ describe("先出思路（planMode）", () => {
   });
 
   it("interactionMode 与 setInteractionMode 支持通用 plan/build 模式切换与持久化", async () => {
-    const { result } = await renderLoaded();
+    const { result } = await renderWithSession();
     expect(result.current.interactionMode).toBe("plan");
 
     act(() => result.current.setInteractionMode("build"));
@@ -556,22 +650,29 @@ describe("会话切换与消息快照", () => {
     expect(result.current.getMessages()).toEqual(msgs);
   });
 
-  it("切换 appId 时自动重新拉取目标应用会话，空库时自动初始化专属会话", async () => {
+  it("切换 appId：重新拉取目标应用会话；目标应用空库则进入欢迎态（不建会话）", async () => {
+    const analyticsSession = makeSessionRecord({
+      appId: "analytics",
+      title: "analytics 会话",
+      messages: [userMessage],
+    });
+    server.seed([analyticsSession], analyticsSession.id);
+
     const { result, rerender } = renderHook(
-      ({ appId }: { appId: string }) =>
-        useSessionManager({ appId, welcomeMessage: `欢迎来到 ${appId}` }),
+      ({ appId }: { appId: string }) => useSessionManager({ appId }),
       { initialProps: { appId: "analytics" } }
     );
     await waitFor(() => expect(result.current.loaded).toBe(true));
     expect(result.current.sessions.length).toBe(1);
 
-    // 切换到 general 应用
+    // 切换到 general 应用（服务端没有它的会话）
     rerender({ appId: "general" });
     await waitFor(() => expect(result.current.loaded).toBe(true));
 
-    // general 应用初始化出属于自己的初始会话
-    expect(result.current.sessions.length).toBe(1);
-    expect(result.current.sessions[0].appId).toBe("general");
+    // 欢迎态：不自动创建，也不残留 analytics 的会话
+    expect(result.current.sessions).toHaveLength(0);
+    expect(result.current.currentSessionId).toBe("");
+    expect(server.records.size).toBe(1);
   });
 
   it("首挂载 bootstrap 时按 options.appId 隔离会话，全局 activeId 属于其他应用时不产生串显", async () => {

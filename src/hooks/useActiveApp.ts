@@ -21,7 +21,11 @@ export function useActiveApp() {
   // 启用态以服务端为准（客户端 registry 是打包期常量，无法反映运行期启停）
   const { ids: enabledAppIds, refresh: refreshEnabledApps } = useEnabledApps();
   // 客户端应用目录（含服务端补注册的第三方应用投影，见 useClientAppCatalog）
-  const { apps: catalogApps, refresh: refreshAppCatalog } = useClientAppCatalog();
+  const {
+    apps: catalogApps,
+    loaded: catalogLoaded,
+    refresh: refreshAppCatalog,
+  } = useClientAppCatalog();
 
   const handleSwitchApp = useCallback((appId: string) => {
     if (!appRegistry.has(appId)) return;
@@ -82,6 +86,8 @@ export function useActiveApp() {
     activeApp,
     enabledAppIds,
     catalogApps,
+    /** 目录是否已就绪：未就绪时不要渲染任何应用内容（会渲染兜底定义） */
+    catalogLoaded,
     switcherApps,
     handleSwitchApp,
     handleAppsChanged,

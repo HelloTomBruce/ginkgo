@@ -19,7 +19,6 @@ import {
 } from "@/lib/sessionApi";
 import { comparePinnedRecords } from "@/lib/pinnedOrder";
 import {
-  buildWelcomeMessage,
   generateSessionTitle,
 } from "@/lib/sessionStorage";
 import { toast } from "@/lib/toast";
@@ -31,11 +30,6 @@ export interface UseSessionManagerOptions {
    * 所属应用 ID（缺省取平台默认应用）
    */
   appId?: string;
-  /**
-   * 应用自治欢迎语（AppClientContract.welcomeMessage，defineApp 必填，
-   * 优先于宿主兜底欢迎语）
-   */
-  welcomeMessage?: string;
   /**
    * 应用自治的新会话默认标题（AppClientContract.defaultSessionTitle，
    * 未声明时宿主兜底为「新建会话」）
@@ -101,6 +95,11 @@ function sortSummaries(list: SessionSummary[]): SessionSummary[] {
  * 会话管理（v2：服务端为唯一数据源，无 localStorage 缓存）。
  *
  * - 首次挂载 bootstrap：迁移旧 localStorage 会话 → 拉列表 → 拉活跃会话全文
+ * - **欢迎空态（v3）**：空库/删除到空时不再自动建会话——`currentSessionId` 为空串，
+ *   `sessions` 为空数组，消息区渲染应用欢迎空态。会话只在用户的显式动作落地：
+ *   点击「新建会话」（handleCreateNewChat）或提交首条消息（ensureSessionId）。
+ *   欢迎语因此永不进入会话数据（历史缺陷：客户端注册表未就绪时，兜底文案被
+ *   固化成首条 assistant 消息，刷新后永久可见）。
  * - 完整 messages 只保存在运行期内存缓存（messagesCacheRef），页面刷新即弃
  * - 写操作乐观更新本地状态，后台同步服务端；失败 toast 提示（不回滚，
  *   下次刷新以服务端为准自愈）
@@ -113,6 +112,30 @@ export function useSessionManager(options?: UseSessionManagerOptions) {
   const [currentSessionId, setCurrentSessionIdState] = useState<string>("");
   // bootstrap 完成前 ChatDashboard 显示加载态（会话数据未到，禁止输入）
   const [loaded, setLoaded] = useState(false);
+  /**
+   * 欢迎态数据源预选（会话未落地时的暂存）：会话落地时随 POST 一并写入，
+   * 之后清空。住在会话域而不是 UI 层——它本质上是"待写入下一条会话"的字段。
+   */
+  const [draftSources, setDraftSourcesState] = useState<string[] | undefined>(
+    undefined
+  );
+  const draftSourcesRef = useRef<string[] | undefined>(undefined);
+  const setDraftSources = useCallback((ids: string[] | undefined) => {
+    draftSourcesRef.current = ids;
+    setDraftSourcesState(ids);
+  }, []);
+  /**
+   * 欢迎态的会话档位预选（Plan/Build）：无会话时切换档位不能是空操作，
+   * 否则开关在手感上是坏的。会话落地时随 POST 一并写入。
+   */
+  const [draftPlanMode, setDraftPlanModeState] = useState<boolean | undefined>(
+    undefined
+  );
+  const draftPlanModeRef = useRef<boolean | undefined>(undefined);
+  const setDraftPlanMode = useCallback((value: boolean | undefined) => {
+    draftPlanModeRef.current = value;
+    setDraftPlanModeState(value);
+  }, []);
 
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
   const [editingTitleText, setEditingTitleText] = useState("");
@@ -145,24 +168,7 @@ export function useSessionManager(options?: UseSessionManagerOptions) {
   // 会话切换竞态守卫：快速连点时只应用最后一次切换拉到的消息
   const switchSeqRef = useRef(0);
 
-  // 欢迎语读取器收进 ref：各创建点共用稳定回调，避免 options 依赖扩散
-  const welcomeMessageRef = useRef(options?.welcomeMessage);
-  useEffect(() => {
-    welcomeMessageRef.current = options?.welcomeMessage;
-  });
-  const buildWelcome = useCallback(() => {
-    if (welcomeMessageRef.current) {
-      return {
-        id: "welcome-msg",
-        role: "assistant",
-        content: welcomeMessageRef.current,
-      };
-    }
-    // 兜底：registry 异常形态（welcomeMessage 为 defineApp 必填，正常不可达）
-    return buildWelcomeMessage();
-  }, []);
-
-  // 默认会话标题读取器收进 ref：同 welcomeMessage，避免 options 依赖扩散
+  // 默认会话标题读取器收进 ref：避免 options 依赖扩散
   const defaultSessionTitleRef = useRef(options?.defaultSessionTitle);
   useEffect(() => {
     defaultSessionTitleRef.current = options?.defaultSessionTitle;
@@ -199,28 +205,29 @@ export function useSessionManager(options?: UseSessionManagerOptions) {
     let cancelled = false;
     (async () => {
       try {
-        // ensureSessionsReady：并发/StrictMode 双调用共享在途 Promise，副作用只执行一次
-        const ready = await ensureSessionsReady({
-          appId: currentAppId,
-          title: defaultSessionTitleRef.current ?? "新建会话",
-          messages: [
-            buildWelcome(),
-          ] as unknown as SessionRecord["messages"],
-        });
-        if (!ready) {
+        // ensureSessionsReady：并发/StrictMode 双调用共享在途 Promise，副作用只执行一次。
+        // **不再自动建会话**：空库 = 欢迎空态（纯 UI），会话由用户的显式动作落地。
+        const list = await ensureSessionsReady({ appId: currentAppId });
+        if (!list) {
           toast("会话服务不可用，请检查服务后刷新", "error");
           return;
         }
-        const { list, created } = ready;
-        if (created) messagesCacheRef.current.set(created.id, created.messages);
 
         if (cancelled) return;
+        setSessions(list.sessions);
+        if (list.sessions.length === 0) {
+          // 欢迎态：无会话、无消息，等「新建会话」或首条消息提交（ensureSessionId）
+          setCurrentSessionIdState("");
+          currentSessionIdRef.current = "";
+          setMessages([]);
+          return;
+        }
+
         const targetId =
           list.activeId && list.sessions.some((s) => s.id === list.activeId)
             ? list.activeId
             : list.sessions[0].id;
 
-        setSessions(list.sessions);
         setCurrentSessionIdState(targetId);
         currentSessionIdRef.current = targetId;
         if (targetId !== list.activeId) void setActiveSessionApi(targetId);
@@ -263,12 +270,12 @@ export function useSessionManager(options?: UseSessionManagerOptions) {
           return;
         }
 
+        setSessions(result.sessions);
         if (result.sessions.length > 0) {
           const targetId =
             result.activeId && result.sessions.some((s) => s.id === result.activeId)
               ? result.activeId
               : result.sessions[0].id;
-          setSessions(result.sessions);
           setCurrentSessionIdState(targetId);
           currentSessionIdRef.current = targetId;
           switchSeqRef.current++;
@@ -279,22 +286,11 @@ export function useSessionManager(options?: UseSessionManagerOptions) {
             setMessages(record.messages as unknown as Message[]);
           }
         } else {
-          // 当前应用尚无会话，新建一个初始会话
-          const created = await createSessionApi({
-            appId: currentAppId,
-            title: "新建会话",
-            messages: [buildWelcome()] as unknown as SessionRecord["messages"],
-          });
-          if (cancelled) return;
-          if (created) {
-            messagesCacheRef.current.set(created.id, created.messages);
-            setSessions([toSummaryLocal(created)]);
-            setCurrentSessionIdState(created.id);
-            currentSessionIdRef.current = created.id;
-            switchSeqRef.current++;
-            setMessages(created.messages as unknown as Message[]);
-            void setActiveSessionApi(created.id);
-          }
+          // 目标应用尚无会话：同样进入欢迎空态（不落库）
+          setCurrentSessionIdState("");
+          currentSessionIdRef.current = "";
+          switchSeqRef.current++;
+          setMessages([]);
         }
       } finally {
         if (!cancelled) setLoaded(true);
@@ -304,7 +300,7 @@ export function useSessionManager(options?: UseSessionManagerOptions) {
     return () => {
       cancelled = true;
     };
-  }, [currentAppId, buildWelcome, loadSessionRecord, setMessages]);
+  }, [currentAppId, loadSessionRecord, setMessages]);
 
   // ========== 写操作（乐观更新 + 后台同步服务端） ==========
 
@@ -373,27 +369,94 @@ export function useSessionManager(options?: UseSessionManagerOptions) {
     []
   );
 
-  // 新建会话（可选绑定特定 workspaceId）
+  /** 创建空会话时带上欢迎态预选（数据源/档位，无预选则不下发字段） */
+  const draftSessionFields = useCallback(() => {
+    return {
+      ...(draftSourcesRef.current
+        ? { enabledSources: draftSourcesRef.current }
+        : {}),
+      ...(draftPlanModeRef.current !== undefined
+        ? { planMode: draftPlanModeRef.current }
+        : {}),
+    };
+  }, []);
+
+  // 新建会话（可选绑定特定 workspaceId）。
+  // 欢迎语不再随会话落库：新会话就是一条**空会话**，消息区渲染应用欢迎空态。
+  // 已在空白会话（无消息）时不再重复建库——否则连点会在历史里堆积空会话。
   const handleCreateNewChat = useCallback(async (opts?: { workspaceId?: string }) => {
+    if (!opts?.workspaceId && currentSessionIdRef.current) {
+      // 空白会话判定取服务端摘要的 messageCount（不依赖 useChat 的快照同步时序）
+      const current = sessionsRef.current.find(
+        (s) => s.id === currentSessionIdRef.current
+      );
+      if ((current?.messageCount ?? 0) === 0) return;
+    }
     const created = await createSessionApi({
       appId: currentAppId,
       ...(opts?.workspaceId ? { workspaceId: opts.workspaceId } : {}),
       title: "新建会话",
-      messages: [
-        buildWelcome(),
-      ] as unknown as SessionRecord["messages"],
+      messages: [],
+      ...draftSessionFields(),
     });
     if (!created) {
       toast("新建会话失败", "error");
       return;
     }
+    setDraftSources(undefined);
+    setDraftPlanMode(undefined);
     messagesCacheRef.current.set(created.id, created.messages);
     setSessions((prev) => sortSummaries([toSummaryLocal(created), ...prev]));
     setCurrentSessionIdState(created.id);
+    currentSessionIdRef.current = created.id;
     switchSeqRef.current++;
     setMessages(created.messages as unknown as Message[]);
     void setActiveSessionApi(created.id);
-  }, [setMessages, buildWelcome, currentAppId]);
+  }, [
+    setMessages,
+    currentAppId,
+    draftSessionFields,
+    setDraftSources,
+    setDraftPlanMode,
+  ]);
+
+  // 欢迎态下的「会话落地」：首条消息提交前确保存在会话（无则创建空会话）。
+  // 这是空库/草稿态唯一的建会话入口——用户主动输入即建会话意图。
+  const ensureSessionInFlightRef = useRef<Promise<string | null> | null>(null);
+  const ensureSessionId = useCallback(async (): Promise<string | null> => {
+    const existing = currentSessionIdRef.current;
+    if (existing) return existing;
+    const inFlight = ensureSessionInFlightRef.current;
+    if (inFlight) return inFlight;
+
+    const task = (async () => {
+      const created = await createSessionApi({
+        appId: currentAppId,
+        title: defaultSessionTitleRef.current ?? "新建会话",
+        messages: [],
+        ...draftSessionFields(),
+      });
+      if (!created) {
+        toast("新建会话失败", "error");
+        return null;
+      }
+      setDraftSources(undefined);
+      setDraftPlanMode(undefined);
+      messagesCacheRef.current.set(created.id, created.messages);
+      setSessions((prev) => sortSummaries([toSummaryLocal(created), ...prev]));
+      setCurrentSessionIdState(created.id);
+      currentSessionIdRef.current = created.id;
+      switchSeqRef.current++;
+      void setActiveSessionApi(created.id);
+      return created.id;
+    })();
+    ensureSessionInFlightRef.current = task;
+    try {
+      return await task;
+    } finally {
+      ensureSessionInFlightRef.current = null;
+    }
+  }, [currentAppId, draftSessionFields, setDraftSources, setDraftPlanMode]);
 
   // 切换会话（竞态守卫：快速连点只应用最后一次）
   const handleSelectSession = useCallback(
@@ -427,7 +490,7 @@ export function useSessionManager(options?: UseSessionManagerOptions) {
       const remaining = sessionsRef.current.filter((s) => s.id !== sessionId);
       const wasCurrent = currentSessionIdRef.current === sessionId;
 
-      // 仅剩一条时：删除后立刻新建空白会话（保证列表永不为空）
+      // 仅剩一条时：删除后回到欢迎空态（不再自动补一条空会话）
       if (remaining.length === 0) {
         const ok = await deleteSessionApi(sessionId);
         if (!ok) {
@@ -435,24 +498,12 @@ export function useSessionManager(options?: UseSessionManagerOptions) {
           return;
         }
         messagesCacheRef.current.delete(sessionId);
-        const created = await createSessionApi({
-          appId: currentAppId,
-          title: "新分析会话",
-          messages: [
-            buildWelcome(),
-          ] as unknown as SessionRecord["messages"],
-        });
-        if (!created) {
-          setSessions([]);
-          toast("删除成功，但新建会话失败，请刷新", "error");
-          return;
-        }
-        messagesCacheRef.current.set(created.id, created.messages);
-        setSessions([toSummaryLocal(created)]);
-        setCurrentSessionIdState(created.id);
+        setSessions([]);
+        setCurrentSessionIdState("");
+        currentSessionIdRef.current = "";
         switchSeqRef.current++;
-        setMessages(created.messages as unknown as Message[]);
-        void setActiveSessionApi(created.id);
+        setMessages([]);
+        void setActiveSessionApi(null);
         return;
       }
 
@@ -473,7 +524,7 @@ export function useSessionManager(options?: UseSessionManagerOptions) {
         if (record) setMessages(record.messages as unknown as Message[]);
       }
     },
-    [loadSessionRecord, setMessages, buildWelcome, currentAppId]
+    [loadSessionRecord, setMessages]
   );
 
   // 开始重命名会话
@@ -503,7 +554,7 @@ export function useSessionManager(options?: UseSessionManagerOptions) {
     setEditingSessionId(null);
   }, []);
 
-  // 清空所有历史会话
+  // 清空所有历史会话（清空后回到欢迎空态，不再自动补建会话）
   const handleClearAllSessions = useCallback(async () => {
     if (!confirm("确定要清空全部历史会话记录吗？此操作不可逆。")) return;
     const all = sessionsRef.current;
@@ -512,39 +563,32 @@ export function useSessionManager(options?: UseSessionManagerOptions) {
       toast("部分会话删除失败，请刷新后重试", "error");
     }
     messagesCacheRef.current.clear();
-    const created = await createSessionApi({
-      appId: currentAppId,
-      title: "新分析会话",
-      messages: [
-        buildWelcome(),
-      ] as unknown as SessionRecord["messages"],
-    });
-    if (!created) {
-      setSessions([]);
-      toast("新建会话失败，请刷新", "error");
-      return;
-    }
-    messagesCacheRef.current.set(created.id, created.messages);
-    setSessions([toSummaryLocal(created)]);
-    setCurrentSessionIdState(created.id);
+    setSessions([]);
+    setCurrentSessionIdState("");
+    currentSessionIdRef.current = "";
     switchSeqRef.current++;
-    setMessages(created.messages as unknown as Message[]);
-    void setActiveSessionApi(created.id);
-  }, [setMessages, buildWelcome, currentAppId]);
+    setMessages([]);
+    void setActiveSessionApi(null);
+  }, [setMessages]);
 
   const activeSession = useMemo(
     () => sessions.find((s) => s.id === currentSessionId),
     [sessions, currentSessionId]
   );
 
-  // 通用交互模式（Plan 规划方案 / Build 直接构建）：随会话持久化在服务端，undefined = 默认 plan
-  const planMode = activeSession?.planMode ?? true;
+  // 通用交互模式（Plan 规划方案 / Build 直接构建）：随会话持久化在服务端，undefined = 默认 plan。
+  // 欢迎态（无会话）用预选值兜底，避免切换档位成为空操作。
+  const planMode = activeSession?.planMode ?? draftPlanMode ?? true;
   const interactionMode: "plan" | "build" = planMode ? "plan" : "build";
 
   const setPlanMode = useCallback(
     (value: boolean) => {
       const id = currentSessionIdRef.current;
-      if (!id) return;
+      if (!id) {
+        // 欢迎态：档位预选（随会话创建写入，见 draftSessionFields）
+        setDraftPlanMode(value);
+        return;
+      }
       setSessions((prev) =>
         prev.map((s) => (s.id === id ? { ...s, planMode: value } : s))
       );
@@ -552,7 +596,7 @@ export function useSessionManager(options?: UseSessionManagerOptions) {
         if (!ok) toast("模式设置保存失败", "error");
       });
     },
-    []
+    [setDraftPlanMode]
   );
 
   const setInteractionMode = useCallback(
@@ -698,6 +742,11 @@ export function useSessionManager(options?: UseSessionManagerOptions) {
     registerSetMessages,
     syncMessages,
     getMessages,
+    ensureSessionId,
+    draftSources,
+    setDraftSources,
+    draftPlanMode,
+    setDraftPlanMode,
     handleCreateNewChat,
     handleSelectSession,
     handleDeleteSession,

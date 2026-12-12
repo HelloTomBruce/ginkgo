@@ -7,6 +7,7 @@ import { DashboardPreviewModal } from "@/components/chat/DashboardPreviewModal";
 import { ChatSidebar } from "@/components/chat/ChatSidebar";
 import { ChatHeaderBar } from "@/components/chat/ChatHeaderBar";
 import { AppQuickActionModals } from "@/components/chat/AppQuickActionModals";
+import { WelcomeScreen, type WelcomeState } from "@/components/chat/WelcomeScreen";
 import { WorkspaceSlot } from "@/components/chat/WorkspaceSlot";
 import { MessageList } from "@/components/chat/MessageList";
 import { ChatInput } from "@/components/chat/ChatInput";
@@ -26,10 +27,12 @@ import { useWorkspaceContext } from "@/hooks/useWorkspaceContext";
 import { useChatSessionController } from "@/hooks/useChatSessionController";
 import { useDashboardActions } from "@/hooks/useDashboardActions";
 import { mergeClientContractWithRuntime } from "@/lib/apps/clientRuntimeMerge";
+import { localizeClientContract } from "@/lib/apps/localizeClient";
 import { UiSpecToolProvider } from "@ginkgolab/components";
 import { clientTools } from "@/lib/clientTools";
 import { authedFetch } from "@/lib/auth";
 import { Toaster } from "@/components/Toaster";
+import { useLocale, getOutputLocale } from "@/i18n";
 /**
  * AST 沙箱等开发工具仅在 dev 环境露出。
  * 客户端 bundle 中 NODE_ENV 由构建时静态内联（next dev → development，
@@ -41,11 +44,15 @@ import { Toaster } from "@/components/Toaster";
  */
 
 export default function ChatDashboard() {
+  const { t, locale } = useLocale();
   const [showAppStore, setShowAppStore] = useState(false);
   // 当前活跃应用（组合根唯一解析点：两段式恢复 + 服务端目录投影 + 渲染回落派生）
   const {
     activeAppId,
+    effectiveAppId,
     activeApp,
+    catalogApps,
+    catalogLoaded,
     switcherApps,
     handleSwitchApp,
     handleAppsChanged,
@@ -63,8 +70,13 @@ export default function ChatDashboard() {
     state: pluginClientState,
   } = useAppClientEntry(activeApp.manifest.id, activeApp.manifest.clientEntry);
   const effectiveClient = useMemo(
-    () => mergeClientContractWithRuntime(activeApp.client, pluginRuntimeModule),
-    [activeApp.client, pluginRuntimeModule]
+    // messages 覆盖层解析：messages[locale]?.[field] ?? 扁平字段（i18n-plan §4.1）
+    () =>
+      localizeClientContract(
+        mergeClientContractWithRuntime(activeApp.client, pluginRuntimeModule),
+        locale
+      ),
+    [activeApp.client, pluginRuntimeModule, locale]
   );
   const effectiveApp = useMemo(
     () =>
@@ -73,6 +85,15 @@ export default function ChatDashboard() {
         : { ...activeApp, client: effectiveClient },
     [activeApp, effectiveClient]
   );
+  // 欢迎空态就绪判定：客户端目录未就绪时 activeApp 是宿主兜底定义（registry.ts
+  // 的 NEUTRAL_FALLBACK），其名字/欢迎语**不是**用户的真实应用——绝不能渲染。
+  // 历史缺陷：首屏把兜底欢迎语当应用欢迎语，配合"进页面就建会话"把它固化进了会话。
+  const appReady = catalogApps.some((app) => app.manifest.id === effectiveAppId);
+  const welcomeState: WelcomeState = appReady
+    ? "ready"
+    : catalogLoaded
+      ? "unavailable"
+      : "loading";
   // 插槽能力：由当前应用（含运行期插件导出）声明的工作台与辅助插槽组件
   const hasWorkspace = Boolean(effectiveClient.hasWorkspace);
   const WorkspaceComponent = effectiveClient.WorkspaceComponent;
@@ -138,9 +159,12 @@ export default function ChatDashboard() {
     setEditingTitleText,
     saveCurrentSessionMessages,
     updateSessionSources,
+    draftSources,
+    setDraftSources,
     registerSetMessages,
     syncMessages,
     getMessages,
+    ensureSessionId,
     handleCreateNewChat,
     handleSelectSession,
     handleDeleteSession,
@@ -155,7 +179,6 @@ export default function ChatDashboard() {
     setInteractionMode,
   } = useSessionManager({
     appId: activeAppId,
-    welcomeMessage: effectiveClient.welcomeMessage,
     defaultSessionTitle: effectiveClient.defaultSessionTitle,
   });
   const workspaceContext = useWorkspaceContext({
@@ -169,40 +192,71 @@ export default function ChatDashboard() {
     () => allDatasources.filter((s) => s.enabled !== false),
     [allDatasources]
   );
-  const handleSourcesChange = useCallback(
+  const normalizeSourceSelection = useCallback(
     (ids: string[]) => {
-      if (!currentSessionId) return;
-      // 会话开始后锁定：上下文已建立在既有源上，中途改动会造成工具归因不一致
-      if (getMessages().some((m) => m.role === "user")) return;
       const allIds = enabledPickerSources.map((s) => s.id);
       const isFullSelection =
         ids.length === allIds.length && allIds.every((id) => ids.includes(id));
       // 全选恢复 undefined 语义：后续新增源自动纳入本会话
-      updateSessionSources(currentSessionId, isFullSelection ? undefined : ids);
+      return isFullSelection ? undefined : ids;
     },
-    [currentSessionId, enabledPickerSources, updateSessionSources, getMessages]
+    [enabledPickerSources]
   );
+  const handleSourcesChange = useCallback(
+    (ids: string[]) => {
+      // 会话开始后锁定：上下文已建立在既有源上，中途改动会造成工具归因不一致
+      if (getMessages().some((m) => m.role === "user")) return;
+      const next = normalizeSourceSelection(ids);
+      if (!currentSessionId) {
+        // 欢迎态：预选暂存在会话域，随会话创建一并写入（不静默丢失）
+        setDraftSources(next);
+        return;
+      }
+      updateSessionSources(currentSessionId, next);
+    },
+    [
+      currentSessionId,
+      normalizeSourceSelection,
+      updateSessionSources,
+      getMessages,
+      setDraftSources,
+    ]
+  );
+  // 数据源选择的有效值：会话未落地时用欢迎态预选
+  const effectiveEnabledSources = currentSessionId
+    ? activeSession?.enabledSources
+    : draftSources;
   const chatBodyWithSources = useMemo(
     () => ({
       ...chatBody,
       appId: activeAppId,
       sources: effectiveClient.hasInputAccessory
-        ? activeSession?.enabledSources
+        ? effectiveEnabledSources
         : [],
       // 上下文治理：服务端按会话读写 token 锚点与摘要缓存
       sessionId: currentSessionId || undefined,
+      // 语言轴透传（i18n-plan §5）：界面语言随请求；AI 输出语言有覆盖时独立携带
+      locale,
+      ...(getOutputLocale() ? { outputLocale: getOutputLocale() } : {}),
     }),
-    [chatBody, activeAppId, effectiveClient.hasInputAccessory, activeSession?.enabledSources, currentSessionId]
+    [
+      chatBody,
+      activeAppId,
+      effectiveClient.hasInputAccessory,
+      effectiveEnabledSources,
+      currentSessionId,
+      locale,
+    ]
   );
   // 当前会话实际启用的源（名称+id）：驱动加载提示与工具归因展示；useMemo 保 MessageItem memo 生效
   const sessionSources = useMemo(() => {
     if (!effectiveClient.hasInputAccessory) return [];
-    const sel = activeSession?.enabledSources;
+    const sel = effectiveEnabledSources;
     const list = sel
       ? enabledPickerSources.filter((s) => sel.includes(s.id))
       : enabledPickerSources;
     return list.map((s) => ({ id: s.id, name: s.name }));
-  }, [effectiveClient.hasInputAccessory, enabledPickerSources, activeSession?.enabledSources]);
+  }, [effectiveClient.hasInputAccessory, enabledPickerSources, effectiveEnabledSources]);
   // 会话流控制器（useChat + 流生命周期 + 重连 + Plan-first + 用量派生，封装见 hook）
   const {
     messages,
@@ -244,6 +298,7 @@ export default function ChatDashboard() {
     saveCurrentSessionMessages,
     registerSetMessages,
     syncMessages,
+    ensureSessionId,
     handleSelectSession,
     handleCreateNewChat,
     handleDeleteSession,
@@ -302,9 +357,24 @@ export default function ChatDashboard() {
     setCanvasData,
     setViewMode,
   });
+  // 视图模式切换（统一入口）：工作台/画布依赖「会话沙箱」，欢迎态（无会话）下
+  // 打开工作台属于显式动作 → 先落库建会话再展开，否则工作区上下文永远 pending。
+  const changeViewMode = useCallback(
+    (mode: "chat-only" | "split" | "canvas-only") => {
+      if (mode === "chat-only" || currentSessionId) {
+        setViewMode(mode);
+        return;
+      }
+      void ensureSessionId().then((id) => {
+        if (id) setViewMode(mode);
+      });
+    },
+    [currentSessionId, ensureSessionId]
+  );
+
   // 切换双栏协同：无画布数据时从最近一条助手消息提取 UiSpec 看板（工作台域逻辑）
   const handleSelectSplitView = useCallback(() => {
-    setViewMode("split");
+    changeViewMode("split");
     if (!canvasData) {
       const lastBoard = [...messages]
         .reverse()
@@ -314,13 +384,13 @@ export default function ChatDashboard() {
         if (extracted.uiSpecPart) {
           setCanvasData({
             id: lastBoard.id,
-            title: "最新分析看板",
+            title: t("dashboard.latestTitle"),
             dsl: extracted.uiSpecPart,
           });
         }
       }
     }
-  }, [canvasData, messages]);
+  }, [canvasData, changeViewMode, messages, t]);
   const handleOpenSettings = useCallback(() => setShowSettings(true), [setShowSettings]);
   const handleCloseSettings = useCallback(() => setShowSettings(false), [setShowSettings]);
   const handleCancelRename = useCallback(() => setEditingSessionId(null), [setEditingSessionId]);
@@ -399,7 +469,7 @@ export default function ChatDashboard() {
           isStreaming={isLoading}
           hasWorkspace={hasWorkspace}
           viewMode={viewMode}
-          onChangeViewMode={setViewMode}
+          onChangeViewMode={changeViewMode}
           onSelectSplitView={handleSelectSplitView}
           workspaceView={workspaceView}
           hasCanvasData={Boolean(canvasData)}
@@ -421,6 +491,23 @@ export default function ChatDashboard() {
                   key={currentSessionId}
                   sessionId={currentSessionId}
                   messages={messages}
+                  emptyState={
+                    <WelcomeScreen
+                      state={welcomeState}
+                      appName={
+                        welcomeState === "ready"
+                          ? activeApp.manifest.name
+                          : undefined
+                      }
+                      welcomeMessage={
+                        welcomeState === "ready"
+                          ? effectiveClient.welcomeMessage
+                          : undefined
+                      }
+                      presetQueries={presetQueries}
+                      onPresetSelect={handlePresetSelect}
+                    />
+                  }
                   status={status}
                   error={error}
                   activeSources={sessionSources}
@@ -431,7 +518,7 @@ export default function ChatDashboard() {
                   messageExtensions={effectiveClient.messageExtensions}
                   toolRenderers={effectiveClient.toolRenderers}
                   approvalRules={effectiveClient.approvalRules}
-                  dashboardTitle={effectiveClient.dashboardToolbar?.title ?? "动态看板"}
+                  dashboardTitle={effectiveClient.dashboardToolbar?.title ?? t("dashboard.fallbackTitle")}
                   dashboardLibrary={effectiveClient.dashboardLibrary}
                   streamingHint={effectiveClient.streamingHint}
                   dashboardExportEnabled={
@@ -458,7 +545,7 @@ export default function ChatDashboard() {
                 />
               ) : (
                 <div className="flex-1 flex items-center justify-center text-sm text-foreground-faint">
-                  正在加载会话…
+                  {t("dashboard.loading")}
                 </div>
               )}
               <ChatInput
@@ -502,7 +589,7 @@ export default function ChatDashboard() {
                   InputAccessoryComponent ? (
                     <InputAccessoryComponent
                       sources={enabledPickerSources}
-                      selected={activeSession?.enabledSources}
+                      selected={effectiveEnabledSources}
                       onChange={handleSourcesChange}
                       disabled={sourcesLocked}
                     />

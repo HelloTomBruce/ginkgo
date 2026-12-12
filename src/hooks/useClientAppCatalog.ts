@@ -19,6 +19,8 @@ import type { AppDefinition } from "@/types/app";
  */
 export function useClientAppCatalog(): {
   apps: AppDefinition[];
+  /** 目录是否已完成首次拉取（成功或失败都算——失败时由宿主渲染"目录不可用"） */
+  loaded: boolean;
   refresh: () => Promise<void>;
 } {
   // dev 源码通道：客户端注册表先登记 workspace index 定义（含真实插槽组件），
@@ -26,6 +28,7 @@ export function useClientAppCatalog(): {
   registerWorkspaceAppsForClient();
 
   const [apps, setApps] = useState<AppDefinition[]>(() => listApps());
+  const [loaded, setLoaded] = useState(false);
 
   const refresh = useCallback(async (): Promise<void> => {
     try {
@@ -59,6 +62,8 @@ export function useClientAppCatalog(): {
       if (changed) setApps(listApps());
     } catch {
       // 目录不可用：保持打包种子兜底（首屏不闪空）
+    } finally {
+      setLoaded(true);
     }
   }, []);
 
@@ -73,5 +78,5 @@ export function useClientAppCatalog(): {
     };
   }, [refresh]);
 
-  return { apps, refresh };
+  return { apps, loaded, refresh };
 }

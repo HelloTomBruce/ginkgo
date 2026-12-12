@@ -51,6 +51,12 @@ export function isSeededEntry(entry: AppConfigEntry): boolean {
  * **零应用领域语义**：不复制任何应用的名字/描述/图标/欢迎语——历史版本这里
  * 抄过 analytics 的文案，既违反「组合根零应用语义」，也必然与真实 manifest
  * 漂移（实测已漂移）。兜底只声明"注册表不可用"这一平台事实。
+ *
+ * **`client.welcomeMessage` 不得承载诊断信息**：欢迎语是界面文案，会经
+ * `getOrDefault` 出现在会话首屏。历史版本把它写成"应用注册表暂不可用（启动
+ * 引导失败）…"，而首屏客户端注册表几乎总是尚未就绪 → 用户看到的是运维诊断，
+ * 且旧流程会把它当成首条 assistant 消息落盘。诊断归 `description`（应用中心）
+ * 与启动日志；这里只放领域中立的问候占位。
  */
 const NEUTRAL_FALLBACK_PACKAGE: AppPackageDefinition = {
   manifest: {
@@ -61,8 +67,7 @@ const NEUTRAL_FALLBACK_PACKAGE: AppPackageDefinition = {
     version: "0.0.0",
   },
   client: {
-    welcomeMessage:
-      "应用注册表暂不可用（启动引导失败）。请检查 config/apps.json 与 plugins 目录后重启。",
+    welcomeMessage: "👋 你好！我是本平台的智能助手，有什么可以帮你的？",
     presetQueries: [],
   },
   server: {},
