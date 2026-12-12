@@ -17,6 +17,7 @@ import {
   useSetFieldValue,
   Renderer,
 } from "@openuidev/react-lang";
+import { getLocale } from "@/i18n";
 
 export interface GinkgoClientRuntime {
   React: typeof React;
@@ -43,6 +44,12 @@ export interface GinkgoClientRuntime {
   useSetFieldValue: typeof useSetFieldValue;
   /** UiSpec DSL 渲染器（底座能力）：插件侧自绘 UiSpec 面共用同一实现 */
   Renderer: typeof Renderer;
+  /**
+   * 当前界面语言（i18n-plan §4.3，BCP-47，如 "zh-CN" / "en-US"）。
+   * 以 getter 挂载——读取即取当前值，语言切换后插件下次渲染自然拿到新值；
+   * 旧宿主未暴露时为 undefined，插件侧需容错回落（与 useSetFieldValue 同款降级）。
+   */
+  readonly locale?: string;
 }
 
 /** 插件 IIFE 的约定全局名（tsup globalName） */
@@ -56,7 +63,7 @@ declare global {
 }
 
 if (typeof window !== "undefined") {
-  window.__GINKGO_RUNTIME__ = {
+  const runtime: GinkgoClientRuntime = {
     React,
     jsxRuntime,
     createLibrary,
@@ -65,4 +72,10 @@ if (typeof window !== "undefined") {
     useSetFieldValue,
     Renderer,
   };
+  // locale 以 getter 挂载：语言切换（setLocale）后插件无需重新注册即可读到新值
+  Object.defineProperty(runtime, "locale", {
+    get: () => getLocale(),
+    enumerable: true,
+  });
+  window.__GINKGO_RUNTIME__ = runtime;
 }

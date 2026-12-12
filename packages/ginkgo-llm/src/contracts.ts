@@ -96,6 +96,10 @@ export interface AppResolutionContext {
   userQuery?: string;
   /** 请求体透传的数据源选择 */
   enabledSources?: string[];
+  /** 界面语言（BCP-47，可选透传，docs/i18n-plan.md §5） */
+  locale?: string;
+  /** AI 输出语言覆盖（可选；携带时优先于 locale） */
+  outputLocale?: string;
   /** 平台装载的源摘要（当前为 MCP 源，含工具名） */
   activeSources: AppSourceSummary[];
   /** 会话上下文通道（应用编排状态如 pendingPlan 的持久化） */

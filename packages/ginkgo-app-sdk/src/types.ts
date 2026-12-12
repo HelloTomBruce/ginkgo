@@ -478,6 +478,31 @@ export type InteractionMode = "plan" | "build";
 export type TurnMode = "plan" | "build";
 
 /**
+ * 应用界面文案的多语言覆盖层（docs/i18n-plan.md §4）。
+ *
+ * **覆盖层不是替换**：既有扁平字段（welcomeMessage 等）语义不变，宿主解析顺序
+ * 固定为 `messages[locale]?.[field] ?? 扁平字段`。不声明即维持现状（第三方
+ * 已发布包零迁移）。键为 BCP-47 语言标签（如 "zh-CN" / "en-US"），宿主按当前
+ * 界面语言取一份。
+ *
+ * 只覆盖「宿主替应用渲染」的纯数据字段；插件自绘组件的文案留在应用包内
+ * （经 `window.__GINKGO_RUNTIME__.locale` 读当前语言自选字典），不进此契约。
+ */
+export interface AppMessages {
+  welcomeMessage?: string;
+  defaultSessionTitle?: string;
+  workspaceTitle?: string;
+  streamingHint?: string;
+  /** 按 presetQuery id 覆盖推荐卡标题（仅对声明了 id 的条目生效） */
+  presetQueries?: Record<string, string>;
+  /** 按 sidebarTab key 覆盖 tab 标签 */
+  sidebarTabs?: Record<string, string>;
+}
+
+/** 多语言覆盖表：语言标签 → 覆盖层 */
+export type AppMessagesByLocale = Partial<Record<string, AppMessages>>;
+
+/**
  * 客户端扩展插槽（Slots）与交互契约
  * 外层宿主只负责暴露 Slot，业务特有组件由应用包自己提供并挂载
  */
@@ -488,6 +513,8 @@ export interface AppClientContract {
   defaultSessionTitle?: string;
   /** 推荐场景问题列表 */
   presetQueries: AppPresetQuery[];
+  /** 界面文案多语言覆盖层（可选；解析顺序 messages[locale]?.[field] ?? 扁平字段） */
+  messages?: AppMessagesByLocale;
   /** 默认交互模式（未指定时默认为 "plan"） */
   defaultInteractionMode?: InteractionMode;
   /**
@@ -725,6 +752,17 @@ export interface AppServerContext {
   messages?: unknown[];
   /** 最新用户提问文本（可选；语义召回/认证口径匹配等用途） */
   userQuery?: string;
+  /**
+   * 界面语言（可选，BCP-47，如 "zh-CN" / "en-US"）：随请求透传（docs/i18n-plan.md §5）。
+   * 应用据此在 buildSystemPrompt 内追加输出语言指令；缺省视为跟随应用默认（中文）。
+   * **界面语言 ≠ AI 输出语言**：宿主可在请求体单独携带 outputLocale 覆盖。
+   */
+  locale?: string;
+  /**
+   * AI 输出语言覆盖（可选，BCP-47）：设置中心独立开关（ginkgo_output_locale）。
+   * 未携带时应用按 locale 处理；携带时优先于 locale。
+   */
+  outputLocale?: string;
   /** 当前会话启用的数据源 id 列表（可选；requiresDataTools 类应用装配工具用） */
   enabledSources?: string[];
   /** 会话上下文读写通道（可选；应用编排状态如 pendingPlan 的持久化） */

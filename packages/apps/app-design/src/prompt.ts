@@ -1,4 +1,5 @@
 import type { AppServerContext } from "@ginkgolab/app-sdk";
+import { outputLanguageInstruction } from "@ginkgolab/app-sdk";
 
 export function buildDesignPrompt(ctx: AppServerContext): string {
   const isPlanMode = ctx.mode === "plan";
@@ -67,5 +68,5 @@ ${modeInstruction}
 - **现代精细质感**：优先使用深色（slate-900 / dark blue）或极简浅灰背景，搭配半透明毛玻璃层（\`rgba(255,255,255,0.08)\`）、微发光边框（\`inset 0 0 0 1px ...\`）和高对比度强调色（如 Sky Blue, Emerald Green, Violet）；
 - **响应式多画板联动**：对于复杂业务界面，建议并排构建桌面端（Main.dc.html, 880~1440px）与移动端（Phone.dc.html, 390×844px）；
 - **善用工具自我检查**：文件编写后必须主动调用 \`design_canvas_check\`，确保无语法与规范缺陷。
-`;
+` + outputLanguageInstruction(ctx);
 }

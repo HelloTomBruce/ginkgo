@@ -8,6 +8,7 @@ import { createResumableWriter } from "./resumable";
 import { prepareTurn } from "./requestPrep";
 import { resolveTurnParams } from "./modelParams";
 import { assembleTurn } from "./turnAssembly";
+import { sanitizeLocaleTag } from "./localeTag";
 import { createFinishStage } from "./finishPipeline";
 import { createHumanInputTool } from "./hitl";
 import { handleAttemptFailure, pumpDataStream } from "./streamPipeline";
@@ -189,7 +190,12 @@ export function createAnalyzeHandler(
         sessionId: clientSessionId,
         contextWindow: clientContextWindow,
         resume: clientResume,
+        locale: rawLocale,
+        outputLocale: rawOutputLocale,
       } = rawBody;
+      // 边界归一化：这两个值会内插进系统提示词（见 localeTag.ts 的注释）
+      const clientLocale = sanitizeLocaleTag(rawLocale);
+      const clientOutputLocale = sanitizeLocaleTag(rawOutputLocale);
 
       const paramsResult = await resolveTurnParams({
         rawBody,
@@ -277,6 +283,8 @@ export function createAnalyzeHandler(
           clientSessionId,
           clientAppId,
           clientSources,
+          clientLocale,
+          clientOutputLocale,
           mode,
           confirm,
           actionPayload,

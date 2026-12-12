@@ -23,15 +23,32 @@ export const analyticsClientData: Pick<
   | "sidebarTabs"
   | "dashboardToolbar"
   | "messageExtensions"
-> = {
+
+  | "messages"> = {
   welcomeMessage:
     "你好！我是智能数据分析师。我可以连接你的数据库与数据源，通过自然语言生成指标看板、归因漏斗与业务复盘报告。请问你想分析什么？",
   defaultSessionTitle: "营销获客与商业分析会话",
   presetQueries: [
-    { text: "分析近 30 天核心业务指标与异常波动", category: "探索分析" },
-    { text: "按渠道复盘获客成本与转化漏斗", category: "获客转化" },
-    { text: "分析迭代交付进度与团队负载分布", category: "研发效能" },
+    { id: "explore-metrics", text: "分析近 30 天核心业务指标与异常波动", category: "探索分析" },
+    { id: "channel-funnel", text: "按渠道复盘获客成本与转化漏斗", category: "获客转化" },
+    { id: "delivery-load", text: "分析迭代交付进度与团队负载分布", category: "研发效能" },
   ],
+  // 界面文案多语言覆盖层（i18n-plan §4）：messages[locale]?.[field] ?? 扁平字段
+  messages: {
+    "en-US": {
+      welcomeMessage:
+        "Hi! I'm your intelligent data analyst. I can connect to your databases and data sources, and generate metric dashboards, attribution funnels, and business review reports from natural language. What would you like to analyze?",
+      defaultSessionTitle: "Marketing & Business Analysis Session",
+      workspaceTitle: "Analytics Canvas",
+      sidebarTabs: { dashboards: "Dashboards", presets: "Presets" },
+      presetQueries: {
+        "explore-metrics":
+          "Analyze core business metrics and anomaly fluctuations over the last 30 days",
+        "channel-funnel": "Review acquisition cost and conversion funnel by channel",
+        "delivery-load": "Analyze iteration delivery progress and team load distribution",
+      },
+    },
+  },
   hasWorkspace: true,
   workspaceView: "canvas",
   workspaceTitle: "数据分析画布",

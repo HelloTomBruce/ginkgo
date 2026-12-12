@@ -19,6 +19,7 @@ import type {
   AppServerContext,
   AppTaskFinishEvent,
 } from "@ginkgolab/app-sdk";
+import { outputLanguageInstruction } from "@ginkgolab/app-sdk";
 import {
   getUiSpecPlanPrompt,
   getUiSpecSystemPrompt,
@@ -409,8 +410,14 @@ export function createAnalyticsServer(deps: AnalyticsServerDeps) {
       // 布局范例动态选择（Dynamic Few-Shot）：按问法挑 1 组最相关布局，替代全量注入
       const layoutExamples = selectLayoutExamples(userQueryHint);
 
+      // 输出语言指令（i18n-plan §5）：outputLocale 优先、否则跟随界面语言；中文不追加
+      const outputInstruction = outputLanguageInstruction(ctx);
+
       if (isPlanTurn) {
-        return getUiSpecPlanPrompt(summaries, schemaDigest.text, methodIndexText, certifiedMatches);
+        return (
+          getUiSpecPlanPrompt(summaries, schemaDigest.text, methodIndexText, certifiedMatches) +
+          outputInstruction
+        );
       }
       if (isConfirmedExecution) {
         return (
@@ -420,15 +427,19 @@ export function createAnalyticsServer(deps: AnalyticsServerDeps) {
             methodDetails,
             certifiedMatches,
             layoutExamples
-          ) + renderActionPayloadSection(ctx.actionPayload)
+          ) +
+          renderActionPayloadSection(ctx.actionPayload) +
+          outputInstruction
         );
       }
-      return getUiSpecSystemPrompt(
-        summaries,
-        schemaDigest.text,
-        methodIndexText,
-        certifiedMatches,
-        layoutExamples
+      return (
+        getUiSpecSystemPrompt(
+          summaries,
+          schemaDigest.text,
+          methodIndexText,
+          certifiedMatches,
+          layoutExamples
+        ) + outputInstruction
       );
     },
 

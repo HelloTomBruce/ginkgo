@@ -36,6 +36,7 @@ export default defineConfig({
               { text: "UiSpec 渲染规范", link: "/ui-spec-rendering-spec" },
               { text: "交互模式契约", link: "/interaction-mode-contract" },
               { text: "平台生态路线图", link: "/platform-ecosystem-roadmap" },
+              { text: "国际化方案", link: "/i18n-plan" },
               { text: "包发布手册", link: "/package-publishing" },
               { text: "主题 Token 规范", link: "/theme-tokens" },
               {
@@ -69,6 +70,7 @@ export default defineConfig({
               { text: "UiSpec 渲染规范", link: "/ui-spec-rendering-spec" },
               { text: "交互模式契约", link: "/interaction-mode-contract" },
               { text: "平台生态路线图", link: "/platform-ecosystem-roadmap" },
+              { text: "国际化方案", link: "/i18n-plan" },
             ],
           },
           {
@@ -103,6 +105,7 @@ export default defineConfig({
             items: [
               { text: "Integration Guide", link: "/en/app-integration-guide" },
               { text: "Theme Tokens", link: "/en/theme-tokens" },
+              { text: "Internationalization", link: "/en/i18n-plan" },
             ],
           },
           {
@@ -131,6 +134,7 @@ export default defineConfig({
               { text: "Platform Ecosystem Roadmap", link: "/en/platform-ecosystem-roadmap" },
               { text: "Package Publishing", link: "/en/package-publishing" },
               { text: "Theme Token Spec", link: "/en/theme-tokens" },
+              { text: "Internationalization", link: "/en/i18n-plan" },
               { text: "LLM Harness Multi-Instance", link: "/en/llm-harness-multi-instance" },
             ],
           },

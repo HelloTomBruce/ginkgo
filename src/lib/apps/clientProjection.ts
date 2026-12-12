@@ -73,6 +73,8 @@ export function buildClientProjection(
     ...(client.messageExtensions !== undefined
       ? { messageExtensions: client.messageExtensions }
       : {}),
+    // 多语言覆盖层：纯数据，按「数据字段原样保留」规则透传（docs/i18n-plan.md §4.2）
+    ...(client.messages !== undefined ? { messages: client.messages } : {}),
     ...(client.toolRenderers !== undefined
       ? { toolRenderers: client.toolRenderers }
       : {}),

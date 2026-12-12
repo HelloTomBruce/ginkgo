@@ -45,6 +45,30 @@ describe("buildClientProjection 客户端契约投影", () => {
     );
   });
 
+  it("多语言覆盖层 messages 原样投影（纯数据，i18n-plan §4.2）", () => {
+    const client: AppClientContract = {
+      welcomeMessage: "你好",
+      presetQueries: [],
+      messages: {
+        "en-US": {
+          welcomeMessage: "Hello",
+          workspaceTitle: "Artifacts",
+          presetQueries: { weekly: "Weekly review" },
+        },
+      },
+    };
+    const projection = buildClientProjection(client);
+
+    expect(projection.messages?.["en-US"]?.welcomeMessage).toBe("Hello");
+    expect(projection.messages?.["en-US"]?.presetQueries?.weekly).toBe("Weekly review");
+    expect(JSON.parse(JSON.stringify(projection)).messages).toEqual(client.messages);
+  });
+
+  it("未声明 messages 时投影不含该键（第三方旧包零迁移）", () => {
+    const projection = buildClientProjection({ welcomeMessage: "x", presetQueries: [] });
+    expect("messages" in projection).toBe(false);
+  });
+
   it("组件引用剥离并按存在性归一 hasWorkspace / hasInputAccessory", () => {
     // canvas 视图无组件 → false（宿主无法通用渲染画布）
     const canvasProjection = buildClientProjection({
@@ -193,6 +217,7 @@ const CONTRACT_FIELDS: Record<keyof AppClientContract, true> = {
   toolRenderers: true,
   approvalRules: true,
   resolvePresetQueries: true,
+  messages: true,
 };
 
 // 与 clientProjection.ts 头注释「投影规则」一一对应的六组语义
@@ -209,6 +234,7 @@ const PASS_THROUGH_FIELDS = [
   "workspaceMount",
   "messageExtensions",
   "toolRenderers",
+  "messages",
 ] as const;
 const NORMALIZED_FLAG_FIELDS = ["hasWorkspace", "hasInputAccessory"] as const;
 const FILTERED_FIELDS = ["sidebarQuickActions"] as const;

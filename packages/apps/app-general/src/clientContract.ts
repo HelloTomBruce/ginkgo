@@ -22,15 +22,33 @@ export const generalClientData: Pick<
   | "sidebarTabs"
   | "messageExtensions"
   | "approvalRules"
-> = {
+
+  | "messages"> = {
   welcomeMessage:
     "你好！我是通用智能助手。我可以协助你编写代码、撰写方案、自动化浏览与操作网页、解答技术与业务问题。有什么我可以帮你的？",
   presetQueries: [
-    { text: "帮我审查并重构一段代码，提升可维护性", category: "代码工程" },
-    { text: "撰写一份软件系统架构设计方案提纲", category: "方案写作" },
-    { text: "打开 Hacker News (https://news.ycombinator.com) 浏览首页并总结今日排名前三的技术热点", category: "网页浏览" },
-    { text: "解释分布式事务中 2PC 与 TCC 的核心差异", category: "技术问答" },
+    { id: "code-refactor", text: "帮我审查并重构一段代码，提升可维护性", category: "代码工程" },
+    { id: "arch-outline", text: "撰写一份软件系统架构设计方案提纲", category: "方案写作" },
+    { id: "browse-hn", text: "打开 Hacker News (https://news.ycombinator.com) 浏览首页并总结今日排名前三的技术热点", category: "网页浏览" },
+    { id: "explain-2pc-tcc", text: "解释分布式事务中 2PC 与 TCC 的核心差异", category: "技术问答" },
   ],
+  // 界面文案多语言覆盖层（i18n-plan §4）：messages[locale]?.[field] ?? 扁平字段
+  messages: {
+    "en-US": {
+      welcomeMessage:
+        "Hi! I'm your general-purpose assistant. I can help you write code, draft documents, automate and operate web pages, and answer technical or business questions. How can I help?",
+      workspaceTitle: "Workspace Artifacts",
+      sidebarTabs: { presets: "Presets" },
+      presetQueries: {
+        "code-refactor": "Review and refactor a piece of code for better maintainability",
+        "arch-outline": "Draft an outline of a software system architecture proposal",
+        "browse-hn":
+          "Open Hacker News (https://news.ycombinator.com), browse the front page, and summarize today's top 3 tech stories",
+        "explain-2pc-tcc":
+          "Explain the core differences between 2PC and TCC in distributed transactions",
+      },
+    },
+  },
   // 声明通用助手的工作区插槽（组件侧由宿主 FilesWorkbenchPanel 兜底）
   hasWorkspace: true,
   // 工作区视图语义：文件产物工作台（canvas-only 不依赖钉选看板）

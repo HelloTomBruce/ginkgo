@@ -22,14 +22,32 @@ export const designClientData: Pick<
   | "toolRenderers"
   | "messageExtensions"
   | "approvalRules"
-> = {
+
+  | "messages"> = {
   welcomeMessage:
     "你好！我是体验设计工坊（Design Studio）助手。我可以为你创建交互式视觉画板（支持桌面/平板/移动端多视口）、建立与管理 Design System Token，并审计前端样式合规度。你想设计点什么？",
   presetQueries: [
-    { text: "帮我设计一套 SaaS 云原生可观测平台的监控大屏，包含核心 KPI 与实时告警", category: "视觉画板" },
-    { text: "为暗黑科技风设计一套完整的全局 Design Tokens（主色、辅助色、状态色与字阶）", category: "设计系统" },
-    { text: "扫描当前前端工作区代码，审查是否存在硬编码色值并输出 Audit 报告", category: "代码审查" },
+    { id: "obs-dashboard", text: "帮我设计一套 SaaS 云原生可观测平台的监控大屏，包含核心 KPI 与实时告警", category: "视觉画板" },
+    { id: "dark-tokens", text: "为暗黑科技风设计一套完整的全局 Design Tokens（主色、辅助色、状态色与字阶）", category: "设计系统" },
+    { id: "audit-hardcoded", text: "扫描当前前端工作区代码，审查是否存在硬编码色值并输出 Audit 报告", category: "代码审查" },
   ],
+  // 界面文案多语言覆盖层（i18n-plan §4）：messages[locale]?.[field] ?? 扁平字段
+  messages: {
+    "en-US": {
+      welcomeMessage:
+        "Hi! I'm the Design Studio assistant. I can create interactive visual canvases (desktop / tablet / mobile viewports), build and manage Design System tokens, and audit frontend style compliance. What would you like to design?",
+      workspaceTitle: "Design Workbench",
+      sidebarTabs: { presets: "Presets" },
+      presetQueries: {
+        "obs-dashboard":
+          "Design a monitoring dashboard for a SaaS cloud-native observability platform, with core KPIs and real-time alerts",
+        "dark-tokens":
+          "Design a complete set of global Design Tokens for a dark tech aesthetic (primary, secondary, status colors, and type scale)",
+        "audit-hardcoded":
+          "Scan the current frontend workspace code, check for hardcoded color values, and output an audit report",
+      },
+    },
+  },
   hasWorkspace: true,
   workspaceView: "files",
   workspaceMount: true,

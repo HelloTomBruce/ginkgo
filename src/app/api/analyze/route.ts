@@ -122,6 +122,8 @@ export const POST = createAnalyzeHandler({
       userQuery: ctx.userQuery,
       enabledSources: ctx.enabledSources,
       activeSources: ctx.activeSources,
+      ...(ctx.locale ? { locale: ctx.locale } : {}),
+      ...(ctx.outputLocale ? { outputLocale: ctx.outputLocale } : {}),
       sessions: ctx.sessions,
     });
   },

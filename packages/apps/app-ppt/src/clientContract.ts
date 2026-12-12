@@ -19,27 +19,51 @@ export const pptClientData: Pick<
   | "dashboardToolbar"
   | "messageExtensions"
   | "toolRenderers"
+  | "messages"
 > = {
   welcomeMessage:
     "你好！我是演示工坊。告诉我你的演示场景与受众，我会先规划叙事大纲，你确认后我再逐页设计，最终交付可在 PowerPoint / WPS 中打开继续编辑的 .pptx 文件（附可放映的网页版）。",
   presetQueries: [
     {
+      id: "launch-deck",
       text: "为新产品发布做一份 15 分钟的发布会演示，先给我叙事大纲",
       category: "发布演示",
     },
     {
+      id: "course-deck",
       text: "把这份课程讲义整理成 20 页教学课件，每页附演讲者备注",
       category: "课程课件",
     },
     {
+      id: "weekly-brief",
       text: "基于本周项目进展生成一份向管理层汇报的 8 页简报",
       category: "工作汇报",
     },
     {
+      id: "tech-share",
       text: "把这份技术方案文档改造成对内分享幻灯片，突出架构与权衡",
       category: "技术分享",
     },
   ],
+  // 界面文案多语言覆盖层（i18n-plan §4）：messages[locale]?.[field] ?? 扁平字段
+  messages: {
+    "en-US": {
+      welcomeMessage:
+        "Hi! I'm the Presentation Studio. Tell me about your presentation scenario and audience — I'll draft a narrative outline first, then design page by page after your confirmation, and deliver a .pptx file you can keep editing in PowerPoint / WPS (plus a presentable web version).",
+      workspaceTitle: "Slide Artifacts",
+      sidebarTabs: { presets: "Presets" },
+      presetQueries: {
+        "launch-deck":
+          "Create a 15-minute launch presentation for a new product — start with the narrative outline",
+        "course-deck":
+          "Turn this course handout into a 20-page teaching deck with speaker notes on every page",
+        "weekly-brief":
+          "Generate an 8-page briefing for management based on this week's project progress",
+        "tech-share":
+          "Turn this technical proposal document into an internal sharing deck, highlighting the architecture and trade-offs",
+      },
+    },
+  },
   // 先出叙事大纲，确认后再逐页设计（platform plan → execute 节奏）
   defaultInteractionMode: "plan",
   workspaceView: "files",

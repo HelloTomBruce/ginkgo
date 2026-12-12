@@ -54,6 +54,10 @@ export interface AssembleTurnDeps {
   clientSessionId?: string;
   clientAppId: string;
   clientSources?: unknown;
+  /** 界面语言（BCP-47，可选透传，docs/i18n-plan.md §5） */
+  clientLocale?: string;
+  /** AI 输出语言覆盖（可选；携带时应用优先于 locale 消费） */
+  clientOutputLocale?: string;
   mode: NormalizedTurn["mode"];
   confirm: boolean;
   actionPayload?: Record<string, unknown>;
@@ -76,6 +80,8 @@ export async function assembleTurn(deps: AssembleTurnDeps): Promise<AssembledTur
     clientSessionId,
     clientAppId,
     clientSources,
+    clientLocale,
+    clientOutputLocale,
     mode,
     confirm,
     actionPayload,
@@ -174,6 +180,8 @@ export async function assembleTurn(deps: AssembleTurnDeps): Promise<AssembledTur
     userQuery: extractLatestUserQuery(messages),
     enabledSources: Array.isArray(clientSources) ? (clientSources as string[]) : undefined,
     activeSources: mcpSummaries,
+    ...(clientLocale ? { locale: clientLocale } : {}),
+    ...(clientOutputLocale ? { outputLocale: clientOutputLocale } : {}),
     sessions,
     warn: (code, detail) => {
       telemetry.emit({ type: "warn", runId, sessionId: sessionIdForEvents, code, detail });

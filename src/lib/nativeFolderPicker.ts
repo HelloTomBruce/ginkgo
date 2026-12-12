@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { translateFor } from "@/i18n/server";
 
 const execFileAsync = promisify(execFile);
 
@@ -49,16 +50,17 @@ export interface PickerCommand {
  * - linux:  zenity（常见桌面发行版自带，缺失时 unavailable 附安装命令）
  */
 export function pickerCommand(
-  platform: NodeJS.Platform = process.platform
+  platform: NodeJS.Platform = process.platform,
+  locale?: string
 ): PickerCommand | null {
   if (platform === "darwin") {
     return {
       cmd: "osascript",
       args: [
         "-e",
-        'POSIX path of (choose folder with prompt "选择工作区工程目录")',
+        `POSIX path of (choose folder with prompt "${translateFor(locale, "workspace.picker.dialogTitle")}")`,
       ],
-      label: "macOS 原生文件夹选择框",
+      label: translateFor(locale, "workspace.picker.labelMac"),
     };
   }
   if (platform === "win32") {
@@ -69,7 +71,7 @@ export function pickerCommand(
         "-Command",
         "Add-Type -AssemblyName System.windows.forms; $f = New-Object System.Windows.Forms.FolderBrowserDialog; if ($f.ShowDialog() -eq 'OK') { $f.SelectedPath }",
       ],
-      label: "Windows 文件夹浏览框",
+      label: translateFor(locale, "workspace.picker.labelWin"),
     };
   }
   if (platform === "linux") {
@@ -78,9 +80,9 @@ export function pickerCommand(
       args: [
         "--file-selection",
         "--directory",
-        "--title=选择工作区工程目录",
+        `--title=${translateFor(locale, "workspace.picker.dialogTitle")}`,
       ],
-      label: "zenity 文件夹选择框",
+      label: translateFor(locale, "workspace.picker.labelLinux"),
     };
   }
   return null;
@@ -108,7 +110,8 @@ export function classifyFailure(
     message?: string;
     killed?: boolean;
     signal?: string;
-  }
+  },
+  locale?: string
 ): PickerOutcome {
   const stderr = `${info.stderr ?? ""}\n${info.message ?? ""}`;
   const cancelled =
@@ -126,14 +129,18 @@ export function classifyFailure(
     info.code === "ENOENT" ||
     /ENOENT|not found|不是内部或外部命令|command not found/i.test(stderr);
   if (missingCmd) {
-    const cmd = pickerCommand(platform)?.cmd ?? "选择器";
+    const cmd = pickerCommand(platform)?.cmd ?? translateFor(locale, "workspace.picker.fallbackLabel");
     const hint =
       platform === "linux"
-        ? "缺少 zenity：Debian/Ubuntu 执行 `sudo apt install zenity`，Fedora 执行 `sudo dnf install zenity`。装好后重试，或直接手动输入绝对路径。"
+        ? translateFor(locale, "workspace.picker.missingHintLinux")
         : platform === "darwin"
-          ? "确认服务是从有图形界面的终端启动的（SSH / 无窗口环境无法弹框）；也可手动输入绝对路径。"
-          : "确认服务在交互式桌面会话中运行；也可手动输入绝对路径。";
-    return { status: "unavailable", reason: `找不到 ${cmd}`, hint };
+          ? translateFor(locale, "workspace.picker.missingHintDarwin")
+          : translateFor(locale, "workspace.picker.missingHintOther");
+    return {
+      status: "unavailable",
+      reason: translateFor(locale, "workspace.picker.missingCommand", { cmd }),
+      hint,
+    };
   }
 
   // execFile 超时的真实形态：killed=true + signal 被置位，stderr 为空，message 只有
@@ -146,8 +153,8 @@ export function classifyFailure(
   if (timedOut) {
     return {
       status: "unavailable",
-      reason: "选择框等待超时（10 分钟未选择）",
-      hint: "重新点击「新建工作区」重试，或直接手动输入绝对路径。",
+      reason: translateFor(locale, "workspace.picker.timeoutReason"),
+      hint: translateFor(locale, "workspace.picker.timeoutHint"),
     };
   }
 
@@ -159,8 +166,10 @@ export function classifyFailure(
     .pop();
   return {
     status: "unavailable",
-    reason: firstLine ? firstLine.slice(0, 200) : "系统文件夹选择器调用失败",
-    hint: "可重试；持续失败时请手动输入绝对路径。",
+    reason: firstLine
+      ? firstLine.slice(0, 200)
+      : translateFor(locale, "workspace.picker.invokeFailedReason"),
+    hint: translateFor(locale, "workspace.picker.retryHint"),
   };
 }
 
@@ -184,14 +193,17 @@ const defaultRunner: PickerRunner = async (cmd, args) => {
 export async function pickNativeDirectory(options?: {
   platform?: NodeJS.Platform;
   run?: PickerRunner;
+  /** 界面语言（BCP-47）：原生框标题与失败提示按此渲染，缺省中文 */
+  locale?: string;
 }): Promise<PickerOutcome> {
   const platform = options?.platform ?? process.platform;
-  const command = pickerCommand(platform);
+  const locale = options?.locale;
+  const command = pickerCommand(platform, locale);
   if (!command) {
     return {
       status: "unavailable",
-      reason: `平台 ${platform} 不支持原生选择框`,
-      hint: "请直接手动输入工作区绝对路径。",
+      reason: translateFor(locale, "workspace.picker.unsupportedPlatform", { platform }),
+      hint: translateFor(locale, "workspace.picker.manualHint"),
     };
   }
   const run = options?.run ?? defaultRunner;
@@ -206,6 +218,6 @@ export async function pickNativeDirectory(options?: {
       killed?: boolean;
       signal?: string;
     };
-    return classifyFailure(platform, e);
+    return classifyFailure(platform, e, locale);
   }
 }

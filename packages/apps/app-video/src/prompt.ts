@@ -1,4 +1,5 @@
 import type { AppServerContext } from "@ginkgolab/app-sdk";
+import { outputLanguageInstruction } from "@ginkgolab/app-sdk";
 
 /**
  * 视频创作工坊 System Prompt（应用自治；平台只强制追加防御纪律段，勿重复内联）。
@@ -97,7 +98,8 @@ export function buildVideoSystemPrompt(ctx: AppServerContext): string {
     "- 工程内引用的一切素材放 assets/（路径不带前导 /）；用户提供的媒体文件先落沙箱再引用。",
   ].join("\n");
 
-  return [capability, proposal, contract, reuse, workflow, spec, env].join(
-    "\n\n"
+  return (
+    [capability, proposal, contract, reuse, workflow, spec, env].join("\n\n") +
+    outputLanguageInstruction(ctx)
   );
 }

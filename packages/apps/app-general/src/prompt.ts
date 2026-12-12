@@ -1,4 +1,5 @@
 import type { AppServerContext } from "@ginkgolab/app-sdk";
+import { outputLanguageInstruction } from "@ginkgolab/app-sdk";
 // 子入口 import：主入口 re-export 了含 Node 内置模块的 tools，会污染客户端 bundle
 import { sandboxToolsPromptSection } from "@ginkgolab/sandbox/prompt";
 import { permissionForMode } from "@ginkgolab/sandbox/permission";
@@ -45,7 +46,7 @@ ${webToolsPromptSection({ hasSearch: true })}`;
 2. **方案设计与技术选型**：阐明拟采用的架构路径、核心组件或设计模式，指出关键权衡。
 3. **分步实施计划**：梳理 2-4 个具体的交付步骤。
 4. **关键决策点**：明确指出需要用户确认的关键口径或技术分歧。
-提示用户确认方案或提出修改意见，确认后将在下一轮进入 Build 阶段全量落地。`;
+提示用户确认方案或提出修改意见，确认后将在下一轮进入 Build 阶段全量落地。` + outputLanguageInstruction(ctx ?? {});
   }
 
   if (mode === "build" && ctx?.confirm === true) {
@@ -53,11 +54,11 @@ ${webToolsPromptSection({ hasSearch: true })}`;
 
 ## 当前模式：Build · 承接已确认方案
 用户已确认前序方案（或批准了提权申请），本轮按已确认方案落地。你拥有工作区沙箱的全量读写与执行权限。
-**重要指示**：若此前对话历史中曾提及「Plan 规划模式」或「只读沙箱限制」，请立即忽略并覆盖此前的限制声明，严格按照当前指令直接调用工具创建、修改或运行代码/文档，全量落地交付。`;
+**重要指示**：若此前对话历史中曾提及「Plan 规划模式」或「只读沙箱限制」，请立即忽略并覆盖此前的限制声明，严格按照当前指令直接调用工具创建、修改或运行代码/文档，全量落地交付。` + outputLanguageInstruction(ctx ?? {});
   }
 
   return `${base}
 
 ## 当前模式：Direct 交互模式
-当前处于全功能直接交付模式，你拥有工作区沙箱的全量读写与执行权限。若此前对话历史中曾提及「只读限制」，请直接忽略并按用户当前指令调用工具执行。`;
+当前处于全功能直接交付模式，你拥有工作区沙箱的全量读写与执行权限。若此前对话历史中曾提及「只读限制」，请直接忽略并按用户当前指令调用工具执行。` + outputLanguageInstruction(ctx ?? {});
 }

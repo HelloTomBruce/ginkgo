@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
-import { afterEach } from "vitest";
+import { afterEach, beforeEach } from "vitest";
 import { cleanup } from "@testing-library/react";
+import { setLocale } from "@/i18n";
 import {
   TransformStream as NodeTransformStream,
   ReadableStream as NodeReadableStream,
@@ -19,6 +20,13 @@ if (typeof globalThis.WritableStream === "undefined") {
   // @ts-expect-error polyfill for jsdom
   globalThis.WritableStream = NodeWritableStream;
 }
+
+// 界面语言固定中文：jsdom 的 navigator.language 是 en-US，不固定会让
+// 「首次探测」按浏览器语言落到英文，使既有中文断言随运行环境漂移。
+// 需要测英文的用例自行 setLocale("en-US")。
+beforeEach(() => {
+  setLocale("zh-CN");
+});
 
 // vmThreads 复用同一 jsdom 实例:不清理则上一文件的已挂载树(含 Radix dialog
 // 的 document 级监听)泄漏到下一文件,截胡事件。globals 未开启,自动 cleanup

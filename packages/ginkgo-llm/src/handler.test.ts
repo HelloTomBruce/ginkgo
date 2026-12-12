@@ -1532,6 +1532,51 @@ describe("多应用生态：Prompt 与工具隔离", () => {
     expect(arg.tools?.execute_sql).toBeUndefined();
     expect(arg.tools?.query_rows).toBeUndefined();
   });
+
+  it("请求体 locale / outputLocale 透传进 resolveAppPrompt 上下文（i18n-plan §5）", async () => {
+    vi.mocked(streamText).mockImplementation(() => streamResult({}) as never);
+    const resolveAppPrompt = vi.fn().mockImplementation(() => "提示词");
+
+    const POST = createAnalyzeHandler({
+      resolveAppPrompt,
+    });
+
+    await POST(
+      makeRequest({
+        appId: "general",
+        messages: [{ role: "user", content: "hi" }],
+        apiKey: "test-key",
+        locale: "en-US",
+        outputLocale: "ja-JP",
+      })
+    );
+
+    expect(resolveAppPrompt).toHaveBeenCalledWith(
+      "general",
+      expect.objectContaining({ locale: "en-US", outputLocale: "ja-JP" })
+    );
+  });
+
+  it("未携带 locale / outputLocale 时上下文不含这两个键（行为与接入前一致）", async () => {
+    vi.mocked(streamText).mockImplementation(() => streamResult({}) as never);
+    const resolveAppPrompt = vi.fn().mockImplementation(() => "提示词");
+
+    const POST = createAnalyzeHandler({
+      resolveAppPrompt,
+    });
+
+    await POST(
+      makeRequest({
+        appId: "general",
+        messages: [{ role: "user", content: "hi" }],
+        apiKey: "test-key",
+      })
+    );
+
+    const ctx = resolveAppPrompt.mock.calls[0][1] as Record<string, unknown>;
+    expect("locale" in ctx).toBe(false);
+    expect("outputLocale" in ctx).toBe(false);
+  });
 });
 
 
