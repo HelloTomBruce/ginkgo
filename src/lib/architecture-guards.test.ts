@@ -404,17 +404,27 @@ describe("架构守卫", () => {
     );
     expect(declared.size).toBeGreaterThan(0);
 
-    // UI 的 DB_TYPE_LABELS 是 Record<SupportedDbType, string>：提取其键
-    const labelled = new Set(
-      [...uiSource.matchAll(/DB_TYPE_LABELS[^{]*\{([\s\S]*?)\};/g)].flatMap((m) =>
-        [...m[1].matchAll(/^ {2}([a-z]+):/gm)].map((x) => x[1])
-      )
-    );
+    // UI 的 DB_TYPE_LABEL_KEYS 是 Record<SupportedDbType, MessageKey>：提取其键与词条键
+    // （界面文案已迁入词条表，label 本身不再写在组件里——守卫改为「键覆盖 + 词条存在」双查）
+    const labelEntries = [
+      ...uiSource.matchAll(/DB_TYPE_LABEL_KEYS[^{]*\{([\s\S]*?)\};/g),
+    ].flatMap((m) => [...m[1].matchAll(/^ {2}([a-z]+):\s*"([^"]+)"/gm)].map((x) => [x[1], x[2]] as const));
+    const labelled = new Set(labelEntries.map(([dbType]) => dbType));
 
     const missing = [...declared].filter((v) => !labelled.has(v));
     expect(
       missing,
-      `能力包新增了 dbType 但宿主表单缺 label：${missing.join(", ")}——请在 DB_TYPE_LABELS 补充`
+      `能力包新增了 dbType 但宿主表单缺 label：${missing.join(", ")}——请在 DB_TYPE_LABEL_KEYS 补充`
+    ).toEqual([]);
+
+    // 第二层：每个 dbType 指向的词条键必须真的存在于中文词条表（否则界面会退化成键名）
+    const zhSource = await fs.readFile(path.join(REPO_ROOT, "src/i18n/zh-CN.ts"), "utf-8");
+    const missingMessages = labelEntries
+      .filter(([, key]) => !zhSource.includes(`"${key}":`))
+      .map(([dbType, key]) => `${dbType}→${key}`);
+    expect(
+      missingMessages,
+      `DB_TYPE_LABEL_KEYS 指向的词条缺失：${missingMessages.join(", ")}——请在 src/i18n/zh-CN.ts 补充`
     ).toEqual([]);
   });
 

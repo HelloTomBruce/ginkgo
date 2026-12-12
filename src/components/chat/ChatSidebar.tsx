@@ -53,6 +53,7 @@ import { AppSwitcher } from "./AppSwitcher";
 import { WorkspaceCreateDialog } from "./WorkspaceCreateDialog";
 import { GinkgoLogo } from "@/components/GinkgoLogo";
 import { DEFAULT_APP_ID } from "@/lib/apps/registry";
+import { getLocale, t, useLocale } from "@/i18n";
 
 const QUICK_ACTION_ICONS: Record<
   AppSidebarQuickActionIcon,
@@ -85,7 +86,7 @@ interface PresetQuery {
 function fallbackDefaultWorkspace(appId: string): WorkspaceRecord {
   return {
     id: "ws_default",
-    name: "默认工作区",
+    name: t("sidebar.defaultWorkspace"),
     appId,
     createdAt: 0,
     updatedAt: 0,
@@ -197,6 +198,7 @@ export function ChatSidebar({
   isCollapsed = false,
   onToggleCollapse,
 }: ChatSidebarProps) {
+  const { t } = useLocale();
   // 当前应用由宿主组合根解析后传入（见 currentApp 注释）——本组件零应用解析语义
   const appTabs = useMemo(
     () => currentApp.client.sidebarTabs ?? [],
@@ -290,11 +292,11 @@ export function ChatSidebar({
       if (!res.ok) {
         setWorkspaces(prevWorkspaces);
         const data = await res.json().catch(() => ({}));
-        toast(data.error || "置顶工作区失败", "error");
+        toast(data.error || t("sidebar.toast.pinFailed"), "error");
       }
     } catch {
       setWorkspaces(prevWorkspaces);
-      toast("置顶工作区请求失败", "error");
+      toast(t("sidebar.toast.pinRequestFailed"), "error");
     }
   };
 
@@ -305,7 +307,7 @@ export function ChatSidebar({
         method: "DELETE",
       });
       if (res.ok) {
-        toast(`已删除工作区: ${ws.name}`, "success");
+        toast(t("sidebar.toast.deleted", { name: ws.name }), "success");
         await fetchWorkspaces();
         // 如果当前会话属于被删除的工作区，平滑切换到其他会话或新建默认会话
         const curSession = sessions.find((s) => s.id === currentSessionId);
@@ -319,10 +321,10 @@ export function ChatSidebar({
         }
       } else {
         const data = await res.json().catch(() => ({}));
-        toast(data.error || "删除工作区失败", "error");
+        toast(data.error || t("sidebar.toast.deleteFailed"), "error");
       }
     } catch {
-      toast("删除工作区请求失败", "error");
+      toast(t("sidebar.toast.deleteRequestFailed"), "error");
     }
   };
 
@@ -341,7 +343,8 @@ export function ChatSidebar({
       const res = await fetch("/api/workspace/pick-folder", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ appId: activeAppId }),
+        // locale：原生选择框标题与失败提示按界面语言渲染（服务端无「当前语言」概念）
+        body: JSON.stringify({ appId: activeAppId, locale: getLocale() }),
       });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (data.workspace) {
@@ -350,17 +353,16 @@ export function ChatSidebar({
       }
       if (data.canceled) {
         if (isFastCancel(startedAt)) {
-          fallbackNotice =
-            "系统选择框未能唤起（服务可能缺少图形界面焦点），请直接输入目录绝对路径";
+          fallbackNotice = t("workspace.picker.focusLost");
         }
         // 真人取消（慢）→ 静默关闭；快取消 → fallbackNotice 已置位，由 finally 打开对话框
         return;
       }
-      const error = typeof data.error === "string" ? data.error : "未能唤起系统选择框";
+      const error = typeof data.error === "string" ? data.error : t("workspace.picker.unavailable");
       const hint = typeof data.hint === "string" ? `。${data.hint}` : "";
       fallbackNotice = `${error}${hint}`;
     } catch {
-      fallbackNotice = "唤起系统文件夹选择器失败，请直接输入目录绝对路径";
+      fallbackNotice = t("workspace.picker.invokeFailed");
     } finally {
       setPickerPending(false);
       if (fallbackNotice !== null) {
@@ -373,7 +375,7 @@ export function ChatSidebar({
   const handleWorkspaceCreated = async (workspace: { id: string; name: string }) => {
     setShowCreateWorkspace(false);
     setCreateDialogNotice(null);
-    toast(`已成功挂载工作区: ${workspace.name}`, "success");
+    toast(t("sidebar.toast.mounted", { name: workspace.name }), "success");
     await fetchWorkspaces();
     // 自动在该新工程工作区下创建会话
     onCreateNewChat({ workspaceId: workspace.id });
@@ -445,8 +447,8 @@ export function ChatSidebar({
               type="button"
               onClick={onToggleCollapse}
               className="p-1 rounded-md text-foreground-subtle hover:text-foreground hover:bg-muted transition-colors cursor-pointer shrink-0"
-              title="收起侧边栏"
-              aria-label="收起侧边栏"
+              title={t("sidebar.collapse")}
+              aria-label={t("sidebar.collapse")}
             >
               <PanelLeftClose className="w-4 h-4" />
             </button>
@@ -467,17 +469,17 @@ export function ChatSidebar({
           className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-medium shadow-2xs hover:shadow-glow-brand active:scale-[0.985] transition-[background-color,box-shadow,transform] duration-base"
         >
           <Plus className="w-4 h-4" />
-          <span>新建会话</span>
+          <span>{t("sidebar.newSession")}</span>
         </button>
         {currentApp.client.workspaceMount && (
           <button
             onClick={handleNewWorkspaceClick}
             disabled={pickerPending}
             className="flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg border border-border text-foreground-subtle hover:text-foreground hover:bg-muted text-xs font-medium transition-all shrink-0 disabled:opacity-60 disabled:cursor-not-allowed"
-            title="选择本地文件夹挂载为工作区"
+            title={t("workspace.mountHint")}
           >
             <FolderPlus className="w-3.5 h-3.5 text-brand-fg" />
-            <span>{pickerPending ? "选择中…" : "新建工作区"}</span>
+            <span>{pickerPending ? t("workspace.picker.picking") : t("workspace.create")}</span>
           </button>
         )}
       </div>
@@ -486,7 +488,7 @@ export function ChatSidebar({
           孤分段是纯装饰；appTabs 声明≥1 时才渲染，评审补充项） */}
       {appTabs.length > 0 && (
         <div className="px-3 pt-2">
-          <div className="flex bg-muted p-1 rounded-lg text-xs font-medium gap-0.5" role="tablist" aria-label="侧栏视图切换">
+          <div className="flex bg-muted p-1 rounded-lg text-xs font-medium gap-0.5" role="tablist" aria-label={t("sidebar.tablistLabel")}>
             <button
               role="tab"
               aria-selected={effectiveTab === "history"}
@@ -498,7 +500,7 @@ export function ChatSidebar({
               }`}
             >
               <History className="w-3.5 h-3.5" />
-              <span>历史 ({sessions.length})</span>
+              <span>{t("sidebar.tab.history")} ({sessions.length})</span>
             </button>
             {appTabs.map((tab) => {
             const countBadge =
@@ -551,7 +553,7 @@ export function ChatSidebar({
               type="text"
               value={sessionSearch}
               onChange={(e) => setSessionSearch(e.target.value)}
-              placeholder="搜索历史会话..."
+              placeholder={t("sidebar.searchPlaceholder")}
               className="w-full pl-8 pr-2.5 py-1.5 bg-surface-sunken border border-border/80 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-ring"
             />
           </div>
@@ -560,7 +562,7 @@ export function ChatSidebar({
           <div className="flex-1 overflow-y-auto space-y-3 pr-1">
             {filteredSessions.length === 0 && workspaces.length === 0 ? (
               <div className="text-center py-8 text-xs text-foreground-faint">
-                无匹配的会话记录
+                {t("sidebar.noSessions")}
               </div>
             ) : (
               orderedWorkspaces.map((ws) => {
@@ -596,7 +598,7 @@ export function ChatSidebar({
                     >
                       <div
                         className="flex items-center gap-1.5 min-w-0 flex-1 truncate"
-                        title={ws.path ? `本地物理工程目录: ${ws.path}` : "默认沙箱环境"}
+                        title={ws.path ? t("sidebar.workspacePath", { path: ws.path }) : t("sidebar.defaultSandbox")}
                       >
                         <ChevronRight
                           className={`w-3.5 h-3.5 text-foreground-faint shrink-0 transition-transform ${
@@ -617,13 +619,13 @@ export function ChatSidebar({
                         {hasStreamingSession && (
                           <span
                             className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-2xs font-medium bg-gold-soft-strong text-gold-fg-strong border border-gold-border shrink-0 leading-none"
-                            title="该工作区有会话正在输出"
+                            title={t("sidebar.workspaceStreaming")}
                           >
                             <span className="relative flex h-1.5 w-1.5">
                               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-gold-solid opacity-75" />
                               <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-gold-solid" />
                             </span>
-                            <span>输出中</span>
+                            <span>{t("common.streaming")}</span>
                           </span>
                         )}
                       </div>
@@ -632,11 +634,11 @@ export function ChatSidebar({
                         className="flex items-center gap-0.5 shrink-0"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <Hint label={isPinnedWs ? "取消置顶工作区" : "置顶工作区"}>
+                        <Hint label={isPinnedWs ? t("sidebar.unpinWorkspace") : t("sidebar.pinWorkspace")}>
                           <button
                             type="button"
                             onClick={(e) => handleTogglePinWorkspace(e, ws)}
-                            aria-label={isPinnedWs ? `取消置顶工作区 ${ws.name}` : `置顶工作区 ${ws.name}`}
+                            aria-label={isPinnedWs ? t("sidebar.unpinWorkspaceNamed", { name: ws.name }) : t("sidebar.pinWorkspaceNamed", { name: ws.name })}
                             aria-pressed={isPinnedWs}
                             className={`p-1.5 -m-1 rounded transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                               isPinnedWs
@@ -652,8 +654,8 @@ export function ChatSidebar({
                           type="button"
                           onClick={() => onCreateNewChat({ workspaceId: ws.id })}
                           className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring p-1.5 -m-1 hover:bg-muted rounded text-foreground-subtle hover:text-foreground transition-all"
-                          aria-label={`在「${ws.name}」下新建会话`}
-                          title={`在「${ws.name}」下新建会话`}
+                          aria-label={t("sidebar.newSessionIn", { name: ws.name })}
+                          title={t("sidebar.newSessionIn", { name: ws.name })}
                         >
                           <Plus className="w-3 h-3" />
                         </button>
@@ -666,8 +668,8 @@ export function ChatSidebar({
                               setPendingDelete({ kind: "workspace", workspace: ws });
                             }}
                             className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring p-1.5 -m-1 hover:bg-danger-soft rounded text-foreground-faint hover:text-danger-fg transition-all"
-                            aria-label={`删除工作区「${ws.name}」`}
-                            title={`删除工作区「${ws.name}」`}
+                            aria-label={t("sidebar.deleteWorkspaceNamed", { name: ws.name })}
+                            title={t("sidebar.deleteWorkspaceNamed", { name: ws.name })}
                           >
                             <Trash2 className="w-3 h-3" />
                           </button>
@@ -680,7 +682,7 @@ export function ChatSidebar({
                       <div className="space-y-0.5 pl-2">
                         {groupSessions.length === 0 ? (
                           <div className="px-3 py-1 text-11 text-foreground-faint">
-                            暂无会话
+                            {t("sidebar.workspaceEmpty")}
                           </div>
                         ) : (
                           visibleSessions.map((session) => (
@@ -719,8 +721,8 @@ export function ChatSidebar({
                           >
                             <span>
                               {isExpanded
-                                ? "收起部分会话"
-                                : `展示全部 (共 ${groupSessions.length} 条)`}
+                                ? t("sidebar.showLess")
+                                : t("sidebar.showAll", { count: groupSessions.length })}
                             </span>
                             <ChevronDown
                               className={`w-3 h-3 transition-transform ${
@@ -754,23 +756,23 @@ export function ChatSidebar({
         <div className="flex-1 overflow-y-auto px-3 py-2 space-y-1">
           <div className="flex items-center justify-between gap-2 px-1 pb-1">
             <div className="text-11 font-semibold text-foreground-faint uppercase tracking-wider truncate">
-              收藏的看板（服务端存储）
+              {t("sidebar.dashboards.title")}
             </div>
-            <Hint label="导入看板快照文件">
+            <Hint label={t("sidebar.dashboards.importHint")}>
               <button
                 onClick={() => importFileRef.current?.click()}
-                aria-label="导入看板快照"
+                aria-label={t("sidebar.dashboards.importAction")}
                 className="shrink-0 flex items-center gap-1 text-11 text-muted-foreground hover:text-brand-fg px-1.5 py-1 rounded-lg hover:bg-brand-soft transition-colors"
               >
                 <Upload className="w-3.5 h-3.5" />
-                <span>导入</span>
+                <span>{t("common.import")}</span>
               </button>
             </Hint>
             <input
               ref={importFileRef}
               type="file"
               accept=".json,application/json"
-              aria-label="导入看板快照文件"
+              aria-label={t("sidebar.dashboards.importHint")}
               className="hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0];
@@ -782,9 +784,9 @@ export function ChatSidebar({
           {dashboards.length === 0 ? (
             <div className="text-center py-10 px-3 text-xs text-foreground-faint leading-relaxed">
               <Star className="w-5 h-5 mx-auto mb-2 text-foreground-faint" />
-              还没有收藏的看板
+              {t("sidebar.dashboards.empty")}
               <br />
-              对话生成看板后，点击看板右上角 <span className="text-warning-fg">★ 收藏</span> 保存到这里
+              {t("sidebar.dashboards.emptyGuideA")} <span className="text-warning-fg">{t("sidebar.dashboards.emptyGuideStar")}</span> {t("sidebar.dashboards.emptyGuideB")}
             </div>
           ) : (
             dashboards.map((d) => (
@@ -808,11 +810,11 @@ export function ChatSidebar({
       {effectiveTab === "presets" && !activeTabSpec?.Component && (
         <div className="flex-1 overflow-y-auto px-3 py-2 space-y-1.5">
           <div className="text-11 font-semibold text-foreground-faint uppercase tracking-wider px-1 pb-1">
-            {activeTabSpec?.description || "推荐场景与指令"}
+            {activeTabSpec?.description || t("sidebar.presets.fallbackTitle")}
           </div>
           {presetQueries.length === 0 ? (
             <div className="text-center py-8 text-xs text-foreground-faint">
-              当前应用暂无推荐场景
+              {t("sidebar.presets.empty")}
             </div>
           ) : (
             presetQueries.map((preset) => (
@@ -874,29 +876,23 @@ export function ChatSidebar({
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
             <DialogTitle>
-              {pendingDelete?.kind === "workspace" ? "确认删除工作区" : "确认删除会话"}
+              {pendingDelete?.kind === "workspace" ? t("sidebar.deleteDialog.workspaceTitle") : t("sidebar.deleteDialog.sessionTitle")}
             </DialogTitle>
             <DialogDescription>
-              {pendingDelete?.kind === "workspace" ? (
-                <>
-                  确定删除工作区「{pendingDelete.workspace.name}」吗？删除后聊天记录将无法恢复。
-                </>
-              ) : (
-                <>
-                  确定删除会话「{pendingDelete?.session.title}」吗？删除后聊天记录将无法恢复。
-                </>
-              )}
+              {pendingDelete?.kind === "workspace"
+                ? t("sidebar.deleteDialog.workspaceDesc", { name: pendingDelete.workspace.name })
+                : t("sidebar.deleteDialog.sessionDesc", { name: pendingDelete?.session.title ?? "" })}
               {pendingDelete?.kind === "session" &&
                 streamingSessionIds?.has(pendingDelete.session.id) && (
                   <span className="block mt-1.5 text-danger-fg font-medium">
-                    该会话正在输出中，删除将终止当前生成并丢失未保存内容。
+                    {t("sidebar.deleteDialog.streamingWarning")}
                   </span>
                 )}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setPendingDelete(null)}>
-              取消
+              {t("common.cancel")}
             </Button>
             <Button
               type="button"
@@ -913,7 +909,7 @@ export function ChatSidebar({
                 }
               }}
             >
-              确认删除
+              {t("sidebar.confirmDelete")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -944,6 +940,7 @@ function DashboardListItem({
   /** 用模板新建（仅模板项出现） */
   onCreateFromTemplate: (id: string) => void;
 }) {
+  const { t } = useLocale();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(dashboard.title);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -1000,12 +997,12 @@ function DashboardListItem({
                 if (e.key === "Enter") saveRename();
                 if (e.key === "Escape") setEditing(false);
               }}
-              aria-label={`重命名看板 ${dashboard.title}`}
+              aria-label={t("sidebar.dashboards.renameNamed", { name: dashboard.title })}
               className="flex-1 min-w-0 px-2 py-1 bg-surface-sunken border border-brand-border-strong rounded-lg focus:outline-none focus:ring-1 focus:ring-ring"
             />
             <button
               onClick={saveRename}
-              aria-label="保存标题"
+              aria-label={t("sidebar.saveTitle")}
               className="p-1 rounded text-success-fg hover:bg-success-soft"
             >
               <Check className="w-3.5 h-3.5" />
@@ -1018,16 +1015,16 @@ function DashboardListItem({
               <span className="font-medium truncate">{dashboard.title}</span>
               {dashboard.kind === "template" && (
                 <span className="shrink-0 px-1 py-0.5 rounded bg-brand-soft text-brand-fg text-2xs font-medium">
-                  模板
+                  {t("sidebar.dashboards.template")}
                 </span>
               )}
             </div>
             <div className="mt-0.5 text-11 text-foreground-faint truncate">
-              {dashboard.prompt ? dashboard.prompt : "（未记录原始提问）"}
+              {dashboard.prompt ? dashboard.prompt : t("sidebar.dashboards.noPrompt")}
             </div>
             {/* 第 3 行：时间信息（收藏时间 + 数据时间，中点分隔） */}
             <div className="mt-0.5 flex items-center gap-1.5 text-2xs text-foreground-faint">
-              <span className="shrink-0" title={`收藏于 ${new Date(dashboard.updatedAt).toLocaleString()}`}>
+              <span className="shrink-0" title={t("sidebar.dashboards.favoritedAt", { time: new Date(dashboard.updatedAt).toLocaleString() })}>
                 {formatSessionTime(dashboard.updatedAt)}
               </span>
               {dashboard.dataUpdatedAt !== undefined && (
@@ -1035,9 +1032,9 @@ function DashboardListItem({
                   <span className="text-foreground-faint">·</span>
                   <span
                     className="shrink-0 text-success-fg/80"
-                    title={`数据确认于 ${new Date(dashboard.dataUpdatedAt).toLocaleString()}`}
+                    title={t("sidebar.dashboards.dataConfirmedAt", { time: new Date(dashboard.dataUpdatedAt).toLocaleString() })}
                   >
-                    数据 {formatSessionTime(dashboard.dataUpdatedAt)}
+                    {t("sidebar.dashboards.data")} {formatSessionTime(dashboard.dataUpdatedAt)}
                   </span>
                 </>
               )}
@@ -1070,10 +1067,10 @@ function DashboardListItem({
           }`}
           onClick={(e) => e.stopPropagation()}
         >
-          <Hint label="查看看板">
+          <Hint label={t("sidebar.dashboards.preview")}>
             <button
               onClick={() => onPreview(dashboard.id)}
-              aria-label={`查看看板 ${dashboard.title}`}
+              aria-label={t("sidebar.dashboards.previewNamed", { name: dashboard.title })}
               className="p-1.5 rounded-lg text-foreground-faint hover:text-brand-fg hover:bg-brand-soft"
             >
               <Eye className="w-3.5 h-3.5" />
@@ -1081,10 +1078,10 @@ function DashboardListItem({
           </Hint>
 
           <div className="relative" ref={menuRef}>
-            <Hint label="更多操作">
+            <Hint label={t("common.moreActions")}>
               <button
                 onClick={() => (menuOpen ? closeMenu() : setMenuOpen(true))}
-                aria-label={`看板 ${dashboard.title} 更多操作`}
+                aria-label={t("sidebar.dashboards.moreActionsNamed", { name: dashboard.title })}
                 aria-expanded={menuOpen}
                 aria-haspopup="menu"
                 className="p-1.5 rounded-lg text-foreground-faint hover:text-foreground-subtle hover:bg-muted"
@@ -1096,7 +1093,7 @@ function DashboardListItem({
             {menuOpen && (
               <div
                 role="menu"
-                aria-label={`看板 ${dashboard.title} 操作菜单`}
+                aria-label={t("sidebar.dashboards.menuNamed", { name: dashboard.title })}
                 className="absolute right-0 top-full mt-1 z-30 w-40 rounded-xl border border-border bg-card shadow-lg py-1"
               >
                 <button
@@ -1106,12 +1103,12 @@ function DashboardListItem({
                     onReanalyze(dashboard.prompt, dashboard.origin?.sessionId);
                   }}
                   disabled={!dashboard.prompt}
-                  aria-label={`重新分析 ${dashboard.title}`}
-                  title={dashboard.prompt ? "用原始提问重新分析" : "未记录原始提问"}
+                  aria-label={t("sidebar.dashboards.reanalyzeNamed", { name: dashboard.title })}
+                  title={dashboard.prompt ? t("sidebar.dashboards.reanalyzeHint") : t("sidebar.dashboards.reanalyzeDisabledHint")}
                   className={menuItemClass}
                 >
                   <RefreshCw className="w-3.5 h-3.5 text-foreground-faint" />
-                  <span>重新分析</span>
+                  <span>{t("sidebar.dashboards.reanalyze")}</span>
                 </button>
                 <button
                   role="menuitem"
@@ -1119,11 +1116,11 @@ function DashboardListItem({
                     closeMenu();
                     onToggleTemplate(dashboard.id);
                   }}
-                  aria-label={dashboard.kind === "template" ? `取消模板 ${dashboard.title}` : `存为模板 ${dashboard.title}`}
+                  aria-label={dashboard.kind === "template" ? t("sidebar.dashboards.removeTemplateNamed", { name: dashboard.title }) : t("sidebar.dashboards.saveTemplateNamed", { name: dashboard.title })}
                   className={menuItemClass}
                 >
                   <Bookmark className="w-3.5 h-3.5 text-foreground-faint" />
-                  <span>{dashboard.kind === "template" ? "取消模板" : "存为模板"}</span>
+                  <span>{dashboard.kind === "template" ? t("sidebar.dashboards.removeTemplate") : t("sidebar.dashboards.saveTemplate")}</span>
                 </button>
                 {dashboard.kind === "template" && (
                   <button
@@ -1132,11 +1129,11 @@ function DashboardListItem({
                       closeMenu();
                       onCreateFromTemplate(dashboard.id);
                     }}
-                    aria-label={`用模板新建 ${dashboard.title}`}
+                    aria-label={t("sidebar.dashboards.createFromTemplateNamed", { name: dashboard.title })}
                     className={menuItemClass}
                   >
                     <Copy className="w-3.5 h-3.5 text-foreground-faint" />
-                    <span>用模板新建</span>
+                    <span>{t("sidebar.dashboards.createFromTemplate")}</span>
                   </button>
                 )}
                 <button
@@ -1145,11 +1142,11 @@ function DashboardListItem({
                     closeMenu();
                     onExport(dashboard.id);
                   }}
-                  aria-label={`导出看板 ${dashboard.title}`}
+                  aria-label={t("sidebar.dashboards.exportNamed", { name: dashboard.title })}
                   className={menuItemClass}
                 >
                   <Download className="w-3.5 h-3.5 text-foreground-faint" />
-                  <span>导出快照</span>
+                  <span>{t("sidebar.dashboards.export")}</span>
                 </button>
                 <button
                   role="menuitem"
@@ -1158,11 +1155,11 @@ function DashboardListItem({
                     setDraft(dashboard.title);
                     setEditing(true);
                   }}
-                  aria-label={`重命名看板 ${dashboard.title}`}
+                  aria-label={t("sidebar.dashboards.renameNamed", { name: dashboard.title })}
                   className={menuItemClass}
                 >
                   <Edit3 className="w-3.5 h-3.5 text-foreground-faint" />
-                  <span>重命名</span>
+                  <span>{t("common.rename")}</span>
                 </button>
                 <div className="my-1 border-t border-border-subtle" />
                 {confirmDelete ? (
@@ -1172,21 +1169,21 @@ function DashboardListItem({
                       closeMenu();
                       onDelete(dashboard.id);
                     }}
-                    aria-label={`确认删除看板 ${dashboard.title}`}
+                    aria-label={t("sidebar.dashboards.confirmDeleteNamed", { name: dashboard.title })}
                     className="w-full flex items-center gap-2 px-3 py-2 text-left text-xs text-danger-fg bg-danger-soft hover:bg-danger-soft-hover transition-colors"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                    <span>确认删除</span>
+                    <span>{t("sidebar.confirmDelete")}</span>
                   </button>
                 ) : (
                   <button
                     role="menuitem"
                     onClick={() => setConfirmDelete(true)}
-                    aria-label={`删除看板 ${dashboard.title}`}
+                    aria-label={t("sidebar.dashboards.deleteNamed", { name: dashboard.title })}
                     className="w-full flex items-center gap-2 px-3 py-2 text-left text-xs text-danger-fg hover:bg-danger-soft transition-colors"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                    <span>删除收藏</span>
+                    <span>{t("sidebar.dashboards.deleteFavorite")}</span>
                   </button>
                 )}
               </div>

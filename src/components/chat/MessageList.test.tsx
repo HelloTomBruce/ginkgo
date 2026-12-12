@@ -105,6 +105,23 @@ describe("MessageList 流式重渲染治理", () => {
     expect(screen.getByText(/正在分析意图并连接/)).toBeInTheDocument();
   });
 
+  it("无消息时渲染 emptyState 插槽（宿主欢迎屏），有消息时不渲染", () => {
+    const base = {
+      messages: [] as Message[],
+      status: "ready",
+      error: undefined,
+      dashboardLibrary: {},
+      onRendererAction: vi.fn(),
+      onReload: vi.fn(),
+      emptyState: <div data-testid="welcome-empty">欢迎空态</div>,
+    };
+    const { rerender } = render(<MessageList {...base} />);
+    expect(screen.getByTestId("welcome-empty")).toBeInTheDocument();
+
+    rerender(<MessageList {...base} messages={[userMsg]} />);
+    expect(screen.queryByTestId("welcome-empty")).toBeNull();
+  });
+
   it("流式状态变化时，历史消息不重复执行内容提取（memo 生效）", () => {
     const props = {
       messages: [userMsg, aiMsg],

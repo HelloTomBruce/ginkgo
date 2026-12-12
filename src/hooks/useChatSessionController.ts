@@ -18,7 +18,6 @@ import {
   resolveStreamMeta,
   type ChatRequestMetadata,
 } from "@/lib/chatStreamDiagnostics";
-import { DEFAULT_WELCOME_MESSAGE } from "@/lib/sessionStorage";
 import { upsertMessage } from "@/lib/messages";
 import { deriveContextUsage, lastContextUsageFromData } from "@/lib/contextUsage";
 import { toast } from "@/lib/toast";
@@ -108,6 +107,8 @@ export function useChatSessionController(options: {
   ) => void;
   registerSetMessages: (fn: (messages: Message[]) => void) => void;
   syncMessages: (messages: Message[]) => void;
+  /** 欢迎态下确保会话存在（无则创建空会话）；返回 null 表示建会话失败 */
+  ensureSessionId: () => Promise<string | null>;
   handleSelectSession: (sessionId: string) => Promise<void> | void;
   handleCreateNewChat: (opts?: { workspaceId?: string }) => Promise<void> | void;
   handleDeleteSession: (
@@ -132,6 +133,7 @@ export function useChatSessionController(options: {
     saveCurrentSessionMessages,
     registerSetMessages,
     syncMessages,
+    ensureSessionId,
     handleSelectSession,
     handleCreateNewChat,
     handleDeleteSession,
@@ -235,7 +237,9 @@ export function useChatSessionController(options: {
     headers: authHeaders(),
     fetch: customFetch,
     onError: handleChatError,
-    initialMessages: [DEFAULT_WELCOME_MESSAGE],
+    // 欢迎语不是会话数据：空态由宿主欢迎屏渲染（见 WelcomeScreen）。
+    // 这里必须从空消息开始，否则「首屏无消息」的判定永远为假。
+    initialMessages: [],
     // 流式渲染合批：SSE 增量频率远超人眼可辨（推理模型思考流尤甚），
     // 每个 delta 全量重渲染 + 长文重排是页面卡死的根因。throttleit 为
     // leading+trailing 语义，末尾增量保证冲刷，最终内容不丢
@@ -406,12 +410,11 @@ export function useChatSessionController(options: {
     sessionId: string | null;
     body: TurnBody;
   } | null>(null);
-  const rememberTurn = useCallback(
-    (body: TurnBody) => {
-      streamTurnRef.current = { sessionId: currentSessionId, body };
-    },
-    [currentSessionId]
-  );
+  // 会话 id 显式传入：欢迎态首条提交时，会话是在提交过程中才创建出来的，
+  // 闭包里的 currentSessionId 尚为空串（不能用它冻结本轮语义）。
+  const rememberTurn = useCallback((sessionId: string | null, body: TurnBody) => {
+    streamTurnRef.current = { sessionId, body };
+  }, []);
   // 探测所需的最新回调快照：reload/turnBody/authHeaders 的 identity 在流式期间
   // 随 messages 高频变化，若直接放进下方 effect 的 deps，每次重渲染都会重跑探测
   // → GET /api/analyze 刷屏。探测只需在「会话装载完成」时执行一次，回调经 ref 取最新。
@@ -476,8 +479,12 @@ export function useChatSessionController(options: {
       e?: React.FormEvent<HTMLFormElement>,
       attachments: Array<{ file: File; name: string }> = []
     ) => {
-      streamingSessionIdRef.current = currentSessionId;
-      markStreamStart(currentSessionId || null);
+      // 欢迎态（无会话）：首条消息提交时才落库建会话——用户的输入即建会话意图。
+      // 建会话失败直接中止本轮（不静默发到无归属的流上）。
+      const sessionId = currentSessionId || (await ensureSessionId());
+      if (!sessionId) return;
+      streamingSessionIdRef.current = sessionId;
+      markStreamStart(sessionId);
       // 图片附件先上传换引用 URL：会话历史只存引用（session JSON 单文件 8MB 上限，
       // base64 内联必爆），服务端内联器在请求时按引用读沙箱换 dataUri
       let experimentalAttachments: ChatAttachmentRef[] | undefined;
@@ -487,7 +494,7 @@ export function useChatSessionController(options: {
           const uploaded = await Promise.all(
             attachments.map((item) =>
               uploadChatAttachment(
-                { appId, sessionId: currentSessionId || "default" },
+                { appId, sessionId },
                 item
               )
             )
@@ -502,21 +509,32 @@ export function useChatSessionController(options: {
       // 纯图片发送（无文字）：useChat 默认 !input 即吞掉提交，需显式 allowEmptySubmit 放行；
       // 仅当至少一张图片上传成功时放行，避免附件全部失败时发出空消息
       const allowEmptySubmit = !input.trim() && !!experimentalAttachments?.length;
-      // 发送与冻结同源：重连时复用同一 body，避免在途切档导致语义漂移
+      // 发送与冻结同源：重连时复用同一 body，避免在途切档导致语义漂移。
+      // 会话 id 必须随本次请求显式下发：await 建会话后 React 尚未重渲染，
+      // useChat 的 options.body 里 sessionId 仍是旧值（undefined）。
       const body = turnBody();
-      rememberTurn(body);
+      rememberTurn(sessionId, body);
       handleSubmit(
         e,
         experimentalAttachments
           ? {
-              body,
+              body: { ...body, sessionId },
               experimental_attachments: experimentalAttachments,
               ...(allowEmptySubmit ? { allowEmptySubmit: true } : {}),
             }
-          : { body }
+          : { body: { ...body, sessionId } }
       );
     },
-    [handleSubmit, currentSessionId, turnBody, markStreamStart, rememberTurn, appId, input]
+    [
+      handleSubmit,
+      currentSessionId,
+      ensureSessionId,
+      turnBody,
+      markStreamStart,
+      rememberTurn,
+      appId,
+      input,
+    ]
   );
   // ===== 交互模式：唯一写点 =====
   // 任何通道（用户开关 / 渲染动作 / 提权审批）都只经此函数改档，避免多处 setPlanMode
@@ -544,10 +562,10 @@ export function useChatSessionController(options: {
         confirm: true,
         ...(action.params ? { actionPayload: action.params } : {}),
       };
-      rememberTurn(body);
+      rememberTurn(currentSessionId, body);
       append({ role: "user", content: action.prompt }, { body });
     },
-    [applyMode, append, rememberTurn]
+    [applyMode, append, currentSessionId, rememberTurn]
   );
   const handleRendererAction = useCallback(
     (input: RendererAction | string) => {
@@ -569,7 +587,7 @@ export function useChatSessionController(options: {
       // 普通交互动作：仅发送消息，不改变档位。结构化载荷只随"确认类动作"上行
       // （非确认动作的 DSL params 无服务端消费方，不上行可减小不可信载荷面）。
       const body = turnBody();
-      rememberTurn(body);
+      rememberTurn(currentSessionId, body);
       append({ role: "user", content: action.prompt }, { body });
     },
     [append, currentSessionId, turnBody, confirmAndSend, markStreamStart, rememberTurn, applyMode]

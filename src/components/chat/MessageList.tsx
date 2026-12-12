@@ -26,6 +26,7 @@ import { Hint } from "@ginkgolab/components/ui/hint";
 import { Skeleton } from "@ginkgolab/components/ui/skeleton";
 import { MarkdownContent } from "./MarkdownContent";
 import { extractUiSpec } from "@/lib/extractUiSpec";
+import { useLocale } from "@/i18n";
 import { captureDashboardQueries } from "@ginkgolab/app-analytics/isomorphic/dashboardCapture";
 import { toast } from "@/lib/toast";
 import type { FavoriteDashboardInput, FavoriteResult } from "@/hooks/useDashboards";
@@ -147,6 +148,7 @@ const ReasoningViewer = React.memo(function ReasoningViewer({
   isLast: boolean;
   defaultOpen?: boolean;
 }) {
+  const { t } = useLocale();
   const isActivelyThinking = isStreaming && isLast;
   const [userToggled, setUserToggled] = useState<boolean | null>(null);
   const isOpen = userToggled !== null ? userToggled : (isActivelyThinking || defaultOpen);
@@ -204,18 +206,18 @@ const ReasoningViewer = React.memo(function ReasoningViewer({
             }`}
           />
           <span className={isActivelyThinking ? "text-foreground-strong font-medium" : ""}>
-            {isActivelyThinking ? "正在深度思考..." : "思考过程"}
+            {isActivelyThinking ? t("chat.reasoning.active") : t("chat.reasoning.title")}
           </span>
         </div>
         <div>
           {isActivelyThinking ? (
             <span className="animate-sheen text-2xs bg-surface-raised text-foreground-subtle border border-gold-border/60 px-2 py-0.5 rounded font-sans font-medium flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 rounded-full bg-gold-solid animate-pulse" />
-              思考中
+              {t("chat.reasoning.thinking")}
             </span>
           ) : (
             <span className="text-2xs bg-surface-subtle text-foreground-faint px-1.5 py-0.5 rounded font-sans">
-              已完成思考
+              {t("chat.reasoning.done")}
             </span>
           )}
         </div>
@@ -227,7 +229,7 @@ const ReasoningViewer = React.memo(function ReasoningViewer({
         <div className="whitespace-pre-wrap opacity-90 break-words">
           {tailTruncated && (
             <div className="text-foreground-faint italic" data-testid="reasoning-tail-note">
-              …（思考较长，流式期间仅展示末尾片段）
+              {t("chat.reasoning.tailNote")}
             </div>
           )}
           {displayReasoning}
@@ -267,6 +269,7 @@ const MessageItem = React.memo(function MessageItem({
   onForkMessage,
   onRewindMessage,
 }: MessageItemProps) {
+  const { t } = useLocale();
   const rawContent = msg.content;
   const rawMsg = msg as unknown as {
     parts?: UIPart[];
@@ -358,7 +361,7 @@ const MessageItem = React.memo(function MessageItem({
       : { textPart: rawContent, uiSpecPart: "", isClosed: true };
     const result: ContentBlock[] = [];
     const visibleTools = toolInvocations?.filter(
-      (t) => !CONTROL_PLANE_TOOLS.has(t.toolName)
+      (inv) => !CONTROL_PLANE_TOOLS.has(inv.toolName)
     );
     if (visibleTools && visibleTools.length > 0) {
       result.push({
@@ -414,7 +417,7 @@ const MessageItem = React.memo(function MessageItem({
                       ? `${attachment.url}&raw=true`
                       : attachment.url
                   }
-                  alt={attachment.name || `附件 ${index + 1}`}
+                  alt={attachment.name || t("chat.attachmentAlt", { index: index + 1 })}
                   title={attachment.name}
                   loading="lazy"
                   className="h-20 w-20 rounded-lg border border-border-subtle object-cover"
@@ -431,12 +434,12 @@ const MessageItem = React.memo(function MessageItem({
                 type="button"
                 onClick={() => onForkMessage(msg.id)}
                 disabled={isStreaming}
-                aria-label={`从该消息分叉新会话（消息 ${msg.id}）`}
-                title="复制到此为止的对话，分叉为新会话"
+                aria-label={t("chat.forkAria", { id: msg.id })}
+                title={t("chat.forkHint")}
                 className="flex items-center gap-1 px-1.5 py-0.5 rounded hover:text-brand-fg hover:bg-brand-soft disabled:opacity-40 disabled:pointer-events-none transition-colors"
               >
                 <GitFork className="w-3 h-3" />
-                <span>分叉</span>
+                <span>{t("chat.fork")}</span>
               </button>
             )}
             {onRewindMessage && (
@@ -444,12 +447,12 @@ const MessageItem = React.memo(function MessageItem({
                 type="button"
                 onClick={() => onRewindMessage(msg.id)}
                 disabled={isStreaming}
-                aria-label={`回滚到该消息重新提问（消息 ${msg.id}）`}
-                title="截断此消息后的对话，内容回填输入框重新提问"
+                aria-label={t("chat.rewindAria", { id: msg.id })}
+                title={t("chat.rewindHint")}
                 className="flex items-center gap-1 px-1.5 py-0.5 rounded hover:text-warning-fg hover:bg-warning-soft disabled:opacity-40 disabled:pointer-events-none transition-colors"
               >
                 <RotateCcw className="w-3 h-3" />
-                <span>回滚重问</span>
+                <span>{t("chat.rewind")}</span>
               </button>
             )}
           </div>
@@ -464,7 +467,7 @@ const MessageItem = React.memo(function MessageItem({
     Boolean(
       (lastBlock?.type === "tools" &&
         lastBlock.tools.length > 0 &&
-        lastBlock.tools.every((t) => t.state === "result")) ||
+        lastBlock.tools.every((inv) => inv.state === "result")) ||
         (lastBlock?.type === "text" &&
           !lastBlock.textPart.trim() &&
           !lastBlock.uiSpecPart &&
@@ -473,7 +476,7 @@ const MessageItem = React.memo(function MessageItem({
     );
 
   const finishTaskTool = toolInvocations?.find(
-    (t) => t.toolName === "finish_task"
+    (inv) => inv.toolName === "finish_task"
   );
   const finishSummary =
     finishTaskTool &&
@@ -569,7 +572,7 @@ const MessageItem = React.memo(function MessageItem({
                 messageExtensions.planConfirm.patterns.some((p) => rawContent.includes(p)) && (
                 <div className="no-print mt-3 pt-3 border-t border-border flex items-center justify-between">
                   <span className="text-xs text-foreground-subtle">
-                    规划已就绪，点击确认开始执行：
+                    {t("chat.planConfirmHint")}
                   </span>
                   <button
                     type="button"
@@ -593,7 +596,7 @@ const MessageItem = React.memo(function MessageItem({
                   <div className="no-print flex items-center justify-between text-xs font-semibold text-foreground-faint uppercase tracking-wider">
                       <div className="flex items-center gap-2">
                       <Sparkles className="w-3.5 h-3.5 text-brand-fg" />
-                      <span>{dashboardTitle ?? "动态看板"}</span>
+                      <span>{dashboardTitle ?? t("dashboard.fallbackTitle")}</span>
                       {isStreaming && block.isLast ? (
                         <span className="text-2xs text-brand-fg font-normal lowercase flex items-center gap-1">
                           <span className="w-1.5 h-1.5 rounded-full bg-brand-solid animate-ping"></span>
@@ -601,22 +604,22 @@ const MessageItem = React.memo(function MessageItem({
                         </span>
                       ) : !isStreaming && block.isClosed === false ? (
                         <span className="text-2xs bg-warning-soft text-warning-fg-strong px-1.5 py-0.5 rounded font-normal">
-                          输出已截断
+                          {t("chat.truncatedBadge")}
                         </span>
                       ) : (
                         <span className="text-2xs bg-success-soft text-success-fg px-1.5 py-0.5 rounded font-normal">
-                          已就绪
+                          {t("chat.readyBadge")}
                         </span>
                       )}
                     </div>
                     <div className="flex items-center gap-0.5">
                       {onPinDashboard && (
-                        <Hint label={isPinned ? "已钉选在右侧画布" : "钉选到右侧画布协同查看"}>
+                        <Hint label={isPinned ? t("chat.pinnedHint") : t("chat.pinHint")}>
                           <button
                             type="button"
                             onClick={() => onPinDashboard(msg.id, block.uiSpecPart)}
                             disabled={isStreaming}
-                            aria-label={isPinned ? `已钉选（消息 ${msg.id}）` : `钉选看板（消息 ${msg.id}）`}
+                            aria-label={isPinned ? t("chat.pinnedAria", { id: msg.id }) : t("chat.pinAria", { id: msg.id })}
                             className={`flex items-center gap-1 text-2xs normal-case tracking-normal px-1.5 py-0.5 rounded transition-colors disabled:opacity-40 disabled:pointer-events-none ${
                               isPinned
                                 ? "text-brand-fg bg-brand-soft font-medium"
@@ -624,7 +627,7 @@ const MessageItem = React.memo(function MessageItem({
                             }`}
                           >
                             <Pin className={`w-3 h-3 ${isPinned ? "fill-current" : ""}`} />
-                            <span>{isPinned ? "已钉选" : "钉选画布"}</span>
+                            <span>{isPinned ? t("chat.pinned") : t("chat.pin")}</span>
                           </button>
                         </Hint>
                       )}
@@ -635,13 +638,13 @@ const MessageItem = React.memo(function MessageItem({
                           disabled={isStreaming || isFavoritePending}
                           aria-label={
                             isFavorited
-                              ? "已收藏，点击覆盖更新"
-                              : `收藏看板（消息 ${msg.id}）`
+                              ? t("chat.favoritedAria")
+                              : t("chat.favoriteAria", { id: msg.id })
                           }
                           title={
                             isFavorited
-                              ? "已收藏，点击覆盖更新为最新看板"
-                              : "收藏到看板库"
+                              ? t("chat.favoritedTitle")
+                              : t("chat.favoriteTitle")
                           }
                           className={`flex items-center gap-1 text-2xs normal-case tracking-normal px-1.5 py-0.5 rounded transition-colors disabled:opacity-40 disabled:pointer-events-none ${
                             isFavorited
@@ -656,20 +659,20 @@ const MessageItem = React.memo(function MessageItem({
                               className={`w-3 h-3 ${isFavorited ? "fill-current" : ""}`}
                             />
                           )}
-                          <span>{isFavorited ? "已收藏" : "收藏"}</span>
+                          <span>{isFavorited ? t("chat.favorited") : t("chat.favorite")}</span>
                         </button>
                       )}
                       {dashboardExportEnabled && (
-                        <Hint label="打印看板，可在打印对话框中另存为 PDF">
+                        <Hint label={t("chat.exportPdfHint")}>
                           <button
                             type="button"
                             onClick={() => onPrintDashboard?.(msg.id)}
                             disabled={isStreaming}
-                            aria-label={`导出 PDF（消息 ${msg.id}）`}
+                            aria-label={t("chat.exportPdfAria", { id: msg.id })}
                             className="flex items-center gap-1 text-2xs normal-case tracking-normal text-foreground-faint hover:text-brand-fg px-1.5 py-0.5 rounded hover:bg-brand-soft disabled:opacity-40 disabled:pointer-events-none transition-colors"
                           >
                             <Printer className="w-3 h-3" />
-                            <span>导出 PDF</span>
+                            <span>{t("chat.exportPdf")}</span>
                           </button>
                         </Hint>
                       )}
@@ -689,24 +692,23 @@ const MessageItem = React.memo(function MessageItem({
                     <div className="no-print mt-2 p-3 rounded-xl border border-warning-border bg-warning-soft/30 space-y-2">
                       <div className="flex items-center gap-2 text-xs font-semibold text-warning-fg-strong">
                         <AlertTriangle className="w-4 h-4 text-warning-fg shrink-0" />
-                        <span>动态看板代码由于达到模型单次输出上限中途截断，未完整闭合</span>
+                        <span>{t("chat.truncatedTitle")}</span>
                       </div>
                       <div className="text-xs text-foreground-subtle leading-relaxed">
-                        大模型已完成底层数据探查与文字报告，但在绘制图表时达到单次 Token 长度上限。点击下方按钮即可让模型继续输出剩余看板代码并完成渲染：
+                        {t("chat.truncatedDesc")}
                       </div>
                       <div className="pt-1 flex items-center justify-end">
                         <button
                           type="button"
                           onClick={() =>
                             onRendererAction({
-                              prompt:
-                                "上面的 ```ginkgo 看板代码由于达到长度上限被截断未闭合。请继续输出未完成的看板代码，确保完整闭合并渲染。",
+                              prompt: t("chat.truncatedResumePrompt"),
                             })
                           }
                           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-foreground text-background hover:bg-foreground-strong transition-colors shadow-2xs cursor-pointer select-none"
                         >
                           <Play className="w-3.5 h-3.5 fill-current" />
-                          <span>继续生成完整看板</span>
+                          <span>{t("chat.resumeDashboard")}</span>
                         </button>
                       </div>
                     </div>
@@ -730,7 +732,7 @@ const MessageItem = React.memo(function MessageItem({
             </div>
             <div className="pt-2 flex items-center justify-between border-t border-success-border/40">
               <span className="text-11 text-foreground-faint">
-                未检测到可视化看板代码，点击一键产出：
+                {t("chat.completionHint")}
               </span>
               <button
                 type="button"
@@ -749,7 +751,7 @@ const MessageItem = React.memo(function MessageItem({
           <div className="flex items-center gap-2 text-xs text-foreground-subtle py-1 font-medium animate-pulse">
             <Loader2 className="w-3.5 h-3.5 animate-spin text-brand-fg" />
             <span>
-              {messageExtensions?.toolSettledHint ?? "工具执行完成，正在组织回复..."}
+              {messageExtensions?.toolSettledHint ?? t("chat.toolSettledHint")}
             </span>
           </div>
         )}
@@ -767,7 +769,7 @@ const MessageItem = React.memo(function MessageItem({
           >
             <AlertTriangle className="w-4 h-4 text-warning-fg shrink-0" />
             <div className="leading-relaxed">
-              原模型 <span className="font-mono font-medium">{fallbackAnnotation.from}</span> 调用异常（{fallbackAnnotation.reason}），已自动无缝降级至 <span className="font-mono font-medium">{fallbackAnnotation.to}</span> 继续执行。
+              {t("chat.fallback.from")} <span className="font-mono font-medium">{fallbackAnnotation.from}</span> {t("chat.fallback.reason", { reason: fallbackAnnotation.reason })} <span className="font-mono font-medium">{fallbackAnnotation.to}</span> {t("chat.fallback.suffix")}
             </div>
           </div>
         )}
@@ -781,12 +783,12 @@ const MessageItem = React.memo(function MessageItem({
               type="button"
               onClick={() => onForkMessage(msg.id)}
               disabled={isStreaming}
-              aria-label={`从该消息分叉新会话（消息 ${msg.id}）`}
-              title="复制到此为止的对话，分叉为新会话"
+              aria-label={t("chat.forkAria", { id: msg.id })}
+              title={t("chat.forkHint")}
               className="flex items-center gap-1 px-1.5 py-0.5 rounded hover:text-brand-fg hover:bg-brand-soft disabled:opacity-40 disabled:pointer-events-none transition-colors"
             >
               <GitFork className="w-3 h-3" />
-              <span>分叉</span>
+              <span>{t("chat.fork")}</span>
             </button>
           )}
         </div>
@@ -795,7 +797,13 @@ const MessageItem = React.memo(function MessageItem({
           <div
             data-testid="finops-cost-badge"
             className="flex items-center gap-1.5 font-mono text-2xs text-foreground-faint select-none ml-auto"
-            title={`本轮任务累计计费: ${finopsAnnotation.totalTokens.toLocaleString()} tokens（多步工具调用累加）\n输入: ${finopsAnnotation.promptTokens.toLocaleString()} · 输出: ${finopsAnnotation.completionTokens.toLocaleString()} tokens\n耗时: ${(finopsAnnotation.durationMs / 1000).toFixed(1)}s · 模型: ${finopsAnnotation.model || "默认"}`}
+            title={t("chat.finops.title", {
+              total: finopsAnnotation.totalTokens.toLocaleString(),
+              prompt: finopsAnnotation.promptTokens.toLocaleString(),
+              completion: finopsAnnotation.completionTokens.toLocaleString(),
+              duration: (finopsAnnotation.durationMs / 1000).toFixed(1),
+              model: finopsAnnotation.model || t("chat.finops.defaultModel"),
+            })}
           >
             <span>⚡ {(finopsAnnotation.durationMs / 1000).toFixed(1)}s</span>
             <span>·</span>
@@ -857,6 +865,11 @@ interface MessageListProps {
   onRewindMessage?: (messageId: string) => void;
   /** 中止/暂停当前生成 */
   onStop?: () => void;
+  /**
+   * 空态插槽：没有任何消息时渲染（宿主欢迎屏）。
+   * 组件本身零应用语义——欢迎语/推荐项由宿主组合层供给，见 WelcomeScreen。
+   */
+  emptyState?: React.ReactNode;
 }
 
 /** 距顶/底多远以内视为「已在顶/底」（阈值像素） */
@@ -884,7 +897,9 @@ export function MessageList({
   onForkMessage,
   onRewindMessage,
   onStop,
+  emptyState,
 }: MessageListProps) {
+  const { t } = useLocale();
   // isLoading 与 status 同源，内部派生避免双重传参
   const isLoading = status === "submitted" || status === "streaming";
 
@@ -904,10 +919,10 @@ export function MessageList({
     if (!error) return "";
     const msg = error.message || String(error);
     if (!msg || msg === "An error occurred." || msg.includes("Failed to fetch")) {
-      return "本次模型响应中断，当前会话进度已为您安全保存。您可以点击重试，或直接在下方继续提问。";
+      return t("chat.errorGeneric");
     }
     return msg;
-  }, [error]);
+  }, [error, t]);
 
   const updateScrollState = useCallback(() => {
     const el = scrollRef.current;
@@ -1108,15 +1123,15 @@ export function MessageList({
             : {}),
         });
         if (res.ok) {
-          toast(wasFavorited ? "收藏已更新" : "已收藏到看板库", "success");
+          toast(wasFavorited ? t("chat.toast.favoriteUpdated") : t("chat.toast.favorited"), "success");
         } else {
-          toast(res.error || "收藏失败", "error");
+          toast(res.error || t("chat.toast.favoriteFailed"), "error");
         }
       } finally {
         setPendingFavoriteId(null);
       }
     },
-    [messages, onFavoriteDashboard, favoritedMessageIds, activeSources, dashboardLibrary]
+    [messages, onFavoriteDashboard, favoritedMessageIds, activeSources, dashboardLibrary, t]
   );
 
   useEffect(() => {
@@ -1143,6 +1158,12 @@ export function MessageList({
         data-scroll-container=""
         className="h-full overflow-y-auto p-6 space-y-6"
       >
+      {messages.length === 0 && emptyState ? (
+        <div className="flex min-h-full items-center justify-center">
+          {emptyState}
+        </div>
+      ) : null}
+
       {messages.map((msg, index) => (
         <MessageItem
           key={msg.id || `msg-${index}`}
@@ -1181,10 +1202,10 @@ export function MessageList({
                 <Loader2 className="w-4 h-4 animate-spin text-brand-fg" />
                 <span>
                   {activeSources && activeSources.length > 0
-                    ? `AI 正在分析意图并连接 ${activeSources
-                        .map((s) => s.name)
-                        .join(" / ")} 数据源...`
-                    : "AI 正在分析意图并连接..."}
+                    ? t("chat.analyzingWithSources", {
+                        sources: activeSources.map((s) => s.name).join(" / "),
+                      })
+                    : t("chat.analyzing")}
                 </span>
               </div>
               {onStop && (
@@ -1194,7 +1215,7 @@ export function MessageList({
                   className="flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-danger-soft hover:bg-danger-soft-hover text-danger-fg border border-danger-border transition-colors cursor-pointer select-none"
                 >
                   <Square className="w-3 h-3 fill-current" />
-                  <span>停止响应</span>
+                  <span>{t("chat.stopResponse")}</span>
                 </button>
               )}
             </div>
@@ -1208,20 +1229,20 @@ export function MessageList({
 
       {error && !isErrorDismissed && (
         <div className="p-3.5 bg-danger-soft border border-danger-border rounded-xl text-xs text-danger-fg-strong flex items-start gap-3 shadow-xs">
-          <span className="font-semibold shrink-0">⚠️ 响应提示:</span>
+          <span className="font-semibold shrink-0">{t("chat.errorBadge")}</span>
           <span className="flex-1 leading-relaxed">{friendlyErrorMsg}</span>
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               onClick={onReload}
               className="px-2.5 py-1 bg-danger-soft-strong hover:bg-danger-soft-hover rounded text-danger-fg-strong font-medium transition-colors cursor-pointer"
             >
-              重试
+              {t("common.retry")}
             </button>
             <button
               onClick={() => setDismissedError(error)}
               className="p-1 hover:bg-danger-soft-hover rounded text-danger-fg-strong transition-colors cursor-pointer"
-              title="忽略提示继续对话"
-              aria-label="关闭提示"
+              title={t("chat.dismissErrorTitle")}
+              aria-label={t("toaster.dismiss")}
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -1235,11 +1256,11 @@ export function MessageList({
         <div className="no-print absolute right-4 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center">
           <div className="flex flex-col gap-1 p-1 rounded-2xl bg-card/90 backdrop-blur-md border border-border shadow-md">
             {!atTop && (
-              <Hint label="回到顶部" side="left">
+              <Hint label={t("chat.scrollTop")} side="left">
                 <button
                   type="button"
                   onClick={() => scrollToEdge(0)}
-                  aria-label="回到顶部"
+                  aria-label={t("chat.scrollTop")}
                   className="w-7 h-7 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
                 >
                   <ArrowUp className="w-3.5 h-3.5" />
@@ -1249,11 +1270,11 @@ export function MessageList({
 
             {userMessages.length > 0 && (
               <div className="relative">
-                <Hint label={`消息快捷跳转（共 ${userMessages.length} 条提问）`} side="left">
+                <Hint label={t("chat.navigatorHint", { count: userMessages.length })} side="left">
                   <button
                     type="button"
                     onClick={() => setShowNavigator((v) => !v)}
-                    aria-label="消息快捷跳转"
+                    aria-label={t("chat.navigatorTitle")}
                     className={`w-7 h-7 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
                       showNavigator
                         ? "bg-brand-soft text-brand-fg font-semibold shadow-xs"
@@ -1272,7 +1293,7 @@ export function MessageList({
                     <div className="flex items-center justify-between pb-1.5 border-b border-border-subtle">
                       <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                         <ListOrdered className="w-3.5 h-3.5 text-brand-fg" />
-                        <span>消息快捷跳转</span>
+                        <span>{t("chat.navigatorTitle")}</span>
                         <span className="text-2xs text-foreground-faint px-1.5 py-0.5 rounded-full bg-surface-sunken font-mono">
                           {userMessages.length}
                         </span>
@@ -1281,7 +1302,7 @@ export function MessageList({
                         type="button"
                         onClick={() => setShowNavigator(false)}
                         className="p-1 rounded text-foreground-faint hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
-                        aria-label="关闭跳转菜单"
+                        aria-label={t("chat.navigatorClose")}
                       >
                         <X className="w-3 h-3" />
                       </button>
@@ -1315,7 +1336,7 @@ export function MessageList({
                         className="flex items-center gap-1 hover:text-foreground py-0.5 px-1.5 rounded hover:bg-muted transition-colors cursor-pointer"
                       >
                         <ArrowUp className="w-3 h-3" />
-                        <span>顶部</span>
+                        <span>{t("chat.navigatorTop")}</span>
                       </button>
                       <button
                         type="button"
@@ -1326,7 +1347,7 @@ export function MessageList({
                         className="flex items-center gap-1 hover:text-foreground py-0.5 px-1.5 rounded hover:bg-muted transition-colors cursor-pointer"
                       >
                         <ArrowDown className="w-3 h-3" />
-                        <span>最新消息</span>
+                        <span>{t("chat.navigatorLatest")}</span>
                       </button>
                     </div>
                   </div>
@@ -1335,11 +1356,11 @@ export function MessageList({
             )}
 
             {!atBottom && (
-              <Hint label="回到底部（最新消息）" side="left">
+              <Hint label={t("chat.scrollBottomHint")} side="left">
                 <button
                   type="button"
                   onClick={() => scrollToBottom()}
-                  aria-label="回到底部"
+                  aria-label={t("chat.scrollBottom")}
                   className="w-7 h-7 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
                 >
                   <ArrowDown className="w-3.5 h-3.5" />

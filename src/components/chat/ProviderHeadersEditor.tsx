@@ -3,6 +3,7 @@
 import React from "react";
 import { X } from "lucide-react";
 import { describeIdentityHeaders, type ProviderHeader } from "@/lib/llmProviders";
+import { useLocale } from "@/i18n";
 
 /**
  * Provider 级自定义请求头编辑器（从 SettingsModal 提取，控制其文件规模）。
@@ -19,6 +20,7 @@ interface ProviderHeadersEditorProps {
 }
 
 export function ProviderHeadersEditor({ headers, onChange, baseURL }: ProviderHeadersEditorProps) {
+  const { t } = useLocale();
   const update = (idx: number, patch: Partial<ProviderHeader>) => {
     onChange(headers.map((it, i) => (i === idx ? { ...it, ...patch } : it)));
   };
@@ -30,9 +32,9 @@ export function ProviderHeadersEditor({ headers, onChange, baseURL }: ProviderHe
     <div className="space-y-2">
       <div className="flex items-center justify-between">
         <label className="text-xs font-medium text-foreground-subtle">
-          自定义请求头
+          {t("settings.headers.label")}
           <span className="ml-1 text-2xs font-normal text-foreground-faint">
-            （可选，如 x-opencode-session）
+            {t("settings.headers.optional")}
           </span>
         </label>
         <button
@@ -40,16 +42,15 @@ export function ProviderHeadersEditor({ headers, onChange, baseURL }: ProviderHe
           onClick={() => onChange([...headers, { name: "", value: "" }])}
           className="text-11 px-2 py-0.5 rounded-md border border-border bg-card hover:bg-muted text-foreground-subtle hover:text-foreground transition-colors cursor-pointer"
         >
-          + 添加
+          {t("settings.headers.add")}
         </button>
       </div>
       {/* 提示常显（而非仅空态显示）：用户加行后仍能看到该端点已自动带哪些头，
           避免重复配置手填的同名头 */}
       <p className="text-2xs text-foreground-faint leading-relaxed">
         {describeIdentityHeaders(baseURL)}
-        {" "}此处仅用于覆盖默认值或补充其它网关的自定义头；值支持{" "}
-        <code className="font-mono">{"{{sessionId}}"}</code> 占位符（替换为当前会话 ID）。
-        Authorization / Content-Type 等敏感头由服务端拒绝。
+        {" "}{t("settings.headers.hintPrefix")}{" "}
+        <code className="font-mono">{"{{sessionId}}"}</code> {t("settings.headers.hintSuffix")}
       </p>
       {headers.length > 0 && (
         <div className="space-y-1.5">
@@ -58,21 +59,21 @@ export function ProviderHeadersEditor({ headers, onChange, baseURL }: ProviderHe
               <input
                 value={h.name}
                 onChange={(e) => update(idx, { name: e.target.value })}
-                placeholder="Header 名"
+                placeholder={t("settings.headers.namePlaceholder")}
                 className="w-2/5 p-2 rounded-lg border border-border bg-card font-mono text-11"
               />
               <input
                 value={h.value}
                 onChange={(e) => update(idx, { value: e.target.value })}
-                placeholder="值"
+                placeholder={t("settings.headers.valuePlaceholder")}
                 className="flex-1 p-2 rounded-lg border border-border bg-card font-mono text-11"
               />
               <button
                 type="button"
                 onClick={() => remove(idx)}
                 className="p-1.5 rounded-md text-foreground-faint hover:text-danger-fg hover:bg-danger-soft transition-colors cursor-pointer"
-                title="删除该请求头"
-                aria-label="删除该请求头"
+                title={t("settings.headers.remove")}
+                aria-label={t("settings.headers.remove")}
               >
                 <X className="w-3.5 h-3.5" />
               </button>

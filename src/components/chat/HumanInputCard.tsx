@@ -12,6 +12,7 @@
  */
 import { CheckCircle2, CircleHelp } from "lucide-react";
 import { MarkdownContent } from "./MarkdownContent";
+import { useLocale } from "@/i18n";
 
 export interface HumanInputRequestedAnnotation {
   type: "human_input_requested";
@@ -29,6 +30,7 @@ export interface HumanInputCardProps {
 }
 
 export function HumanInputCard({ annotation, closed }: HumanInputCardProps) {
+  const { t } = useLocale();
   return (
     <div
       data-testid="human-input-card"
@@ -45,9 +47,9 @@ export function HumanInputCard({ annotation, closed }: HumanInputCardProps) {
           <CircleHelp className="w-4 h-4 shrink-0" />
         )}
         {closed ? (
-          <span>人工输入请求（已随对话推进关闭）</span>
+          <span>{t("chat.human.closed")}</span>
         ) : (
-          <span>需要你补充信息（{annotation.purpose}）</span>
+          <span>{t("chat.human.open", { purpose: annotation.purpose })}</span>
         )}
       </div>
       <div className="leading-relaxed">
@@ -61,7 +63,7 @@ export function HumanInputCard({ annotation, closed }: HumanInputCardProps) {
       </div>
       {!closed && (
         <div className="mt-1.5 text-2xs opacity-90">
-          在对话中直接回复即可继续任务；如无法提供请明确说明，任务将如实收尾不虚构。
+          {t("chat.human.hint")}
         </div>
       )}
     </div>

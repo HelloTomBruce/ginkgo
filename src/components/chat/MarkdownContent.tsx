@@ -5,6 +5,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Check, Copy } from "lucide-react";
 import { toast } from "@/lib/toast";
+import { useLocale } from "@/i18n";
 
 interface MarkdownContentProps {
   content: string;
@@ -25,15 +26,16 @@ function CodeBlock({
   value: string;
 }) {
   const [copied, setCopied] = useState(false);
+  const { t } = useLocale();
 
   const handleCopy = useCallback(() => {
     if (!navigator?.clipboard) return;
     navigator.clipboard.writeText(value).then(() => {
       setCopied(true);
-      toast("代码已复制到剪贴板", "success");
+      toast(t("chat.markdown.copiedToast"), "success");
       setTimeout(() => setCopied(false), 2000);
     });
-  }, [value]);
+  }, [value, t]);
 
   return (
     <div className="my-2.5 rounded-xl border border-border bg-surface-sunken overflow-hidden text-xs font-mono">
@@ -45,20 +47,20 @@ function CodeBlock({
           type="button"
           onClick={handleCopy}
           className="flex items-center gap-1 text-foreground-subtle hover:text-foreground transition-colors cursor-pointer px-1.5 py-0.5 rounded hover:bg-muted"
-          aria-label="复制代码"
-          title="复制代码"
+          aria-label={t("chat.markdown.copyCode")}
+          title={t("chat.markdown.copyCode")}
         >
           {copied ? (
             <>
               <Check className="w-3 h-3 text-success-fg" />
               <span className="text-2xs text-success-fg font-sans font-medium">
-                已复制
+                {t("chat.markdown.copied")}
               </span>
             </>
           ) : (
             <>
               <Copy className="w-3 h-3" />
-              <span className="text-2xs font-sans">复制</span>
+              <span className="text-2xs font-sans">{t("chat.markdown.copy")}</span>
             </>
           )}
         </button>

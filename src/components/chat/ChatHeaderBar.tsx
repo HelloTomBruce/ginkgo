@@ -1,6 +1,7 @@
 "use client";
 
 import { Bot, Settings, TrendingUp, PanelLeft, PanelLeftOpen } from "lucide-react";
+import { useLocale } from "@/i18n";
 
 type ViewMode = "chat-only" | "split" | "canvas-only";
 
@@ -40,6 +41,7 @@ export function ChatHeaderBar({
   hasCanvasData: boolean;
   onOpenSettings: () => void;
 }) {
+  const { t } = useLocale();
   return (
     <header className="h-14 border-b border-border bg-card px-6 flex items-center justify-between shrink-0">
       <div className="flex items-center gap-3 text-sm font-medium min-w-0">
@@ -47,8 +49,8 @@ export function ChatHeaderBar({
           type="button"
           onClick={onToggleSidebar}
           className="p-1.5 -ml-2 rounded-lg text-foreground-subtle hover:text-foreground hover:bg-muted transition-colors cursor-pointer shrink-0"
-          title={isSidebarCollapsed ? "展开侧边栏" : "收起侧边栏"}
-          aria-label={isSidebarCollapsed ? "展开侧边栏" : "收起侧边栏"}
+          title={isSidebarCollapsed ? t("sidebar.expand") : t("sidebar.collapse")}
+          aria-label={isSidebarCollapsed ? t("sidebar.expand") : t("sidebar.collapse")}
         >
           {isSidebarCollapsed ? (
             <PanelLeftOpen className="w-4 h-4" />
@@ -71,7 +73,7 @@ export function ChatHeaderBar({
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-gold-solid opacity-75" />
               <span className="relative inline-flex rounded-full h-2 w-2 bg-gold-solid" />
             </span>
-            <span>输出中</span>
+            <span>{t("common.streaming")}</span>
           </span>
         )}
       </div>
@@ -87,9 +89,9 @@ export function ChatHeaderBar({
                   ? "bg-card text-foreground font-medium shadow-xs"
                   : "text-muted-foreground hover:text-foreground"
               }`}
-              title="纯对话视图"
+              title={t("header.view.chatHint")}
             >
-              对话
+              {t("header.view.chat")}
             </button>
             <button
               type="button"
@@ -99,9 +101,9 @@ export function ChatHeaderBar({
                   ? "bg-card text-foreground font-medium shadow-xs"
                   : "text-muted-foreground hover:text-foreground"
               }`}
-              title="双栏协同工作台"
+              title={t("header.view.splitHint")}
             >
-              工作台
+              {t("header.view.split")}
             </button>
             <button
               type="button"
@@ -112,9 +114,9 @@ export function ChatHeaderBar({
                   ? "bg-card text-foreground font-medium shadow-xs"
                   : "text-muted-foreground hover:text-foreground"
               }`}
-              title={workspaceView === "canvas" ? "全屏画布视图" : "全屏工作台"}
+              title={workspaceView === "canvas" ? t("header.view.canvasHint") : t("header.view.fullHint")}
             >
-              {workspaceView === "canvas" ? "画布" : "全屏"}
+              {workspaceView === "canvas" ? t("header.view.canvas") : t("header.view.full")}
             </button>
           </div>
         )}
@@ -123,7 +125,7 @@ export function ChatHeaderBar({
           className="text-xs text-foreground-subtle hover:text-foreground flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border hover:bg-muted"
         >
           <Settings className="w-3.5 h-3.5" />
-          <span>设置</span>
+          <span>{t("settings.title")}</span>
         </button>
       </div>
     </header>

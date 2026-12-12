@@ -3,6 +3,7 @@
 import React from "react";
 import { AlertTriangle, CheckCircle2, Info } from "lucide-react";
 import type { EnvCheckItem, EnvCheckReport } from "@ginkgolab/app-sdk";
+import { t, useLocale } from "@/i18n";
 
 /**
  * 安装期环境校验矩阵（**领域中立**，宿主壳组件）。
@@ -25,13 +26,17 @@ const ITEM_META: Record<
   missing: { icon: AlertTriangle, cls: "text-danger-fg" },
 };
 
+// 模块级函数直接 import t（读模块单例）；组件经 useLocale 订阅保证切语言重渲染
 function statusLabel(item: EnvCheckItem): string {
-  if (item.status === "ready") return "满足";
-  if (item.status === "degraded") return "降级可用";
-  return item.required ? "缺失（建议先修复）" : "缺失（可继续）";
+  if (item.status === "ready") return t("settings.env.status.ready");
+  if (item.status === "degraded") return t("settings.env.status.degraded");
+  return item.required
+    ? t("settings.env.status.missingRequired")
+    : t("settings.env.status.missingOptional");
 }
 
 export function EnvCheckMatrix({ report }: { report: EnvCheckReport }) {
+  const { t } = useLocale();
   const hasBlockers = report.status === "missing_deps";
   const hasDegraded = report.items.some((i) => i.status === "degraded" || i.status === "missing");
 
@@ -61,10 +66,10 @@ export function EnvCheckMatrix({ report }: { report: EnvCheckReport }) {
         )}
         <span>
           {hasBlockers
-            ? "环境校验存在缺失项（仍可继续安装，应用将不可用或降级）"
+            ? t("settings.env.banner.missing")
             : hasDegraded
-              ? "环境校验通过，部分能力降级"
-              : "环境校验全部满足"}
+              ? t("settings.env.banner.degraded")
+              : t("settings.env.banner.ready")}
         </span>
         {report.meta?.durationMs != null && (
           <span className="ml-auto font-normal text-foreground-faint">
@@ -91,7 +96,7 @@ export function EnvCheckMatrix({ report }: { report: EnvCheckReport }) {
                 )}
                 {item.status !== "ready" && item.remediationGuide && (
                   <span className="block pl-0.5 text-11 text-foreground-faint">
-                    修复：{item.remediationGuide}
+                    {t("settings.env.remediation", { guide: item.remediationGuide })}
                   </span>
                 )}
               </span>

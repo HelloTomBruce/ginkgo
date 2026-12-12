@@ -71,6 +71,15 @@ import {
   dedupeModels,
 } from "@/lib/llmProviders";
 import { useProviderCatalog } from "@/hooks/useProviderCatalog";
+import {
+  LOCALE_LABELS,
+  SUPPORTED_LOCALES,
+  getOutputLocale,
+  setOutputLocale,
+  useLocale,
+  type LocaleCode,
+  type MessageKey,
+} from "@/i18n";
 
 export interface SettingsModalProps {
   /** Provider 预设 id（llmProviders.ts），custom = 自由输入；缺省视为 custom */
@@ -127,17 +136,21 @@ export interface SettingsModalProps {
 
 type SettingsTab = "model" | "datasources" | "mcp" | "apps" | "engine" | "governance";
 
+/**
+ * 平台设置 tab。`labelKey` 指向词条表（`src/i18n/zh-CN.ts`）而非字面量——
+ * 新增 tab 只加词条，不在这里写文案。
+ */
 const SETTINGS_TABS: {
   id: SettingsTab;
-  label: string;
+  labelKey: MessageKey;
   Icon: React.ComponentType<{ className?: string }>;
 }[] = [
-  { id: "model", label: "模型配置", Icon: Bot },
-  { id: "datasources", label: "数据源", Icon: Database },
-  { id: "mcp", label: "MCP 扩展", Icon: Puzzle },
-  { id: "apps", label: "应用生态", Icon: Boxes },
-  { id: "engine", label: "引擎调度", Icon: Zap },
-  { id: "governance", label: "治理观测", Icon: ShieldCheck },
+  { id: "model", labelKey: "settings.tab.model", Icon: Bot },
+  { id: "datasources", labelKey: "settings.tab.datasources", Icon: Database },
+  { id: "mcp", labelKey: "settings.tab.mcp", Icon: Puzzle },
+  { id: "apps", labelKey: "settings.tab.apps", Icon: Boxes },
+  { id: "engine", labelKey: "settings.tab.engine", Icon: Zap },
+  { id: "governance", labelKey: "settings.tab.governance", Icon: ShieldCheck },
 ];
 
 /**
@@ -175,22 +188,23 @@ function EndpointFields({
   onProtocolChange: (v: "openai" | "anthropic") => void;
   onBaseURLChange: (v: string) => void;
 }) {
+  const { t } = useLocale();
   return (
     <>
       <fieldset>
         <legend className="block text-muted-foreground mb-1 font-medium flex items-center gap-1">
           <Sliders className="w-3.5 h-3.5" />
-          <span>接口协议</span>
+          <span>{t("settings.protocol.label")}</span>
         </legend>
         <RadioGroup
           value={protocol}
           onValueChange={(v) => onProtocolChange(v as "openai" | "anthropic")}
           className="flex gap-4"
-          aria-label="接口协议"
+          aria-label={t("settings.protocol.label")}
         >
           <label className="flex items-center gap-1.5 cursor-pointer text-xs">
             <RadioGroupItem value="openai" />
-            <span>OpenAI 兼容</span>
+            <span>{t("settings.protocol.openaiCompat")}</span>
           </label>
           <label className="flex items-center gap-1.5 cursor-pointer text-xs">
             <RadioGroupItem value="anthropic" />
@@ -238,6 +252,7 @@ function TestConnectionButton({
   model?: string;
   className?: string;
 }) {
+  const { t } = useLocale();
   const [probing, setProbing] = useState(false);
   const [probeResult, setProbeResult] = useState<{
     ok: boolean;
@@ -248,7 +263,7 @@ function TestConnectionButton({
 
   const handleProbe = async () => {
     if (!baseURL || !baseURL.trim()) {
-      setProbeResult({ ok: false, error: "请先填写 API 地址" });
+      setProbeResult({ ok: false, error: t("settings.probe.missingUrl") });
       return;
     }
     setProbing(true);
@@ -267,7 +282,7 @@ function TestConnectionButton({
       const data = await res.json();
       setProbeResult(data);
     } catch {
-      setProbeResult({ ok: false, error: "网络请求异常，无法连接" });
+      setProbeResult({ ok: false, error: t("settings.probe.networkError") });
     } finally {
       setProbing(false);
     }
@@ -282,7 +297,7 @@ function TestConnectionButton({
         className="px-2.5 py-1 rounded-lg border border-border bg-card hover:bg-muted text-xs font-medium text-foreground-subtle hover:text-foreground flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
       >
         <Zap className={`w-3.5 h-3.5 ${probing ? "animate-spin text-warning-fg" : "text-brand-fg"}`} />
-        <span>{probing ? "探测中..." : "测试连接"}</span>
+        <span>{probing ? t("settings.probe.probing") : t("settings.probe.test")}</span>
       </button>
 
       {probeResult && (
@@ -296,12 +311,12 @@ function TestConnectionButton({
           {probeResult.ok ? (
             <>
               <Check className="w-3 h-3 text-success-fg shrink-0" />
-              <span>{probeResult.message || `连接成功 (${probeResult.latencyMs}ms)`}</span>
+              <span>{probeResult.message || t("settings.probe.success", { latencyMs: probeResult.latencyMs ?? 0 })}</span>
             </>
           ) : (
             <>
               <X className="w-3 h-3 text-danger-fg shrink-0" />
-              <span className="truncate max-w-xs">{probeResult.error || "连接失败"}</span>
+              <span className="truncate max-w-xs">{probeResult.error || t("settings.probe.failed")}</span>
             </>
           )}
         </span>
@@ -326,6 +341,7 @@ function ModelCatalogEditor({
   protocol: "openai" | "anthropic";
   presetId?: string;
 }) {
+  const { t } = useLocale();
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [isAdding, setIsAdding] = useState(false);
   const [modelInputId, setModelInputId] = useState("");
@@ -418,7 +434,7 @@ function ModelCatalogEditor({
 
   const handleFetchModels = async () => {
     if (!baseURL.trim()) {
-      setFetchNotice("请先填写有效的 API 地址");
+      setFetchNotice(t("settings.models.missingUrl"));
       return;
     }
     setFetching(true);
@@ -432,7 +448,7 @@ function ModelCatalogEditor({
       const data = await res.json();
       if (data.ok && Array.isArray(data.models)) {
         if (data.models.length === 0) {
-          setFetchNotice("未从接口获取到模型，已保持现有配置");
+          setFetchNotice(t("settings.models.fetchEmpty"));
         } else {
           // 合并现有与拉取到的模型，保留现有已配置的上下文与 tokens
           const existingIds = new Set(models.map(getModelId));
@@ -445,13 +461,13 @@ function ModelCatalogEditor({
             }
           }
           onModelsChange(nextList);
-          setFetchNotice(data.notice || `成功获取 ${data.models.length} 个可用模型`);
+          setFetchNotice(data.notice || t("settings.models.fetchSuccess", { count: data.models.length }));
         }
       } else {
-        setFetchNotice(data.error || "获取模型列表失败，请核对凭证与地址");
+        setFetchNotice(data.error || t("settings.models.fetchFailed"));
       }
     } catch {
-      setFetchNotice("网络请求失败，请稍后重试");
+      setFetchNotice(t("settings.models.fetchNetworkError"));
     } finally {
       setFetching(false);
     }
@@ -462,7 +478,7 @@ function ModelCatalogEditor({
       <div className="flex items-center justify-between">
         <label className="text-muted-foreground font-medium text-xs flex items-center gap-1">
           <Bot className="w-3.5 h-3.5" />
-          <span>模型目录</span>
+          <span>{t("settings.models.catalog")}</span>
         </label>
         <button
           type="button"
@@ -471,7 +487,7 @@ function ModelCatalogEditor({
           className="text-xs text-brand-fg hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-50"
         >
           <RefreshCw className={`w-3 h-3 ${fetching ? "animate-spin" : ""}`} />
-          <span>{fetching ? "获取中..." : "获取可用模型"}</span>
+          <span>{fetching ? t("settings.models.fetching") : t("settings.models.fetch")}</span>
         </button>
       </div>
 
@@ -483,7 +499,7 @@ function ModelCatalogEditor({
 
       {models.length === 0 ? (
         <div className="p-3 rounded-lg border border-dashed border-border text-center text-foreground-faint text-xs">
-          模型选择器中将不显示任何模型；目录外 ID 仍可直接发送。
+          {t("settings.models.empty")}
         </div>
       ) : (
         <div className="space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
@@ -505,17 +521,17 @@ function ModelCatalogEditor({
                   {isReasoningModel(m.id, m) ? (
                     <span className="text-2xs px-1.5 py-0.5 rounded bg-brand-soft border border-brand-soft-strong text-brand-fg font-medium flex items-center gap-1">
                       <Sparkles className="w-2.5 h-2.5" />
-                      <span>思考模型</span>
+                      <span>{t("settings.models.reasoningBadge")}</span>
                     </span>
                   ) : null}
                   {m.contextWindow && Number(m.contextWindow) > 0 ? (
                     <span className="text-2xs px-1.5 py-0.5 rounded bg-surface-raised border border-border-subtle text-foreground-subtle font-mono">
-                      {Math.round(Number(m.contextWindow) / 1000)}k 窗口
+                      {t("settings.models.contextBadge", { size: Math.round(Number(m.contextWindow) / 1000) })}
                     </span>
                   ) : null}
                   {m.maxTokens && Number(m.maxTokens) > 0 ? (
                     <span className="text-2xs px-1.5 py-0.5 rounded bg-surface-raised border border-border-subtle text-foreground-subtle font-mono">
-                      {Math.round(Number(m.maxTokens) / 1024)}k 输出
+                      {t("settings.models.outputBadge", { size: Math.round(Number(m.maxTokens) / 1024) })}
                     </span>
                   ) : null}
                 </div>
@@ -525,8 +541,8 @@ function ModelCatalogEditor({
                     type="button"
                     onClick={() => handleStartEdit(idx)}
                     className="p-1 text-foreground-subtle hover:text-foreground hover:bg-muted rounded transition-colors cursor-pointer"
-                    title="配置此模型的上下文容量与输出 Tokens"
-                    aria-label={`配置模型 ${m.id}`}
+                    title={t("settings.models.configTitle")}
+                    aria-label={t("settings.models.configAria", { id: m.id })}
                   >
                     <Sliders className="w-3 h-3" />
                   </button>
@@ -534,8 +550,8 @@ function ModelCatalogEditor({
                     type="button"
                     onClick={() => handleRemoveModel(m.id)}
                     className="p-1 text-foreground-faint hover:text-danger-fg hover:bg-danger-soft rounded transition-colors cursor-pointer"
-                    title="移除模型"
-                    aria-label={`移除模型 ${m.id}`}
+                    title={t("settings.models.removeTitle")}
+                    aria-label={t("settings.models.removeAria", { id: m.id })}
                   >
                     <X className="w-3 h-3" />
                   </button>
@@ -551,17 +567,17 @@ function ModelCatalogEditor({
         <div className="p-3 rounded-xl border border-brand-border/60 bg-surface-sunken space-y-2.5">
           <div className="flex items-center justify-between">
             <span className="font-semibold text-xs text-foreground">
-              {editingIndex !== null ? "配置模型参数" : "添加模型"}
+              {editingIndex !== null ? t("settings.models.editParams") : t("settings.models.add")}
             </span>
             <span className="text-11 text-foreground-faint">
-              上下文窗口与输出 tokens 与此模型独立绑定
+              {t("settings.models.perModelHint")}
             </span>
           </div>
 
           <div className="space-y-2">
             <div>
               <label htmlFor="model-input-id" className="block text-11 text-muted-foreground mb-1 font-medium">
-                模型 ID <span className="text-danger-fg">*</span>
+                {t("settings.models.idLabel")} <span className="text-danger-fg">*</span>
               </label>
               <input
                 id="model-input-id"
@@ -583,7 +599,7 @@ function ModelCatalogEditor({
                     handleCancelEdit();
                   }
                 }}
-                placeholder="如 deepseek-chat 或 claude-3-7-sonnet"
+                placeholder={t("settings.models.idPlaceholder")}
                 className="w-full p-2 rounded-lg border border-border bg-card font-mono text-xs focus:outline-none focus:ring-1 focus:ring-ring"
                 autoFocus
               />
@@ -592,7 +608,7 @@ function ModelCatalogEditor({
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label htmlFor="model-input-ctx" className="block text-11 text-muted-foreground mb-1 font-medium">
-                  上下文窗口 (Context Window)
+                  {t("settings.models.ctxLabel")}
                 </label>
                 <input
                   id="model-input-ctx"
@@ -602,11 +618,11 @@ function ModelCatalogEditor({
                   step="1024"
                   value={modelInputCtx}
                   onChange={(e) => setModelInputCtx(e.target.value)}
-                  placeholder="留空自动推断（如 128000）"
+                  placeholder={t("settings.models.ctxPlaceholder")}
                   className="w-full p-2 rounded-lg border border-border bg-card font-mono text-xs"
                 />
                 <div className="flex items-center gap-1 mt-1 flex-wrap">
-                  <span className="text-2xs text-foreground-faint">常用:</span>
+                  <span className="text-2xs text-foreground-faint">{t("settings.models.quickFill")}</span>
                   {[
                     { label: "32k", val: "32000" },
                     { label: "64k", val: "64000" },
@@ -627,7 +643,7 @@ function ModelCatalogEditor({
               </div>
               <div>
                 <label htmlFor="model-input-max-tokens" className="block text-11 text-muted-foreground mb-1 font-medium">
-                  最大输出 Tokens (Max Tokens)
+                  {t("settings.models.maxTokensLabel")}
                 </label>
                 <input
                   id="model-input-max-tokens"
@@ -637,11 +653,11 @@ function ModelCatalogEditor({
                   step="1024"
                   value={modelInputMaxTokens}
                   onChange={(e) => setModelInputMaxTokens(e.target.value)}
-                  placeholder="留空走默认（如 16384）"
+                  placeholder={t("settings.models.maxTokensPlaceholder")}
                   className="w-full p-2 rounded-lg border border-border bg-card font-mono text-xs"
                 />
                 <div className="flex items-center gap-1 mt-1 flex-wrap">
-                  <span className="text-2xs text-foreground-faint">常用:</span>
+                  <span className="text-2xs text-foreground-faint">{t("settings.models.quickFill")}</span>
                   {[
                     { label: "4k", val: "4096" },
                     { label: "8k", val: "8192" },
@@ -677,10 +693,10 @@ function ModelCatalogEditor({
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-1 text-xs font-medium text-foreground">
                     <Sparkles className="w-3.5 h-3.5 text-brand-fg shrink-0" />
-                    <span>支持深度思考 / 推理（Reasoning Effort）</span>
+                    <span>{t("settings.models.reasoningLabel")}</span>
                   </div>
                   <div className="text-2xs text-foreground-faint mt-0.5">
-                    勾选后在输入框支持选择思考预算（Low / Medium / High）并锁定采样温度
+                    {t("settings.models.reasoningDesc")}
                   </div>
                 </div>
               </label>
@@ -701,10 +717,10 @@ function ModelCatalogEditor({
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-1 text-xs font-medium text-foreground">
                     <ImageIcon className="w-3.5 h-3.5 text-brand-fg shrink-0" />
-                    <span>支持图片输入（视觉模型）</span>
+                    <span>{t("settings.models.visionLabel")}</span>
                   </div>
                   <div className="text-2xs text-foreground-faint mt-0.5">
-                    勾选后聊天输入框允许粘贴 / 拖拽 / 选择图片，图片将随消息发给模型（未勾选时按模型名保守推断）
+                    {t("settings.models.visionDesc")}
                   </div>
                 </div>
               </label>
@@ -723,7 +739,7 @@ function ModelCatalogEditor({
                   className="rounded border-border text-brand-fg focus:ring-ring w-4 h-4 cursor-pointer"
                 />
                 <span className="text-xs font-medium text-foreground">
-                  在快捷模型选择器中展示此模型
+                  {t("settings.models.enabledLabel")}
                 </span>
               </label>
             </div>
@@ -735,14 +751,14 @@ function ModelCatalogEditor({
               onClick={handleCancelEdit}
               className="px-2.5 py-1 rounded-md border border-border text-xs hover:bg-muted cursor-pointer"
             >
-              取消
+              {t("common.cancel")}
             </button>
             <button
               type="button"
               onClick={handleSaveModelItem}
               className="px-3.5 py-1 rounded-md bg-brand-solid text-brand-on-solid text-xs font-medium hover:bg-brand-solid-hover shadow-xs cursor-pointer"
             >
-              {editingIndex !== null ? "保存参数" : "添加模型"}
+              {editingIndex !== null ? t("settings.models.saveParams") : t("settings.models.add")}
             </button>
           </div>
         </div>
@@ -753,7 +769,7 @@ function ModelCatalogEditor({
           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border-strong text-xs text-foreground-subtle hover:bg-muted transition-colors cursor-pointer"
         >
           <Plus className="w-3 h-3" />
-          <span>添加模型</span>
+          <span>{t("settings.models.add")}</span>
         </button>
       )}
     </div>
@@ -798,6 +814,19 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const [activeTab, setActiveTab] = useState<string>("model");
   const { presets, loading } = useProviderCatalog();
+  /** 界面语言：语言开关即本面板的一部分（宿主词条自持，见 docs/i18n-plan.md） */
+  const { locale, setLocale, t } = useLocale();
+  /**
+   * AI 输出语言覆盖（方案 §5 第三条轴）：null = 跟随界面语言。
+   * 不挂订阅——它不影响界面渲染，设置面板写后读即可（与 src/i18n/index.ts 注释一致）。
+   */
+  const [outputLocale, setOutputLocaleState] = useState<LocaleCode | null>(() =>
+    getOutputLocale()
+  );
+  const handleOutputLocaleChange = (value: LocaleCode | null) => {
+    setOutputLocale(value);
+    setOutputLocaleState(value);
+  };
 
   // 是否处于提供商添加 / 编辑状态
   const [editingProvider, setEditingProvider] = useState<ConfiguredProvider | null>(null);
@@ -814,12 +843,13 @@ export function SettingsModal({
   const groupedPresets = React.useMemo(() => {
     const groups: Record<string, typeof LLM_PROVIDER_PRESETS> = {};
     for (const p of LLM_PROVIDER_PRESETS) {
-      const g = p.group || "其他";
+      const g = p.group || t("settings.providerForm.groupOther");
       if (!groups[g]) groups[g] = [];
       groups[g].push(p);
     }
     return groups;
-  }, []);
+    // t 为模块级稳定引用，仅用于「未分组」回落文案
+  }, [t]);
 
   // 表单临时编辑态
   const [formId, setFormId] = useState("");
@@ -916,15 +946,85 @@ export function SettingsModal({
         <div className="flex items-center justify-between border-b border-border-subtle pb-3">
           <div className="flex items-center gap-2">
             <Sliders className="w-5 h-5 text-brand-fg" />
-            <DialogTitle className="font-bold text-sm">设置</DialogTitle>
+            <DialogTitle className="font-bold text-sm">{t("settings.title")}</DialogTitle>
           </div>
-          <button
-            onClick={onClose}
-            aria-label="关闭设置"
-            className="text-foreground-faint hover:text-foreground-subtle cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            {/* 界面语言开关：语言名称用本族书写（不翻译），仅影响宿主界面 */}
+            <div
+              role="group"
+              aria-label={t("settings.locale.group")}
+              title={t("settings.locale.hint")}
+              className="flex items-center rounded-lg border border-border-subtle overflow-hidden"
+            >
+              {SUPPORTED_LOCALES.map((code) => {
+                const active = locale === code;
+                return (
+                  <button
+                    key={code}
+                    type="button"
+                    onClick={() => setLocale(code)}
+                    aria-pressed={active}
+                    className={`px-2 py-1 text-11 font-medium transition-colors cursor-pointer ${
+                      active
+                        ? "bg-surface-active text-brand-fg"
+                        : "text-foreground-faint hover:text-foreground hover:bg-muted"
+                    }`}
+                  >
+                    {LOCALE_LABELS[code]}
+                  </button>
+                );
+              })}
+            </div>
+            {/* AI 输出语言开关（方案 §5 第三条轴）：跟随界面 / 单独覆盖，写 ginkgo_output_locale */}
+            <div
+              role="group"
+              aria-label={t("settings.outputLocale.label")}
+              title={t("settings.outputLocale.hint")}
+              className="flex items-center rounded-lg border border-border-subtle overflow-hidden"
+            >
+              <button
+                type="button"
+                onClick={() => handleOutputLocaleChange(null)}
+                aria-pressed={outputLocale === null}
+                className={`px-2 py-1 text-11 font-medium transition-colors cursor-pointer ${
+                  outputLocale === null
+                    ? "bg-surface-active text-brand-fg"
+                    : "text-foreground-faint hover:text-foreground hover:bg-muted"
+                }`}
+              >
+                {t("settings.outputLocale.follow")}
+              </button>
+              {SUPPORTED_LOCALES.map((code) => {
+                const active = outputLocale === code;
+                return (
+                  <button
+                    key={code}
+                    type="button"
+                    onClick={() => handleOutputLocaleChange(code)}
+                    aria-pressed={active}
+                    // 语言名本族书写不翻译；aria-label 带域前缀，与界面语言开关的同名按钮区分
+                    aria-label={t("settings.outputLocale.optionAria", {
+                      name: LOCALE_LABELS[code],
+                    })}
+                    className={`px-2 py-1 text-11 font-medium transition-colors cursor-pointer ${
+                      active
+                        ? "bg-surface-active text-brand-fg"
+                        : "text-foreground-faint hover:text-foreground hover:bg-muted"
+                    }`}
+                  >
+                    {LOCALE_LABELS[code]}
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              onClick={onClose}
+              aria-label={t("settings.close")}
+              className="text-foreground-faint hover:text-foreground-subtle cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         <Tabs
@@ -934,7 +1034,12 @@ export function SettingsModal({
         >
           <TabsList className="w-full h-auto p-1 text-xs font-medium bg-muted flex overflow-x-auto no-scrollbar">
             {[
-              ...SETTINGS_TABS,
+              // 平台 tab 的 label 由词条表解析；应用分区 tab 的 label 属应用领域（L3 自持）
+              ...SETTINGS_TABS.map((tab) => ({
+                id: tab.id as string,
+                label: t(tab.labelKey),
+                Icon: tab.Icon,
+              })),
               ...appSectionTabs(appSections),
             ].map(({ id, label, Icon }) => (
               <TabsTrigger
@@ -975,7 +1080,7 @@ export function SettingsModal({
                               : "text-muted-foreground hover:text-foreground"
                           }`}
                         >
-                          第三方模型提供商
+                          {t("settings.providerForm.presetTab")}
                         </button>
                         <button
                           type="button"
@@ -983,6 +1088,7 @@ export function SettingsModal({
                             setAddMode("custom");
                             setFormType("custom");
                             setFormId("custom-gateway");
+                            // 默认显示名是写入 Provider 配置的持久化数据（非界面文案），不做词条化
                             setFormName("自定义网关");
                             setFormBaseURL("https://gateway.example/v1");
                             setFormProtocol("openai");
@@ -994,24 +1100,20 @@ export function SettingsModal({
                               : "text-muted-foreground hover:text-foreground"
                           }`}
                         >
-                          自定义模型 API
+                          {t("settings.providerForm.customTab")}
                         </button>
                       </div>
                     )}
 
                     <div className="text-xs text-muted-foreground">
-                      {isAddingNew && addMode === "preset" && (
-                        "从内置目录中选择 OpenAI、Anthropic、Kimi 等提供商，填入其 API 密钥即可使用。"
-                      )}
-                      {isAddingNew && addMode === "custom" && (
-                        "连接中转站、自部署服务或其他兼容 OpenAI / Anthropic 协议的接口，需填写 API 地址、协议和模型。"
-                      )}
+                      {isAddingNew && addMode === "preset" && t("settings.providerForm.presetDesc")}
+                      {isAddingNew && addMode === "custom" && t("settings.providerForm.customDesc")}
                       {!isAddingNew && (
                         <div className="flex items-center gap-2 font-semibold text-foreground-strong text-sm">
                           <span>{editingProvider?.name}</span>
                           {editingProvider?.type === "custom" && (
                             <span className="text-2xs px-1.5 py-0.5 rounded bg-surface-raised border border-border-subtle text-foreground-faint">
-                              自定义
+                              {t("modelSwitcher.custom")}
                             </span>
                           )}
                         </div>
@@ -1022,7 +1124,7 @@ export function SettingsModal({
                     {isAddingNew && addMode === "preset" && (
                       <div>
                         <label className="block text-muted-foreground mb-1 font-medium">
-                          提供商
+                          {t("settings.providerForm.providerLabel")}
                         </label>
                         <Select
                           value={formPresetId}
@@ -1050,7 +1152,7 @@ export function SettingsModal({
                               if (!rest.length) return null;
                               return (
                                 <SelectGroup>
-                                  <SelectLabel>更多 Provider（models.dev 目录）</SelectLabel>
+                                  <SelectLabel>{t("settings.providerForm.moreProviders")}</SelectLabel>
                                   {rest.map((p) => (
                                     <SelectItem key={p.id} value={p.id}>
                                       {p.name}
@@ -1074,19 +1176,19 @@ export function SettingsModal({
                             type="text"
                             value={formId}
                             onChange={(e) => setFormId(e.target.value)}
-                            placeholder="如 acme-gateway"
+                            placeholder={t("settings.providerForm.idPlaceholder")}
                             className="w-full p-2.5 rounded-lg border border-border bg-card font-mono text-xs"
                           />
                         </div>
                         <div>
                           <label className="block text-muted-foreground mb-1 font-medium">
-                            显示名称
+                            {t("settings.providerForm.nameLabel")}
                           </label>
                           <input
                             type="text"
                             value={formName}
                             onChange={(e) => setFormName(e.target.value)}
-                            placeholder="如 Acme 网关 / 火山"
+                            placeholder={t("settings.providerForm.namePlaceholder")}
                             className="w-full p-2.5 rounded-lg border border-border bg-card text-xs"
                           />
                         </div>
@@ -1096,10 +1198,10 @@ export function SettingsModal({
                     {/* API 密钥 */}
                     <div>
                       <label className="block text-muted-foreground mb-1 font-medium flex items-center justify-between">
-                        <span>API 密钥</span>
+                        <span>{t("settings.apiKey.label")}</span>
                         {!isAddingNew && (
                           <span className="text-11 text-foreground-faint">
-                            留空使用已保存凭据
+                            {t("settings.apiKey.keepSaved")}
                           </span>
                         )}
                       </label>
@@ -1109,7 +1211,7 @@ export function SettingsModal({
                           value={formApiKey}
                           onChange={(e) => setFormApiKey(e.target.value)}
                           placeholder={
-                            isAddingNew ? "输入 API 密钥 (sk-...)" : "留空使用已保存凭据"
+                            isAddingNew ? t("settings.apiKey.placeholder") : t("settings.apiKey.keepSaved")
                           }
                           className="w-full p-2.5 pr-9 rounded-lg border border-border bg-card font-mono text-xs"
                         />
@@ -1117,8 +1219,8 @@ export function SettingsModal({
                           type="button"
                           onClick={() => setShowFormApiKey(!showFormApiKey)}
                           className="absolute right-2.5 text-foreground-faint hover:text-foreground p-0.5 cursor-pointer"
-                          title={showFormApiKey ? "隐藏密钥" : "显示密钥"}
-                          aria-label={showFormApiKey ? "隐藏密钥" : "显示密钥"}
+                          title={showFormApiKey ? t("settings.apiKey.hide") : t("settings.apiKey.show")}
+                          aria-label={showFormApiKey ? t("settings.apiKey.hide") : t("settings.apiKey.show")}
                         >
                           {showFormApiKey ? (
                             <EyeOff className="w-3.5 h-3.5" />
@@ -1135,7 +1237,7 @@ export function SettingsModal({
                           model={formModels[0] ? getModelId(formModels[0]) : undefined}
                         />
                         <span className="text-2xs text-foreground-faint">
-                          凭证保存在本地浏览器存储中
+                          {t("settings.apiKey.localHint")}
                         </span>
                       </div>
                     </div>
@@ -1150,12 +1252,12 @@ export function SettingsModal({
                     <Collapsible defaultOpen={isAddingNew && addMode === "custom"}>
                       <CollapsibleTrigger className="group w-full cursor-pointer select-none py-1 text-muted-foreground font-medium flex items-center gap-1 hover:text-foreground">
                         <ChevronDown className="w-3.5 h-3.5 transition-transform group-data-open:rotate-180" />
-                        <span>自定义设置（API 地址、协议与模型目录）</span>
+                        <span>{t("settings.providerForm.advanced")}</span>
                       </CollapsibleTrigger>
                       <CollapsibleContent className="pt-2.5 space-y-3">
                         <div>
                           <label className="block text-muted-foreground mb-1 font-medium">
-                            API 地址
+                            {t("settings.apiUrl.label")}
                           </label>
                           <input
                             type="text"
@@ -1168,7 +1270,7 @@ export function SettingsModal({
 
                         <div>
                           <label className="block text-muted-foreground mb-1 font-medium">
-                            API 协议
+                            {t("settings.providerForm.protocolLabel")}
                           </label>
                           <RadioGroup
                             value={formProtocol}
@@ -1177,7 +1279,7 @@ export function SettingsModal({
                           >
                             <label className="flex items-center gap-1.5 cursor-pointer text-xs">
                               <RadioGroupItem value="openai" />
-                              <span>OpenAI 兼容</span>
+                              <span>{t("settings.protocol.openaiCompat")}</span>
                             </label>
                             <label className="flex items-center gap-1.5 cursor-pointer text-xs">
                               <RadioGroupItem value="anthropic" />
@@ -1207,14 +1309,14 @@ export function SettingsModal({
                         }}
                         className="px-3 py-1.5 rounded-lg border border-border text-xs hover:bg-muted cursor-pointer"
                       >
-                        取消
+                        {t("common.cancel")}
                       </button>
                       <button
                         type="button"
                         onClick={handleSaveProviderForm}
                         className="px-4 py-1.5 rounded-lg bg-brand-solid text-brand-on-solid text-xs font-medium hover:bg-brand-solid-hover shadow-xs cursor-pointer"
                       >
-                        {isAddingNew ? "创建提供商" : "保存"}
+                        {isAddingNew ? t("settings.providerForm.create") : t("common.save")}
                       </button>
                     </div>
                   </div>
@@ -1222,16 +1324,16 @@ export function SettingsModal({
                   /* Provider 列表视图（dsh 风格） */
                   <div className="space-y-2">
                     <div className="text-xs text-muted-foreground flex items-center justify-between">
-                      <span>填入各提供商的 API 密钥即可使用其模型。</span>
+                      <span>{t("settings.providers.hint")}</span>
                       <span className="text-11 text-foreground-faint">
-                        共 {providers.length} 个提供商
+                        {t("settings.providers.count", { count: providers.length })}
                       </span>
                     </div>
 
                     <div className="space-y-2 max-h-72 overflow-y-auto pr-0.5">
                       {providers.length === 0 ? (
                         <div className="p-6 rounded-xl border border-dashed border-border text-center text-muted-foreground">
-                          还没有配置模型提供商。点击下方「添加模型提供商」，从预设模板或自定义 baseURL 开始。
+                          {t("settings.providers.empty")}
                         </div>
                       ) : null}
                       {providers.map((p) => {
@@ -1252,7 +1354,7 @@ export function SettingsModal({
                                 className={`w-2 h-2 rounded-full shrink-0 ${
                                   hasKey ? "bg-success-solid" : "bg-foreground-faint"
                                 }`}
-                                title={hasKey ? "已填入 API 密钥" : "未填入密钥"}
+                                title={hasKey ? t("settings.providers.keySet") : t("settings.providers.keyMissing")}
                               />
                               <div className="min-w-0">
                                 <div className="flex items-center gap-1.5">
@@ -1261,19 +1363,21 @@ export function SettingsModal({
                                   </span>
                                   {p.type === "custom" && (
                                     <span className="text-2xs px-1 py-0.5 rounded bg-surface-raised border border-border-subtle text-foreground-faint">
-                                      自定义
+                                      {t("modelSwitcher.custom")}
                                     </span>
                                   )}
                                   {isCurrentActive && (
                                     <span className="text-2xs px-1.5 py-0.5 rounded-full bg-brand-soft-strong text-brand-fg-strong font-medium">
-                                      当前: {activeModel || p.defaultModel || (p.models[0] ? getModelId(p.models[0]) : "")}
+                                      {t("settings.providers.activeBadge", {
+                                        model: activeModel || p.defaultModel || (p.models[0] ? getModelId(p.models[0]) : ""),
+                                      })}
                                     </span>
                                   )}
                                 </div>
                                 <div className="text-11 text-foreground-faint truncate max-w-sm mt-0.5 font-mono">
                                   {p.models?.length > 0
                                     ? p.models.map(getModelId).join(", ")
-                                    : "未配置模型"}
+                                    : t("settings.providers.noModels")}
                                 </div>
                               </div>
                             </div>
@@ -1284,12 +1388,12 @@ export function SettingsModal({
                                 onClick={() => startEditing(p)}
                                 className="px-2 py-1 text-xs text-foreground-subtle hover:text-foreground hover:bg-muted rounded-md transition-colors cursor-pointer"
                               >
-                                编辑
+                                {t("common.edit")}
                               </button>
                               {onDeleteProvider && providers.length > 1 && (
                                 deletingProviderId === p.id ? (
                                   <div className="flex items-center gap-1 bg-card px-2 py-0.5 rounded-lg border border-danger-border shadow-xs">
-                                    <span className="text-11 text-danger-fg font-medium">确认删除？</span>
+                                    <span className="text-11 text-danger-fg font-medium">{t("settings.providers.confirmDelete")}</span>
                                     <button
                                       type="button"
                                       onClick={() => {
@@ -1298,14 +1402,14 @@ export function SettingsModal({
                                       }}
                                       className="px-2 py-0.5 text-11 bg-danger-solid hover:bg-danger-solid-hover text-danger-on-solid rounded font-medium transition-colors cursor-pointer"
                                     >
-                                      确认
+                                      {t("common.confirm")}
                                     </button>
                                     <button
                                       type="button"
                                       onClick={() => setDeletingProviderId(null)}
                                       className="px-1.5 py-0.5 text-11 border border-border hover:bg-muted text-foreground-subtle rounded transition-colors cursor-pointer"
                                     >
-                                      取消
+                                      {t("common.cancel")}
                                     </button>
                                   </div>
                                 ) : (
@@ -1314,7 +1418,7 @@ export function SettingsModal({
                                     onClick={() => setDeletingProviderId(p.id)}
                                     className="px-2 py-1 text-xs text-danger-fg hover:bg-danger-soft rounded-md transition-colors cursor-pointer"
                                   >
-                                    删除
+                                    {t("common.delete")}
                                   </button>
                                 )
                               )}
@@ -1330,7 +1434,7 @@ export function SettingsModal({
                       className="w-full py-2.5 rounded-xl border border-dashed border-border hover:border-brand-border hover:bg-brand-soft/20 text-xs font-medium text-foreground-subtle hover:text-brand-fg flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      <span>添加模型提供商</span>
+                      <span>{t("settings.providers.add")}</span>
                     </button>
                   </div>
                 )}
@@ -1348,7 +1452,7 @@ export function SettingsModal({
                       Provider
                       {loading && (
                         <span className="text-foreground-faint font-normal">
-                          （目录同步中…）
+                          {t("settings.provider.syncing")}
                         </span>
                       )}
                     </span>
@@ -1366,7 +1470,7 @@ export function SettingsModal({
                     </SelectTrigger>
                     <SelectContent className="text-xs max-h-72">
                       <SelectGroup>
-                        <SelectLabel>常用</SelectLabel>
+                        <SelectLabel>{t("settings.provider.groupCommon")}</SelectLabel>
                         {LLM_PROVIDER_PRESETS.map((p) => (
                           <SelectItem key={p.id} value={p.id}>
                             {p.name}
@@ -1381,7 +1485,7 @@ export function SettingsModal({
                         if (!rest.length) return null;
                         return (
                           <SelectGroup>
-                            <SelectLabel>全部 Provider（models.dev 目录）</SelectLabel>
+                            <SelectLabel>{t("settings.provider.allProviders")}</SelectLabel>
                             {rest.map((p) => (
                               <SelectItem key={p.id} value={p.id}>
                                 {p.name}
@@ -1390,7 +1494,7 @@ export function SettingsModal({
                           </SelectGroup>
                         );
                       })()}
-                      <SelectItem value={CUSTOM_PROVIDER_ID}>自定义</SelectItem>
+                      <SelectItem value={CUSTOM_PROVIDER_ID}>{t("modelSwitcher.custom")}</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -1416,8 +1520,8 @@ export function SettingsModal({
                       type="button"
                       onClick={() => setShowSingleApiKey(!showSingleApiKey)}
                       className="absolute right-2.5 text-foreground-faint hover:text-foreground p-0.5 cursor-pointer"
-                      title={showSingleApiKey ? "隐藏密钥" : "显示密钥"}
-                      aria-label={showSingleApiKey ? "隐藏密钥" : "显示密钥"}
+                      title={showSingleApiKey ? t("settings.apiKey.hide") : t("settings.apiKey.show")}
+                      aria-label={showSingleApiKey ? t("settings.apiKey.hide") : t("settings.apiKey.show")}
                     >
                       {showSingleApiKey ? (
                         <EyeOff className="w-3.5 h-3.5" />
@@ -1442,7 +1546,7 @@ export function SettingsModal({
                     className="block text-muted-foreground mb-1 font-medium flex items-center gap-1"
                   >
                     <Bot className="w-3.5 h-3.5" />
-                    <span>Model（手动输入，可从建议中选择）</span>
+                    <span>{t("settings.model.manualLabel")}</span>
                   </label>
                   <input
                     id="settings-model"
@@ -1468,7 +1572,7 @@ export function SettingsModal({
                   <Collapsible className="rounded-lg border border-border-subtle">
                     <CollapsibleTrigger className="group w-full cursor-pointer select-none px-2.5 py-2 text-muted-foreground font-medium flex items-center gap-1">
                       <Globe className="w-3.5 h-3.5" />
-                      <span>高级：协议与接口地址</span>
+                      <span>{t("settings.advanced.endpoint")}</span>
                       <ChevronDown className="w-3.5 h-3.5 ml-auto transition-transform group-data-open:rotate-180" />
                     </CollapsibleTrigger>
                     <CollapsibleContent
@@ -1502,10 +1606,10 @@ export function SettingsModal({
                 <div className="flex items-center justify-between">
                   <label className="text-muted-foreground font-medium flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5 text-brand-fg" />
-                    <span>推理等级（Reasoning Effort）</span>
+                    <span>{t("settings.reasoning.levelLabel")}</span>
                   </label>
                   <span className="px-1.5 py-0.5 rounded text-2xs font-medium bg-brand-soft-strong text-brand-fg-strong">
-                    深度思考模型
+                    {t("settings.reasoning.modelBadge")}
                   </span>
                 </div>
                 <RadioGroup
@@ -1518,27 +1622,27 @@ export function SettingsModal({
                   <label className="flex items-center gap-2 p-2.5 rounded-lg border border-border cursor-pointer hover:bg-muted text-xs">
                     <RadioGroupItem value="low" id="effort-low" />
                     <div>
-                      <div className="font-medium text-foreground">Low (低)</div>
-                      <div className="text-2xs text-foreground-faint">快速响应</div>
+                      <div className="font-medium text-foreground">{t("reasoning.low.label")}</div>
+                      <div className="text-2xs text-foreground-faint">{t("settings.reasoning.lowDesc")}</div>
                     </div>
                   </label>
                   <label className="flex items-center gap-2 p-2.5 rounded-lg border border-border cursor-pointer hover:bg-muted text-xs">
                     <RadioGroupItem value="medium" id="effort-medium" />
                     <div>
-                      <div className="font-medium text-foreground">Medium (中)</div>
-                      <div className="text-2xs text-foreground-faint">平衡推荐</div>
+                      <div className="font-medium text-foreground">{t("reasoning.medium.label")}</div>
+                      <div className="text-2xs text-foreground-faint">{t("settings.reasoning.mediumDesc")}</div>
                     </div>
                   </label>
                   <label className="flex items-center gap-2 p-2.5 rounded-lg border border-border cursor-pointer hover:bg-muted text-xs">
                     <RadioGroupItem value="high" id="effort-high" />
                     <div>
-                      <div className="font-medium text-foreground">High (高)</div>
-                      <div className="text-2xs text-foreground-faint">深度穷举</div>
+                      <div className="font-medium text-foreground">{t("reasoning.high.label")}</div>
+                      <div className="text-2xs text-foreground-faint">{t("settings.reasoning.highDesc")}</div>
                     </div>
                   </label>
                 </RadioGroup>
                 <p className="text-11 text-foreground-faint leading-normal">
-                  控制模型在开口回答前思维链（CoT）的思考 Token 预算。思考模型由服务方锁定采样温度，故自动切换为推理等级调节。
+                  {t("settings.reasoning.desc")}
                 </p>
               </div>
             ) : (
@@ -1549,7 +1653,7 @@ export function SettingsModal({
                     className="text-muted-foreground font-medium flex items-center gap-1.5"
                   >
                     <Sliders className="w-3.5 h-3.5 text-brand-fg" />
-                    <span>采样温度（Temperature）</span>
+                    <span>{t("settings.temperature.label")}</span>
                   </label>
                   <span className="font-mono text-foreground font-medium text-xs">
                     {temperature}
@@ -1565,7 +1669,7 @@ export function SettingsModal({
                   className="w-full"
                 />
                 <p className="text-11 text-foreground-faint leading-normal">
-                  控制生成下一个词的随机度。数值越低回答越严谨确定（数据分析与写 SQL 推荐 0.2），数值越高越富想象力。上下文容量与最大输出可在上方「模型目录」针对各个模型独立配置。
+                  {t("settings.temperature.desc")}
                 </p>
               </div>
             )}
@@ -1599,9 +1703,9 @@ export function SettingsModal({
                     <Boxes className="w-4 h-4" />
                   </div>
                   <div>
-                    <h3 className="font-semibold text-foreground text-xs">智能体应用与插件生态</h3>
+                    <h3 className="font-semibold text-foreground text-xs">{t("settings.apps.title")}</h3>
                     <p className="text-11 text-foreground-subtle">
-                      按需动态安装领域应用、启停扩展与自检外部 CLI 依赖
+                      {t("settings.apps.desc")}
                     </p>
                   </div>
                 </div>
@@ -1614,7 +1718,7 @@ export function SettingsModal({
                     }}
                     className="px-3 py-1.5 rounded-lg bg-foreground text-background font-medium hover:bg-foreground-strong text-xs flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
                   >
-                    <span>打开应用中心</span>
+                    <span>{t("settings.apps.openStore")}</span>
                     <ExternalLink className="w-3 h-3" />
                   </button>
                 )}
@@ -1665,13 +1769,13 @@ export function SettingsModal({
             onClick={onClose}
             className="px-3 py-1.5 rounded-lg border border-border text-xs hover:bg-muted cursor-pointer"
           >
-            取消
+            {t("common.cancel")}
           </button>
           <button
             onClick={onSave}
             className="px-4 py-1.5 rounded-lg bg-brand-solid text-brand-on-solid text-xs font-medium hover:bg-brand-solid-hover shadow-xs cursor-pointer"
           >
-            保存配置
+            {t("settings.saveConfig")}
           </button>
         </div>
       </DialogContent>

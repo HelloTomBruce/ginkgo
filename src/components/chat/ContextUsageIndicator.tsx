@@ -2,6 +2,7 @@
 
 import React from "react";
 import { Hint } from "@ginkgolab/components/ui/hint";
+import { useLocale } from "@/i18n";
 
 export interface ContextUsageIndicatorProps {
   promptTokens: number;
@@ -27,6 +28,7 @@ export function ContextUsageIndicator({
   cumulativeCostUsd,
   className = "",
 }: ContextUsageIndicatorProps) {
+  const { t } = useLocale();
   const windowSize = contextWindow > 0 ? contextWindow : 1;
   const ratio = promptTokens / windowSize;
   const clampedRatio = Math.min(1, Math.max(0, ratio));
@@ -51,21 +53,33 @@ export function ContextUsageIndicator({
 
   const cumulativeInfo =
     typeof cumulativeTokens === "number" && cumulativeTokens > 0
-      ? `\n累计计费消耗：${cumulativeTokens.toLocaleString()} tokens${
-          typeof cumulativeCostUsd === "number"
-            ? `（预估约 $${cumulativeCostUsd < 0.0001 && cumulativeCostUsd > 0 ? cumulativeCostUsd.toExponential(2) : cumulativeCostUsd.toFixed(4)}）`
-            : ""
-        }`
+      ? t("contextUsage.cumulative", {
+          tokens: cumulativeTokens.toLocaleString(),
+          cost:
+            typeof cumulativeCostUsd === "number"
+              ? t("contextUsage.costEstimate", {
+                  cost:
+                    cumulativeCostUsd < 0.0001 && cumulativeCostUsd > 0
+                      ? cumulativeCostUsd.toExponential(2)
+                      : cumulativeCostUsd.toFixed(4),
+                })
+              : "",
+        })
       : "";
 
-  const tooltipLabel = `上下文窗口占用：${detailText}（当前会话单步活跃负载 ${promptTokens.toLocaleString()} / 上限 ${windowSize.toLocaleString()} tokens，非多步累计）${cumulativeInfo}`;
+  const tooltipLabel = t("contextUsage.tooltip", {
+    detail: detailText,
+    used: promptTokens.toLocaleString(),
+    limit: windowSize.toLocaleString(),
+    cumulative: cumulativeInfo,
+  });
 
   return (
     <Hint label={tooltipLabel} side="top">
       <div
         tabIndex={0}
         role="status"
-        aria-label={`上下文用量：${detailText}`}
+        aria-label={t("contextUsage.aria", { detail: detailText })}
         className={`flex items-center gap-1.5 h-8 px-2 rounded-lg text-xs font-medium text-foreground-subtle hover:text-foreground hover:bg-surface-raised transition-colors cursor-pointer select-none ${className}`}
       >
         <svg
@@ -102,11 +116,11 @@ export function ContextUsageIndicator({
         {/* 累计消耗只进 tooltip 与读屏文本，不再占栏内视觉位（评审 F12：
             同一事实两种度量并存——百分比是「还剩多少」，绝对数属于悬停详情） */}
         {/* 屏幕阅读器与兼容断言文本 */}
-        <span className="sr-only">上下文</span>
+        <span className="sr-only">{t("contextUsage.srLabel")}</span>
         <span className="sr-only">{detailText}</span>
         {typeof cumulativeTokens === "number" && cumulativeTokens > 0 && (
           <span className="sr-only">
-            累计计费消耗：{cumulativeTokens.toLocaleString()} tokens
+            {t("contextUsage.srCumulative", { tokens: cumulativeTokens.toLocaleString() })}
           </span>
         )}
       </div>

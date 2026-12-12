@@ -29,6 +29,7 @@ import {
 import type { EnvCheckReport } from "@ginkgolab/app-sdk";
 import { EnvCheckMatrix } from "./EnvCheckMatrix";
 import { toast } from "@/lib/toast";
+import { useLocale } from "@/i18n";
 
 export interface AppStoreItem {
   id: string;
@@ -72,6 +73,7 @@ export function AppStoreModal({
   onClose,
   onAppsChanged,
 }: AppStoreModalProps) {
+  const { t } = useLocale();
   const [apps, setApps] = useState<AppStoreItem[]>([]);
   // 挂载即视为加载中：避免在 effect 内同步 setState 触发级联渲染
   const [isLoading, setIsLoading] = useState(true);
@@ -95,11 +97,11 @@ export function AppStoreModal({
   const loadApps = useCallback(async (signal?: AbortSignal): Promise<AppStoreItem[]> => {
     const res = await fetch("/api/apps", signal ? { signal } : undefined);
     if (!res.ok) {
-      throw new Error(`加载应用中心失败（HTTP ${res.status}）`);
+      throw new Error(t("appStore.loadFailedHttp", { status: res.status }));
     }
     const data = (await res.json()) as { apps?: AppStoreItem[] };
     return data.apps ?? [];
-  }, []);
+  }, [t]);
 
   /** 手动刷新（按钮/安装完成后） */
   const fetchApps = useCallback(async () => {
@@ -140,7 +142,7 @@ export function AppStoreModal({
       });
       if (!res.ok) {
         const data = (await res.json().catch(() => ({}))) as { error?: string };
-        toast.error(data.error || `切换应用状态失败（HTTP ${res.status}）`);
+        toast.error(data.error || t("appStore.toggleFailedHttp", { status: res.status }));
         return;
       }
       setApps((prev) =>
@@ -154,18 +156,18 @@ export function AppStoreModal({
 
   // 卸载应用
   const handleUninstall = async (appId: string) => {
-    if (!window.confirm(`确定要卸载应用 [${appId}] 吗？`)) return;
+    if (!window.confirm(t("appStore.uninstallConfirm", { id: appId }))) return;
     try {
       const res = await fetch(`/api/apps/${appId}`, {
         method: "DELETE",
       });
       if (!res.ok) {
         const data = (await res.json().catch(() => ({}))) as { error?: string };
-        toast.error(data.error || `卸载失败（HTTP ${res.status}）`);
+        toast.error(data.error || t("appStore.uninstallFailedHttp", { status: res.status }));
         return;
       }
       setApps((prev) => prev.filter((a) => a.id !== appId));
-      toast.success("应用已卸载");
+      toast.success(t("appStore.toastUninstalled"));
       onAppsChanged?.();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
@@ -221,7 +223,7 @@ export function AppStoreModal({
       }
       if (!res.ok) {
         if (data.envCheck) setEnvCheck(data.envCheck);
-        setInstallError(data.error || "安装失败，请检查包名或网络连接");
+        setInstallError(data.error || t("appStore.installFailed"));
         return;
       }
       setEnvCheck(data.envCheck ?? null);
@@ -248,7 +250,7 @@ export function AppStoreModal({
       // 重试时服务端会重跑环境校验，刷新矩阵
       if (data.envCheck) setEnvCheck(data.envCheck);
       if (!res.ok) {
-        setInstallError(data.error || "安装失败");
+        setInstallError(data.error || t("appStore.installFailedShort"));
         return;
       }
       setPendingPermissions(null);
@@ -327,13 +329,16 @@ export function AppStoreModal({
             </div>
             <div>
               <DialogTitle className="font-bold text-sm text-foreground flex items-center gap-2">
-                Ginkgo 应用中心 (App Store)
+                {t("appStore.title")}
                 <span className="text-11 font-normal px-2 py-0.5 rounded-full bg-surface-sunken text-foreground-subtle border border-border">
-                  已启用 {apps.filter((a) => a.enabled).length} / {apps.length}
+                  {t("appStore.enabledCount", {
+                    enabled: apps.filter((a) => a.enabled).length,
+                    total: apps.length,
+                  })}
                 </span>
               </DialogTitle>
               <p className="text-11 text-foreground-subtle mt-0.5">
-                发现并管理智能体领域应用，支持配置驱动启停与第三方 npm 插件热插拔
+                {t("appStore.subtitle")}
               </p>
             </div>
           </div>
@@ -341,14 +346,14 @@ export function AppStoreModal({
             <button
               onClick={() => void fetchApps()}
               disabled={isLoading}
-              title="刷新应用状态"
+              title={t("appStore.refresh")}
               className="p-1.5 rounded-lg border border-border text-foreground-subtle hover:text-foreground hover:bg-surface-sunken transition-colors cursor-pointer"
             >
               <RotateCcw className={`w-3.5 h-3.5 ${isLoading ? "animate-spin" : ""}`} />
             </button>
             <button
               onClick={onClose}
-              aria-label="关闭"
+              aria-label={t("common.close")}
               className="text-foreground-subtle hover:text-foreground cursor-pointer p-1"
             >
               <X className="w-4 h-4" />
@@ -364,7 +369,7 @@ export function AppStoreModal({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="搜索应用名称、描述或 ID..."
+              placeholder={t("appStore.searchPlaceholder")}
               className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-border bg-surface-sunken text-foreground placeholder:text-foreground-faint text-xs focus:outline-hidden focus:border-border-strong transition-colors"
             />
           </div>
@@ -380,7 +385,7 @@ export function AppStoreModal({
                   : "bg-surface-sunken text-foreground-subtle hover:text-foreground border border-border"
               }`}
             >
-              全部
+              {t("appStore.filterAll")}
             </button>
             <button
               type="button"
@@ -391,7 +396,7 @@ export function AppStoreModal({
                   : "bg-surface-sunken text-foreground-subtle hover:text-foreground border border-border"
               }`}
             >
-              已启用
+              {t("appStore.filterEnabled")}
             </button>
             {categories.map((cat) => (
               <button
@@ -418,13 +423,13 @@ export function AppStoreModal({
           <div className="flex-1 flex items-center gap-2">
             <span className="font-semibold text-foreground shrink-0 text-xs flex items-center gap-1">
               <Plus className="w-3.5 h-3.5" />
-              安装应用:
+              {t("appStore.installLabel")}
             </span>
             <input
               type="text"
               value={installPackageInput}
               onChange={(e) => setInstallPackageInput(e.target.value)}
-              placeholder="输入 npm 包名或本地路径，如 @ginkgolab/app-design..."
+              placeholder={t("appStore.installPlaceholder")}
               className="flex-1 px-2.5 py-1 rounded-md border border-border bg-card text-foreground placeholder:text-foreground-faint text-xs focus:outline-hidden"
             />
           </div>
@@ -436,10 +441,10 @@ export function AppStoreModal({
             {isInstalling ? (
               <>
                 <Loader2 className="w-3 h-3 animate-spin" />
-                <span>正在拉取安装...</span>
+                <span>{t("appStore.installing")}</span>
               </>
             ) : (
-              <span>安装并激活</span>
+              <span>{t("appStore.installAction")}</span>
             )}
           </button>
         </form>
@@ -456,7 +461,9 @@ export function AppStoreModal({
             <div className="flex items-center gap-1.5 font-semibold text-warning-fg">
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>
-                应用 [{pendingPermissions.name || pendingPermissions.packageSpec}] 申请以下权限
+                {t("appStore.permissionTitle", {
+                  name: pendingPermissions.name || pendingPermissions.packageSpec,
+                })}
               </span>
             </div>
             <ul className="space-y-1 pl-1">
@@ -471,7 +478,7 @@ export function AppStoreModal({
               ))}
             </ul>
             <p className="text-11 text-foreground-faint">
-              包已下载但尚未启用；未声明的工具一律不会被挂载（default deny）。
+              {t("appStore.permissionNote")}
             </p>
             <div className="flex items-center gap-2">
               <button
@@ -481,14 +488,14 @@ export function AppStoreModal({
                 className="px-3 py-1 rounded-md bg-foreground text-background font-medium hover:bg-foreground-strong disabled:opacity-50 transition-colors cursor-pointer"
                 data-testid="confirm-permissions-button"
               >
-                确认并启用
+                {t("appStore.permissionConfirm")}
               </button>
               <button
                 type="button"
                 onClick={() => setPendingPermissions(null)}
                 className="px-3 py-1 rounded-md border border-border text-foreground-subtle hover:text-foreground transition-colors cursor-pointer"
               >
-                取消
+                {t("common.cancel")}
               </button>
             </div>
           </div>
@@ -511,11 +518,11 @@ export function AppStoreModal({
           {isLoading && apps.length === 0 ? (
             <div className="py-12 flex flex-col items-center justify-center text-foreground-subtle gap-2">
               <Loader2 className="w-6 h-6 animate-spin" />
-              <span>正在加载应用生态...</span>
+              <span>{t("appStore.loading")}</span>
             </div>
           ) : filteredApps.length === 0 ? (
             <div className="py-12 text-center text-foreground-subtle">
-              未找到匹配的应用
+              {t("appStore.empty")}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -550,7 +557,7 @@ export function AppStoreModal({
                               )}
                               {app.builtin && (
                                 <span className="text-2xs px-1 py-0.5 rounded bg-surface-sunken text-foreground-faint shrink-0 border border-border">
-                                  内置
+                                  {t("appStore.builtin")}
                                 </span>
                               )}
                             </div>
@@ -570,7 +577,11 @@ export function AppStoreModal({
                             className={`w-9 h-5 rounded-full transition-colors relative cursor-pointer ${
                               app.enabled ? "bg-brand-fg" : "bg-border-strong"
                             }`}
-                            title={app.enabled ? "点击停用" : "点击启用"}
+                            title={
+                              app.enabled
+                                ? t("datasource.disable")
+                                : t("datasource.enable")
+                            }
                           >
                             <span
                               className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-card shadow-xs transition-transform ${
@@ -583,7 +594,7 @@ export function AppStoreModal({
 
                       {/* 描述文本 */}
                       <p className="text-11 text-foreground-subtle leading-relaxed mt-2.5 line-clamp-2">
-                        {app.description || "暂无应用描述"}
+                        {app.description || t("appStore.noDescription")}
                       </p>
                     </div>
 
@@ -594,17 +605,21 @@ export function AppStoreModal({
                         {isHealthy ? (
                           <span className="inline-flex items-center gap-1 text-success-fg">
                             <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>能力就绪</span>
+                            <span>{t("appStore.healthReady")}</span>
                           </span>
                         ) : (
                           <button
                             type="button"
                             onClick={() => setRemediationTarget(app)}
                             className="inline-flex items-center gap-1 text-warning-fg hover:underline cursor-pointer"
-                            title="点击查看修复指引"
+                            title={t("appStore.remediationHint")}
                           >
                             <AlertTriangle className="w-3.5 h-3.5" />
-                            <span>{app.isRegistered ? "依赖缺失 (点击自愈)" : "载入失败 (点击查看)"}</span>
+                            <span>
+                              {app.isRegistered
+                                ? t("appStore.healthMissing")
+                                : t("appStore.healthLoadFailed")}
+                            </span>
                           </button>
                         )}
                       </div>
@@ -615,10 +630,10 @@ export function AppStoreModal({
                           type="button"
                           onClick={() => handleUninstall(app.id)}
                           className="text-danger-fg hover:bg-danger-soft/40 p-1 rounded-md transition-colors cursor-pointer flex items-center gap-1 text-11"
-                          title="卸载应用"
+                          title={t("appStore.uninstallTitle")}
                         >
                           <Trash2 className="w-3 h-3" />
-                          <span>卸载</span>
+                          <span>{t("appStore.uninstall")}</span>
                         </button>
                       )}
                     </div>
@@ -635,7 +650,9 @@ export function AppStoreModal({
             <div className="flex items-center justify-between">
               <span className="font-semibold text-warning-fg flex items-center gap-1.5">
                 <AlertTriangle className="w-4 h-4" />
-                应用 [{remediationTarget.name}] 外部依赖自愈建议
+                {t("appStore.remediationTitle", {
+                  name: remediationTarget.name,
+                })}
               </span>
               <button
                 type="button"
@@ -646,7 +663,7 @@ export function AppStoreModal({
               </button>
             </div>
             <p className="text-11 text-foreground-subtle">
-              {remediationTarget.health.message || "当前环境缺少该应用正常运行所需的外部工具。"}
+              {remediationTarget.health.message || t("appStore.remediationFallback")}
             </p>
             {remediationTarget.loadError && (
               <p className="text-11 text-danger-fg font-mono break-all">
@@ -668,12 +685,14 @@ export function AppStoreModal({
                   {copiedCmd ? (
                     <>
                       <Check className="w-3 h-3 text-success-fg" />
-                      <span className="text-success-fg">已复制</span>
+                      <span className="text-success-fg">
+                        {t("chat.markdown.copied")}
+                      </span>
                     </>
                   ) : (
                     <>
                       <Copy className="w-3 h-3" />
-                      <span>复制</span>
+                      <span>{t("chat.markdown.copy")}</span>
                     </>
                   )}
                 </button>

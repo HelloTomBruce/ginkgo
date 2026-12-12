@@ -14,6 +14,7 @@ import { APPROVE_BUILD_ACTION_TYPE } from "@ginkgolab/app-sdk";
 import { isToolFailureLike } from "@ginkgolab/app-sdk";
 import { CopyButton } from "@ginkgolab/components/ui/copy-button";
 import { matchesApprovalRule } from "@/lib/apps/approvalRules";
+import { t, useLocale } from "@/i18n";
 import { DiffViewer, ApprovalCard, ModeApprovalCard, TerminalViewer, JsonViewer } from "@ginkgolab/components";
 
 export interface ToolInvocationCardProps {
@@ -36,9 +37,6 @@ const ESCALATION_CHANGE_TYPES = new Set([
 ]);
 
 const RISK_LEVELS = new Set(["low", "medium", "high"]);
-
-/** 默认摘要（模型漏传 summary 时兜底展示） */
-const DEFAULT_ESCALATION_SUMMARY = "申请切换至构建模式以执行具体落地构建";
 
 /**
  * 模式提权载荷边界归一：模型经工具入参透传的 args 属不可信外部数据，
@@ -76,10 +74,11 @@ export function normalizeModeEscalationPayload(
 
   return {
     targetMode: "build",
+    // 默认摘要（模型漏传 summary 时兜底展示）
     summary:
       typeof rawArgs?.summary === "string" && rawArgs.summary.trim()
         ? rawArgs.summary
-        : DEFAULT_ESCALATION_SUMMARY,
+        : t("chat.tool.escalationSummary"),
     changes,
     riskLevel,
     ...(typeof rawArgs?.actionPrompt === "string" && rawArgs.actionPrompt.trim()
@@ -95,15 +94,15 @@ function getFallbackBadgeText(
   activeSources?: { id: string; name: string }[]
 ): string {
   if (toolName === "__tool_call_feedback__") {
-    return "⚡ 参数纠错";
+    return t("chat.tool.paramFix");
   }
   const dyn = activeSources?.find((s) => toolName.startsWith(`${s.id}_`));
   if (dyn) {
     return toolName.endsWith("execute_sql")
-      ? `⚡ [${dyn.name}] 执行 SQL: ${args?.sql || ""}`
-      : `⚡ [${dyn.name}] 调用: ${toolName}`;
+      ? t("chat.tool.execSql", { name: dyn.name, sql: String(args?.sql || "") })
+      : t("chat.tool.dynamicCall", { name: dyn.name, tool: toolName });
   }
-  return `⚡ 工具调用: ${toolName}`;
+  return t("chat.tool.fallbackCall", { tool: toolName });
 }
 
 export function ToolInvocationCard({
@@ -117,6 +116,7 @@ export function ToolInvocationCard({
   const isRunning = tool.state !== "result";
   const [localApproved, setLocalApproved] = useState(false);
   const [localRejected, setLocalRejected] = useState<string | false>(false);
+  const { t } = useLocale();
 
   // 0. 模式提权主动审批 (Plan -> Build)
   if (tool.toolName === "request_build_permission") {
@@ -131,16 +131,16 @@ export function ToolInvocationCard({
       onRendererAction?.({
         prompt:
           p.actionPrompt ||
-          `我已批准权限申请，请切换至 Build 模式并严格按照规划方案执行：${p.summary}`,
+          t("chat.tool.approveBuildPrompt", { summary: p.summary }),
         type: APPROVE_BUILD_ACTION_TYPE,
       });
     };
 
     const handleReject = (feedback?: string) => {
-      const reason = feedback || "用户暂不希望进入构建模式，请继续保持在 Plan 模式调整方案。";
+      const reason = feedback || t("chat.tool.rejectBuildReason");
       setLocalRejected(reason);
       onRendererAction?.({
-        prompt: `[保持规划] 我已暂缓进入构建模式。调整建议：${reason}。请重新在 Plan 模式下优化方案。`,
+        prompt: t("chat.tool.rejectBuildPrompt", { reason }),
       });
     };
 
@@ -184,15 +184,15 @@ export function ToolInvocationCard({
     const handleApprove = () => {
       setLocalApproved(true);
       onRendererAction?.({
-        prompt: `[人工批准] 我已确认并批准执行操作：${opts.title} (${tool.toolName})。请继续执行。`,
+        prompt: t("chat.tool.approvePrompt", { title: opts.title, tool: tool.toolName }),
       });
     };
 
     const handleReject = (feedback?: string) => {
-      const reason = feedback || opts.defaultRejectFeedback || "用户拒绝了此项操作";
+      const reason = feedback || opts.defaultRejectFeedback || t("chat.tool.rejectDefault");
       setLocalRejected(reason);
       onRendererAction?.({
-        prompt: `[人工拒绝] 我已拒绝执行操作：${opts.title} (${tool.toolName})。原因/指示：${reason}。请重新调整方案。`,
+        prompt: t("chat.tool.rejectPrompt", { title: opts.title, tool: tool.toolName, reason }),
       });
     };
 
@@ -220,7 +220,7 @@ export function ToolInvocationCard({
         <DiffViewer
           original={String(tool.args.target)}
           modified={String(tool.args.replacement)}
-          title={`修改文件: ${tool.args.path || ""}`}
+          title={t("chat.tool.editFileTitle", { path: String(tool.args.path || "") })}
           defaultOpen={true}
         />
       );
@@ -262,10 +262,10 @@ export function ToolInvocationCard({
       const title =
         matchedRenderer.title ||
         (target && replacement
-          ? `代码变更: ${args.path || ""}`
+          ? t("chat.tool.diffTitle", { path: String(args.path || "") })
           : content
-          ? `写入文件: ${args.path || ""}`
-          : `差异比对: ${args.path || ""}`);
+          ? t("chat.tool.writeFileTitle", { path: String(args.path || "") })
+          : t("chat.tool.compareTitle", { path: String(args.path || "") }));
 
       return (
         <DiffViewer
@@ -341,11 +341,11 @@ export function ToolInvocationCard({
     if (matchedRenderer.renderer === "approval") {
       const hasArgs = tool.args != null && Object.keys(tool.args).length > 0;
       return renderApproval({
-        title: matchedRenderer.title || `操作确认: ${tool.toolName}`,
+        title: matchedRenderer.title || t("chat.tool.approvalTitle", { tool: tool.toolName }),
         riskLevel: matchedRenderer.riskLevel ?? "info",
         fallbackPayload: hasArgs ? (
           <JsonViewer
-            title="操作参数预览"
+            title={t("chat.tool.argsPreview")}
             data={tool.args}
             isRunning={false}
             defaultOpen={matchedRenderer.defaultOpen ?? true}
@@ -398,6 +398,7 @@ interface DefaultToolCardProps {
 }
 
 function DefaultToolCard({ tool, activeSources, defaultOpen = false }: DefaultToolCardProps) {
+  const { t } = useLocale();
   const isRunning = tool.state !== "result";
   // 三态展开：用户显式切换优先并保持；未切换时跟随 defaultOpen
   // （可响应流式结束后的 late-open，与 MessageList ReasoningViewer 同模式）
@@ -465,15 +466,15 @@ function DefaultToolCard({ tool, activeSources, defaultOpen = false }: DefaultTo
         </span>
         {isRunning ? (
           <span className="text-2xs bg-brand-soft-strong text-brand-fg-strong px-2 py-0.5 rounded font-sans font-medium flex items-center gap-1 shrink-0">
-            查询中...
+            {t("chat.tool.running")}
           </span>
         ) : isFailed ? (
           <span className="text-2xs bg-danger-soft text-danger-fg px-2 py-0.5 rounded font-sans font-medium shrink-0">
-            未命中或异常
+            {t("chat.tool.failed")}
           </span>
         ) : (
           <span className="text-2xs bg-success-soft-strong text-success-fg px-2 py-0.5 rounded font-sans font-medium shrink-0">
-            已完成
+            {t("chat.tool.done")}
           </span>
         )}
         <div className="text-foreground-subtle hover:text-foreground shrink-0 p-0.5 ml-0.5">
@@ -496,9 +497,9 @@ function DefaultToolCard({ tool, activeSources, defaultOpen = false }: DefaultTo
             <div className="flex items-center justify-between pb-1.5 text-foreground-subtle text-11 font-sans">
               <span className="font-medium flex items-center gap-1.5">
                 <Code2 className="w-3.5 h-3.5" />
-                输入参数 (Arguments)
+                {t("chat.tool.argsLabel")}
               </span>
-              {hasArgs && <CopyButton text={argsFull} label="复制参数" />}
+              {hasArgs && <CopyButton text={argsFull} label={t("chat.tool.copyArgs")} />}
             </div>
             {hasArgs ? (
               <>
@@ -507,12 +508,12 @@ function DefaultToolCard({ tool, activeSources, defaultOpen = false }: DefaultTo
                 </pre>
                 {argsView.truncated && (
                   <p className="text-2xs text-foreground-faint font-sans pt-1">
-                    已截断展示前 {MAX_DETAIL_CHARS} 字符（完整共 {argsFull.length} 字符），可点击「复制参数」获取全文
+                    {t("chat.tool.truncatedArgs", { max: MAX_DETAIL_CHARS, total: argsFull.length })}
                   </p>
                 )}
               </>
             ) : (
-              <div className="text-foreground-faint italic font-sans py-0.5">（无输入参数）</div>
+              <div className="text-foreground-faint italic font-sans py-0.5">{t("chat.tool.noArgs")}</div>
             )}
           </div>
 
@@ -525,17 +526,17 @@ function DefaultToolCard({ tool, activeSources, defaultOpen = false }: DefaultTo
                 ) : (
                   <Database className="w-3.5 h-3.5" />
                 )}
-                {isFailed ? "错误信息 (Error)" : "执行结果 (Result)"}
+                {isFailed ? t("chat.tool.errorLabel") : t("chat.tool.resultLabel")}
               </span>
               {!isRunning && hasResult && (
-                <CopyButton text={resultFull} label="复制结果" />
+                <CopyButton text={resultFull} label={t("chat.tool.copyResult")} />
               )}
             </div>
 
             {isRunning ? (
               <div className="text-foreground-subtle font-sans italic py-1 flex items-center gap-1.5 animate-pulse">
                 <Loader2 className="w-3 h-3 animate-spin text-brand-fg" />
-                等待工具执行返回...
+                {t("chat.tool.waiting")}
               </div>
             ) : isFailed ? (
               <>
@@ -544,7 +545,7 @@ function DefaultToolCard({ tool, activeSources, defaultOpen = false }: DefaultTo
                 </pre>
                 {resultView.truncated && (
                   <p className="text-2xs text-foreground-faint font-sans pt-1">
-                    已截断展示前 {MAX_DETAIL_CHARS} 字符（完整共 {resultFull.length} 字符），可点击「复制结果」获取全文
+                    {t("chat.tool.truncatedResult", { max: MAX_DETAIL_CHARS, total: resultFull.length })}
                   </p>
                 )}
               </>
@@ -555,12 +556,12 @@ function DefaultToolCard({ tool, activeSources, defaultOpen = false }: DefaultTo
                 </pre>
                 {resultView.truncated && (
                   <p className="text-2xs text-foreground-faint font-sans pt-1">
-                    已截断展示前 {MAX_DETAIL_CHARS} 字符（完整共 {resultFull.length} 字符），可点击「复制结果」获取全文
+                    {t("chat.tool.truncatedResult", { max: MAX_DETAIL_CHARS, total: resultFull.length })}
                   </p>
                 )}
               </>
             ) : (
-              <div className="text-foreground-faint italic font-sans py-0.5">（无返回值）</div>
+              <div className="text-foreground-faint italic font-sans py-0.5">{t("chat.tool.noResult")}</div>
             )}
           </div>
         </div>

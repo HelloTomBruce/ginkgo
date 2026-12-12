@@ -3,6 +3,7 @@
 import React from "react";
 import { Send, Sparkles, Hammer, Square, Paperclip, X } from "lucide-react";
 import { Hint } from "@ginkgolab/components/ui/hint";
+import { useLocale } from "@/i18n";
 
 export type InteractionMode = "plan" | "build";
 
@@ -103,6 +104,7 @@ export function ChatInput({
   sourcePickerNode,
   contextUsageNode,
 }: ChatInputProps) {
+  const { t } = useLocale();
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const [attachments, setAttachments] = React.useState<ChatInputAttachment[]>([]);
@@ -234,10 +236,10 @@ export function ChatInput({
             onPaste={handlePaste}
             placeholder={
               isLoading
-                ? "AI 正在分析意图并连接..."
+                ? t("chat.analyzing")
                 : isPlan
-                  ? "Plan 模式（先出思路模式）：AI 将先梳理方案与关键确认点，确认后再执行构建...（Enter 发送，Shift+Enter 换行）"
-                  : "Build 模式：直接执行任务并输出最终交付产物...（Enter 发送，Shift+Enter 换行）"
+                  ? t("chat.input.placeholderPlan")
+                  : t("chat.input.placeholderBuild")
             }
             disabled={isLoading}
             className="w-full bg-transparent px-4 pt-3.5 pb-2 text-sm leading-6 placeholder:text-foreground-faint focus:outline-none resize-none disabled:opacity-50 overflow-y-auto"
@@ -259,7 +261,7 @@ export function ChatInput({
                   />
                   <button
                     type="button"
-                    aria-label={`移除图片 ${item.name}`}
+                    aria-label={t("chat.input.removeImage", { name: item.name })}
                     onClick={() => removeAttachment(item.id)}
                     className="absolute top-0.5 right-0.5 rounded-full bg-foreground/70 text-background p-1 -m-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-opacity cursor-pointer"
                   >
@@ -268,7 +270,7 @@ export function ChatInput({
                 </div>
               ))}
               <span className="text-2xs text-foreground-faint">
-                图片将随消息发送并占用上下文（≤{MAX_ATTACHMENTS} 张）
+                {t("chat.input.attachmentHint", { max: MAX_ATTACHMENTS })}
               </span>
             </div>
           ) : null}
@@ -279,13 +281,13 @@ export function ChatInput({
               <Hint
                 label={
                   visionEnabled
-                    ? "添加图片（也可直接粘贴 / 拖拽到输入框）"
-                    : "当前模型未声明视觉能力：请在 设置 → 模型配置 勾选「支持图片输入」或切换视觉模型"
+                    ? t("chat.input.addImageHint")
+                    : t("chat.input.visionDisabledHint")
                 }
               >
                 <button
                   type="button"
-                  aria-label="添加图片"
+                  aria-label={t("chat.input.addImage")}
                   disabled={!visionEnabled || isLoading}
                   onClick={() => fileInputRef.current?.click()}
                   className={`flex items-center h-8 px-2 rounded-lg border border-border/80 bg-surface-sunken text-xs transition-colors ${
@@ -312,12 +314,12 @@ export function ChatInput({
               <div
                 className="flex items-center h-8 p-0.5 bg-surface-sunken border border-border/80 rounded-lg text-xs"
                 role="group"
-                aria-label="模式切换"
+                aria-label={t("chat.input.modeSwitch")}
               >
-                <Hint label="Plan 模式（先出思路）：先给出方案与关键决策点，确认后再执行构建">
+                <Hint label={t("chat.input.planHint")}>
                   <button
                     type="button"
-                    aria-label="Plan (先出思路)"
+                    aria-label={t("chat.input.planAria")}
                     aria-pressed={isPlan}
                     onClick={() => handleToggleMode(isPlan ? "build" : "plan")}
                     className={`flex items-center h-full gap-1 px-2.5 rounded-md text-xs font-medium transition-colors cursor-pointer select-none ${
@@ -330,10 +332,10 @@ export function ChatInput({
                     <span>Plan</span>
                   </button>
                 </Hint>
-                <Hint label="Build 模式（直接构建）：跳过前期方案确认，直接执行并交付最终产物">
+                <Hint label={t("chat.input.buildHint")}>
                   <button
                     type="button"
-                    aria-label="Build (直接构建)"
+                    aria-label={t("chat.input.buildAria")}
                     aria-pressed={!isPlan}
                     onClick={() => handleToggleMode(isPlan ? "build" : "plan")}
                     className={`flex items-center h-full gap-1 px-2.5 rounded-md text-xs font-medium transition-colors cursor-pointer select-none ${
@@ -358,11 +360,11 @@ export function ChatInput({
                 <button
                   type="button"
                   onClick={onStop}
-                  aria-label="停止生成"
+                  aria-label={t("chat.input.stopAria")}
                   className="h-8 px-3.5 bg-danger-solid hover:bg-danger-solid-hover text-danger-on-solid rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 shadow-xs cursor-pointer select-none"
                 >
                   <Square className="w-3.5 h-3.5 fill-current" />
-                  <span>停止</span>
+                  <span>{t("chat.input.stop")}</span>
                 </button>
               ) : (
                 <button
@@ -371,7 +373,7 @@ export function ChatInput({
                   className="h-8 px-3.5 bg-brand-solid hover:bg-brand-solid-hover text-brand-on-solid rounded-lg text-xs font-medium transition-[background-color,box-shadow] duration-base hover:shadow-glow-brand disabled:opacity-40 disabled:cursor-not-allowed disabled:shadow-none flex items-center gap-1.5 shadow-xs cursor-pointer select-none"
                 >
                   <Send className="w-3.5 h-3.5" />
-                  <span>{attachmentsUploading ? "上传图片中…" : "发送"}</span>
+                  <span>{attachmentsUploading ? t("chat.input.uploading") : t("chat.input.send")}</span>
                 </button>
               )}
             </div>

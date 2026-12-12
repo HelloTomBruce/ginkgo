@@ -2,6 +2,7 @@
 
 import React, { Component, type ErrorInfo, type ReactNode } from "react";
 import { AlertCircle, RefreshCw } from "lucide-react";
+import { t } from "@/i18n";
 
 interface Props {
   children: ReactNode;
@@ -45,17 +46,17 @@ export class WorkspaceErrorBoundary extends Component<Props, State> {
             <AlertCircle className="w-5 h-5" />
           </div>
           <h3 className="text-sm font-semibold text-foreground mb-1">
-            {this.props.fallbackTitle || "工作台组件渲染异常"}
+            {this.props.fallbackTitle || t("workspace.errorBoundary.title")}
           </h3>
           <p className="text-xs text-foreground-subtle max-w-sm mb-4 leading-relaxed font-mono">
-            {this.state.error?.message || "应用工作台插槽发生未捕获异常"}
+            {this.state.error?.message || t("workspace.errorBoundary.unknownError")}
           </p>
           <button
             onClick={this.handleRetry}
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
           >
             <RefreshCw className="w-3.5 h-3.5" />
-            <span>重试加载工作台</span>
+            <span>{t("workspace.errorBoundary.retry")}</span>
           </button>
         </div>
       );

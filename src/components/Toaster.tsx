@@ -10,6 +10,7 @@ import {
   subscribeToasts,
   type ToastItem,
 } from "@/lib/toast";
+import { useLocale } from "@/i18n";
 
 const KIND_STYLE: Record<ToastItem["kind"], string> = {
   success:
@@ -30,6 +31,8 @@ const KIND_ICON: Record<ToastItem["kind"], React.ReactNode> = {
  * 订阅 lib/toast 的模块级 store。
  */
 export function Toaster() {
+  // 条目 map 回调形参同名 t（ToastItem），词条函数用别名避开遮蔽
+  const { t: translate } = useLocale();
   const toasts = useSyncExternalStore(subscribeToasts, getToastsSnapshot);
 
   if (toasts.length === 0) return null;
@@ -43,10 +46,10 @@ export function Toaster() {
         >
           {KIND_ICON[t.kind]}
           <span className="flex-1 leading-relaxed">{t.message}</span>
-          <Hint label="关闭">
+          <Hint label={translate("common.close")}>
             <button
               onClick={() => dismissToast(t.id)}
-              aria-label="关闭提示"
+              aria-label={translate("toaster.dismiss")}
               className="shrink-0 opacity-60 hover:opacity-100 transition-opacity"
             >
               <X className="w-3 h-3" />

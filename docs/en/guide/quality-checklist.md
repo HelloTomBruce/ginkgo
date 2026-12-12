@@ -39,6 +39,14 @@ All new apps (`packages/apps/*`) must pass the following seven quality gates at 
       (they silently parse as empty).
       See the [UiSpec Rendering Spec](/en/ui-spec-rendering-spec).
 
+- [ ] **9. i18n readiness (recommended)**
+      Provide en entries for host-rendered copy (welcomeMessage / workspaceTitle / preset cards /
+      sidebar tabs) via the `client.messages` overlay (first-screen copy first; flat Chinese fields
+      stay required); append `outputLanguageInstruction(ctx)` to the system prompt so AI output
+      language is correct under an English UI. Plugin-drawn components read the current language
+      from `window.__GINKGO_RUNTIME__.locale` (fall back to Chinese on older hosts).
+      Contract details: [Internationalization](/en/i18n-plan) §4/§5.
+
 ## Built-in App Reference
 
 | App | Deliverable-centric | Plan-first | HITL | Notes |

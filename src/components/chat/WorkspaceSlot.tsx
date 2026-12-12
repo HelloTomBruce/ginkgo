@@ -9,6 +9,7 @@ import React from "react";
 import { WorkspaceErrorBoundary } from "@/components/chat/WorkspaceErrorBoundary";
 import { FilesWorkbenchPanel } from "@/components/chat/FilesWorkbenchPanel";
 import type { AppWorkspaceProps } from "@ginkgolab/app-sdk";
+import { useLocale } from "@/i18n";
 
 export interface WorkspaceSlotProps extends AppWorkspaceProps {
   /** 当前应用展示名（错误边界标题 / 加载占位文案） */
@@ -43,6 +44,7 @@ export function WorkspaceSlot({
   isExpanded,
   onToggleExpand,
 }: WorkspaceSlotProps) {
+  const { t } = useLocale();
   const slotProps: AppWorkspaceProps = {
     data,
     sessionId,
@@ -63,7 +65,7 @@ export function WorkspaceSlot({
     const Component = workspaceComponent;
     return (
       <WorkspaceErrorBoundary
-        fallbackTitle={`${appName} 工作台异常`}
+        fallbackTitle={t("workbench.boundaryTitle", { name: appName })}
         onReset={onBoundaryReset}
       >
         <Component {...slotProps} />
@@ -75,7 +77,7 @@ export function WorkspaceSlot({
     return (
       <div className="flex-1 flex flex-col items-center justify-center gap-2 text-xs text-foreground-subtle">
         <span className="w-4 h-4 rounded-full border-2 border-border border-t-brand-fg animate-spin" />
-        正在加载「{appName}」工作台...
+        {t("workbench.pluginLoading", { name: appName })}
       </div>
     );
   }

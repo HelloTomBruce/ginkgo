@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { FileSpreadsheet, Loader2, Upload } from "lucide-react";
 import type { FileSourceManifest } from "@ginkgolab/datasources";
 import { authHeaders } from "@/lib/auth";
+import { useLocale } from "@/i18n";
 import { useDatasourceList } from "./useDatasources";
 
 /** 模块级 fetch：effect 与上传后复用；失败静默为 null（面板显示「尚未上传」） */
@@ -29,6 +30,7 @@ async function fetchManifest(
  * multipart boundary 由 fetch 自动设置，仅透传鉴权头。
  */
 export function FileSourcePanel({ sourceId }: { sourceId: string }) {
+  const { t } = useLocale();
   // 上传成功后经 hook 广播刷新列表健康状态（与同面板其它变更同语义）
   const { refresh } = useDatasourceList();
   const [manifest, setManifest] = useState<FileSourceManifest | null>(null);
@@ -73,16 +75,16 @@ export function FileSourcePanel({ sourceId }: { sourceId: string }) {
           setManifest(body.manifest);
           void refresh();
         } else {
-          setError(body?.error ?? `上传失败（HTTP ${res.status}）`);
+          setError(body?.error ?? t("datasource.file.uploadFailedHttp", { status: res.status }));
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : "上传失败");
+        setError(err instanceof Error ? err.message : t("datasource.file.uploadFailed"));
       } finally {
         setUploading(false);
         if (inputRef.current) inputRef.current.value = "";
       }
     },
-    [sourceId, refresh]
+    [sourceId, refresh, t]
   );
 
   return (
@@ -91,39 +93,39 @@ export function FileSourcePanel({ sourceId }: { sourceId: string }) {
       {loading ? (
         <div className="text-2xs text-foreground-faint flex items-center gap-1">
           <Loader2 className="w-3 h-3 animate-spin" />
-          <span>读取文件清单…</span>
+          <span>{t("datasource.file.loading")}</span>
         </div>
       ) : manifest && manifest.tables.length > 0 ? (
         <div className="space-y-1">
-          {manifest.tables.map((t) => (
+          {manifest.tables.map((tbl) => (
             <div
-              key={t.table}
+              key={tbl.table}
               className="flex items-center gap-1.5 text-2xs text-muted-foreground"
             >
               <FileSpreadsheet className="w-3 h-3 shrink-0 text-success-fg" />
               <span className="font-mono font-medium text-foreground-subtle">
-                {t.table}
+                {tbl.table}
               </span>
               <span>
-                {t.rowCount} 行 · {t.columns.length} 列
-                {t.sheet ? ` · sheet「${t.sheet}」` : ""}
+                {t("datasource.file.tableMeta", { rows: tbl.rowCount, cols: tbl.columns.length })}
+                {tbl.sheet ? t("datasource.file.tableSheet", { name: tbl.sheet }) : ""}
               </span>
             </div>
           ))}
           <div className="text-2xs text-foreground-faint">
-            {manifest.files.map((f) => f.name).join("、")} ·{" "}
+            {manifest.files.map((f) => f.name).join(t("datasource.file.listSep"))} ·{" "}
             {new Date(manifest.ingestedAt).toLocaleString()}
           </div>
         </div>
       ) : (
-        <div className="text-2xs text-foreground-faint">尚未上传文件</div>
+        <div className="text-2xs text-foreground-faint">{t("datasource.file.empty")}</div>
       )}
 
       {/* 上传区（点击选择或拖入） */}
       <div
         role="button"
         tabIndex={0}
-        aria-label={`上传文件到 ${sourceId}`}
+        aria-label={t("datasource.file.uploadAria", { name: sourceId })}
         onClick={() => inputRef.current?.click()}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") inputRef.current?.click();
@@ -147,13 +149,13 @@ export function FileSourcePanel({ sourceId }: { sourceId: string }) {
         {uploading ? (
           <>
             <Loader2 className="w-3 h-3 animate-spin" />
-            <span>上传并灌库中…</span>
+            <span>{t("datasource.file.uploading")}</span>
           </>
         ) : (
           <>
             <Upload className="w-3 h-3" />
             <span>
-              {manifest ? "重新上传（将完全覆盖现有表）" : "上传 .csv / .xlsx / .parquet / .json（≤50MB）"}
+              {manifest ? t("datasource.file.reupload") : t("datasource.file.uploadHint")}
             </span>
           </>
         )}

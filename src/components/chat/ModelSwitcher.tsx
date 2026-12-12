@@ -20,6 +20,7 @@ import {
   isModelEnabled,
   getRecentModels,
 } from "@/lib/llmProviders";
+import { useLocale } from "@/i18n";
 
 export interface ModelSwitcherProps {
   providers: ConfiguredProvider[];
@@ -50,6 +51,7 @@ export function ModelSwitcher({
   recentModels: propRecentModels,
   className = "",
 }: ModelSwitcherProps) {
+  const { t } = useLocale();
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
@@ -174,8 +176,8 @@ export function ModelSwitcher({
         aria-expanded={isOpen}
         aria-label={
           shouldShowProvider
-            ? `切换模型：当前 ${displayName} ${activeModel}`
-            : `切换模型：当前 ${activeModel}`
+            ? t("modelSwitcher.ariaWithProvider", { provider: displayName, model: activeModel })
+            : t("modelSwitcher.aria", { model: activeModel })
         }
         className={
           variant === "header"
@@ -187,7 +189,7 @@ export function ModelSwitcher({
           className={`w-2 h-2 rounded-full shrink-0 ${
             hasApiKey ? "bg-success-solid" : "bg-foreground-faint"
           }`}
-          title={hasApiKey ? "已配置 API Key" : "未配置 API Key"}
+          title={hasApiKey ? t("modelSwitcher.apiKeySet") : t("modelSwitcher.apiKeyMissing")}
         />
         <Bot className="w-3.5 h-3.5 text-brand-fg shrink-0" />
         <span className="font-medium truncate max-w-[140px] sm:max-w-[200px]">
@@ -213,7 +215,7 @@ export function ModelSwitcher({
           {/* 弹窗顶部栏 */}
           <div className="px-3 pt-2.5 pb-2 border-b border-border-subtle bg-surface-sunken/40 space-y-2">
             <div className="flex items-center justify-between text-11 font-semibold text-foreground-faint uppercase tracking-wider">
-              <span>选择模型</span>
+              <span>{t("modelSwitcher.title")}</span>
               {onOpenSettings && (
                 <button
                   type="button"
@@ -224,7 +226,7 @@ export function ModelSwitcher({
                   className="hover:text-brand-fg transition-colors flex items-center gap-1 text-11 font-normal lowercase tracking-normal"
                 >
                   <Settings className="w-3 h-3" />
-                  <span>管理</span>
+                  <span>{t("modelSwitcher.manage")}</span>
                 </button>
               )}
             </div>
@@ -237,7 +239,7 @@ export function ModelSwitcher({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="搜索模型或提供商..."
+                placeholder={t("modelSwitcher.searchPlaceholder")}
                 className="w-full pl-8 pr-7 py-1.5 rounded-lg border border-border bg-card text-xs text-foreground placeholder:text-foreground-faint focus:outline-none focus:ring-1 focus:ring-ring transition-all"
               />
               {searchQuery && (
@@ -259,7 +261,7 @@ export function ModelSwitcher({
               <div className="space-y-1">
                 <div className="flex items-center gap-1 px-1 text-11 text-muted-foreground font-medium">
                   <Clock className="w-3 h-3 text-brand-fg" />
-                  <span>最近使用</span>
+                  <span>{t("modelSwitcher.recent")}</span>
                 </div>
                 <div className="grid grid-cols-1 gap-1">
                   {recentList.map((item) => {
@@ -294,7 +296,7 @@ export function ModelSwitcher({
                           {isReasoning && (
                             <span className="text-2xs px-1 py-0.5 rounded bg-brand-soft border border-brand-soft-strong text-brand-fg font-medium flex items-center gap-0.5 shrink-0">
                               <Sparkles className="w-2.5 h-2.5" />
-                              <span>思考</span>
+                              <span>{t("modelSwitcher.reasoning")}</span>
                             </span>
                           )}
                         </div>
@@ -312,7 +314,7 @@ export function ModelSwitcher({
             {/* 无搜索结果 */}
             {searchQuery.trim() && totalFilteredModels === 0 ? (
               <div className="py-6 text-center text-foreground-faint text-xs">
-                未找到匹配的模型或提供商
+                {t("modelSwitcher.noMatch")}
               </div>
             ) : (
               /* 按 Provider 分组展示 */
@@ -334,17 +336,17 @@ export function ModelSwitcher({
                       </span>
                       {provider.type === "custom" && (
                         <span className="text-2xs px-1 py-0.5 rounded bg-surface-raised text-foreground-faint border border-border-subtle">
-                          自定义
+                          {t("modelSwitcher.custom")}
                         </span>
                       )}
                       <span className="text-2xs text-foreground-faint ml-auto font-mono">
-                        {models.length} 个模型
+                        {t("modelSwitcher.modelCount", { count: models.length })}
                       </span>
                     </div>
 
                     {models.length === 0 ? (
                       <div className="px-4 py-1 text-11 text-foreground-faint italic">
-                        暂无配置模型
+                        {t("modelSwitcher.noModels")}
                       </div>
                     ) : (
                       models.map((rawItem) => {
@@ -372,7 +374,7 @@ export function ModelSwitcher({
                               {isReasoning && (
                                 <span className="text-2xs px-1 py-0.5 rounded bg-brand-soft border border-brand-soft-strong text-brand-fg font-medium flex items-center gap-0.5 shrink-0">
                                   <Sparkles className="w-2.5 h-2.5" />
-                                  <span>思考</span>
+                                  <span>{t("modelSwitcher.reasoning")}</span>
                                 </span>
                               )}
                               {ctx && Number(ctx) > 0 && (
@@ -406,7 +408,7 @@ export function ModelSwitcher({
                 className="w-full flex items-center justify-center gap-1.5 py-1.5 text-xs text-foreground-subtle hover:text-brand-fg hover:bg-brand-soft rounded-lg transition-colors cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>添加或管理模型提供商...</span>
+                <span>{t("modelSwitcher.manageProviders")}</span>
               </button>
             </div>
           )}

@@ -3,6 +3,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import { Sparkles, ChevronDown, Check } from "lucide-react";
 import { isReasoningModel, type ReasoningEffort } from "@/lib/llmProviders";
+import { useLocale, type MessageKey } from "@/i18n";
 
 export interface ReasoningEffortSwitcherProps {
   model: string;
@@ -13,29 +14,30 @@ export interface ReasoningEffortSwitcherProps {
   className?: string;
 }
 
+// 档位文案进词条表：此处只存键名，渲染处经 t() 解析
 const EFFORT_OPTIONS: Array<{
   value: ReasoningEffort;
-  label: string;
-  shortLabel: string;
-  description: string;
+  labelKey: MessageKey;
+  shortLabelKey: MessageKey;
+  descriptionKey: MessageKey;
 }> = [
   {
     value: "low",
-    label: "Low (低)",
-    shortLabel: "低",
-    description: "快速响应 · 适合简单问答与轻量任务",
+    labelKey: "reasoning.low.label",
+    shortLabelKey: "reasoning.low.short",
+    descriptionKey: "reasoning.low.desc",
   },
   {
     value: "medium",
-    label: "Medium (中)",
-    shortLabel: "中",
-    description: "平衡推荐 · 深度思考与响应速度兼顾",
+    labelKey: "reasoning.medium.label",
+    shortLabelKey: "reasoning.medium.short",
+    descriptionKey: "reasoning.medium.desc",
   },
   {
     value: "high",
-    label: "High (高)",
-    shortLabel: "高",
-    description: "深度穷举 · 适合跨表分析、复杂 SQL 与推演",
+    labelKey: "reasoning.high.label",
+    shortLabelKey: "reasoning.high.short",
+    descriptionKey: "reasoning.high.desc",
   },
 ];
 
@@ -47,6 +49,7 @@ export function ReasoningEffortSwitcher({
   placement = "top",
   className = "",
 }: ReasoningEffortSwitcherProps) {
+  const { t } = useLocale();
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -99,11 +102,11 @@ export function ReasoningEffortSwitcher({
         onClick={() => setIsOpen((prev) => !prev)}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
-        aria-label={`推理等级：当前 ${currentOption.label}`}
+        aria-label={t("reasoning.aria", { label: t(currentOption.labelKey) })}
         className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium text-brand-fg bg-brand-soft hover:bg-brand-soft-strong transition-colors cursor-pointer select-none border border-brand-soft-strong shrink-0"
       >
         <Sparkles className="w-3.5 h-3.5 text-brand-fg shrink-0" />
-        <span>思考: {currentOption.shortLabel}</span>
+        <span>{t("reasoning.trigger", { label: t(currentOption.shortLabelKey) })}</span>
         <ChevronDown
           className={`w-3 h-3 text-brand-fg opacity-70 transition-transform ${
             isOpen ? "rotate-180" : ""
@@ -124,7 +127,7 @@ export function ReasoningEffortSwitcher({
           <div className="px-2 py-1 text-11 font-semibold text-foreground-faint uppercase tracking-wider flex items-center justify-between border-b border-border-subtle pb-1.5 mb-1">
             <span className="flex items-center gap-1 text-brand-fg">
               <Sparkles className="w-3 h-3" />
-              <span>思考预算（Reasoning Effort）</span>
+              <span>{t("reasoning.title")}</span>
             </span>
           </div>
           <div className="space-y-0.5">
@@ -148,11 +151,11 @@ export function ReasoningEffortSwitcher({
                 >
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between">
-                      <span>{opt.label}</span>
+                      <span>{t(opt.labelKey)}</span>
                       {isSelected && <Check className="w-3.5 h-3.5 text-brand-fg" />}
                     </div>
                     <div className="text-2xs text-foreground-faint mt-0.5">
-                      {opt.description}
+                      {t(opt.descriptionKey)}
                     </div>
                   </div>
                 </button>

@@ -21,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 import type { AppWorkspaceProps } from "@ginkgolab/app-sdk";
+import { useLocale } from "@/i18n";
 
 interface WorkspaceFileItem {
   name: string;
@@ -47,6 +48,7 @@ export function FilesWorkbenchPanel({
   workspaceTitle,
   request,
 }: AppWorkspaceProps & { workspaceTitle?: string }) {
+  const { t } = useLocale();
   const sid = typeof sessionId === "string" ? sessionId : "default";
   const app = typeof appId === "string" ? appId : "app";
   const fetcher = request ?? fetch;
@@ -164,6 +166,8 @@ export function FilesWorkbenchPanel({
     ? `/api/workspace?appId=${encodeURIComponent(app)}&sessionId=${encodeURIComponent(sid)}&filePath=${encodeURIComponent(selectedPath)}&raw=true`
     : null;
   const selectedItem = fileOnlyList.find((f) => f.path === selectedPath) ?? null;
+  // 下载文案的通用兜底名（无选中记录时用词条，不留裸中文字面量）
+  const selectedName = selectedItem?.name ?? t("workbench.fileFallback");
 
   return (
     <div className="flex flex-col h-full bg-card border-l border-border select-none min-w-0">
@@ -172,11 +176,11 @@ export function FilesWorkbenchPanel({
         <div className="flex items-center gap-2 min-w-0">
           <FolderOpen className="w-4 h-4 text-brand-fg shrink-0" />
           <span className="text-xs font-semibold text-foreground truncate">
-            {workspaceTitle || "会话产物"}
+            {workspaceTitle || t("workbench.defaultTitle")}
           </span>
           {fileOnlyList.length > 0 && (
             <span className="text-2xs bg-muted px-1.5 rounded-full text-foreground-subtle shrink-0">
-              {fileOnlyList.length} 个文件
+              {t("workbench.fileCount", { count: fileOnlyList.length })}
             </span>
           )}
         </div>
@@ -186,7 +190,7 @@ export function FilesWorkbenchPanel({
               href={downloadUrl}
               download
               className="p-1.5 text-foreground-subtle hover:text-foreground hover:bg-muted rounded-md transition-colors"
-              title={`下载 ${selectedItem?.name ?? "文件"}`}
+              title={t("workbench.downloadNamed", { name: selectedName })}
             >
               <Download className="w-3.5 h-3.5" />
             </a>
@@ -196,7 +200,7 @@ export function FilesWorkbenchPanel({
             onClick={() => void fetchFiles()}
             disabled={loading}
             className="p-1.5 text-foreground-subtle hover:text-foreground hover:bg-muted rounded-md transition-colors"
-            title="刷新产物列表"
+            title={t("workbench.refresh")}
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
           </button>
@@ -205,7 +209,7 @@ export function FilesWorkbenchPanel({
               type="button"
               onClick={onToggleExpand}
               className="p-1.5 text-foreground-subtle hover:text-foreground hover:bg-muted rounded-md transition-colors"
-              title={isExpanded ? "还原工作台" : "全屏最大化"}
+              title={isExpanded ? t("workbench.restore") : t("workbench.maximize")}
             >
               {isExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
             </button>
@@ -214,7 +218,7 @@ export function FilesWorkbenchPanel({
             type="button"
             onClick={onClose}
             className="p-1.5 text-foreground-subtle hover:text-foreground hover:bg-muted rounded-md transition-colors"
-            title="关闭工作台"
+            title={t("workbench.close")}
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -225,12 +229,12 @@ export function FilesWorkbenchPanel({
         {/* 左侧文件列表 */}
         <div className="w-56 border-r border-border flex flex-col bg-muted/20 shrink-0">
           <div className="px-3 py-2 text-11 font-medium text-foreground-subtle uppercase tracking-wider border-b border-border">
-            产物文件
+            {t("workbench.filesTitle")}
           </div>
           <div className="flex-1 overflow-y-auto p-1.5 space-y-0.5">
             {fileOnlyList.length === 0 ? (
               <div className="text-center py-8 text-xs text-foreground-subtle px-2">
-                暂无产物文件
+                {t("workbench.emptyFiles")}
               </div>
             ) : (
               fileOnlyList.map((item) => {
@@ -274,14 +278,14 @@ export function FilesWorkbenchPanel({
               <div className="flex-1 min-h-0 overflow-hidden bg-surface-sunken">
                 {contentLoading ? (
                   <div className="flex items-center justify-center h-full text-xs text-foreground-subtle">
-                    加载文件中...
+                    {t("workbench.loadingContent")}
                   </div>
                 ) : contentIsBinary ? (
                   <div className="flex flex-col items-center justify-center h-full p-8 text-center">
                     <File className="w-12 h-12 stroke-[1.2] mb-3 text-foreground-faint" />
-                    <p className="text-sm font-medium text-foreground mb-1">二进制文件</p>
+                    <p className="text-sm font-medium text-foreground mb-1">{t("workbench.binaryTitle")}</p>
                     <p className="text-xs max-w-sm text-foreground-subtle mb-3">
-                      此文件不支持在线预览，可下载后使用对应应用打开。
+                      {t("workbench.binaryDesc")}
                     </p>
                     {downloadUrl && (
                       <a
@@ -290,14 +294,14 @@ export function FilesWorkbenchPanel({
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-solid text-brand-on-solid text-xs font-medium hover:opacity-90"
                       >
                         <Download className="w-3.5 h-3.5" />
-                        下载 {selectedItem?.name ?? "文件"}
+                        {t("workbench.downloadNamed", { name: selectedName })}
                       </a>
                     )}
                   </div>
                 ) : isHtml && content ? (
                   <iframe
                     key={`${selectedPath}-${content.length}`}
-                    title={`预览：${selectedItem?.name ?? selectedPath}`}
+                    title={t("workbench.previewNamed", { name: selectedItem?.name ?? selectedPath })}
                     srcDoc={content}
                     sandbox="allow-scripts"
                     className="w-full h-full border-0"
@@ -311,15 +315,15 @@ export function FilesWorkbenchPanel({
                 )}
               </div>
               <div className="px-4 py-1.5 border-t border-border bg-muted/10 text-11 text-foreground-faint">
-                只读投影：产物修改请回到对话让助手处理；变更会在回复结束后自动刷新。
+                {t("workbench.readonlyNote")}
               </div>
             </>
           ) : (
             <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-foreground-subtle">
               <FolderOpen className="w-12 h-12 stroke-[1.2] mb-3 text-foreground-faint" />
-              <p className="text-sm font-medium text-foreground mb-1">产物工作台就绪</p>
+              <p className="text-sm font-medium text-foreground mb-1">{t("workbench.ready")}</p>
               <p className="text-xs max-w-sm text-foreground-subtle">
-                在左侧对话中让助手生成文件后，产物会自动投影到这里，支持预览与下载。
+                {t("workbench.readyDesc")}
               </p>
             </div>
           )}

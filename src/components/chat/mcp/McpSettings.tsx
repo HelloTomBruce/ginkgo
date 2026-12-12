@@ -31,6 +31,7 @@ import {
 import { toast } from "@/lib/toast";
 import type { StoredMcpServer } from "@/lib/mcpStore";
 import { useHarnessSettings } from "@/hooks/useHarnessSettings";
+import { useLocale } from "@/i18n";
 
 interface ServerStatusItem extends StoredMcpServer {
   status?: {
@@ -73,6 +74,7 @@ const INITIAL_FORM: FormState = {
 };
 
 export function McpSettings() {
+  const { t } = useLocale();
   const [servers, setServers] = useState<ServerStatusItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -102,23 +104,23 @@ export function McpSettings() {
   const fetchServers = useCallback(async () => {
     try {
       const res = await fetch("/api/mcp");
-      if (!res.ok) throw new Error("获取 MCP 服务器列表失败");
+      if (!res.ok) throw new Error(t("settings.mcp.fetchListFailed"));
       const data = await res.json();
       setServers(data.servers || []);
     } catch (err) {
       console.error(err);
-      toast.error(err instanceof Error ? err.message : "获取 MCP 服务失败");
+      toast.error(err instanceof Error ? err.message : t("settings.mcp.fetchFailed"));
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     let active = true;
     fetch("/api/mcp")
       .then((res) => {
-        if (!res.ok) throw new Error("获取 MCP 服务器列表失败");
+        if (!res.ok) throw new Error(t("settings.mcp.fetchListFailed"));
         return res.json();
       })
       .then((data) => {
@@ -127,7 +129,7 @@ export function McpSettings() {
       .catch((err) => {
         if (active) {
           console.error(err);
-          toast.error(err instanceof Error ? err.message : "获取 MCP 服务失败");
+          toast.error(err instanceof Error ? err.message : t("settings.mcp.fetchFailed"));
         }
       })
       .finally(() => {
@@ -139,7 +141,8 @@ export function McpSettings() {
     return () => {
       active = false;
     };
-  }, []);
+    // t 为模块级词条函数（语言切换后引用稳定），仅用于首载错误提示
+  }, [t]);
 
   const handleRefresh = () => {
     setRefreshing(true);
@@ -157,30 +160,32 @@ export function McpSettings() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(updated),
       });
-      if (!res.ok) throw new Error("更新状态失败");
+      if (!res.ok) throw new Error(t("settings.mcp.updateFailed"));
       await fetchServers();
       toast.success(
-        updated.enabled ? `已启用 ${server.name || server.id}` : `已停用 ${server.name || server.id}`
+        updated.enabled
+          ? t("settings.mcp.toastEnabled", { name: server.name || server.id })
+          : t("settings.mcp.toastDisabled", { name: server.name || server.id })
       );
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "更新状态失败");
+      toast.error(err instanceof Error ? err.message : t("settings.mcp.updateFailed"));
     }
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm(`确定要移除 MCP 服务器「${id}」吗？`)) return;
+    if (!confirm(t("settings.mcp.deleteConfirm", { id }))) return;
     try {
       const res = await fetch(`/api/mcp?id=${encodeURIComponent(id)}`, {
         method: "DELETE",
       });
-      if (!res.ok) throw new Error("删除失败");
+      if (!res.ok) throw new Error(t("settings.mcp.deleteFailed"));
       await fetchServers();
-      toast.success("已移除 MCP 服务器");
+      toast.success(t("settings.mcp.toastDeleted"));
       if (probeResult?.serverId === id) {
         setProbeResult(null);
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "删除失败");
+      toast.error(err instanceof Error ? err.message : t("settings.mcp.deleteFailed"));
     }
   };
 
@@ -263,7 +268,7 @@ export function McpSettings() {
         try {
           const parsed = JSON.parse(form.headersJson.trim());
           if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-            throw new Error("Headers 必须为 JSON 对象格式，如 {\"Authorization\": \"Bearer ...\"}");
+            throw new Error(t("settings.mcp.headersMustBeObject"));
           }
           const parsedHeaders: Record<string, string> = {};
           for (const [k, v] of Object.entries(parsed)) {
@@ -272,7 +277,9 @@ export function McpSettings() {
           base.headers = parsedHeaders;
         } catch (err) {
           throw new Error(
-            `Headers JSON 解析失败: ${err instanceof Error ? err.message : "格式不合法"}`
+            t("settings.mcp.headersParseFailed", {
+              error: err instanceof Error ? err.message : t("settings.mcp.formatInvalid"),
+            })
           );
         }
       }
@@ -286,20 +293,20 @@ export function McpSettings() {
     try {
       config = buildServerConfigFromForm();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "配置校验失败");
+      toast.error(err instanceof Error ? err.message : t("settings.mcp.configInvalid"));
       return;
     }
 
     if (!config.id) {
-      toast.error("请先填写服务 ID");
+      toast.error(t("settings.mcp.probeMissingId"));
       return;
     }
     if (config.transport !== "stdio" && !config.url) {
-      toast.error("请先填写 Endpoint URL");
+      toast.error(t("settings.mcp.probeMissingUrl"));
       return;
     }
     if (config.transport === "stdio" && !config.command) {
-      toast.error("请先填写执行命令 Command");
+      toast.error(t("settings.mcp.probeMissingCommand"));
       return;
     }
 
@@ -317,18 +324,27 @@ export function McpSettings() {
         if (data.actualTransport && data.actualTransport !== "stdio") {
           setForm((prev) => ({ ...prev, transport: data.actualTransport }));
         }
-        toast.success(`连接测试成功（${data.latencyMs}ms），扫描到 ${data.tools?.length || 0} 个工具`);
+        toast.success(
+          t("settings.mcp.probeSuccess", {
+            latencyMs: data.latencyMs,
+            count: data.tools?.length || 0,
+          })
+        );
       } else {
-        toast.error(`连接测试失败: ${data.error || "未知异常"}`);
+        toast.error(
+          t("settings.mcp.probeFailed", {
+            error: data.error || t("settings.mcp.unknownError"),
+          })
+        );
       }
     } catch (err) {
       setFormProbeResult({
         ok: false,
         latencyMs: 0,
         tools: [],
-        error: err instanceof Error ? err.message : "请求失败",
+        error: err instanceof Error ? err.message : t("settings.mcp.requestFailed"),
       });
-      toast.error("探活请求异常");
+      toast.error(t("settings.mcp.probeRequestError"));
     } finally {
       setFormProbing(false);
     }
@@ -339,20 +355,20 @@ export function McpSettings() {
     try {
       config = buildServerConfigFromForm();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "配置校验失败");
+      toast.error(err instanceof Error ? err.message : t("settings.mcp.configInvalid"));
       return;
     }
 
     if (!config.id) {
-      toast.error("请输入 MCP 服务器 ID");
+      toast.error(t("settings.mcp.saveMissingId"));
       return;
     }
     if (config.transport !== "stdio" && !config.url) {
-      toast.error("请输入 Endpoint URL");
+      toast.error(t("settings.mcp.saveMissingUrl"));
       return;
     }
     if (config.transport === "stdio" && !config.command) {
-      toast.error("请输入 Stdio 启动命令");
+      toast.error(t("settings.mcp.saveMissingCommand"));
       return;
     }
 
@@ -364,13 +380,13 @@ export function McpSettings() {
       });
       if (!res.ok) {
         const data = await res.json();
-        throw new Error(data.error || "保存失败");
+        throw new Error(data.error || t("settings.mcp.saveFailed"));
       }
-      toast.success("MCP 服务器配置已保存");
+      toast.success(t("settings.mcp.toastSaved"));
       setFormOpen(false);
       await fetchServers();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "保存配置失败");
+      toast.error(err instanceof Error ? err.message : t("settings.mcp.saveConfigFailed"));
     }
   };
 
@@ -388,12 +404,22 @@ export function McpSettings() {
         ...data,
       });
       if (data.ok) {
-        toast.success(`「${server.name || server.id}」连通成功（${data.latencyMs}ms）`);
+        toast.success(
+          t("settings.mcp.probeOkNamed", {
+            name: server.name || server.id,
+            latencyMs: data.latencyMs,
+          })
+        );
       } else {
-        toast.error(`「${server.name || server.id}」探活失败: ${data.error}`);
+        toast.error(
+          t("settings.mcp.probeFailedNamed", {
+            name: server.name || server.id,
+            error: data.error,
+          })
+        );
       }
     } catch {
-      toast.error("探活网络请求失败");
+      toast.error(t("settings.mcp.probeNetworkFailed"));
     } finally {
       setProbingServerId(null);
     }
@@ -406,10 +432,10 @@ export function McpSettings() {
         <div>
           <h3 className="font-semibold text-foreground flex items-center gap-1.5 text-sm">
             <Puzzle className="w-4 h-4 text-brand-fg" />
-            <span>MCP 工具扩展（Model Context Protocol）</span>
+            <span>{t("settings.mcp.title")}</span>
           </h3>
           <p className="text-11 text-foreground-subtle mt-0.5">
-            注册本地进程或远程 SSE 工具服务，赋予大模型文件读写、代码平台协同与系统自动化能力。
+            {t("settings.mcp.subtitle")}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -417,7 +443,7 @@ export function McpSettings() {
             onClick={handleRefresh}
             disabled={refreshing || loading}
             className="p-1.5 rounded-lg border border-border text-foreground-subtle hover:bg-muted cursor-pointer"
-            title="刷新服务状态"
+            title={t("settings.mcp.refreshTitle")}
           >
             <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
           </button>
@@ -426,7 +452,7 @@ export function McpSettings() {
             className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-brand-solid text-brand-on-solid hover:bg-brand-solid-hover font-medium cursor-pointer shadow-xs"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>注册 MCP 服务</span>
+            <span>{t("settings.mcp.register")}</span>
           </button>
         </div>
       </div>
@@ -440,7 +466,7 @@ export function McpSettings() {
         <CollapsibleTrigger className="flex items-center justify-between w-full text-left font-medium text-foreground cursor-pointer">
           <div className="flex items-center gap-1.5">
             <Sliders className="w-3.5 h-3.5 text-brand-fg" />
-            <span>MCP 客户端运行时参数（连接池与超时）</span>
+            <span>{t("settings.mcp.runtimeTitle")}</span>
           </div>
           <ChevronDown
             className={`w-3.5 h-3.5 text-foreground-faint transition-transform ${
@@ -451,7 +477,7 @@ export function McpSettings() {
         <CollapsibleContent className="pt-3 mt-2 border-t border-border-subtle grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
             <label className="block text-11 text-muted-foreground mb-1">
-              调用超时上限（秒）
+              {t("settings.mcp.runtimeTimeout")}
             </label>
             <input
               type="number"
@@ -466,7 +492,7 @@ export function McpSettings() {
           </div>
           <div>
             <label className="block text-11 text-muted-foreground mb-1">
-              客户端连接池容量
+              {t("settings.mcp.runtimePoolSize")}
             </label>
             <input
               type="number"
@@ -481,7 +507,7 @@ export function McpSettings() {
           </div>
           <div>
             <label className="block text-11 text-muted-foreground mb-1">
-              异常掉线重试次数
+              {t("settings.mcp.runtimeRetries")}
             </label>
             <input
               type="number"
@@ -501,21 +527,21 @@ export function McpSettings() {
       {loading ? (
         <div className="flex items-center justify-center py-10 text-muted-foreground gap-2">
           <Loader2 className="w-4 h-4 animate-spin text-brand-fg" />
-          <span>正在加载 MCP 服务配置...</span>
+          <span>{t("settings.mcp.loading")}</span>
         </div>
       ) : servers.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border-strong p-8 text-center bg-surface-sunken">
           <Puzzle className="w-8 h-8 text-foreground-faint mx-auto mb-2" />
-          <p className="font-medium text-foreground mb-1">暂未配置任何 MCP 服务器</p>
+          <p className="font-medium text-foreground mb-1">{t("settings.mcp.emptyTitle")}</p>
           <p className="text-foreground-subtle text-11 max-w-sm mx-auto mb-4">
-            MCP（Model Context Protocol）是大模型与外部系统的开放互联标准。您可以注册 GitHub、GitLab、ZenTao 或本地数据库/文件系统工具。
+            {t("settings.mcp.emptyDesc")}
           </p>
           <button
             onClick={handleOpenCreate}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-solid text-brand-on-solid hover:bg-brand-solid-hover text-xs font-medium cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>立即注册第一个 MCP 服务</span>
+            <span>{t("settings.mcp.emptyAction")}</span>
           </button>
         </div>
       ) : (
@@ -550,7 +576,7 @@ export function McpSettings() {
                             : "bg-sky-soft-strong text-sky-fg-strong"
                         }`}
                       >
-                        {server.transport === "stdio" ? "Stdio 进程" : "SSE / HTTP"}
+                        {server.transport === "stdio" ? t("settings.mcp.badgeStdio") : t("settings.mcp.badgeHttp")}
                       </span>
                       <span
                         className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-2xs font-medium ${
@@ -564,7 +590,7 @@ export function McpSettings() {
                             isEnabled ? "bg-success-solid" : "bg-foreground-faint"
                           }`}
                         />
-                        {isEnabled ? "已启用" : "已停用"}
+                        {isEnabled ? t("settings.mcp.statusEnabled") : t("settings.mcp.statusDisabled")}
                       </span>
                     </div>
 
@@ -584,14 +610,14 @@ export function McpSettings() {
                       onClick={() => handleProbeExisting(server)}
                       disabled={isProbing}
                       className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border text-11 hover:bg-muted text-foreground-subtle cursor-pointer transition-colors"
-                      title="探活连接并发现可用 Tools"
+                      title={t("settings.mcp.probeTitle")}
                     >
                       {isProbing ? (
                         <Loader2 className="w-3 h-3 animate-spin text-brand-fg" />
                       ) : (
                         <Wrench className="w-3 h-3 text-brand-fg" />
                       )}
-                      <span>测试探活</span>
+                      <span>{t("settings.mcp.probeButton")}</span>
                     </button>
                     <button
                       onClick={() => handleToggleEnable(server)}
@@ -600,21 +626,21 @@ export function McpSettings() {
                           ? "text-success-fg hover:bg-success-soft"
                           : "text-foreground-faint hover:bg-muted"
                       }`}
-                      title={isEnabled ? "停用该服务" : "启用该服务"}
+                      title={isEnabled ? t("settings.mcp.disableTitle") : t("settings.mcp.enableTitle")}
                     >
                       <Power className="w-3.5 h-3.5" />
                     </button>
                     <button
                       onClick={() => handleOpenEdit(server)}
                       className="p-1.5 rounded-lg border border-border text-foreground-subtle hover:bg-muted cursor-pointer"
-                      title="编辑配置"
+                      title={t("settings.mcp.editTitle")}
                     >
                       <Pencil className="w-3.5 h-3.5" />
                     </button>
                     <button
                       onClick={() => handleDelete(server.id)}
                       className="p-1.5 rounded-lg border border-border text-danger-fg hover:bg-danger-soft cursor-pointer"
-                      title="删除服务"
+                      title={t("settings.mcp.deleteTitle")}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -629,24 +655,29 @@ export function McpSettings() {
                         <div className="flex items-center justify-between text-11">
                           <span className="flex items-center gap-1 text-success-fg font-medium">
                             <CheckCircle2 className="w-3.5 h-3.5" />
-                            连通正常（耗时 {probeResult.latencyMs}ms{probeResult.actualTransport ? ` · ${probeResult.actualTransport === "streamable_http" ? "Streamable HTTP" : probeResult.actualTransport.toUpperCase()}` : ""}）
+                            {t("settings.mcp.probeOk", {
+                              latencyMs: probeResult.latencyMs,
+                              transport: probeResult.actualTransport
+                                ? ` · ${probeResult.actualTransport === "streamable_http" ? "Streamable HTTP" : probeResult.actualTransport.toUpperCase()}`
+                                : "",
+                            })}
                           </span>
                           <span className="text-foreground-faint">
-                            扫描到 {probeResult.tools.length} 个工具
+                            {t("settings.mcp.toolsCount", { count: probeResult.tools.length })}
                           </span>
                         </div>
                         {probeResult.tools.length > 0 && (
                           <div className="max-h-36 overflow-y-auto space-y-1.5 p-2 rounded-lg bg-surface-sunken border border-border-subtle">
-                            {probeResult.tools.map((t) => (
+                            {probeResult.tools.map((tool) => (
                               <div
-                                key={t.name}
+                                key={tool.name}
                                 className="flex items-start justify-between gap-2"
                               >
                                 <span className="font-mono text-xs text-brand-fg font-medium">
-                                  {t.name}
+                                  {tool.name}
                                 </span>
                                 <span className="text-11 text-foreground-faint truncate max-w-xs">
-                                  {t.description || "无描述"}
+                                  {tool.description || t("settings.mcp.noDescription")}
                                 </span>
                               </div>
                             ))}
@@ -657,7 +688,7 @@ export function McpSettings() {
                       <div className="p-2.5 rounded-lg bg-danger-soft border border-danger-border flex items-start gap-2 text-danger-fg text-11">
                         <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
                         <div>
-                          <p className="font-medium">探活失败</p>
+                          <p className="font-medium">{t("settings.mcp.probeFailedTitle")}</p>
                           <p className="font-mono text-2xs mt-0.5 text-danger-fg-strong">
                             {probeResult.error}
                           </p>
@@ -679,7 +710,9 @@ export function McpSettings() {
             <DialogTitle className="flex items-center gap-2 text-base font-semibold">
               <Puzzle className="w-4 h-4 text-brand-fg" />
               <span>
-                {form.mode === "create" ? "注册 MCP 服务器" : `编辑 MCP: ${form.name || form.id}`}
+                {form.mode === "create"
+                  ? t("settings.mcp.dialogCreateTitle")
+                  : t("settings.mcp.dialogEditTitle", { name: form.name || form.id })}
               </span>
             </DialogTitle>
           </DialogHeader>
@@ -688,26 +721,26 @@ export function McpSettings() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-muted-foreground mb-1 font-medium">
-                  服务唯一标识 ID *
+                  {t("settings.mcp.idLabel")}
                 </label>
                 <input
                   type="text"
                   value={form.id}
                   disabled={form.mode === "edit"}
                   onChange={(e) => setForm({ ...form, id: e.target.value })}
-                  placeholder="如: github-mcp"
+                  placeholder={t("settings.mcp.idPlaceholder")}
                   className="w-full p-2.5 rounded-lg border border-border bg-surface-sunken font-mono text-xs disabled:opacity-60"
                 />
               </div>
               <div>
                 <label className="block text-muted-foreground mb-1 font-medium">
-                  显示名称
+                  {t("settings.mcp.nameLabel")}
                 </label>
                 <input
                   type="text"
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="如: GitHub 代码管理"
+                  placeholder={t("settings.mcp.namePlaceholder")}
                   className="w-full p-2.5 rounded-lg border border-border bg-surface-sunken text-xs"
                 />
               </div>
@@ -716,7 +749,7 @@ export function McpSettings() {
             {/* 传输协议单选 */}
             <fieldset>
               <legend className="block text-muted-foreground mb-1 font-medium">
-                传输协议类型
+                {t("settings.mcp.transportLegend")}
               </legend>
               <RadioGroup
                 value={form.transport === "stdio" ? "stdio" : "sse"}
@@ -727,14 +760,14 @@ export function McpSettings() {
                   <RadioGroupItem value="sse" />
                   <div>
                     <div className="font-medium text-foreground">SSE / Streamable HTTP</div>
-                    <div className="text-2xs text-foreground-faint">远程微服务或容器网关</div>
+                    <div className="text-2xs text-foreground-faint">{t("settings.mcp.transportSseDesc")}</div>
                   </div>
                 </label>
                 <label className="flex items-center gap-2.5 p-3 rounded-xl border border-border cursor-pointer hover:bg-muted">
                   <RadioGroupItem value="stdio" />
                   <div>
-                    <div className="font-medium text-foreground">Stdio 本地进程</div>
-                    <div className="text-2xs text-foreground-faint">npx / uvx / docker 启动</div>
+                    <div className="font-medium text-foreground">{t("settings.mcp.transportStdio")}</div>
+                    <div className="text-2xs text-foreground-faint">{t("settings.mcp.transportStdioDesc")}</div>
                   </div>
                 </label>
               </RadioGroup>
@@ -745,13 +778,13 @@ export function McpSettings() {
               <div className="space-y-3">
                 <div>
                   <label className="block text-muted-foreground mb-1 font-medium">
-                    SSE Endpoint URL *
+                    {t("settings.mcp.urlLabel")}
                   </label>
                   <input
                     type="text"
                     value={form.url}
                     onChange={(e) => setForm({ ...form, url: e.target.value })}
-                    placeholder="http://localhost:8080/sse 或 https://mcp.internal/v1"
+                    placeholder={t("settings.mcp.urlPlaceholder")}
                     className="w-full p-2.5 rounded-lg border border-border bg-surface-sunken font-mono text-xs"
                   />
                 </div>
@@ -762,7 +795,7 @@ export function McpSettings() {
                       htmlFor="mcp-headers-json"
                       className="block text-muted-foreground font-medium"
                     >
-                      HTTP 请求头 Headers（JSON 格式，可选）
+                      {t("settings.mcp.headersLabel")}
                     </label>
                     <div className="flex items-center gap-2">
                       {form.headersJson.trim() && (
@@ -784,11 +817,13 @@ export function McpSettings() {
                             try {
                               const p = JSON.parse(form.headersJson);
                               if (typeof p === "object" && p !== null && !Array.isArray(p)) {
-                                return `✓ JSON 有效（${Object.keys(p).length} 项）`;
+                                return t("settings.mcp.headersValid", {
+                                count: Object.keys(p).length,
+                              });
                               }
-                              return "✗ 必须为 JSON 对象结构";
+                              return t("settings.mcp.headersNotObject");
                             } catch {
-                              return "✗ JSON 语法错误";
+                              return t("settings.mcp.headersSyntaxError");
                             }
                           })()}
                         </span>
@@ -801,12 +836,12 @@ export function McpSettings() {
                               const p = JSON.parse(form.headersJson);
                               setForm({ ...form, headersJson: JSON.stringify(p, null, 2) });
                             } catch {
-                              toast.error("JSON 格式错误，无法美化");
+                              toast.error(t("settings.mcp.beautifyFailed"));
                             }
                           }}
                           className="text-2xs text-brand-fg hover:underline cursor-pointer"
                         >
-                          美化格式
+                          {t("settings.mcp.beautify")}
                         </button>
                       )}
                     </div>
@@ -820,7 +855,7 @@ export function McpSettings() {
                     className="w-full p-2.5 rounded-lg border border-border bg-surface-sunken font-mono text-xs leading-relaxed"
                   />
                   <p className="text-2xs text-foreground-faint mt-1">
-                    使用标准 JSON 键值对格式传递认证令牌（如 Bearer Token）或网关路由头。
+                    {t("settings.mcp.headersHint")}
                   </p>
                 </div>
               </div>
@@ -830,7 +865,7 @@ export function McpSettings() {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="sm:col-span-1">
                     <label className="block text-muted-foreground mb-1 font-medium">
-                      启动命令 Command *
+                      {t("settings.mcp.commandLabel")}
                     </label>
                     <input
                       type="text"
@@ -842,7 +877,7 @@ export function McpSettings() {
                   </div>
                   <div className="sm:col-span-2">
                     <label className="block text-muted-foreground mb-1 font-medium">
-                      命令参数 Args（空格分隔）
+                      {t("settings.mcp.argsLabel")}
                     </label>
                     <input
                       type="text"
@@ -856,22 +891,24 @@ export function McpSettings() {
 
                 <div>
                   <label className="block text-muted-foreground mb-1 font-medium">
-                    工作目录 CWD（可选，执行命令的工作路径）
+                    {t("settings.mcp.cwdLabel")}
                   </label>
                   <input
                     type="text"
                     value={form.cwd}
                     onChange={(e) => setForm({ ...form, cwd: e.target.value })}
-                    placeholder="留空默认使用应用当前根目录"
+                    placeholder={t("settings.mcp.cwdPlaceholder")}
                     className="w-full p-2.5 rounded-lg border border-border bg-surface-sunken font-mono text-xs"
                   />
                 </div>
 
                 <div>
                   <label className="block text-muted-foreground mb-1 font-medium flex items-center justify-between">
-                    <span>环境变量注入 Environment Variables（每行 KEY=VALUE）</span>
+                    <span>{t("settings.mcp.envLabel")}</span>
                     <span className="font-mono text-foreground-faint text-2xs">
-                      {form.envText.split("\n").filter((l) => l.includes("=")).length} 项已输入
+                      {t("settings.mcp.envCount", {
+                        count: form.envText.split("\n").filter((l) => l.includes("=")).length,
+                      })}
                     </span>
                   </label>
                   <textarea
@@ -882,7 +919,7 @@ export function McpSettings() {
                     className="w-full p-2.5 rounded-lg border border-border bg-surface-sunken font-mono text-xs leading-relaxed"
                   />
                   <p className="text-2xs text-foreground-faint mt-1">
-                    启动 Stdio 进程时将环境变量注入子进程中，用于传递 API 凭证或连接串。
+                    {t("settings.mcp.envHint")}
                   </p>
                 </div>
               </div>
@@ -892,7 +929,7 @@ export function McpSettings() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               <div>
                 <label className="block text-muted-foreground mb-1 font-medium">
-                  单次工具超时（秒）
+                  {t("settings.mcp.timeoutLabel")}
                 </label>
                 <input
                   type="number"
@@ -907,13 +944,13 @@ export function McpSettings() {
               </div>
               <div>
                 <label className="block text-muted-foreground mb-1 font-medium">
-                  工具白名单过滤（逗号分隔，留空全选）
+                  {t("settings.mcp.allowedToolsLabel")}
                 </label>
                 <input
                   type="text"
                   value={form.allowedToolsText}
                   onChange={(e) => setForm({ ...form, allowedToolsText: e.target.value })}
-                  placeholder="如: read_file, list_directory"
+                  placeholder={t("settings.mcp.allowedToolsPlaceholder")}
                   className="w-full p-2.5 rounded-lg border border-border bg-surface-sunken font-mono text-xs"
                 />
               </div>
@@ -923,7 +960,7 @@ export function McpSettings() {
             <div className="pt-2 border-t border-border-subtle">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-11 text-muted-foreground">
-                  保存前可先探活验证服务连通性
+                  {t("settings.mcp.probeBeforeSave")}
                 </span>
                 <button
                   type="button"
@@ -936,7 +973,7 @@ export function McpSettings() {
                   ) : (
                     <Wrench className="w-3.5 h-3.5 text-brand-fg" />
                   )}
-                  <span>测试连接与扫描工具</span>
+                  <span>{t("settings.mcp.probeAndScan")}</span>
                 </button>
               </div>
 
@@ -947,14 +984,23 @@ export function McpSettings() {
                       <div className="flex items-center justify-between font-medium">
                         <span className="flex items-center gap-1">
                           <CheckCircle2 className="w-3.5 h-3.5" />
-                          连接成功（耗时 {formProbeResult.latencyMs}ms{formProbeResult.actualTransport ? ` · ${formProbeResult.actualTransport === "streamable_http" ? "Streamable HTTP" : formProbeResult.actualTransport.toUpperCase()}` : ""}）
+                          {t("settings.mcp.formProbeOk", {
+                            latencyMs: formProbeResult.latencyMs,
+                            transport: formProbeResult.actualTransport
+                              ? ` · ${formProbeResult.actualTransport === "streamable_http" ? "Streamable HTTP" : formProbeResult.actualTransport.toUpperCase()}`
+                              : "",
+                          })}
                         </span>
-                        <span>发现 {formProbeResult.tools.length} 个可用 Tools</span>
+                        <span>
+                          {t("settings.mcp.formToolsCount", {
+                            count: formProbeResult.tools.length,
+                          })}
+                        </span>
                       </div>
                       {formProbeResult.tools.length > 0 && (
                         <div className="max-h-24 overflow-y-auto space-y-1 font-mono text-2xs text-success-fg-strong">
-                          {formProbeResult.tools.map((t) => (
-                            <div key={t.name}>• {t.name}</div>
+                          {formProbeResult.tools.map((tool) => (
+                            <div key={tool.name}>• {tool.name}</div>
                           ))}
                         </div>
                       )}
@@ -963,7 +1009,7 @@ export function McpSettings() {
                     <div className="p-2.5 rounded-lg bg-danger-soft border border-danger-border text-danger-fg text-11 flex items-start gap-2">
                       <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
                       <div>
-                        <p className="font-medium">连接探活失败</p>
+                        <p className="font-medium">{t("settings.mcp.formProbeFailedTitle")}</p>
                         <p className="font-mono text-2xs text-danger-fg-strong">
                           {formProbeResult.error}
                         </p>
@@ -981,14 +1027,14 @@ export function McpSettings() {
               onClick={() => setFormOpen(false)}
               className="px-3 py-1.5 rounded-lg border border-border text-xs hover:bg-muted cursor-pointer"
             >
-              取消
+              {t("common.cancel")}
             </button>
             <button
               type="button"
               onClick={handleSaveForm}
               className="px-4 py-1.5 rounded-lg bg-brand-solid text-brand-on-solid hover:bg-brand-solid-hover text-xs font-medium cursor-pointer"
             >
-              保存配置
+              {t("common.save")}
             </button>
           </DialogFooter>
         </DialogContent>

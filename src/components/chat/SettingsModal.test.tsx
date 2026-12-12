@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import React, { useState } from "react";
 import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { SettingsModal, type SettingsModalProps } from "./SettingsModal";
+import { OUTPUT_LOCALE_STORAGE_KEY } from "@/i18n";
 import type { ConfiguredProvider } from "@/lib/llmProviders";
 import type { AppSettingsSectionProps, AppSettingsSectionSpec } from "@ginkgolab/app-sdk";
 
@@ -711,3 +712,123 @@ describe("SettingsModal 应用分区（client.settingsSections 插槽）", () =>
   });
 });
 
+
+describe("SettingsModal 界面语言开关（docs/i18n-plan.md P0 批次 1）", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("语言名称用本族书写，且默认停在简体中文", () => {
+    renderModal();
+    const zhBtn = screen.getByRole("button", { name: "简体中文" });
+    const enBtn = screen.getByRole("button", { name: "English" });
+    expect(zhBtn).toHaveAttribute("aria-pressed", "true");
+    expect(enBtn).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("切到 English 后设置面板外壳与平台 tab 标签全部转英文，并持久化", () => {
+    renderModal();
+    expect(screen.getByRole("heading", { name: "设置" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "English" }));
+
+    expect(screen.getByRole("heading", { name: "Settings" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "设置" })).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Models" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Data sources" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "MCP" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Governance" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Close settings" })).toBeInTheDocument();
+    expect(localStorage.getItem("ginkgo_locale")).toBe("en-US");
+    expect(document.documentElement.lang).toBe("en-US");
+  });
+
+  it("可切回简体中文（词条表双向生效）", () => {
+    renderModal();
+    fireEvent.click(screen.getByRole("button", { name: "English" }));
+    expect(screen.getByRole("heading", { name: "Settings" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "简体中文" }));
+    expect(screen.getByRole("heading", { name: "设置" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "模型配置" })).toBeInTheDocument();
+    expect(localStorage.getItem("ginkgo_locale")).toBe("zh-CN");
+  });
+});
+
+
+describe("SettingsModal AI 输出语言开关（docs/i18n-plan.md §5 第三条轴）", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("默认停在「跟随界面」，三个选项齐全且与界面语言开关互不抢名", () => {
+    renderModal();
+    expect(
+      screen.getByRole("button", { name: "跟随界面" })
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.getByRole("button", { name: "AI 输出语言：简体中文" })
+    ).toHaveAttribute("aria-pressed", "false");
+    expect(
+      screen.getByRole("button", { name: "AI 输出语言：English" })
+    ).toHaveAttribute("aria-pressed", "false");
+    // 界面语言开关的同名按钮仍可精确查询（输出语言选项带域前缀 aria-label）
+    expect(screen.getByRole("button", { name: "简体中文" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "English" })).toBeInTheDocument();
+  });
+
+  it("选择具体语言后写入 ginkgo_output_locale 并转移选中态", () => {
+    renderModal();
+    fireEvent.click(screen.getByRole("button", { name: "AI 输出语言：English" }));
+
+    expect(localStorage.getItem(OUTPUT_LOCALE_STORAGE_KEY)).toBe("en-US");
+    expect(
+      screen.getByRole("button", { name: "AI 输出语言：English" })
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.getByRole("button", { name: "跟随界面" })
+    ).toHaveAttribute("aria-pressed", "false");
+    // 不影响界面语言
+    expect(localStorage.getItem("ginkgo_locale")).not.toBe("en-US");
+  });
+
+  it("初始读取已存储的覆盖；点回「跟随界面」清除覆盖", () => {
+    localStorage.setItem(OUTPUT_LOCALE_STORAGE_KEY, "zh-CN");
+    renderModal();
+    expect(
+      screen.getByRole("button", { name: "AI 输出语言：简体中文" })
+    ).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: "跟随界面" }));
+    expect(localStorage.getItem(OUTPUT_LOCALE_STORAGE_KEY)).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "跟随界面" })
+    ).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("界面切到英文后开关文案转英文，输出语言选中态保持", () => {
+    renderModal();
+    fireEvent.click(screen.getByRole("button", { name: "AI 输出语言：English" }));
+    fireEvent.click(screen.getByRole("button", { name: "English" }));
+
+    expect(
+      screen.getByRole("button", { name: "Follow interface" })
+    ).toHaveAttribute("aria-pressed", "false");
+    expect(
+      screen.getByRole("button", { name: "AI output language: English" })
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(localStorage.getItem(OUTPUT_LOCALE_STORAGE_KEY)).toBe("en-US");
+  });
+});

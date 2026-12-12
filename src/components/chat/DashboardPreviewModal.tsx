@@ -11,6 +11,7 @@ import type { RendererAction } from "@ginkgolab/app-sdk";
 import { toast } from "@/lib/toast";
 import { downloadDashboardSnapshot } from "@ginkgolab/app-analytics/isomorphic";
 import { formatSessionTime } from "./SessionListItem";
+import { useLocale } from "@/i18n";
 
 /** 预览内刷新结果：成功附刷新后的完整记录与 stale 组件列表（由父层接线 get+refresh） */
 export type PreviewRefreshResult =
@@ -51,6 +52,7 @@ export function DashboardPreviewModal({
   onPinToCanvas,
   dashboardLibrary,
 }: DashboardPreviewModalProps) {
+  const { t } = useLocale();
   // 行内重命名与删除确认的本地状态；换预览目标（id 变化）时在 render 期复位
   // （setState-during-render 官方模式，替代 effect 内同步 setState）
   const [editing, setEditing] = useState(false);
@@ -85,8 +87,8 @@ export function DashboardPreviewModal({
         setStaleIds(res.stale);
         toast(
           res.stale.length > 0
-            ? `已刷新，${res.stale.length} 个组件查询失败保留旧数据`
-            : "数据已刷新",
+            ? t("dashboardPreview.toastRefreshedStale", { count: res.stale.length })
+            : t("dashboardPreview.toastRefreshed"),
           res.stale.length > 0 ? "info" : "success"
         );
       } else {
@@ -96,7 +98,7 @@ export function DashboardPreviewModal({
     } catch {
       // onRefresh 接线链路异常兜底：不让「刷新中…」态静默吞掉错误
       setStaleIds([]);
-      toast("刷新失败，请稍后重试", "error");
+      toast(t("dashboardPreview.toastRefreshFailed"), "error");
     } finally {
       setRefreshing(false);
     }
@@ -117,9 +119,9 @@ export function DashboardPreviewModal({
   const handleExportSnapshot = async () => {
     try {
       await downloadDashboardSnapshot(dashboard);
-      toast("已导出快照", "success");
+      toast(t("dashboardPreview.toastExported"), "success");
     } catch {
-      toast("导出失败", "error");
+      toast(t("dashboardPreview.toastExportFailed"), "error");
     }
   };
 
@@ -127,9 +129,9 @@ export function DashboardPreviewModal({
   const handleCopyDsl = async () => {
     try {
       await navigator.clipboard.writeText(dashboard.dsl);
-      toast("已复制 DSL", "success");
+      toast(t("dashboardPreview.toastCopied"), "success");
     } catch {
-      toast("复制失败", "error");
+      toast(t("dashboardPreview.toastCopyFailed"), "error");
     }
   };
 
@@ -137,10 +139,12 @@ export function DashboardPreviewModal({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         showCloseButton={false}
-        aria-label={`看板预览：${dashboard.title}`}
+        aria-label={t("dashboardPreview.aria", { title: dashboard.title })}
         className="max-w-[calc(100%-2rem)] sm:max-w-6xl max-h-full h-full md:h-auto w-full p-0 gap-0 rounded-2xl bg-card border border-border shadow-2xl overflow-hidden flex flex-col"
       >
-        <DialogTitle className="sr-only">看板预览：{dashboard.title}</DialogTitle>
+        <DialogTitle className="sr-only">
+          {t("dashboardPreview.aria", { title: dashboard.title })}
+        </DialogTitle>
         {/* 头部：标题（行内重命名）+ 元信息 + 操作 */}
         <div className="flex items-start justify-between gap-3 p-4 border-b border-border shrink-0">
           <div className="min-w-0 flex-1">
@@ -154,12 +158,12 @@ export function DashboardPreviewModal({
                     if (e.key === "Enter") saveRename();
                     if (e.key === "Escape") setEditing(false);
                   }}
-                  aria-label="看板标题"
+                  aria-label={t("dashboardPreview.titleAria")}
                   className="flex-1 min-w-0 px-2 py-1 text-sm bg-surface-sunken border border-brand-border-strong rounded-lg focus:outline-none focus:ring-1 focus:ring-ring"
                 />
                 <button
                   onClick={saveRename}
-                  aria-label="保存标题"
+                  aria-label={t("sidebar.saveTitle")}
                   className="p-1.5 rounded-lg text-success-fg hover:bg-success-soft"
                 >
                   <Check className="w-4 h-4" />
@@ -169,10 +173,10 @@ export function DashboardPreviewModal({
               <div className="flex items-center gap-2 min-w-0">
                 <Star className="w-4 h-4 text-warning-fg fill-current shrink-0" />
                 <h2 className="font-semibold text-sm truncate">{dashboard.title}</h2>
-                <Hint label="重命名">
+                <Hint label={t("common.rename")}>
                   <button
                     onClick={startRename}
-                    aria-label="重命名看板"
+                    aria-label={t("dashboardPreview.renameAria")}
                     className="p-1 rounded text-foreground-faint hover:text-brand-fg hover:bg-brand-soft shrink-0"
                   >
                     <Edit3 className="w-3.5 h-3.5" />
@@ -181,19 +185,27 @@ export function DashboardPreviewModal({
               </div>
             )}
             <div className="mt-1 flex items-center gap-2 text-11 text-foreground-faint flex-wrap">
-              <span>收藏于 {formatSessionTime(dashboard.updatedAt)}</span>
+              <span>
+                {t("sidebar.dashboards.favoritedAt", {
+                  time: formatSessionTime(dashboard.updatedAt),
+                })}
+              </span>
               {dashboard.dataUpdatedAt !== undefined && (
                 <span title={new Date(dashboard.dataUpdatedAt).toLocaleString()}>
-                  数据时间 {formatSessionTime(dashboard.dataUpdatedAt)}
+                  {t("dashboardPreview.dataTime", {
+                    time: formatSessionTime(dashboard.dataUpdatedAt),
+                  })}
                 </span>
               )}
               {staleIds.length > 0 && (
                 <span
                   data-testid="stale-badge"
-                  title={`查询失败保留旧数据的组件：${staleIds.join("、")}`}
+                  title={t("dashboardPreview.staleTitle", {
+                    names: staleIds.join(t("datasource.file.listSep")),
+                  })}
                   className="px-1.5 py-0.5 rounded bg-warning-soft-strong text-warning-fg-strong font-medium"
                 >
-                  ⚠ {staleIds.length} 个组件数据过期
+                  {t("dashboardPreview.staleBadge", { count: staleIds.length })}
                 </span>
               )}
               {dashboard.sourceNames && dashboard.sourceNames.length > 0 && (
@@ -203,7 +215,7 @@ export function DashboardPreviewModal({
               )}
               {dashboard.prompt && (
                 <span className="truncate max-w-md" title={dashboard.prompt}>
-                  原提问：{dashboard.prompt}
+                  {t("dashboardPreview.prompt", { prompt: dashboard.prompt })}
                 </span>
               )}
             </div>
@@ -213,28 +225,32 @@ export function DashboardPreviewModal({
             <Hint
               label={
                 canRefresh
-                  ? "重放取数查询刷新组件数据（零 LLM 调用）"
-                  : "旧版静态快照（无取数查询）不支持刷新，可重新分析取最新数据"
+                  ? t("dashboardPreview.refreshHint")
+                  : t("dashboardPreview.refreshHintStatic")
               }
             >
               <button
                 onClick={handleRefresh}
                 disabled={!canRefresh || refreshing}
-                aria-label="刷新数据"
+                aria-label={t("dashboardPreview.refreshData")}
                 data-testid="refresh-data"
                 className="flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border border-success-border text-success-fg hover:bg-success-soft transition-colors disabled:opacity-40 disabled:pointer-events-none"
               >
                 <RefreshCw
                   className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`}
                 />
-                <span>{refreshing ? "刷新中…" : "刷新数据"}</span>
+                <span>
+                  {refreshing
+                    ? t("dashboardPreview.refreshing")
+                    : t("dashboardPreview.refreshData")}
+                </span>
               </button>
             </Hint>
             <Hint
               label={
                 dashboard.prompt
-                  ? "用原始提问重新分析取最新数据（原会话仍在则回到原会话）"
-                  : "该收藏未记录原始提问"
+                  ? t("dashboardPreview.reanalyzeHint")
+                  : t("dashboardPreview.reanalyzeNoPrompt")
               }
             >
               <button
@@ -243,38 +259,38 @@ export function DashboardPreviewModal({
                 className="flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border border-brand-border text-brand-fg hover:bg-brand-soft transition-colors disabled:opacity-40 disabled:pointer-events-none"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
-                <span>重新分析</span>
+                <span>{t("sidebar.dashboards.reanalyze")}</span>
               </button>
             </Hint>
             {onPinToCanvas && (
-              <Hint label="钉选至右侧协同分析画布">
+              <Hint label={t("dashboardPreview.pinHint")}>
                 <button
                   type="button"
                   onClick={() => {
                     onPinToCanvas(dashboard.id, dashboard.dsl, dashboard.title);
                     onClose();
                   }}
-                  aria-label="钉选至画布"
+                  aria-label={t("dashboardPreview.pinAria")}
                   className="flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border border-brand-border text-brand-fg hover:bg-brand-soft transition-colors"
                 >
                   <Pin className="w-3.5 h-3.5" />
-                  <span>钉选到画布</span>
+                  <span>{t("dashboardPreview.pin")}</span>
                 </button>
               </Hint>
             )}
-            <Hint label="下载看板快照文件（可导入分享）">
+            <Hint label={t("dashboardPreview.downloadHint")}>
               <button
                 onClick={handleExportSnapshot}
-                aria-label="导出快照"
+                aria-label={t("sidebar.dashboards.export")}
                 className="p-1.5 rounded-lg text-foreground-faint hover:text-brand-fg hover:bg-brand-soft transition-colors"
               >
                 <Download className="w-4 h-4" />
               </button>
             </Hint>
-            <Hint label="复制看板 DSL 到剪贴板">
+            <Hint label={t("dashboardPreview.copyHint")}>
               <button
                 onClick={handleCopyDsl}
-                aria-label="复制 DSL"
+                aria-label={t("dashboardPreview.copyAria")}
                 className="p-1.5 rounded-lg text-foreground-faint hover:text-brand-fg hover:bg-brand-soft transition-colors"
               >
                 <Copy className="w-4 h-4" />
@@ -285,23 +301,23 @@ export function DashboardPreviewModal({
                 onClick={() => onDelete(dashboard.id)}
                 className="text-xs px-2.5 py-1.5 rounded-lg bg-danger-solid hover:bg-danger-solid-hover text-danger-on-solid font-medium transition-colors"
               >
-                确认删除
+                {t("sidebar.confirmDelete")}
               </button>
             ) : (
-              <Hint label="删除收藏">
+              <Hint label={t("sidebar.dashboards.deleteFavorite")}>
                 <button
                   onClick={() => setConfirmDelete(true)}
-                  aria-label="删除收藏"
+                  aria-label={t("sidebar.dashboards.deleteFavorite")}
                   className="p-1.5 rounded-lg text-foreground-faint hover:text-danger-fg hover:bg-danger-soft transition-colors"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
               </Hint>
             )}
-            <Hint label="关闭（Esc）">
+            <Hint label={t("dashboardPreview.closeHint")}>
               <button
                 onClick={onClose}
-                aria-label="关闭预览"
+                aria-label={t("dashboardPreview.closeAria")}
                 className="p-1.5 rounded-lg text-foreground-faint hover:text-foreground-subtle hover:bg-muted transition-colors"
               >
                 <X className="w-4 h-4" />

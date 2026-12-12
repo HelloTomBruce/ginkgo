@@ -38,6 +38,13 @@
       Prompt 里必须给 DSL 正反例——尤其"对象字面量不能作调用参数"（会静默解析为空）。
       详见 [UiSpec 渲染规范](/ui-spec-rendering-spec)。
 
+- [ ] **9. 多语言就绪（i18n，推荐项）**
+      宿主替应用渲染的文案（welcomeMessage / workspaceTitle / 推荐卡 / 侧栏 tab 等）经
+      `client.messages` 提供 en 覆盖层（首屏文案优先，扁平中文字段照旧必填）；
+      System Prompt 末尾追加 `outputLanguageInstruction(ctx)`，保证英文界面下 AI 输出语言正确。
+      插件自绘组件从 `window.__GINKGO_RUNTIME__.locale` 读当前语言（旧宿主未暴露时回落中文）。
+      契约细节见 [国际化方案](/i18n-plan) §4/§5。
+
 ## 内置应用对照
 
 | 应用 | 交付物中心 | Plan-first | HITL | 说明 |

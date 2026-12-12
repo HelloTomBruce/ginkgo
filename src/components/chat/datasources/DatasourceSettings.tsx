@@ -26,6 +26,7 @@ import type {
 } from "@ginkgolab/datasources";
 import { authHeaders } from "@/lib/auth";
 import { toast } from "@/lib/toast";
+import { t, useLocale, type MessageKey } from "@/i18n";
 import { useDatasources } from "./useDatasources";
 import { FileSourcePanel } from "./FileSourcePanel";
 import { SchemaCardStatus } from "./SchemaCardStatus";
@@ -44,41 +45,42 @@ interface FormState {
 
 const CLOSED_FORM: null = null;
 
-const DB_CONNECTION_PLACEHOLDERS: Record<FormState["dbType"], string> = {
-  postgres: "postgresql://user:pass@host:5432/db",
-  mysql: "mysql://user:pass@host:3306/db",
-  sqlite: "/path/to/database.sqlite 或 ./data/app.db",
-  clickhouse: "http://default:pass@host:8123/default",
+/** 各 dbType 的连接串占位符词条键（渲染处 t() 取词，见方案 §3.1） */
+const DB_CONNECTION_PLACEHOLDER_KEYS: Record<FormState["dbType"], MessageKey> = {
+  postgres: "datasource.connPlaceholder.postgres",
+  mysql: "datasource.connPlaceholder.mysql",
+  sqlite: "datasource.connPlaceholder.sqlite",
+  clickhouse: "datasource.connPlaceholder.clickhouse",
 };
 
 /**
- * 已知 dbType 的展示文案。选项列表从能力包的 `SUPPORTED_DB_TYPES` 派生：
+ * 已知 dbType 的展示文案词条键。选项列表从能力包的 `SUPPORTED_DB_TYPES` 派生：
  * 能力包新增 dialect 时下拉自动出现（先用裸值兜底），架构守卫会催补正式 label，
  * 不再双处维护。
  */
-const DB_TYPE_LABELS: Record<SupportedDbType, string> = {
-  postgres: "PostgreSQL",
-  mysql: "MySQL",
-  sqlite: "SQLite（文件路径）",
-  clickhouse: "ClickHouse",
+const DB_TYPE_LABEL_KEYS: Record<SupportedDbType, MessageKey> = {
+  postgres: "datasource.dbType.postgres",
+  mysql: "datasource.dbType.mysql",
+  sqlite: "datasource.dbType.sqlite",
+  clickhouse: "datasource.dbType.clickhouse",
 };
 
-const DB_TYPE_OPTIONS = (Object.keys(DB_TYPE_LABELS) as SupportedDbType[]).map(
+const DB_TYPE_OPTIONS = (Object.keys(DB_TYPE_LABEL_KEYS) as SupportedDbType[]).map(
   (value) => ({
     value,
-    label: DB_TYPE_LABELS[value] ?? value,
+    labelKey: DB_TYPE_LABEL_KEYS[value],
   })
 );
 
 function kindBadge(source: DataSourceDescriptor): string {
-  if (source.kind === "file") return "文件";
+  if (source.kind === "file") return t("datasource.kind.file");
   if (source.kind === "db") {
     if (source.dbType === "mysql") return "MySQL";
     if (source.dbType === "sqlite") return "SQLite";
     if (source.dbType === "clickhouse") return "ClickHouse";
     return "PostgreSQL";
   }
-  return "数据库";
+  return t("datasource.kind.db");
 }
 
 function badgeClass(source: DataSourceDescriptor): string {
@@ -103,6 +105,7 @@ export function DatasourceSettings({
   currentAppHasDataTools,
   currentAppName,
 }: DatasourceSettingsProps) {
+  const { t } = useLocale();
   const { sources, health, loading, refreshing, createSource, updateSource, removeSource } =
     useDatasources();
   const [form, setForm] = useState<FormState | typeof CLOSED_FORM>(CLOSED_FORM);
@@ -206,20 +209,20 @@ export function DatasourceSettings({
                   error?: string;
                 } | null;
                 setErrors([
-                  errBody?.error ?? "数据源已创建，但文件解析上传失败，请在列表中重试",
+                  errBody?.error ?? t("datasource.error.uploadAfterCreate"),
                 ]);
                 setSaving(false);
                 return;
               }
             } catch (err) {
-              setErrors([err instanceof Error ? err.message : "文件上传失败"]);
+              setErrors([err instanceof Error ? err.message : t("datasource.error.uploadFailed")]);
               setSaving(false);
               return;
             }
           }
           closeForm();
         } else {
-          setErrors(result.errors ?? ["创建失败"]);
+          setErrors(result.errors ?? [t("datasource.error.createFailed")]);
         }
         return;
       }
@@ -233,7 +236,7 @@ export function DatasourceSettings({
         const originalConn = form.connPreview.trim();
         if (conn && conn !== originalConn) {
           if (conn.includes("***")) {
-            setErrors(["连接串包含脱敏星号(***)，若修改连接串请填入完整密码"]);
+            setErrors([t("datasource.error.maskedConnection")]);
             return;
           }
           patch.connectionString = conn;
@@ -242,7 +245,7 @@ export function DatasourceSettings({
 
       const result = await updateSource(form.id, patch);
       if (result.ok) closeForm();
-      else setErrors(result.errors ?? ["更新失败"]);
+      else setErrors(result.errors ?? [t("datasource.error.updateFailed")]);
     } finally {
       setSaving(false);
     }
@@ -262,7 +265,7 @@ export function DatasourceSettings({
     try {
       await removeSource(id);
     } catch (err) {
-      toast(err instanceof Error ? err.message : "删除数据源失败", "error");
+      toast(err instanceof Error ? err.message : t("datasource.error.deleteFailed"), "error");
     } finally {
       setPending(null);
     }
@@ -286,15 +289,19 @@ export function DatasourceSettings({
         <Database className="w-3.5 h-3.5 shrink-0 mt-0.5" />
         {currentAppHasDataTools ? (
           <span>
-            <b>数据源是平台全局资产</b>
-            {currentAppName ? `，当前应用「${currentAppName}」已声明数据源能力` : "，当前应用已声明数据源能力"}
-            ——此处启用的源将装配进该应用的会话。
+            <b>{t("datasource.scope.global")}</b>
+            {currentAppName
+              ? t("datasource.scope.declaredNamed", { name: currentAppName })
+              : t("datasource.scope.declared")}
+            {t("datasource.scope.declaredSuffix")}
           </span>
         ) : (
           <span>
-            <b>数据源是平台全局资产</b>
-            {currentAppName ? `；当前应用「${currentAppName}」未声明数据源能力` : "；当前应用未声明数据源能力"}
-            ，此处配置对声明了该能力的数据类应用（如数据分析）生效。
+            <b>{t("datasource.scope.global")}</b>
+            {currentAppName
+              ? t("datasource.scope.undeclaredNamed", { name: currentAppName })
+              : t("datasource.scope.undeclared")}
+            {t("datasource.scope.undeclaredSuffix")}
           </span>
         )}
       </div>
@@ -302,12 +309,12 @@ export function DatasourceSettings({
       {/* 源列表 */}
       <div className="space-y-2">
         {loading && sources.length === 0 && (
-          <div className="text-11 text-foreground-faint">加载中...</div>
+          <div className="text-11 text-foreground-faint">{t("datasource.loading")}</div>
         )}
         {refreshing && sources.length > 0 && (
           <div className="text-2xs text-foreground-faint flex items-center gap-1">
             <Loader2 className="w-3 h-3 animate-spin" />
-            <span>正在检查数据源健康状态…</span>
+            <span>{t("datasource.checkingHealth")}</span>
           </div>
         )}
         {sources.map((s) => {
@@ -341,15 +348,15 @@ export function DatasourceSettings({
                   {kindBadge(s)}
                 </span>
                 <span className="text-foreground-faint font-mono text-2xs shrink-0">
-                  {h === undefined ? "..." : h.ok ? `${h.latencyMs}ms` : "异常"}
+                  {h === undefined ? "..." : h.ok ? `${h.latencyMs}ms` : t("datasource.health.error")}
                 </span>
                 <button
                   type="button"
                   onClick={() => void toggleEnabled(s)}
                   disabled={busy}
                   aria-busy={busyToggle}
-                  aria-label={`启停 ${s.id}`}
-                  title={enabled ? "点击停用" : "点击启用"}
+                  aria-label={t("datasource.toggleAria", { name: s.id })}
+                  title={enabled ? t("datasource.disable") : t("datasource.enable")}
                   className={`p-1 rounded transition-colors ${
                     enabled
                       ? "text-success-fg hover:bg-muted"
@@ -362,24 +369,24 @@ export function DatasourceSettings({
                     <Power className="w-3.5 h-3.5" />
                   )}
                 </button>
-                <Hint label="编辑">
+                <Hint label={t("common.edit")}>
                   <button
                     type="button"
                     onClick={() => openEdit(s)}
                     disabled={busy}
-                    aria-label={`编辑 ${s.id}`}
+                    aria-label={t("datasource.editAria", { name: s.id })}
                     className="p-1 rounded text-foreground-faint hover:text-foreground-subtle hover:bg-muted disabled:opacity-50"
                   >
                     <Pencil className="w-3.5 h-3.5" />
                   </button>
                 </Hint>
-                <Hint label="删除">
+                <Hint label={t("common.delete")}>
                   <button
                     type="button"
                     onClick={() => void remove(s.id)}
                     disabled={busy}
                     aria-busy={busyDelete}
-                    aria-label={`删除 ${s.id}`}
+                    aria-label={t("datasource.deleteAria", { name: s.id })}
                     className="p-1 rounded text-foreground-faint hover:text-danger-fg hover:bg-muted disabled:opacity-50"
                   >
                     {busyDelete ? (
@@ -405,7 +412,7 @@ export function DatasourceSettings({
         className="w-full flex items-center justify-center gap-1.5 py-2 rounded-lg border border-dashed border-border-strong text-muted-foreground hover:bg-surface-sunken transition-colors"
       >
         <Plus className="w-3.5 h-3.5" />
-        <span>添加数据源</span>
+        <span>{t("datasource.add")}</span>
       </button>
 
       {/* 弹窗编辑 / 创建表单 */}
@@ -417,10 +424,12 @@ export function DatasourceSettings({
           >
             <DialogHeader>
               <DialogTitle className="font-bold text-sm text-foreground">
-                {form.mode === "create" ? "添加数据源" : `编辑数据源（${form.name || form.id}）`}
+                {form.mode === "create"
+                  ? t("datasource.add")
+                  : t("datasource.editTitle", { name: form.name || form.id })}
               </DialogTitle>
               <DialogDescription className="sr-only">
-                {form.mode === "create" ? "配置并添加新的数据源" : "修改现有数据源配置"}
+                {form.mode === "create" ? t("datasource.createDesc") : t("datasource.editDesc")}
               </DialogDescription>
             </DialogHeader>
 
@@ -438,7 +447,7 @@ export function DatasourceSettings({
                       checked={form.kind === "db"}
                       onChange={() => setForm({ ...form, kind: "db" })}
                     />
-                    <span className="font-medium text-foreground-subtle">数据库连接</span>
+                    <span className="font-medium text-foreground-subtle">{t("datasource.kindDb")}</span>
                   </label>
                   <label
                     htmlFor="ds-kind-file"
@@ -451,7 +460,7 @@ export function DatasourceSettings({
                       checked={form.kind === "file"}
                       onChange={() => setForm({ ...form, kind: "file" })}
                     />
-                    <span className="font-medium text-foreground-subtle">文件（CSV/Excel/Parquet/JSON）</span>
+                    <span className="font-medium text-foreground-subtle">{t("datasource.kindFile")}</span>
                   </label>
                 </div>
               )}
@@ -459,7 +468,7 @@ export function DatasourceSettings({
               {form.mode === "create" && (
                 <div>
                   <label htmlFor="ds-id" className={labelClass}>
-                    ID（小写字母开头，仅小写字母/数字/连字符）
+                    {t("datasource.idLabel")}
                   </label>
                   <input
                     id="ds-id"
@@ -474,14 +483,14 @@ export function DatasourceSettings({
 
               <div>
                 <label htmlFor="ds-name" className={labelClass}>
-                  名称
+                  {t("datasource.nameLabel")}
                 </label>
                 <input
                   id="ds-name"
                   type="text"
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="订单库 / 销售表"
+                  placeholder={t("datasource.namePlaceholder")}
                   className={inputClass}
                 />
               </div>
@@ -490,7 +499,7 @@ export function DatasourceSettings({
                 <>
                   <div>
                     <label htmlFor="ds-dbtype" className={labelClass}>
-                      数据库类型
+                      {t("datasource.dbTypeLabel")}
                     </label>
                     <select
                       id="ds-dbtype"
@@ -504,9 +513,9 @@ export function DatasourceSettings({
                       }
                       className="w-full p-2.5 rounded-lg border border-border bg-surface-sunken text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-border-strong cursor-pointer"
                     >
-                      {DB_TYPE_OPTIONS.map(({ value, label }) => (
+                      {DB_TYPE_OPTIONS.map(({ value, labelKey }) => (
                         <option key={value} value={value}>
-                          {label}
+                          {t(labelKey)}
                         </option>
                       ))}
                     </select>
@@ -514,8 +523,8 @@ export function DatasourceSettings({
                   <div>
                     <label htmlFor="ds-conn" className={labelClass}>
                       {form.dbType === "sqlite"
-                        ? "连接串 / 数据库路径（本地 SQLite 文件，强制只读查询）"
-                        : "连接串（URL 形式，强制只读查询）"}
+                        ? t("datasource.connLabelSqlite")
+                        : t("datasource.connLabel")}
                     </label>
                     <input
                       id="ds-conn"
@@ -527,15 +536,15 @@ export function DatasourceSettings({
                       }
                       placeholder={
                         form.mode === "edit" && form.connPreview
-                          ? `${form.connPreview}（留空保持不变）`
-                          : DB_CONNECTION_PLACEHOLDERS[form.dbType] || "postgresql://user:pass@host:5432/db"
+                          ? t("datasource.connPlaceholderKeep", { conn: form.connPreview })
+                          : t(DB_CONNECTION_PLACEHOLDER_KEYS[form.dbType] ?? "datasource.connPlaceholder.postgres")
                       }
                       className={inputClass}
                     />
                   </div>
                   <div className="text-11 text-foreground-faint flex items-center gap-1.5 pt-0.5">
                     <Database className="w-3.5 h-3.5 shrink-0" />
-                    <span>数据库源仅允许只读 SELECT，自动行数封顶与超时保护</span>
+                    <span>{t("datasource.dbReadonlyHint")}</span>
                   </div>
                 </>
               )}
@@ -544,13 +553,13 @@ export function DatasourceSettings({
                 <div className="space-y-3">
                   {form.mode === "edit" ? (
                     <div className="border border-border rounded-lg p-3 bg-surface-sunken space-y-2">
-                      <div className="text-xs font-medium text-foreground">文件数据与表格管理</div>
+                      <div className="text-xs font-medium text-foreground">{t("datasource.fileManageTitle")}</div>
                       <FileSourcePanel sourceId={form.id} />
                     </div>
                   ) : (
                     <div>
                       <div className={labelClass}>
-                        选择数据表格文件（支持 CSV / Excel / Parquet / JSON）
+                        {t("datasource.filePickLabel")}
                       </div>
                       <div
                         onDragOver={(e) => {
@@ -587,10 +596,10 @@ export function DatasourceSettings({
                         <div className="flex flex-col items-center gap-1.5 text-muted-foreground">
                           <Upload className="w-5 h-5 text-foreground-faint" />
                           <span className="text-xs font-medium text-foreground">
-                            点击选择文件 或 拖拽文件到此处
+                            {t("datasource.dropzone.title")}
                           </span>
                           <span className="text-11 text-foreground-faint">
-                            支持 .csv、.xlsx、.xls、.parquet、.json（可多选，单个 ≤50MB）
+                            {t("datasource.dropzone.hint")}
                           </span>
                         </div>
                       </div>
@@ -598,7 +607,7 @@ export function DatasourceSettings({
                       {selectedFiles.length > 0 && (
                         <div className="mt-2.5 space-y-1.5">
                           <div className="text-11 font-medium text-foreground-subtle">
-                            已选择待上传文件 ({selectedFiles.length})：
+                            {t("datasource.selectedFiles", { count: selectedFiles.length })}
                           </div>
                           <div className="max-h-28 overflow-y-auto space-y-1">
                             {selectedFiles.map((file, idx) => (
@@ -622,7 +631,7 @@ export function DatasourceSettings({
                                     );
                                   }}
                                   className="text-foreground-faint hover:text-danger-fg ml-2 shrink-0 p-0.5"
-                                  title="移除"
+                                  title={t("datasource.removeFile")}
                                 >
                                   <Trash2 className="w-3 h-3" />
                                 </button>
@@ -635,7 +644,7 @@ export function DatasourceSettings({
                       <div className="text-11 text-foreground-faint flex items-center gap-1.5 pt-1.5">
                         <Database className="w-3.5 h-3.5 shrink-0" />
                         <span>
-                          文件将由内置 DuckDB 引擎解析为关系型库表，支持高速只读 SQL 与对话分析
+                          {t("datasource.fileEngineHint")}
                         </span>
                       </div>
                     </div>
@@ -658,7 +667,7 @@ export function DatasourceSettings({
                 onClick={closeForm}
                 className="px-3 py-1.5 rounded-lg border border-border text-xs hover:bg-muted"
               >
-                取消
+                {t("common.cancel")}
               </button>
               <button
                 type="button"
@@ -667,7 +676,7 @@ export function DatasourceSettings({
                 className="px-4 py-1.5 rounded-lg bg-brand-solid text-brand-on-solid text-xs font-medium hover:bg-brand-solid-hover shadow-xs disabled:opacity-50 flex items-center gap-1"
               >
                 {saving && <Loader2 className="w-3 h-3 animate-spin" />}
-                <span>保存</span>
+                <span>{t("common.save")}</span>
               </button>
             </DialogFooter>
           </DialogContent>

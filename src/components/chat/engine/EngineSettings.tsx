@@ -8,6 +8,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useHarnessSettings } from "@/hooks/useHarnessSettings";
+import { useLocale } from "@/i18n";
 
 export interface EngineSettingsProps {
   maxSteps?: string;
@@ -23,6 +24,7 @@ export function EngineSettings({
   onFallbackModelsChange,
 }: EngineSettingsProps) {
   const { settings, updateEngine } = useHarnessSettings();
+  const { t } = useLocale();
   const { engine } = settings;
 
   const handleApplyPreset = (preset: "standard" | "resilient" | "fast") => {
@@ -62,10 +64,10 @@ export function EngineSettings({
       <div>
         <h3 className="font-semibold text-foreground flex items-center gap-1.5 text-sm">
           <Zap className="w-4 h-4 text-brand-fg" />
-          <span>Harness 引擎调度与韧性配置</span>
+          <span>{t("settings.engine.title")}</span>
         </h3>
         <p className="text-11 text-foreground-subtle mt-0.5">
-          调控 Harness-Core 编排引擎的请求超时、重试退避、思考循环步数上限及语法智能自愈策略。
+          {t("settings.engine.subtitle")}
         </p>
       </div>
 
@@ -73,7 +75,7 @@ export function EngineSettings({
       <div className="p-3 rounded-xl bg-surface-sunken border border-border-subtle flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
           <Sparkles className="w-4 h-4 text-warning-fg" />
-          <span className="font-medium text-foreground">快速推荐档位：</span>
+          <span className="font-medium text-foreground">{t("settings.engine.presetLabel")}</span>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -81,21 +83,21 @@ export function EngineSettings({
             onClick={() => handleApplyPreset("standard")}
             className="px-2.5 py-1 rounded-lg border border-border bg-card hover:bg-muted text-foreground-subtle cursor-pointer transition-colors"
           >
-            标准均衡（默认）
+            {t("settings.engine.presetStandard")}
           </button>
           <button
             type="button"
             onClick={() => handleApplyPreset("resilient")}
             className="px-2.5 py-1 rounded-lg border border-border bg-card hover:bg-muted text-foreground-subtle cursor-pointer transition-colors"
           >
-            高可靠健壮
+            {t("settings.engine.presetResilient")}
           </button>
           <button
             type="button"
             onClick={() => handleApplyPreset("fast")}
             className="px-2.5 py-1 rounded-lg border border-border bg-card hover:bg-muted text-foreground-subtle cursor-pointer transition-colors"
           >
-            轻量极速
+            {t("settings.engine.presetFast")}
           </button>
         </div>
       </div>
@@ -105,17 +107,20 @@ export function EngineSettings({
         <div className="flex items-center justify-between border-b border-border-subtle pb-2">
           <div className="flex items-center gap-2">
             <Clock className="w-4 h-4 text-brand-fg" />
-            <h4 className="font-semibold text-foreground">执行与韧性策略（Resilience）</h4>
+            <h4 className="font-semibold text-foreground">{t("settings.engine.resilienceTitle")}</h4>
           </div>
           <span className="text-2xs text-foreground-faint font-mono">
-            超时 {engine.timeoutSeconds}s · 重试 {engine.maxRetries} 次
+            {t("settings.engine.summary", {
+              timeout: engine.timeoutSeconds,
+              retries: engine.maxRetries,
+            })}
           </span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
             <label className="block text-muted-foreground mb-1 font-medium">
-              请求超时上限（秒）
+              {t("settings.engine.timeoutLabel")}
             </label>
             <input
               type="number"
@@ -128,13 +133,13 @@ export function EngineSettings({
               className="w-full p-2.5 rounded-lg border border-border bg-surface-sunken font-mono text-xs"
             />
             <p className="text-2xs text-foreground-faint mt-1">
-              单次 LLM 推理或工具调用最大等待时间
+              {t("settings.engine.timeoutHint")}
             </p>
           </div>
 
           <div>
             <label className="block text-muted-foreground mb-1 font-medium">
-              网络/限流失败重试次数
+              {t("settings.engine.retriesLabel")}
             </label>
             <input
               type="number"
@@ -147,13 +152,13 @@ export function EngineSettings({
               className="w-full p-2.5 rounded-lg border border-border bg-surface-sunken font-mono text-xs"
             />
             <p className="text-2xs text-foreground-faint mt-1">
-              遇 429 或网络瞬断时自动重发次数
+              {t("settings.engine.retriesHint")}
             </p>
           </div>
 
           <div>
             <label className="block text-muted-foreground mb-1 font-medium">
-              指数退避倍数（Backoff）
+              {t("settings.engine.backoffLabel")}
             </label>
             <input
               type="number"
@@ -167,7 +172,7 @@ export function EngineSettings({
               className="w-full p-2.5 rounded-lg border border-border bg-surface-sunken font-mono text-xs"
             />
             <p className="text-2xs text-foreground-faint mt-1">
-              每次重试延迟递增基数（默认 2.0x）
+              {t("settings.engine.backoffHint")}
             </p>
           </div>
         </div>
@@ -179,9 +184,11 @@ export function EngineSettings({
               htmlFor="engine-max-steps"
               className="block text-muted-foreground mb-1 font-medium flex items-center justify-between"
             >
-              <span>最大思考步数上限（Max Steps）</span>
+              <span>{t("settings.engine.maxStepsLabel")}</span>
               <span className="font-mono text-foreground-faint">
-                {maxSteps && Number(maxSteps) > 0 ? `${maxSteps} 步` : "默认 50 步 (Plan 25)"}
+                {maxSteps && Number(maxSteps) > 0
+                  ? t("settings.engine.maxStepsValue", { count: maxSteps })
+                  : t("settings.engine.maxStepsDefault")}
               </span>
             </label>
             <input
@@ -191,7 +198,7 @@ export function EngineSettings({
               max="150"
               value={maxSteps}
               onChange={(e) => onMaxStepsChange?.(e.target.value)}
-              placeholder="默认 50 步（规划 25 步，双重终态防死循环）"
+              placeholder={t("settings.engine.maxStepsPlaceholder")}
               className="w-full p-2.5 rounded-lg border border-border bg-surface-sunken font-mono text-xs"
             />
           </div>
@@ -201,11 +208,13 @@ export function EngineSettings({
               htmlFor="engine-fallback-models"
               className="block text-muted-foreground mb-1 font-medium flex items-center justify-between"
             >
-              <span>备选降级模型（Fallback Models）</span>
+              <span>{t("settings.engine.fallbackLabel")}</span>
               <span className="font-mono text-foreground-faint text-2xs">
                 {fallbackModels.trim()
-                  ? `${fallbackModels.split(/[,，\s]+/).filter(Boolean).length} 个备选`
-                  : "未配置"}
+                  ? t("settings.engine.fallbackCount", {
+                      count: fallbackModels.split(/[,，\s]+/).filter(Boolean).length,
+                    })
+                  : t("settings.engine.fallbackEmpty")}
               </span>
             </label>
             <input
@@ -213,7 +222,7 @@ export function EngineSettings({
               type="text"
               value={fallbackModels}
               onChange={(e) => onFallbackModelsChange?.(e.target.value)}
-              placeholder="如: gpt-4o-mini, qwen-plus"
+              placeholder={t("settings.engine.fallbackPlaceholder")}
               className="w-full p-2.5 rounded-lg border border-border bg-surface-sunken font-mono text-xs"
             />
           </div>
@@ -225,7 +234,7 @@ export function EngineSettings({
         <div className="flex items-center justify-between border-b border-border-subtle pb-2">
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-success-fg" />
-            <h4 className="font-semibold text-foreground">智能护栏与代码自愈（Guardrails）</h4>
+            <h4 className="font-semibold text-foreground">{t("settings.engine.guardrailsTitle")}</h4>
           </div>
           <span
             className={`px-2 py-0.5 rounded text-2xs font-medium ${
@@ -234,7 +243,7 @@ export function EngineSettings({
                 : "bg-muted text-muted-foreground"
             }`}
           >
-            {engine.autoHealing ? "自愈生效中" : "已关闭"}
+            {engine.autoHealing ? t("settings.engine.healingOn") : t("settings.engine.healingOff")}
           </span>
         </div>
 
@@ -242,10 +251,10 @@ export function EngineSettings({
           <div className="flex items-start justify-between gap-3">
             <div>
               <div className="font-medium text-foreground">
-                启用看板 DSL 语法自愈
+                {t("settings.engine.healingLabel")}
               </div>
               <p className="text-11 text-foreground-subtle mt-0.5">
-                当大模型生成的图表 JSON 或前端看板代码出现语法微瑕、字段拼写错误或类型中断时，Harness 会自动携带错误调用专用自愈通道纠错，无需重新全量生成。
+                {t("settings.engine.healingDesc")}
               </p>
             </div>
             <label className="relative inline-flex items-center cursor-pointer flex-shrink-0">
@@ -261,7 +270,7 @@ export function EngineSettings({
 
           {engine.autoHealing && (
             <div className="pt-2 border-t border-border-subtle flex items-center justify-between">
-              <span className="text-muted-foreground font-medium">自愈重试最大次数</span>
+              <span className="text-muted-foreground font-medium">{t("settings.engine.healingAttempts")}</span>
               <div className="flex items-center gap-2">
                 {[1, 2, 3].map((num) => (
                   <button
@@ -274,7 +283,7 @@ export function EngineSettings({
                         : "border-border bg-card text-foreground-subtle hover:bg-muted"
                     }`}
                   >
-                    {num} 次尝试
+                    {t("settings.engine.healingAttemptOption", { count: num })}
                   </button>
                 ))}
               </div>

@@ -5,6 +5,7 @@ import { Loader2, RefreshCw, Table2 } from "lucide-react";
 import { Hint } from "@ginkgolab/components/ui/hint";
 import { authHeaders } from "@/lib/auth";
 import { toast } from "@/lib/toast";
+import { useLocale } from "@/i18n";
 import { formatSessionTime } from "../SessionListItem";
 
 type CardState =
@@ -17,6 +18,7 @@ type CardState =
  * 刷新走 202 后台语义：POST 后轮询 GET 直至卡时间戳更新（上限 ~6 次）。
  */
 export function SchemaCardStatus({ sourceId }: { sourceId: string }) {
+  const { t } = useLocale();
   const [state, setState] = useState<CardState>({ status: "loading" });
   const [refreshing, setRefreshing] = useState(false);
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -97,7 +99,7 @@ export function SchemaCardStatus({ sourceId }: { sourceId: string }) {
         { method: "POST", headers: { ...authHeaders() } }
       );
       if (res.status === 202) {
-        toast("结构卡重建已开始", "info");
+        toast(t("datasource.schema.toast.rebuildStarted"), "info");
         // 轮询直至时间戳更新（重建完成）或次数耗尽
         let attempts = 0;
         const poll = async () => {
@@ -109,7 +111,7 @@ export function SchemaCardStatus({ sourceId }: { sourceId: string }) {
             !next.stale &&
             next.generatedAt !== prevGeneratedAt;
           if (done) {
-            toast("结构卡已更新", "success");
+            toast(t("datasource.schema.toast.updated"), "success");
             setRefreshing(false);
             return;
           }
@@ -121,31 +123,31 @@ export function SchemaCardStatus({ sourceId }: { sourceId: string }) {
         };
         pollTimer.current = setTimeout(() => void poll(), 800);
       } else {
-        toast("重建请求失败", "error");
+        toast(t("datasource.schema.toast.rebuildFailed"), "error");
         setRefreshing(false);
       }
     } catch {
-      toast("重建请求失败：网络错误", "error");
+      toast(t("datasource.schema.toast.rebuildNetworkError"), "error");
       setRefreshing(false);
     }
-  }, [refreshing, state, sourceId, load]);
+  }, [refreshing, state, sourceId, load, t]);
 
   const label =
     state.status === "loading"
-      ? "结构卡加载中…"
+      ? t("datasource.schema.loading")
       : state.status === "none"
-        ? "结构卡：未生成（首次分析时自动生成）"
-        : `结构卡 · 生成于 ${formatSessionTime(state.generatedAt)}${state.stale ? "（重建中）" : ""}`;
+        ? t("datasource.schema.none")
+        : `${t("datasource.schema.ready", { time: formatSessionTime(state.generatedAt) })}${state.stale ? t("datasource.schema.rebuilding") : ""}`;
 
   return (
     <div className="flex items-center gap-2 text-2xs text-foreground-faint">
       <Table2 className="w-3 h-3 shrink-0" />
       <span className="flex-1 truncate">{label}</span>
-      <Hint label="重新扫描表结构并重建结构卡">
+      <Hint label={t("datasource.schema.refreshHint")}>
         <button
           onClick={() => void refresh()}
           disabled={refreshing}
-          aria-label={`刷新结构卡 ${sourceId}`}
+          aria-label={t("datasource.schema.refreshAria", { name: sourceId })}
           className="p-1 rounded text-foreground-faint hover:text-brand-fg hover:bg-brand-soft disabled:opacity-50 transition-colors"
         >
           {refreshing ? (

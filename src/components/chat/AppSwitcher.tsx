@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import type { AppDefinition } from "@/types/app";
 import { listApps, getDefaultApp } from "@/lib/apps/registry";
+import { useLocale } from "@/i18n";
 
 interface AppSwitcherProps {
   activeAppId: string;
@@ -41,6 +42,7 @@ export function AppSwitcher({
   apps = listApps(),
   onOpenAppStore,
 }: AppSwitcherProps) {
+  const { t } = useLocale();
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -109,7 +111,7 @@ export function AppSwitcher({
           className="absolute left-0 right-0 top-full mt-1.5 z-50 p-1.5 rounded-xl border border-border bg-card shadow-lg backdrop-blur-md animate-in fade-in-0 zoom-in-95 duration-base"
         >
           <div className="px-2 py-1 text-11 font-medium text-foreground-faint">
-            选择切换工作台应用
+            {t("appSwitcher.menuTitle")}
           </div>
           <div className="space-y-1 mt-1">
             {apps.map((app) => {
@@ -166,7 +168,7 @@ export function AppSwitcher({
               >
                 <div className="flex items-center gap-2">
                   <LayoutGrid className="w-3.5 h-3.5 text-brand-fg" />
-                  <span className="text-xs font-medium">探索与管理应用中心</span>
+                  <span className="text-xs font-medium">{t("appSwitcher.openStore")}</span>
                 </div>
                 <span className="text-2xs bg-surface-sunken px-1.5 py-0.5 rounded text-foreground-faint font-mono border border-border">
                   {apps.length}

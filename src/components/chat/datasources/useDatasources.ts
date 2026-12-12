@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { DataSourceDescriptor, HealthResult } from "@ginkgolab/datasources";
 import { authHeaders } from "@/lib/auth";
+import { t } from "@/i18n";
 
 /**
  * 数据源列表与 CRUD 的客户端 hook。
@@ -180,7 +181,7 @@ export function useDatasources() {
         await list.refresh();
         return { ok: true };
       }
-      return { ok: false, errors: extractErrors(body, "创建失败") };
+      return { ok: false, errors: extractErrors(body, t("datasource.error.createFailed")) };
     },
     [list]
   );
@@ -207,7 +208,7 @@ export function useDatasources() {
         return { ok: true };
       }
       await list.refresh();
-      return { ok: false, errors: extractErrors(body, "更新失败") };
+      return { ok: false, errors: extractErrors(body, t("datasource.error.updateFailed")) };
     },
     [list]
   );
@@ -228,7 +229,7 @@ export function useDatasources() {
         await list.refresh();
       } else {
         await list.refresh();
-        throw new Error("删除数据源失败");
+        throw new Error(t("datasource.error.deleteFailed"));
       }
     },
     [list]
