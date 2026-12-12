@@ -13,6 +13,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import { promisify } from "node:util";
 import { PUBLISH_LAYERS } from "./published-packages.mjs";
+import { deriveRuntimeDependencies } from "./lib/app-runtime-deps.mjs";
 
 const execFileAsync = promisify(execFile);
 const DRY_RUN = process.argv.includes("--dry-run");
@@ -56,6 +57,37 @@ for (const [index, layer] of LAYERS.entries()) {
     }
 
     console.log(`  ⬆  ${name}@${version}`);
+
+    // **发布期剥幽灵依赖**：应用包的 `dependencies` 精确重写为"运行期真外部依赖"
+    // （从 dist 服务端产物推导）。构建期内联的依赖（`@ginkgolab/*`、zod、ai…）
+    // 出现在 published dependencies 里只会让安装器多解析/多下载并把三方包拖进
+    // peer 冲突；而漏声明的真外部（ajv/mysql2）会让安装态直接 MODULE_NOT_FOUND。
+    // 发布后立即还原源清单：仓库里的 dependencies 仍服务于 workspace 开发/构建。
+    const manifestPath = `${dir}/package.json`;
+    const originalManifest = await fs.readFile(manifestPath, "utf-8");
+    let rewritten = false;
+    if (dir.startsWith("packages/apps/")) {
+      const derived = await deriveRuntimeDependencies(dir);
+      if (derived.missing.length > 0) {
+        console.error(
+          `  ❌ ${name} 的 dist 依赖未在 package.json 声明：${derived.missing.join(", ")}`
+        );
+        process.exit(1);
+      }
+      const pkg = JSON.parse(originalManifest);
+      const before = JSON.stringify(pkg.dependencies ?? {});
+      pkg.dependencies = derived.dependencies;
+      const after = JSON.stringify(pkg.dependencies);
+      if (before !== after) {
+        await fs.writeFile(manifestPath, `${JSON.stringify(pkg, null, 2)}\n`, "utf-8");
+        rewritten = true;
+        console.log(
+          `     ↳ 清单重写：dependencies ${Object.keys(before === "{}" ? {} : JSON.parse(before)).length} → ${Object.keys(derived.dependencies).length} 个` +
+            (derived.dropped.length ? `（剥掉 ${derived.dropped.length} 个幽灵，如 ${derived.dropped.slice(0, 3).join(", ")}）` : "")
+        );
+      }
+    }
+
     try {
       const { stdout } = await execFileAsync("pnpm", args, {
         cwd: dir,
@@ -85,6 +117,8 @@ for (const [index, layer] of LAYERS.entries()) {
         console.error(raw.slice(0, 2000));
       }
       process.exit(1);
+    } finally {
+      if (rewritten) await fs.writeFile(manifestPath, originalManifest, "utf-8");
     }
   }
 }

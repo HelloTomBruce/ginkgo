@@ -88,6 +88,7 @@ packages/apps/app-<id>/
 | `dashboardLibrary` | | **UiSpec 组件库实例**（`createLibrary()` 产物）——声明后宿主对该应用开启 ` ```ginkgo ` 围栏的提取与渲染，并用该库解析组件。未声明则所有代码块按 Markdown 正文显示。npm 分发应用请**不要**在这里声明（运行时对象无法经 JSON 投影下发），改由 `clientEntry` 的 IIFE 导出，见 §3.1 |
 | `clientEntry` | | **npm 分发应用专用**：客户端组件入口（包内相对路径，如 `dist/client-runtime.global.js`）——宿主经 `GET /api/apps/[appId]/client-entry` 下发该 IIFE，浏览器加载后取回插槽组件。构建约定：IIFE + globalName `__GINKGO_PLUGIN__`，`react`/`react/jsx-runtime` 走 `window.__GINKGO_RUNTIME__`（宿主注入的同一实例），其余依赖内联；未声明则工作台回落宿主通用文件产物视图 |
 | `messageExtensions` | | 消息区扩展声明：`planConfirm`（patterns 子串匹配 → 确认按钮；全应用统一语义——方案就绪后**键入回复保持 Plan**（修订意见不是确认），确认按钮是唯一升级 Execute 的路径） / `completion`（finish_task 后无看板代码的总结卡）/ `toolSettledHint`（工具完成过渡文案）；未声明的应用全部中性渲染 |
+| `messages` | | 界面文案多语言覆盖层（`Partial<Record<语言标签, AppMessages>>`，i18n-plan §4）：宿主按当前界面语言以 `messages[locale]?.[field] ?? 扁平字段` 解析 `welcomeMessage` / `defaultSessionTitle` / `workspaceTitle` / `streamingHint`，并按 id/key 覆盖 `presetQueries[].text` 与 `sidebarTabs[].label`；**覆盖层不是替换**——扁平字段照旧必填，不声明 messages 即维持现状 |
 | `hasWorkspace` / `hasInputAccessory` | | 标志位（快速判定，避免取组件判空） |
 
 **语义声明化红线**：宿主区分应用的判断只能消费上表的声明数据（布尔/枚举/子串
@@ -195,6 +196,25 @@ const browserPkg = createBrowserTools({
 | `sessions` | 平台通道 | 会话上下文读写（`pendingPlan` 等编排状态，增量合并语义） |
 | `workspace` | 宿主解析 | 沙箱目录（`sandboxDir`）与外部绑定路径边界 |
 | `schemaDigestText` / `methodologyText` | （预留） | 文本摘要通道，深度应用通常自行计算 |
+| `locale` | 请求体 | 界面语言（BCP-47，i18n-plan §5）：随请求透传，应用经 `outputLanguageInstruction(ctx)` 消费 |
+| `outputLocale` | 请求体 | AI 输出语言覆盖（设置中心独立开关）；携带时优先于 `locale` |
+
+#### 输出语言（locale / outputLocale，i18n-plan §5）
+
+界面语言与 AI 输出语言是**两条独立的轴**：默认同源，但用户可在设置中心单独覆盖输出语言。
+应用侧不需要自己解析优先级——app-sdk 提供两个助手：
+
+```ts
+import { resolveOutputLocale, outputLanguageInstruction } from "@ginkgolab/app-sdk";
+
+// 解析优先级：outputLocale ?? locale ?? "zh-CN"
+const locale = resolveOutputLocale(ctx);
+
+// 系统提示词末尾追加输出语言约束；中文（含缺省）返回空串，既有 prompt 逐字节不变
+return `${basePrompt}${outputLanguageInstruction(ctx)}`;
+```
+
+内置五应用（analytics / general / design / ppt / video）已按此接入，可作为参照。
 
 ### 4.2 四接缝（平台编排层 → 应用）
 
@@ -374,6 +394,12 @@ server: {
 - **install/server 产物自包含（Tier 2 规则）**：tsup `noExternal: [/^@ginkgolab\//, "zod", "ai"]` + 入口级 **createRequire banner**——不在发布清单内的 workspace 包一律内联（不依赖 plugins 快照完整性），被内联 CJS 链（cross-spawn 等）的 builtin/external require 由 banner 解锁。**banner 与 noExternal 必须成对存在**（拆掉 banner 触发 `Dynamic require of ... is not supported`）。
 - **Tier 3（已发布三方库）保持 external** 并声明在 dependencies（如 `dsh-browser-view`、pg/mysql2/@duckdb——后者含原生绑定绝不可内联）；安装形态的**可选原生依赖必须惰性导入**（静态 `import sharp` 会让缺二进制安装态的整个 install bundle 拒载）。
 - dev 源码通道（`NODE_ENV !== "production"`）：宿主 bootstrap 按 workspace 包解析应用（client 用 index 定义，server 用 install 合并定义，见 `src/lib/apps/workspaceAppsClientDev|InstallDev.ts`）；生产/CLI：plugins 快照 dist 解析。
+- **安装形态：plugins 树由平台独占，npm 只做解析与取物**（平台内部不变量，改动安装链路前必读）。npm reify 与本树的语义互相矛盾（它按自己的理想树剪枝、把符号链接当 link 节点跑 `prepare`、并把 lock 写成全局绝对路径），因此安装器（`src/lib/apps/pluginTree.ts`）的职责划分是：
+  1. **npm 解析**（`npm install --package-lock-only --legacy-peer-deps`，只算版本图，不建树、不跑脚本）；
+  2. **npm 取物**（`npm pack` 下载 tarball，按 lock 里的 SRI 逐个校验 integrity）；
+  3. **平台建树**（解包 → 原子换入 → 声明），种子预装与动态安装共用同一套物理原语。
+  依赖供给顺序决定"谁能赢"：**runtime 优先**（平台固定分发的闭包是唯一被验证过的版本组合，命中即链接/落地，零下载、离线可用）→ 其余按**应用真正可达**的解析闭包取物 → **optional 依赖**（平台相关二进制）运行时没有就跳过。`@ginkgolab/*` 平台包按发布契约（Tier 2 noExternal）一律内联，安装器**连它们的依赖子树一起跳过**（唯一例外 `@ginkgolab/diagram` 的资产目录）。因此依赖必须满足：真实 external 要在 `dependencies` 里声明（内联进产物的依赖不必声明）；**发布清单由构建产物倒推**——`scripts/lib/app-runtime-deps.mjs` 扫描服务端产物（`install`/`server`/chunk）的裸 require 得到"运行期真外部依赖"，`publish-packages.mjs` 在发布那一刻把 `dependencies` 精确重写为该集合（构建期内联的声明被剥掉，漏声明的由 `pkg:verify` 提前拦住）；静态扫描看不到的运行期依赖（`createRequire` 动态加载、CLI 二进制定位、资产目录）必须登记到 `RUNTIME_EXTERNAL_ALLOWLIST` 并写明理由；**大版本**必须与平台运行时一致，否则 runtime 胜出并在日志里点名——应用若需要不同大版本，请把该依赖内联进产物。runtime 的平铺版本在 CLI 组装期被钉到**宿主解析到的版本**（`scripts/assemble-cli.mjs` 的安装后校验），所以"平台版本"不是碰运气来的：同名多版本的其它版本会按依赖边嵌进对应消费者的私有 `node_modules`。
+
 
 > ⚠️ registry.ts 会被客户端组件链与服务端路由共同 import——**任何一侧的应用定义静态导入都会在另一侧炸掉**（index 定义在 server 条件触发模块级 `createContext`；install 定义把 pg/duckdb 拖进浏览器 bundle）。应用导入只允许出现在 dev 源码通道两文件（守卫断言）。
 
@@ -499,4 +525,6 @@ interface AppHttpHandler {
 - [ ] 需要在对话内渲染 UiSpec 组件 → 自持 `createLibrary()` 组件库（须含 Root）；
       内置应用声明 `client.dashboardLibrary`，npm 分发应用改由 `clientRuntime` 导出
       `dashboardLibrary` 并 shim `@openuidev/react-lang`（详见 §3.1）
+- [ ] （可选但推荐）多语言：`client.messages` 提供 en 词条覆盖（首屏文案优先）+
+      System Prompt 末尾追加 `outputLanguageInstruction(ctx)`（i18n-plan §4/§5）
 - [ ] `pnpm verify` 全绿（lint + typecheck + test + build）；prompt 变更跑一次 `pnpm eval:tier-b`

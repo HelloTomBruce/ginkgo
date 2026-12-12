@@ -18,6 +18,7 @@ import { promisify } from "node:util";
 const execFileAsync = promisify(execFile);
 
 import { PUBLISHED_PACKAGES as PACKAGES, SEED_PACKAGES } from "./published-packages.mjs";
+import { deriveRuntimeDependencies } from "./lib/app-runtime-deps.mjs";
 
 /** 刻意不发布根入口的包（根入口内联客户端插槽组件，只能作客户端件）。
  *  全部五应用已切换 install 根出口（服务端安全的安装定义，npm 安装器 resolve
@@ -81,6 +82,51 @@ async function main() {
       const { files, symlinks, manifest } = await inspectTarball(tgz, abs);
       const name = manifest.name ?? pkgDir;
       const fileSet = new Set(files);
+
+      // 应用包：`dependencies` 必须**精确等于运行期真外部依赖**（从服务端产物扫描）。
+      // 两个方向都会出真实故障：
+      //   - 漏声明 → 安装态 `require` MODULE_NOT_FOUND（历史上 ajv 靠别的应用的
+      //     幽灵树偶然供给）；
+      //   - 幽灵声明 → 安装器多下载/多解析，并把内联掉的三方包拖进 peer 冲突。
+      // 发布脚本（publish-packages.mjs）会按同一推导重写 tarball 清单，这里提前拦住漂移。
+      if (pkgDir.startsWith("packages/apps/")) {
+        let derived;
+        try {
+          derived = await deriveRuntimeDependencies(path.resolve(pkgDir));
+        } catch (err) {
+          fail(
+            name,
+            `无法从构建产物推导运行期依赖（${err instanceof Error ? err.message : String(err)}）`
+          );
+          continue;
+        }
+        if (derived.missing.length > 0) {
+          fail(
+            name,
+            `运行期外部依赖未声明：${derived.missing.join(", ")}（安装态会报 MODULE_NOT_FOUND）`
+          );
+        }
+        // 发布清单会由 publish-packages.mjs 按同一推导**重写**（剥掉构建期内联的
+        // 幽灵声明），因此这里只需保证：源清单覆盖运行期真外部（重写只做减法，
+        // 不做加法——否则发布会悄悄装上 tarball 里没声明的包）。
+        const declared = Object.keys(manifest.dependencies ?? {});
+        const notDeclared = Object.keys(derived.dependencies).filter(
+          (d) => !declared.includes(d)
+        );
+        if (notDeclared.length > 0) {
+          fail(
+            name,
+            `运行期真外部依赖未在源清单声明：${notDeclared.join(", ")}（发布重写只做减法，会漏掉它们）`
+          );
+        }
+        if (derived.dropped.length > 0) {
+          console.log(
+            `     ℹ️  ${name}: 发布时剥掉 ${derived.dropped.length} 个构建期内联声明（${derived.dropped
+              .slice(0, 4)
+              .join(", ")}${derived.dropped.length > 4 ? "…" : ""}）`
+          );
+        }
+      }
 
       // npm registry 对含符号链接的 tarball 直接 415 拒收，必须在本地拦住
       if (symlinks.length > 0) {

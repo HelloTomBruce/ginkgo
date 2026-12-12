@@ -92,6 +92,7 @@ packages/apps/app-<id>/
 | `dashboardLibrary` | | **UiSpec component library instance** (the `createLibrary()` output) — once declared, the host enables extraction and rendering of ` ```ginkgo ` fences for this app and resolves components with this library. Without it, all code blocks render as Markdown body text. npm-distributed apps must **not** declare it here (runtime objects cannot be delivered via JSON projection); export it from the `clientEntry` IIFE instead, see §3.1 |
 | `clientEntry` | | **npm-distributed apps only**: client component entry (package-relative path, e.g. `dist/client-runtime.global.js`) — the host delivers the IIFE via `GET /api/apps/[appId]/client-entry`, and the browser loads it to recover the slot components. Build convention: IIFE + globalName `__GINKGO_PLUGIN__`; `react`/`react/jsx-runtime` resolve to `window.__GINKGO_RUNTIME__` (the same instance injected by the host); other dependencies are inlined. Without it, the workspace falls back to the host's generic file-artifact view |
 | `messageExtensions` | | Message-area extension declarations: `planConfirm` (pattern substring match → confirm button; unified semantics across apps — after a plan is ready, **typing a reply stays in Plan** (a revision comment is not a confirmation); the confirm button is the only path to escalate to Execute) / `completion` (summary card when finish_task ends without dashboard code) / `toolSettledHint` (transitional copy on tool completion); apps that don't declare them render neutrally |
+| `messages` | | Localized overlay for interface copy (`Partial<Record<locale tag, AppMessages>>`, i18n-plan §4): the host resolves `welcomeMessage` / `defaultSessionTitle` / `workspaceTitle` / `streamingHint` as `messages[locale]?.[field] ?? flat field`, and overrides `presetQueries[].text` / `sidebarTabs[].label` by id/key; **an overlay, not a replacement** — flat fields stay required, and apps that don't declare `messages` behave exactly as before |
 | `hasWorkspace` / `hasInputAccessory` | | Flag fields (quick checks, avoiding null-checking components) |
 
 **Semantic-declaration red line**: the host may only distinguish apps by consuming the declarative
@@ -213,6 +214,27 @@ session is destroyed, the host triggers `onSessionEnd` (see §4.5) to release th
 | `sessions` | Platform channel | Session context read/write (`pendingPlan` and other orchestration state, incremental-merge semantics) |
 | `workspace` | Resolved by the host | Sandbox directory (`sandboxDir`) and external binding path boundaries |
 | `schemaDigestText` / `methodologyText` | (reserved) | Text summary channels; deep apps usually compute these themselves |
+| `locale` | Request body | Interface language (BCP-47, i18n-plan §5): propagated with the request; apps consume it via `outputLanguageInstruction(ctx)` |
+| `outputLocale` | Request body | AI output language override (independent settings-center switch); takes precedence over `locale` when present |
+
+#### Output Language (locale / outputLocale, i18n-plan §5)
+
+Interface language and AI output language are **two independent axes**: they share a default,
+but the user can override the output language separately in the settings center.
+Apps don't resolve the precedence themselves — the app-sdk ships two helpers:
+
+```ts
+import { resolveOutputLocale, outputLanguageInstruction } from "@ginkgolab/app-sdk";
+
+// Precedence: outputLocale ?? locale ?? "zh-CN"
+const locale = resolveOutputLocale(ctx);
+
+// Append the output-language constraint to the system prompt; returns an empty string
+// for Chinese (including the default), so existing prompts stay byte-identical
+return `${basePrompt}${outputLanguageInstruction(ctx)}`;
+```
+
+The five built-in apps (analytics / general / design / ppt / video) are wired this way and can serve as references.
 
 ### 4.2 The Four Seams (Platform Orchestration Layer → App)
 
@@ -383,7 +405,7 @@ guards, presentation, audit trail).
 
 Base execution semantics (`packageManager.runEnvironmentCheck`):
 
-- **Timing**: inside the npm install main flow, **before the permission handshake** — the 409
+- **Timing**: inside the install flow, **before the permission handshake** — the 409
   permission confirmation dialog and the environment check matrix are delivered on the same
   screen, so the user confirms two things at once; success/failure responses carry them as well;
 - **Guards**: a 30s timeout (`Promise.race`) or a thrown probe error → **non-blocking
@@ -458,6 +480,31 @@ workspace development `exports` point to `./src/*.ts` (Next divides RSC boundari
   workspace packages (client uses index definitions, server uses install merged definitions —
   see `src/lib/apps/workspaceAppsClientDev|InstallDev.ts`); production/CLI: plugins snapshot
   dist resolution.
+- **Install model: the platform exclusively owns the plugins tree; npm only resolves and fetches.**
+  npm's reify semantics contradict this tree (it prunes against its own ideal tree, treats symlinked
+  entries as link nodes and runs their `prepare`, and writes a lockfile full of absolute global paths),
+  so the installer (`src/lib/apps/pluginTree.ts`) splits responsibilities:
+  1. **npm resolves** (`npm install --package-lock-only --legacy-peer-deps` — a version graph only, no
+     tree, no scripts);
+  2. **npm fetches** (`npm pack` downloads the tarball; every dependency is verified against the SRI in
+     that lock);
+  3. **the platform builds the tree** (extract → atomic swap → declare), shared by seed preinstall and
+     dynamic install.
+  Provisioning order decides who wins: **runtime first** (the closure the platform ships is the only
+  combination that has been validated; a hit means link/materialize with zero download and offline
+  support) → then whatever the resolution adds → **optional dependencies** (platform binaries) are
+  skipped when the runtime lacks them. Consequences: declare real externals in `dependencies`
+  (dependencies inlined into the bundle need not be declared — declaring them only costs a few harmless
+  resolutions); **the published manifest is derived from the build output** — `scripts/lib/app-runtime-deps.mjs`
+  scans the server bundles (`install` / `server` / chunks) for bare requires, and `publish-packages.mjs` rewrites
+  `dependencies` to exactly that set at publish time (inlined declarations get stripped; undeclared externals are
+  caught earlier by `pkg:verify`); runtime dependencies invisible to static scanning (`createRequire` loading, CLI
+  binary lookup, asset directories) must be registered in `RUNTIME_EXTERNAL_ALLOWLIST` with a reason; and **major versions must match the platform runtime**, otherwise the runtime copy wins
+  and the log names it — bundle that dependency instead (Tier 2) if you need another major. The runtime's flat
+  versions are pinned to **the versions the host itself resolved** at CLI assembly time (post-install assertion in
+  `scripts/assemble-cli.mjs`), so "the platform version" is not a coin flip: other versions of the same package are
+  nested into the depending consumer's private `node_modules`.
+
 
 > ⚠️ registry.ts is imported by both the client component chain and server-side routes —
 > **a static import of app definitions on either side blows up the other** (index definitions
@@ -620,5 +667,8 @@ the HTTP mapping see `src/app/api/dashboards/[id]/refresh/route.ts`.
 - [ ] Need in-chat UiSpec component rendering → own a `createLibrary()` component library (must
       contain Root); built-in apps declare `client.dashboardLibrary`, npm-distributed apps export
       `dashboardLibrary` from `clientRuntime` instead and shim `@openuidev/react-lang` (see §3.1)
+- [ ] (Optional but recommended) Internationalization: provide en entries via `client.messages`
+      (first-screen copy first) + append `outputLanguageInstruction(ctx)` to the system prompt
+      (i18n-plan §4/§5)
 - [ ] `pnpm verify` all green (lint + typecheck + test + build); run `pnpm eval:tier-b` once on
       prompt changes

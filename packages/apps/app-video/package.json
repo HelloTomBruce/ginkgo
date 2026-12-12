@@ -53,6 +53,8 @@
     "@ginkgolab/app-sdk": "workspace:*",
     "@ginkgolab/harness-core": "workspace:*",
     "@ginkgolab/sandbox": "workspace:*",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
     "hyperframes": "^0.10.17",
     "zod": "4.6.7"
   },

@@ -58,6 +58,8 @@
     "@ginkgolab/diagram": "workspace:*",
     "@ginkgolab/harness-core": "workspace:*",
     "@ginkgolab/sandbox": "workspace:*",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
     "jszip": "^3.10.1",
     "lucide-react": "^1.73.0",
     "pptxgenjs": "^4.0.1",

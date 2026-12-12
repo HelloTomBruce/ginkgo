@@ -57,6 +57,8 @@
     "@ginkgolab/diagram": "workspace:*",
     "@ginkgolab/sandbox": "workspace:*",
     "@ginkgolab/web": "workspace:*",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
     "dsh-browser-view": "^0.13.0",
     "lucide-react": "^1.73.0"
   },
