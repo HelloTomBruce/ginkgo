@@ -5,6 +5,7 @@ import {
 import {
   getDatasourcesConfigFile,
   getFileStorageDir,
+  getSecretsDir,
 } from "@/lib/storagePaths";
 
 const globalForDatasources = globalThis as unknown as {
@@ -17,6 +18,8 @@ export const datasources =
   createDatasourceManager({
     configPath: getDatasourcesConfigFile(),
     filesDir: getFileStorageDir(),
+    // 连接串与配置分离：secrets/（0600）保存口令，config/datasources.json 只留引用
+    secretsDir: getSecretsDir(),
   });
 
 if (process.env.NODE_ENV !== "production") {

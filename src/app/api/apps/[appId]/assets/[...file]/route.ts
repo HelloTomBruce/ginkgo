@@ -21,7 +21,7 @@ const MIME_TYPES: Record<string, string> = {
  * GET /api/apps/[appId]/assets/[...file]
  */
 export async function GET(
-  _req: Request,
+  request: Request,
   context: { params: Promise<{ appId: string; file: string[] }> }
 ) {
   try {
@@ -72,13 +72,37 @@ export async function GET(
     const contentType = MIME_TYPES[ext] || "application/octet-stream";
     const content = await fs.readFile(targetFile);
 
+    // 版本化 URL 才允许 immutable：应用升级是**原地替换文件**，URL 不带版本时
+    // immutable 会让浏览器一年不拉新。调用方显式带 `?v=<应用版本>` 且与已装版本
+    // 一致时，才可以安全地长缓存（应用作者/宿主组件按需接入；不带 v 时行为不变）。
+    const requestedVersion = new URL(request.url).searchParams.get("v")?.trim();
+    // 版本来自**已安装包的 package.json**（配置条目不带版本，磁盘才是事实）
+    let installedVersion = "";
+    if (requestedVersion) {
+      try {
+        const pkg = JSON.parse(
+          await fs.readFile(
+            path.join(pluginsDir, "node_modules", entry.package, "package.json"),
+            "utf-8"
+          )
+        ) as { version?: unknown };
+        installedVersion = typeof pkg.version === "string" ? pkg.version : "";
+      } catch {
+        installedVersion = "";
+      }
+    }
+    const versioned = Boolean(requestedVersion) && requestedVersion === installedVersion;
+
     return new NextResponse(content, {
       status: 200,
       headers: {
         "Content-Type": contentType,
-        // 应用升级会原地替换文件而 URL 不含版本段，immutable 会让浏览器一年不拉新；
-        // 待加载方接入后应改为 /assets/client.js?v=<版本> 的版本化 URL 再恢复 immutable
-        "Cache-Control": "public, max-age=300",
+        "Cache-Control": versioned
+          ? "public, max-age=31536000, immutable"
+          : "public, max-age=300",
+        ...(versioned
+          ? { ETag: `W/"${appId}-${requestedVersion}-${content.length}"` }
+          : {}),
         // 直出 SVG/HTML 类内容时阻断其内嵌脚本在平台源上执行（作为子资源加载时
         // 此头被浏览器忽略，不影响微前端 <script> 注入）
         "Content-Security-Policy": "default-src 'none'; sandbox",

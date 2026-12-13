@@ -6,9 +6,9 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "dev": "node scripts/dev-install-apps.mjs && next dev -p 3006",
+    "dev": "node scripts/dev-install-apps.mjs && node scripts/with-local-storage.mjs next dev -p 3006",
     "build": "next build",
-    "start": "next start -p 3006",
+    "start": "node scripts/with-local-storage.mjs next start -p 3006",
     "lint": "eslint",
     "test": "vitest run",
     "verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",

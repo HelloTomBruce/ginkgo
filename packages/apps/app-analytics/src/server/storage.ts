@@ -27,6 +27,8 @@ export interface AnalyticsStorageDirs {
   root: string;
   dataDir: string;
   configDir: string;
+  /** 秘密目录：连接串落这里（0600），config 只留引用 */
+  secretsDir: string;
   dashboardsDir: string;
   methodologyDir: string;
   crossSourceMapPath: string;
@@ -39,6 +41,7 @@ export function resolveAnalyticsStorageDirs(): AnalyticsStorageDirs {
     root,
     dataDir: path.join(root, "data"),
     configDir: path.join(root, "config"),
+    secretsDir: path.join(root, "secrets"),
     dashboardsDir: path.join(root, "data", "dashboards"),
     methodologyDir: path.join(root, "data", "methodology"),
     crossSourceMapPath: path.join(root, "config", "cross-source-map.json"),

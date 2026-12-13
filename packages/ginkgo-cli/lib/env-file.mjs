@@ -84,6 +84,19 @@ export async function readEnvFile(filePath) {
   try {
     const content = await fs.readFile(filePath, "utf-8");
     const { values, warnings } = parseEnvFile(content);
+    // `.env` 里放的是 API key 与部署令牌：权限过宽时收紧到 0600（尽力而为，
+    // Windows 无 POSIX 位则跳过），并留一条告警让用户知道发生过什么。
+    try {
+      const stat = await fs.stat(filePath);
+      if ((stat.mode & 0o077) !== 0) {
+        await fs.chmod(filePath, 0o600);
+        warnings.push(
+          `${filePath} 权限过宽（含 API key / 部署令牌），已收紧为 0600`
+        );
+      }
+    } catch {
+      // 无权限或平台不支持：不影响加载
+    }
     return { exists: true, values, warnings };
   } catch (err) {
     if (err && err.code === "ENOENT") {

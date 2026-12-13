@@ -29,6 +29,10 @@ import {
   upsertSource,
   deleteSource,
   maskConnectionString,
+  isMaskedSecret,
+  mergeMaskedSecret,
+  migrateInlineSecrets,
+  removeDatasourceSecret,
   type DbSourceType,
   type DynamicSourceConfig,
   type DatasourcesConfig,
@@ -126,6 +130,12 @@ function configKey(source: DynamicSourceConfig): string {
 
 export interface CreateDatasourceManagerOptions {
   configPath: string;
+  /**
+   * 秘密目录（`<root>/secrets`）。提供时：连接串与配置分离落盘（0600），
+   * 载入时按 `secretRef` 回填。宿主与安装态应用都必须传同一个目录，
+   * 否则两边会看到不同的数据源。
+   */
+  secretsDir?: string;
   filesDir?: string;
   schemaCardsDir?: string;
   maxCacheEntries?: number;
@@ -159,12 +169,26 @@ export function describeDynamicSource(
 export function createDatasourceManager(
   opts: CreateDatasourceManagerOptions
 ): DatasourceManager {
-  const { configPath } = opts;
+  const { configPath, secretsDir } = opts;
   const filesDir =
     opts.filesDir ?? path.join(path.dirname(configPath), "..", "data", "files");
   const schemaCardsDir =
     opts.schemaCardsDir ??
     path.join(path.dirname(configPath), "..", "data", "schema-cards");
+
+  // 一次性迁移：把历史内联连接串搬进 secrets/（幂等；失败不阻断，下次写盘仍会拆分）
+  if (secretsDir) {
+    try {
+      const migrated = migrateInlineSecrets(configPath, secretsDir);
+      if (migrated > 0) {
+        console.log(
+          `[datasources] 已把 ${migrated} 条连接串迁入 secrets/（配置文件不再保存口令）`
+        );
+      }
+    } catch {
+      // 迁移失败：保留旧格式继续工作
+    }
+  }
 
   let configCache: DatasourcesConfig | null = null;
   let lastMtimeMs = 0;
@@ -248,19 +272,19 @@ export function createDatasourceManager(
     try {
       const stat = fs.statSync(configPath);
       if (configCache === null || stat.mtimeMs !== lastMtimeMs) {
-        configCache = loadConfigFile(configPath);
+        configCache = loadConfigFile(configPath, { secretsDir });
         lastMtimeMs = stat.mtimeMs;
       }
     } catch {
       if (configCache === null) {
-        configCache = loadConfigFile(configPath);
+        configCache = loadConfigFile(configPath, { secretsDir });
       }
     }
     return configCache ?? { sources: [] };
   };
 
   const writeConfig = (c: DatasourcesConfig): void => {
-    writeConfigFile(c, configPath);
+    writeConfigFile(c, configPath, { secretsDir });
     configCache = c;
     try {
       lastMtimeMs = fs.statSync(configPath).mtimeMs;
@@ -518,7 +542,34 @@ export function createDatasourceManager(
     writeConfig,
     validate: validateSourceConfig,
     upsert: (s) => {
-      const next = upsertSource(readConfig(), s);
+      const current = readConfig();
+      // 界面拿到的连接串是脱敏展示（`postgresql://user:***@host/db`）。提交回来时，
+      // 口令位/敏感参数位是 `***` 的成员用**既有连接串的真值**回填，其余成员（主机/
+      // 端口/库名/参数）以本次提交为准——这样"只改名字"不会把口令覆盖成字面量
+      // "***"，"换主机保留口令"也能正确生效。判定按 URL 成员精确匹配 `***`，不是
+      // 子串包含（口令里合法地含三个星号的 DSN 不会被误伤，2026-12 评审 Required）。
+      const resolved =
+        s.kind === "db" && isMaskedSecret(s.connectionString)
+          ? (() => {
+              const previous = current.sources.find(
+                (item): item is Extract<DynamicSourceConfig, { kind: "db" }> =>
+                  item.id === s.id && item.kind === "db"
+              );
+              if (!previous) {
+                throw new Error(
+                  `数据源 ${s.id} 的连接串含脱敏占位符（***），无法作为新配置保存：请填写完整连接串`
+                );
+              }
+              return {
+                ...s,
+                connectionString: mergeMaskedSecret(
+                  previous.connectionString,
+                  s.connectionString
+                ),
+              };
+            })()
+          : s;
+      const next = upsertSource(current, resolved);
       writeConfig(next);
       return next;
     },
@@ -527,6 +578,7 @@ export function createDatasourceManager(
       close(id).catch(() => {});
       const next = deleteSource(readConfig(), id);
       writeConfig(next);
+      if (secretsDir) removeDatasourceSecret(secretsDir, id);
       cardLifecycle.drop(id);
       return next;
     },

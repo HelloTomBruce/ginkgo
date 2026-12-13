@@ -5,18 +5,23 @@ import path from "node:path";
 /**
  * 统一存储根解析（宿主侧唯一实现）。
  *
- * 解析优先级（**默认零变更**是首要约束：升级后既有安装不得搬家）：
+ * 解析优先级（0.3.0 破坏性变更：删除了"cwd 有 data/config 就沿用 cwd"的隐式分支）：
  *   1. `GINKGO_HOME`（显式指定，最高优先）
  *   2. `GINKGO_DATA_DIR`（旧变量名，兼容）
- *   3. 既有本地布局：`./data` 或 `./config` 任一存在 → 沿用 `process.cwd()`
- *   4. 全新安装：`~/.ginkgo`（Windows 回退 `USERPROFILE` / `HOMEPATH`）
+ *   3. `GINKGO_LOCAL_STORAGE=1`（**显式**声明"数据就放当前目录"：仓库内开发、自托管）
+ *   4. 其余一律 `~/.ginkgo`（Windows 回退 `USERPROFILE` / `HOMEPATH`）
  *
- * 为什么不再判定 `NODE_ENV`：历史实现把「源码开发模式」绑定到 NODE_ENV，
- * 导致 `pnpm start` / Docker / 打包运行时**静默**把数据根切到 `~/.ginkgo`，
- * 既有 `./data` 凭空不可见。是否搬家只应由「显式配置」或「本地是否已有数据」决定。
+ * 为什么删掉隐式分支：同一条命令在不同目录下会落到不同存储根——`ginkgo start`
+ * （CLI 传 GINKGO_HOME）用 `~/.ginkgo`，而在含 `./data` 的目录里直接 `next start`
+ * 用 cwd，于是同一台机器出现两套"同一份数据"，用户以为数据丢了。是否落在 cwd
+ * 必须由使用者**显式**声明，不能由目录内容猜测。
+ *
+ * 为什么仍不判定 `NODE_ENV`：历史实现把"源码开发模式"绑定到 NODE_ENV，导致
+ * `pnpm start` / Docker / 打包运行时静默切根。仓库内开发由 `pnpm dev` / `pnpm start`
+ * 显式注入 `GINKGO_LOCAL_STORAGE=1`（见 scripts/with-local-storage.mjs）。
  */
 
-export type StorageCategory = "config" | "data" | "plugins" | "logs";
+export type StorageCategory = "config" | "data" | "plugins" | "logs" | "secrets";
 
 let cachedHome: string | null = null;
 
@@ -41,6 +46,14 @@ export function hasLegacyLocalStorage(cwd: string = process.cwd()): boolean {
  * 抽成纯函数是为了让分支（显式配置 / 历史布局 / 全新安装）可被单测穷举，
  * 不必 `process.chdir` 或依赖仓库当前状态。
  */
+/** `GINKGO_LOCAL_STORAGE` 的取值判定（1 / true / yes，大小写不敏感） */
+export function isLocalStorageEnabled(
+  env: Record<string, string | undefined> = process.env
+): boolean {
+  const raw = env.GINKGO_LOCAL_STORAGE?.trim().toLowerCase();
+  return raw === "1" || raw === "true" || raw === "yes";
+}
+
 export function resolveGinkgoHomeDir(
   env: Record<string, string | undefined> = process.env,
   cwd: string = process.cwd()
@@ -48,8 +61,8 @@ export function resolveGinkgoHomeDir(
   const explicit = env.GINKGO_HOME?.trim() || env.GINKGO_DATA_DIR?.trim();
   if (explicit) return path.resolve(cwd, explicit);
 
-  // 历史布局优先于主目录：升级既有安装不得搬家
-  if (hasLegacyLocalStorage(cwd)) return cwd;
+  // 显式声明"数据放当前目录"（仓库内开发 / 自托管）。这是**唯一**允许落在 cwd 的路径。
+  if (isLocalStorageEnabled(env)) return cwd;
 
   const home = env.HOME || env.USERPROFILE || env.HOMEPATH || cwd;
   return path.join(home, ".ginkgo");
@@ -112,6 +125,16 @@ export function getFileStorageDir(): string {
 /** 配置文件目录：`<root>/config` */
 export function getConfigDir(): string {
   return getStoragePath("config");
+}
+
+/**
+ * 秘密存储目录：`<root>/secrets`（0700）。
+ *
+ * 与 `config/` 分开的理由见 `src/lib/secrets.ts`：配置是可共享/可备份/可贴进 issue 的，
+ * 秘密一旦混进去就必然泄漏。磁盘契约与 `@ginkgolab/datasources` 的 secretStore 一致。
+ */
+export function getSecretsDir(): string {
+  return getStoragePath("secrets");
 }
 
 /** 动态插件安装目录：`<root>/plugins` */

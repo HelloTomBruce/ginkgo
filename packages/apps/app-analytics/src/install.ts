@@ -77,6 +77,8 @@ function getInstalledDatasourceManager(): DatasourceManager {
     globalForDatasources.__ginkgo_analytics_datasources__ = createDatasourceManager({
       configPath: path.join(dirs.configDir, "datasources.json"),
       filesDir: path.join(dirs.dataDir, "files"),
+      // 与宿主 src/lib/datasources.ts 同一份秘密目录，禁用配置里的明文口令
+      secretsDir: dirs.secretsDir,
     });
   }
   return globalForDatasources.__ginkgo_analytics_datasources__;

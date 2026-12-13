@@ -511,6 +511,25 @@ export async function removeAppPackage(
   const existed = fssync.existsSync(target);
   if (existed) await fs.rm(target, { recursive: true, force: true });
   await removeDeclaredDependencies(pluginsDir, [packageName]);
+
+  // 解析索引按"盘上是否还存在"自愈：应用 A 卸载后，只有别的应用还需要某依赖时
+  // 它才仍在 node_modules 里；目录没了就说明没人用了（多应用共享无法按包精确归属，
+  // 所以用磁盘事实而不是声明表判定，避免索引随应用换装无限累积）。
+  try {
+    const index = await readResolvedIndex(pluginsDir);
+    const pruned: ResolvedIndex = {};
+    let changed = false;
+    for (const [name, entry] of Object.entries(index)) {
+      if (fssync.existsSync(path.join(nodeModules, name, "package.json"))) {
+        pruned[name] = entry;
+      } else {
+        changed = true;
+      }
+    }
+    if (changed) await writeResolvedIndex(pluginsDir, pruned);
+  } catch {
+    // 索引缺失/损坏不影响卸载结果
+  }
   return existed;
 }
 
@@ -551,6 +570,54 @@ export interface ResolvedDependency {
   spec?: string;
 }
 
+/**
+ * 解析索引条目：**我们实际装下的字节**（版本 + integrity + 供给来源）。
+ *
+ * 记录它的目的不是"锁文件"（平台刻意不生成 npm lock），而是回答两个问题：
+ *   1. 诊断："这个应用到底装的是哪个版本？"（npm 的 lock 在 install 后就被丢弃）；
+ *   2. 复现：再装同版本应用时，解析结果与上次是否一致（漂移可见/可阻断）。
+ *
+ * **范围**：只覆盖 `installAppPackage`（动态安装）。种子预装
+ * （`provisionDependencyClosure`）不写索引——种子闭包由 CLI 组装期钉死版本
+ * （runtime 平铺根对齐断言），不存在"按 semver 重解"的漂移面。
+ */
+export interface ResolvedIndexEntry {
+  version: string;
+  integrity?: string;
+  /** runtime 供给（零下载）或 registry 取物 */
+  source: "runtime" | "registry";
+}
+
+export type ResolvedIndex = Record<string, ResolvedIndexEntry>;
+
+/** `<plugins>/.resolved.json`：解析结果的唯一落点（宿主独占，不参与 npm 解析） */
+export function resolvedIndexPath(pluginsDir: string): string {
+  return path.join(pluginsDir, ".resolved.json");
+}
+
+export async function readResolvedIndex(
+  pluginsDir: string
+): Promise<ResolvedIndex> {
+  try {
+    const raw = await fs.readFile(resolvedIndexPath(pluginsDir), "utf-8");
+    const parsed = JSON.parse(raw) as ResolvedIndex;
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+/** 原子写解析索引（tmp + rename；与 plugins/package.json 一样由宿主独占写入） */
+export async function writeResolvedIndex(
+  pluginsDir: string,
+  index: ResolvedIndex
+): Promise<void> {
+  const target = resolvedIndexPath(pluginsDir);
+  const tmp = `${target}.${process.pid}.tmp`;
+  await fs.writeFile(tmp, JSON.stringify(index, null, 2) + "\n", "utf-8");
+  await fs.rename(tmp, target);
+}
+
 /** 依赖解析器（默认真实实现；测试可注入，避免联网） */
 export type DependencyResolver = (
   spec: string,
@@ -571,6 +638,8 @@ export interface InstalledAppPackage {
   skippedOptional: string[];
   /** lock 版本与 runtime 版本不一致的包（runtime 胜出，但必须留痕） */
   versionDrift: Array<{ name: string; wanted: string; provided: string }>;
+  /** 与上次安装记录的版本漂移（同一应用两次安装结果不一致时可见） */
+  treeDrift?: Array<{ name: string; recorded: string; resolved: string }>;
   integrity?: string;
 }
 
@@ -810,6 +879,41 @@ export async function installAppPackage(args: {
       };
     }
 
+    // 冻结校验必须在"落地任何东西"之前：一旦装了一半再报错，树就处于半新半旧状态。
+    const previousIndex = await readResolvedIndex(pluginsDir);
+    const drift: Array<{ name: string; recorded: string; resolved: string }> = [];
+    for (const dep of tree) {
+      if (dep.name === packed.name) continue;
+      const recorded = previousIndex[dep.name];
+      if (!recorded) continue;
+      // 比较必须用**本次真正会落地的版本**：runtime 供给的包赢过 registry 解析结果
+      // （平台版本优先）。若拿 dep.version（registry 视角）去比，每个 runtime 供给的
+      // 依赖都会误报漂移——实测 app-video 二次安装就报了 15 条假漂移。
+      const runtimeSource = resolveRuntimePackageSource(dep.name, runtimeNm);
+      const effective = runtimeSource
+        ? ((await fs
+            .readFile(path.join(runtimeSource, "package.json"), "utf-8")
+            .then((raw) => (JSON.parse(raw) as { version?: string }).version)
+            .catch(() => undefined)) ?? dep.version)
+        : dep.version;
+      if (recorded.version !== effective) {
+        drift.push({ name: dep.name, recorded: recorded.version, resolved: effective });
+      }
+    }
+    if (drift.length > 0 && process.env.GINKGO_APP_INSTALL_FROZEN === "1") {
+      return {
+        ok: false,
+        code: "resolve_failed",
+        message:
+          `冻结安装拒绝执行：${drift.length} 个依赖与上次记录的版本不一致（` +
+          drift
+            .slice(0, 5)
+            .map((d) => `${d.name} ${d.recorded}→${d.resolved}`)
+            .join("，") +
+          "）。确认可以变更后清除 plugins/.resolved.json 再装，或取消 GINKGO_APP_INSTALL_FROZEN。",
+      };
+    }
+
     let targetDir: string;
     try {
       targetDir = await installPackedPackage(pluginsDir, packed, workDir);
@@ -924,10 +1028,23 @@ export async function installAppPackage(args: {
       [packed.name]: recordedSpec,
     });
 
+    // 记录本次解析结果：同应用再装时可见漂移，冻结模式下可阻断
+    const nextIndex: ResolvedIndex = { ...previousIndex };
+    for (const dep of tree) {
+      if (dep.name === packed.name) continue;
+      nextIndex[dep.name] = {
+        version: declared[dep.name] ?? dep.version,
+        ...(dep.integrity ? { integrity: dep.integrity } : {}),
+        source: fromRuntime.includes(dep.name) ? "runtime" : "registry",
+      };
+    }
+    await writeResolvedIndex(pluginsDir, nextIndex);
+
     return {
       ok: true,
       installed: {
         packageName: packed.name,
+        ...(drift.length > 0 ? { treeDrift: drift } : {}),
         version: packed.version,
         targetDir,
         declared,

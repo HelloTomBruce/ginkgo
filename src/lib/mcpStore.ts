@@ -5,9 +5,82 @@ import {
   type MCPServerConfig,
 } from "@ginkgolab/harness-core/mcp";
 import { getMcpServersFile, writeJsonAtomic } from "@/lib/storagePaths";
+import { readSecretSync, removeSecretSync, writeSecretSync } from "@/lib/secrets";
 
 export interface StoredMcpServer extends MCPServerConfig {
   enabled?: boolean;
+  /**
+   * 落盘引用：`mcp/<id>` → `<root>/secrets/mcp/<id>.json`（0600）。
+   * `headers` 里常是 API token，不能留在可被备份/贴进 issue 的 config 文件里。
+   */
+  secretRef?: string;
+}
+
+const MCP_SECRET_GROUP = "mcp";
+
+/** 读秘密里的 headers（缺失/损坏返回 null，不阻断 MCP 配置载入） */
+function readHeadersSecret(id: string): Record<string, string> | null {
+  try {
+    const stored = readSecretSync<{ headers?: unknown }>(MCP_SECRET_GROUP, id);
+    const headers = stored?.headers;
+    if (!headers || typeof headers !== "object") return null;
+    return Object.fromEntries(
+      Object.entries(headers as Record<string, unknown>).filter(
+        (entry): entry is [string, string] => typeof entry[1] === "string"
+      )
+    );
+  } catch {
+    return null;
+  }
+}
+
+/** 内联 headers 的服务器（历史格式）：合并秘密后返回可直接使用的配置 */
+function hydrateServer(server: StoredMcpServer): StoredMcpServer {
+  if (!server.secretRef) return server;
+  const headers = readHeadersSecret(server.id);
+  return headers ? { ...server, headers } : server;
+}
+
+/** 拆分配置：headers 落 secrets/，配置只留 secretRef（幂等） */
+function splitServerSecrets(server: StoredMcpServer): StoredMcpServer {
+  const headers = server.headers;
+  if (!headers || Object.keys(headers).length === 0) return server;
+  writeSecretSync(MCP_SECRET_GROUP, server.id, { headers });
+  const rest: StoredMcpServer = { ...server };
+  delete rest.headers;
+  return { ...rest, secretRef: `${MCP_SECRET_GROUP}/${server.id}` };
+}
+
+/**
+ * 一次性迁移：把 config 里的内联 headers 搬进 secrets/（幂等）。
+ *
+ * 返回迁移条数；失败不阻断（保留旧格式继续工作，下次保存仍会拆分）。
+ */
+export function migrateMcpSecretsSync(): number {
+  let servers: StoredMcpServer[];
+  try {
+    if (!fsSync.existsSync(configFile())) return 0;
+    const parsed = JSON.parse(fsSync.readFileSync(configFile(), "utf-8"));
+    if (!Array.isArray(parsed)) return 0;
+    servers = parsed as StoredMcpServer[];
+  } catch {
+    return 0;
+  }
+  const inline = servers.filter(
+    (s) => !s.secretRef && s.headers && Object.keys(s.headers).length > 0
+  );
+  if (inline.length === 0) return 0;
+  try {
+    const split = servers.map(splitServerSecrets);
+    // 与正常保存（writeJsonAtomic）同一原子性：迁移期掉电/崩溃不能留下半截 JSON
+    // ——MCP 配置损坏会让所有 MCP 源静默降级（2026-12 评审 Required）
+    const tmp = `${configFile()}.${process.pid}.tmp`;
+    fsSync.writeFileSync(tmp, JSON.stringify(split, null, 2) + "\n", "utf-8");
+    fsSync.renameSync(tmp, configFile());
+    return inline.length;
+  } catch {
+    return 0;
+  }
 }
 
 /**
@@ -22,6 +95,12 @@ let globalManager: MCPClientManager | null = null;
 
 export function getMcpManager(): MCPClientManager {
   if (!globalManager) {
+    const migrated = migrateMcpSecretsSync();
+    if (migrated > 0) {
+      console.log(
+        `[mcpStore] 已把 ${migrated} 个 MCP 服务的 headers 迁入 secrets/（config 不再保存令牌）`
+      );
+    }
     globalManager = new MCPClientManager();
     // 启动时载入已配置并启用的 servers
     const servers = loadMcpServersSync();
@@ -40,7 +119,9 @@ export function loadMcpServersSync(): StoredMcpServer[] {
     }
     const content = fsSync.readFileSync(configFile(), "utf-8");
     const parsed = JSON.parse(content);
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed)
+      ? (parsed as StoredMcpServer[]).map(hydrateServer)
+      : [];
   } catch (err) {
     console.error("[mcpStore] 读取 config/mcp-servers.json 失败:", err);
     return [];
@@ -56,7 +137,9 @@ export async function loadMcpServers(): Promise<StoredMcpServer[]> {
     if (!exists) return [];
     const content = await fs.readFile(configFile(), "utf-8");
     const parsed = JSON.parse(content);
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed)
+      ? (parsed as StoredMcpServer[]).map(hydrateServer)
+      : [];
   } catch (err) {
     console.error("[mcpStore] 异步读取 config/mcp-servers.json 失败:", err);
     return [];
@@ -64,9 +147,17 @@ export async function loadMcpServers(): Promise<StoredMcpServer[]> {
 }
 
 export async function saveMcpServers(servers: StoredMcpServer[]): Promise<void> {
-  await writeJsonAtomic(configFile(), servers);
+  // 先读旧清单，算出被删除的条目，连同它们的秘密一起清理
+  const previous = new Set(loadMcpServersSync().map((s) => s.id));
+  const nextIds = new Set(servers.map((s) => s.id));
+  for (const id of previous) {
+    if (!nextIds.has(id)) removeSecretSync(MCP_SECRET_GROUP, id);
+  }
 
-  // 同步刷新运行中的 manager
+  const split = servers.map(splitServerSecrets);
+  await writeJsonAtomic(configFile(), split);
+
+  // 同步刷新运行中的 manager（用合并后的完整配置，headers 才能生效）
   const mgr = getMcpManager();
   const enabledServers = servers.filter((s) => s.enabled !== false);
   mgr.registerServers(enabledServers);

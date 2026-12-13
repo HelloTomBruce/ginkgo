@@ -19,6 +19,7 @@
  * 其外部依赖不属于 npm 安装树（写进 dependencies 同样是幽灵）。
  */
 import fs from "node:fs/promises";
+import fssync from "node:fs";
 import path from "node:path";
 import { builtinModules } from "node:module";
 
@@ -123,4 +124,46 @@ export async function deriveRuntimeDependencies(packageDir) {
   }
   const dropped = Object.keys(declared).filter((name) => !wanted.includes(name));
   return { manifest, dependencies, externals: [...externals].sort(), allow, missing, dropped };
+}
+
+/**
+ * 内联/外置"双源"检测（W6(a)）。
+ *
+ * 判据：应用声明了某依赖（`dependencies`）、产物里**没有**它的裸 require（说明被
+ * 内联进 dist），而 runtime 平铺根里**有**同一个包 → 运行期同时存在两份（应用内联
+ * 的那份 + 宿主/类型解析用的那份）。两份之间不共享模块状态：单例、缓存、注册表都
+ * 各一份（zod 就是典型：应用内联 4.6.7，runtime 也有一份给宿主）。
+ *
+ * 当前只做**告警**（返回清单，由 verify-pack 打印）：W2 Step 2 会把有状态 L2 改为
+ * external + runtime 供给，届时这类双源应清零，再升级为硬失败。
+ */
+/**
+ * 只对"**有状态**库"做双源判定。
+ *
+ * 纯 UI 库（lucide-react / recharts / @openuidev/*）被打进客户端 IIFE 是设计使然
+ * （浏览器侧自包含），与 runtime 里的副本互不影响，报出来只会训练人忽略告警。
+ * 真正要清零的是运行期共享状态的包：zod（schema 注册/校验行为）、ai（流式与工具
+ * 协议）、`@ginkgolab/*`（单例、缓存、注册表）。`diagram` 例外（资产走镜像）。
+ */
+const DUAL_SOURCE_SENSITIVE = [
+  /^zod$/,
+  /^ai$/,
+  /^@ai-sdk\//,
+  /^@ginkgolab\/(?!diagram$)/,
+];
+
+export async function detectDualSource(packageDir, externals, runtimeNm) {
+  const manifest = JSON.parse(
+    fssync.readFileSync(path.join(packageDir, "package.json"), "utf-8")
+  );
+  const declared = Object.keys(manifest.dependencies ?? {});
+  const inlined = declared.filter((name) => !externals.includes(name));
+  const dual = [];
+  for (const name of inlined) {
+    if (!DUAL_SOURCE_SENSITIVE.some((re) => re.test(name))) continue;
+    if (fssync.existsSync(path.join(runtimeNm, name, "package.json"))) {
+      dual.push(name);
+    }
+  }
+  return dual;
 }

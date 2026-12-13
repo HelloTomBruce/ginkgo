@@ -25,17 +25,25 @@ export interface CapabilityProbeResult {
   ok: boolean;
   /** 探测细节（诊断用）：就绪方式说明或不就绪时的修复建议 */
   detail?: string;
+  /**
+   * 是否为**真实探测**。
+   * - `true`：真的取证过（可读性/存在性等）；
+   * - `false`/缺省：自证档（能力随宿主发布，进程内恒真）——UI 应显示"未验证"而不是"就绪"，
+   *   避免把"名字存在"当成"能力可用"。
+   */
+  verified?: boolean;
 }
 
 export type CapabilityProbe =
   | (() => CapabilityProbeResult)
   | (() => Promise<CapabilityProbeResult>);
 
-/** 自证档：能力随宿主进程发布，进程内恒真 */
+/** 自证档：能力随宿主进程发布，进程内恒真——**但不是探测证据**（verified: false） */
 function alwaysAvailable(capabilityId: string): CapabilityProbe {
   return () => ({
     ok: true,
-    detail: `随宿主发布（${capabilityId}），进程内能力`,
+    verified: false,
+    detail: `随宿主发布（${capabilityId}），未做真实探测`,
   });
 }
 
@@ -47,13 +55,14 @@ const probeStorageRoot: CapabilityProbe = async () => {
   const root = getGinkgoHomeDir();
   try {
     await fs.access(root, fs.constants.R_OK);
-    return { ok: true, detail: `存储根可访问：${root}` };
+    return { ok: true, verified: true, detail: `存储根可访问：${root}` };
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") {
-      return { ok: true, detail: "存储根尚未创建（首次运行时按需创建）" };
+      return { ok: true, verified: true, detail: "存储根尚未创建（首次运行时按需创建）" };
     }
     return {
       ok: false,
+      verified: true,
       detail: `存储根不可访问（${root}）：${err instanceof Error ? err.message : String(err)}`,
     };
   }

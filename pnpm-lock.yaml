@@ -797,6 +797,9 @@ importers:
       '@duckdb/node-api':
         specifier: 2.0.0-r.1
         version: 2.0.0-r.1
+      '@ginkgolab/app-sdk':
+        specifier: workspace:*
+        version: link:../ginkgo-app-sdk
       ai:
         specifier: '*'
         version: 4.3.19(react@19.3.1)(zod@4.6.7)

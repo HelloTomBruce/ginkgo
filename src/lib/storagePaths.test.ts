@@ -63,22 +63,32 @@ describe("storagePaths 统一存储根解析器", () => {
       );
     });
 
-    it("既有 ./data 时沿用 cwd（升级零变更，与 NODE_ENV 无关）", async () => {
+    it("既有 ./data 不再自动沿用 cwd（0.3.0 破坏性变更）", async () => {
       const cwd = path.join(tmpDir, "legacy");
       await fs.mkdir(path.join(cwd, "data"), { recursive: true });
 
+      // 旧布局存在 → 只作为"可提示迁移"的事实，不再决定根目录
       expect(hasLegacyLocalStorage(cwd)).toBe(true);
-      // 关键回归：production 也必须落在 cwd，历史实现会误跳到 ~/.ginkgo
       expect(
         resolveGinkgoHomeDir({ NODE_ENV: "production", HOME: "/home/u" }, cwd)
-      ).toBe(cwd);
+      ).toBe(path.join("/home/u", ".ginkgo"));
     });
 
-    it("既有 ./config 同样视为历史布局", async () => {
+    it("GINKGO_LOCAL_STORAGE=1 才允许落在 cwd（显式声明）", async () => {
       const cwd = path.join(tmpDir, "legacy-config");
       await fs.mkdir(path.join(cwd, "config"), { recursive: true });
 
-      expect(resolveGinkgoHomeDir({ HOME: "/home/u" }, cwd)).toBe(cwd);
+      expect(
+        resolveGinkgoHomeDir({ HOME: "/home/u", GINKGO_LOCAL_STORAGE: "1" }, cwd)
+      ).toBe(cwd);
+      // 也支持 true/yes，大小写不敏感
+      expect(
+        resolveGinkgoHomeDir({ HOME: "/home/u", GINKGO_LOCAL_STORAGE: "TRUE" }, cwd)
+      ).toBe(cwd);
+      // 关闭时不落 cwd
+      expect(
+        resolveGinkgoHomeDir({ HOME: "/home/u", GINKGO_LOCAL_STORAGE: "0" }, cwd)
+      ).toBe(path.join("/home/u", ".ginkgo"));
     });
 
     it("全新安装（无 data/config）落 ~/.ginkgo，production 与 development 一致", async () => {

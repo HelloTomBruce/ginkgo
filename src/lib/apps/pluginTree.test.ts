@@ -12,7 +12,9 @@ import {
   installAppPackage,
   parsePackOutput,
   recordedSpecFor,
+  readResolvedIndex,
   removeAppPackage,
+  writeResolvedIndex,
   selectReachablePackages,
   resolveRuntimeNodeModules,
 } from "./pluginTree";
@@ -277,6 +279,97 @@ describe("installAppPackage（注入解析器：离线验证供给顺序与回�
     const digest = createHash("sha512").update(await fs.readFile(tarball)).digest("base64");
     return { dir, tarball, integrity: `sha512-${digest}` };
   }
+
+  it.skipIf(!canPack)(
+    "记录解析索引（plugins/.resolved.json）并可检出/阻断版本漂移",
+    async () => {
+      const remote = await packFixture("@test/remote-lib", "2.1.0");
+      const app = await packFixture("@test/app-index", "1.0.0", {
+        "@test/remote-lib": "^2.0.0",
+      });
+      const tree = async () => [
+        { name: "@test/app-index", version: "1.0.0" },
+        {
+          name: "@test/remote-lib",
+          version: "2.1.0",
+          integrity: remote.integrity,
+          spec: `file:${remote.tarball}`,
+        },
+      ];
+
+      const first = await installAppPackage({
+        pluginsDir,
+        spec: app.dir,
+        runtimeNm,
+        expectedPackageName: "@test/app-index",
+        resolveTree: tree,
+      });
+      expect(first.ok).toBe(true);
+      if (!first.ok) return;
+      expect(first.installed.treeDrift).toBeUndefined();
+
+      const index = JSON.parse(
+        await fs.readFile(path.join(pluginsDir, ".resolved.json"), "utf-8")
+      ) as Record<string, { version: string; source: string }>;
+      expect(index["@test/remote-lib"]).toMatchObject({
+        version: "2.1.0",
+        source: "registry",
+      });
+
+      // 同一 spec 再装一次：版本不变 → 无漂移（正常情况下）。
+      const second = await installAppPackage({
+        pluginsDir,
+        spec: app.dir,
+        runtimeNm,
+        expectedPackageName: "@test/app-index",
+        resolveTree: tree,
+      });
+      expect(second.ok).toBe(true);
+
+      // 解析出不同版本 + 冻结模式 → 拒绝执行（且在落地依赖前就失败）
+      process.env.GINKGO_APP_INSTALL_FROZEN = "1";
+      try {
+        const frozen = await installAppPackage({
+          pluginsDir,
+          spec: app.dir,
+          runtimeNm,
+          expectedPackageName: "@test/app-index",
+          resolveTree: async () => [
+            { name: "@test/app-index", version: "1.0.0" },
+            { name: "@test/remote-lib", version: "2.2.0", integrity: "sha512-x" },
+          ],
+        });
+        expect(frozen.ok).toBe(false);
+        if (!frozen.ok) {
+          expect(frozen.code).toBe("resolve_failed");
+          expect(frozen.message).toContain("冻结安装拒绝执行");
+          expect(frozen.message).toContain("2.1.0→2.2.0");
+        }
+      } finally {
+        delete process.env.GINKGO_APP_INSTALL_FROZEN;
+      }
+    }
+  );
+
+  it("卸载会自愈解析索引：盘上已不存在的包从索引里摘掉", async () => {
+    const nm = path.join(pluginsDir, "node_modules");
+    // 造一个仍在盘上的依赖 + 一条失效条目
+    await writePackage(path.join(nm, "kept-lib"), { name: "kept-lib", version: "1.0.0" });
+    await writeResolvedIndex(pluginsDir, {
+      "kept-lib": { version: "1.0.0", source: "runtime" },
+      "gone-lib": { version: "9.9.9", source: "registry" },
+    });
+    await fs.writeFile(
+      path.join(pluginsDir, "package.json"),
+      JSON.stringify({ name: "ginkgo-plugins", private: true, dependencies: {} })
+    );
+
+    await removeAppPackage(pluginsDir, "@test/no-such-app");
+
+    const index = await readResolvedIndex(pluginsDir);
+    expect(index["kept-lib"]).toBeDefined();
+    expect(index["gone-lib"]).toBeUndefined();
+  });
 
   it.skipIf(!canPack)(
     "runtime 优先（零下载）→ 其余按解析结果下载并校验 integrity → optional 跳过 → 声明",

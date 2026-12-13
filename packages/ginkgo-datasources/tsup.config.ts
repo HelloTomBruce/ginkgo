@@ -13,6 +13,7 @@ const external = [
     "exceljs",
     "mysql2",
     "pg",
+    "@ginkgolab/app-sdk",
     /^@ginkgo\//,
 ];
 

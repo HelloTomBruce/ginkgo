@@ -180,12 +180,18 @@ async function handleStart(args) {
   // 绑定地址只走显式来源：--host 参数 > GINKGO_HOST 环境变量 > localhost。
   let port = Number(process.env.PORT) || 3006;
   let host = process.env.GINKGO_HOST || "localhost";
+  let homeSource = process.env.GINKGO_HOME
+    ? "GINKGO_HOME"
+    : process.env.GINKGO_DATA_DIR
+      ? "GINKGO_DATA_DIR"
+      : "默认 ~/.ginkgo";
   let homeDir =
     process.env.GINKGO_HOME ||
     process.env.GINKGO_DATA_DIR ||
     path.join(os.homedir(), ".ginkgo");
   let autoOpen = true;
   let envFileArg = null;
+  let localStorage = false;
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
@@ -195,10 +201,32 @@ async function handleStart(args) {
       host = args[++i];
     } else if (arg === "--home") {
       homeDir = path.resolve(process.cwd(), args[++i]);
+      homeSource = "--home";
+    } else if (arg === "--local") {
+      // 显式声明"数据就放当前目录"（等价 GINKGO_LOCAL_STORAGE=1）
+      localStorage = true;
+      homeDir = process.cwd();
+      homeSource = "--local";
     } else if (arg === "--no-open") {
       autoOpen = false;
     } else if (arg === "--env") {
       envFileArg = args[++i];
+    }
+  }
+
+  if (localStorage) process.env.GINKGO_LOCAL_STORAGE = "1";
+  console.log(`[storage] 数据根: ${homeDir}（来源: ${homeSource}）`);
+  // 旧布局（cwd 有 ./data 或 ./config）自 0.3.0 起不再被隐式采用：只提示，不自动搬家
+  if (!localStorage && !process.env.GINKGO_HOME && !process.env.GINKGO_DATA_DIR) {
+    const legacy =
+      fssync.existsSync(path.join(process.cwd(), "data")) ||
+      fssync.existsSync(path.join(process.cwd(), "config"));
+    if (legacy) {
+      console.warn(
+        "[storage] 检测到当前目录有旧布局（./data 或 ./config），但 0.3.0 起默认使用 ~/.ginkgo。" +
+          " 如需继续用当前目录，请加 --local（或 GINKGO_LOCAL_STORAGE=1）；" +
+          " 如需把旧数据并入新根，运行 ginkgo storage:migrate（先复制、校验后再删源）。"
+      );
     }
   }
 

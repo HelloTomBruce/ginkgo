@@ -24,11 +24,13 @@
   "dependencies": {
     "@clickhouse/client": "^1.12.1",
     "@duckdb/node-api": "2.0.0-r.1",
+    "@ginkgolab/app-sdk": "workspace:*",
     "exceljs": "^4.4.0",
     "mysql2": "^3.24.5",
     "pg": "^8.23.1"
   },
   "devDependencies": {
+    "@ginkgolab/app-sdk": "workspace:*",
     "@types/node": "^22",
     "@types/pg": "^8.23.1",
     "tsup": "^9.0.0",

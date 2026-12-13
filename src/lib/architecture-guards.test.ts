@@ -440,4 +440,52 @@ describe("架构守卫", () => {
     expect(source).toContain("GINKGO_APP_INSTALL_TOKEN");
     expect(source).toMatch(/!==\s*["']1["']/);
   });
+
+  it("宿主 src/lib 不得出现 appId 字面量（组合根唯一；白名单：registry / defaultAppsConfig）", async () => {
+    // 为什么单独一条：`workspaceStore` 曾把默认工作区硬编码成 appId "general"，
+    // 用户卸掉 general 后默认工作区悬空。装配链守卫只覆盖 registry/runtimeServers/
+    // bootstrap/packageManager/seedInstaller，`src/lib` 其余共享模块此前无约束。
+    const ALLOWED = new Set([
+      path.join(REPO_ROOT, "src/lib/apps/registry.ts"),
+      path.join(REPO_ROOT, "src/lib/apps/defaultAppsConfig.ts"),
+    ]);
+    // 应用 id 从 packages/apps 目录名反推（新增应用自动纳入，无需改守卫）
+    const appIds = (await fs.readdir(path.join(REPO_ROOT, "packages/apps")))
+      .filter((name) => name.startsWith("app-"))
+      .map((name) => name.slice("app-".length));
+    expect(appIds.length, "未发现任何应用包——守卫路径失配").toBeGreaterThan(0);
+
+    const files = await collectFiles(path.join(REPO_ROOT, "src/lib"));
+    const offenders: string[] = [];
+    for (const file of files) {
+      if (isTestFile(file) || ALLOWED.has(file)) continue;
+      const lines = (await fs.readFile(file, "utf-8")).split("\n");
+      lines.forEach((line, index) => {
+        const trimmed = line.trim();
+        // 跳过注释（含块注释起始行与续行）；注释里出现应用名不算耦合
+        if (
+          trimmed.startsWith("//") ||
+          trimmed.startsWith("*") ||
+          trimmed.startsWith("/*")
+        ) {
+          return;
+        }
+        // 只认"整段字符串就是一个应用 id"，避免误报注释文本与变量名
+        for (const id of appIds) {
+          if (new RegExp(`["'\`]${id}["'\`]`).test(line)) {
+            offenders.push(
+              `${path.relative(REPO_ROOT, file)}:${index + 1}  ${trimmed.slice(0, 100)}`
+            );
+          }
+        }
+      });
+    }
+    expect(
+      offenders,
+      [
+        "宿主 src/lib 出现了 appId 字面量——应用身份必须来自注册表（DEFAULT_APP_ID / getOrDefault / manifest）。",
+        ...offenders,
+      ].join("\n")
+    ).toEqual([]);
+  });
 });

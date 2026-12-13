@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { DEFAULT_APP_ID } from "@/lib/apps/registry";
 import { sortPinnedFirst } from "@/lib/pinnedOrder";
 import { getWorkspaceStorageFile, writeJsonAtomic } from "@/lib/storagePaths";
 
@@ -63,7 +64,7 @@ export class WorkspaceStore {
     // 默认工作区初始化
     const defaultWs: WorkspaceRecord = {
       id: DEFAULT_WORKSPACE_ID,
-      appId: "general",
+      appId: DEFAULT_APP_ID,
       name: "默认工作区",
       createdAt: Date.now(),
       updatedAt: Date.now(),

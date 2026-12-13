@@ -14,21 +14,67 @@ export async function register(): Promise<void> {
   // edge runtime 无 node:fs；存储根与应用引导只在 nodejs runtime 有意义
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
 
-  const { getGinkgoHomeDir, hasLegacyLocalStorage } = await import(
-    "@/lib/storagePaths"
-  );
+  const { getDatasourcesConfigFile, getGinkgoHomeDir, getSecretsDir, hasLegacyLocalStorage } =
+    await import("@/lib/storagePaths");
 
   const home = getGinkgoHomeDir();
   console.log(`[storage] 数据根: ${home}`);
 
-  // 显式外移 + 本地仍有历史数据：只提示，不自动搬家（搬错数据的代价高于搬家收益）
+  // 0.3.0 起数据根默认 ~/.ginkgo、不再"看目录内容猜"。cwd 里的旧布局（./data、
+  // ./config）会被**忽略**——这正是用户"以为数据丢了"的场景，必须告警：
+  //   a) 未显式配置且 cwd 有旧布局 → 提示 GINKGO_LOCAL_STORAGE / storage:migrate；
+  //   b) 显式配置了别的根且 cwd 有旧布局 → 提示两处并存、给出迁移助手。
+  // CLI 启动器（bin/ginkgo.mjs）有同款提示；这里覆盖 pnpm start / 裸 next start。
   const explicit =
     process.env.GINKGO_HOME?.trim() || process.env.GINKGO_DATA_DIR?.trim();
-  if (explicit && hasLegacyLocalStorage()) {
-    console.warn(
-      "[storage] 检测到本地 ./data 或 ./config 与显式配置的存储根并存。" +
-        "平台不会自动迁移；如需合并请执行 `pnpm storage:migrate`（先复制、校验后再手动删除源目录）。"
+  const { isLocalStorageEnabled } = await import("@/lib/storagePaths");
+  if (hasLegacyLocalStorage()) {
+    if (!explicit && !isLocalStorageEnabled()) {
+      console.warn(
+        `[storage] 检测到当前目录存在旧布局（./data 或 ./config），但本次运行的数据根是 ${home}。` +
+          "0.3.0 起不再自动沿用当前目录：如需继续用当前目录请设 GINKGO_LOCAL_STORAGE=1" +
+          "（pnpm dev / pnpm start 已自动设置）；如需把旧数据并入新根，运行 `pnpm storage:migrate`（只复制、不删源）。"
+      );
+    } else if (explicit) {
+      console.warn(
+        "[storage] 检测到本地 ./data 或 ./config 与显式配置的存储根并存。" +
+          "平台不会自动迁移；如需合并请执行 `pnpm storage:migrate`（先复制、校验后再手动删除源目录）。"
+      );
+    }
+  }
+
+  // 一次性迁移：把数据源连接串搬进 secrets/（幂等）。
+  // 只在"首次访问数据源管理器"时迁移是不够的——不打开设置面板的用户会一直保留明文
+  // DSN（回归实测：只 curl /api/apps 时配置文件没被迁移）。这里只碰 config 层，
+  // 不初始化 manager，避免把原生依赖（duckdb/sqlite）拖进启动路径。
+  try {
+    const { migrateInlineSecrets } = await import("@ginkgolab/datasources");
+    const moved = migrateInlineSecrets(
+      getDatasourcesConfigFile(),
+      getSecretsDir()
     );
+    if (moved > 0) {
+      console.log(
+        `[datasources] 已把 ${moved} 条连接串迁入 secrets/（配置文件不再保存口令）`
+      );
+    }
+  } catch (err) {
+    console.error("[datasources] secrets 迁移异常（已忽略，配置保持原样）:", err);
+  }
+
+  // 一次性迁移：把 config 里的 MCP headers 搬进 secrets/（幂等）。
+  // 必须放在启动期而不是首次访问 MCP 时——否则用户只要不打开 MCP 面板，令牌就一直
+  // 明文留在配置里（e2e 实测：迁移只在 getMcpManager 时才发生，等于没做）。
+  try {
+    const { migrateMcpSecretsSync } = await import("@/lib/mcpStore");
+    const moved = migrateMcpSecretsSync();
+    if (moved > 0) {
+      console.log(
+        `[mcp] 已把 ${moved} 个 MCP 服务的 headers 迁入 secrets/（config 不再保存令牌）`
+      );
+    }
+  } catch (err) {
+    console.error("[mcp] secrets 迁移异常（已忽略，配置保持原样）:", err);
   }
 
   try {
