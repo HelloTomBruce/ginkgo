@@ -52,6 +52,31 @@ tarball 放进 CLI 包（见 §2 末「种子应用链路」）。
 | 代码分割 | 多入口的服务端包开启 `splitting`：harness-core 的 `.js` 从 1226KB 降到 466KB（同一批依赖不再按入口重复内联） |
 | engines | `node >= 22.12`（`@ginkgolab/datasources` 依赖 `node:sqlite`，Node 22 仍为 experimental） |
 
+## 2.4 种子文件只放模板（禁止携带本机数据与凭据）
+
+`packages/ginkgo-cli/seeds/*.json` 会随 tarball 分发，并在 CLI 首启时复制进
+`$GINKGO_HOME/config/`。因此**这里只允许放空模板**：
+
+| 文件 | 允许内容 |
+| --- | --- |
+| `datasources.json` | `{"sources": []}` |
+| `mcp-servers.json` | `[]` |
+| `certified-queries.json` | `[]` |
+| `cross-source-map.json` | `{"mappings": []}`（注释可留） |
+| `apps.json` | 仅 `seeded: true` 的种子应用条目（`pnpm cli:assemble` 从 `config/apps.json` 投影） |
+
+事故背景（2026-12）：`assemble-cli` 曾把开发机 `config/*.json` **原样**拷进
+`seeds/`，于是数据源连接串、MCP 的 GitLab token、业务口径查询被打进每个新用户的
+存储根（0.1.x ~ 0.2.x 已发布版本全部受影响）。现在组装期只投影 `apps.json`，
+其余四个文件永远保持空模板；两道守卫把这条约束钉死：
+
+- `src/lib/cli-seeds-guard.test.ts`（`pnpm test`）：守**入库的模板**；
+- `node scripts/verify-pack.mjs`（`pnpm pkg:verify`）：守**真正进 tarball 的内容**
+  （拦凭据键、URL 内嵌口令、长随机串、非空数据源/MCP）。
+
+本地调试想用真数据？写到 `$GINKGO_HOME/config/` 或仓库 `config/`（gitignore），
+**不要**写进 `seeds/`。
+
 ## 2.5 种子应用链路（单一应用模型，2026-12）
 
 首带五应用不进 npm registry 的也可发布性之外，由 **CLI 种子**完成开箱分发：

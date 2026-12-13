@@ -41,6 +41,28 @@ Layer 5    @ginkgolab/cli (assembled standalone runtime)
 | Code splitting | Multi-entry server packages enable `splitting`: harness-core `.js` went from 1226KB to 466KB (shared deps no longer inlined per entry) |
 | engines | `node >= 22.12` (`@ginkgolab/datasources` depends on `node:sqlite`, still experimental in Node 22) |
 
+## 2.1 Seed files are templates only (never local data or credentials)
+
+Everything under `packages/ginkgo-cli/seeds/*.json` ships in the tarball and is copied into
+`$GINKGO_HOME/config/` on first run, so it may only hold empty templates:
+
+| File | Allowed content |
+| --- | --- |
+| `datasources.json` | `{"sources": []}` |
+| `mcp-servers.json` | `[]` |
+| `certified-queries.json` | `[]` |
+| `cross-source-map.json` | `{"mappings": []}` (the comment may stay) |
+| `apps.json` | seeded entries only (projected by `pnpm cli:assemble` from `config/apps.json`) |
+
+Incident (2026-12): `assemble-cli` used to copy the developer's `config/*.json` verbatim into
+`seeds/`, so datasource DSNs, an MCP GitLab token and business queries shipped to every new user
+(all published 0.1.x–0.2.x releases were affected). Assembly now projects `apps.json` only, and two
+guards pin the rule down: `src/lib/cli-seeds-guard.test.ts` (committed templates, runs in
+`pnpm test`) and `node scripts/verify-pack.mjs` (what actually lands in the tarball — credential
+keys, in-URL passwords, long random strings, non-empty datasources/MCP lists).
+
+Local data belongs in `$GINKGO_HOME/config/` or the repo's `config/` (gitignored) — never `seeds/`.
+
 ## 3. Release: CI Is the Main Path (tag it)
 
 ```bash

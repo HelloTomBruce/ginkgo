@@ -589,15 +589,12 @@ async function main() {
   }
 
   // 2. 清理旧产物。
-  // seeds 特殊：config/ 是 gitignore 的本机数据，CI 干净 checkout 上不存在——
-  // 那时已提交的 seeds 就是发布事实来源，绝不能清掉后又无法再生。
+  // seeds 特殊：`config/` 是本机数据（gitignore），CI 干净 checkout 上不存在——那时
+  // 已提交的 seeds 就是发布事实来源，绝不能清掉后又无法再生。只有**确实要重写
+  // apps.json**（config/apps.json 存在）时才动 seeds 目录。
   await fs.rm(CLI_RUNTIME_DIR, { recursive: true, force: true });
   await fs.mkdir(CLI_RUNTIME_DIR, { recursive: true });
-  const hasConfig = fssync.existsSync(CONFIG_DIR);
-  if (hasConfig) {
-    await fs.rm(CLI_SEEDS_DIR, { recursive: true, force: true });
-    await fs.mkdir(CLI_SEEDS_DIR, { recursive: true });
-  }
+  const canRegenerateSeedApps = fssync.existsSync(path.join(CONFIG_DIR, "apps.json"));
 
   // 3. 拷贝 standalone 整体结构
   console.log(`   - 拷贝 standalone 运行时...`);
@@ -669,31 +666,35 @@ async function main() {
     }
   }
 
-  // 9. 拷贝种子配置文件
-  if (fssync.existsSync(CONFIG_DIR)) {
-    console.log(`   - 拷贝种子配置模板...`);
-    const files = await fs.readdir(CONFIG_DIR);
-    for (const f of files) {
-      if (!f.endsWith(".json")) continue;
-      const srcPath = path.join(CONFIG_DIR, f);
-      const destPath = path.join(CLI_SEEDS_DIR, f);
-      // apps.json 特殊：seeds 只承载**种子应用**——npm 安装的第三方应用是用户
-      // 本地运行态（其包不在 CLI 分发内），烘进 seeds 会让全新安装的 bootstrap
-      // 报包解析失败。拷贝时投影为仅种子条目（seeded === true；legacy
-      // `builtin: true` 兼容等价——Phase 4 迁移期一个版本后配置将只有 seeded）。
-      if (f === "apps.json") {
-        const cfg = await readJsonSafe(srcPath);
-        if (cfg && Array.isArray(cfg.apps)) {
-          const seededOnly = {
-            ...cfg,
-            apps: cfg.apps.filter((a) => a.seeded === true || a.builtin === true),
-          };
-          await fs.writeFile(destPath, JSON.stringify(seededOnly, null, 2) + "\n");
-          continue;
-        }
-      }
-      await fs.copyFile(srcPath, destPath);
+  // 9. 种子文件：只投影 apps.json，**禁止**把本机数据烘进发布包。
+  //
+  // 事故背景（2026-12）：这里曾经把 config/*.json **原样**拷进 seeds/，而 seeds/
+  // 是入库且随 tarball 分发的——于是开发机上的数据源连接串、MCP 的 GitLab token、
+  // 业务口径查询被打进每个新用户的 $GINKGO_HOME/config/（0.1.x ~ 0.2.x 的已发布
+  // 版本全部受影响）。datasources / mcp-servers / certified-queries /
+  // cross-source-map 是**纯本机数据**，任何情况下都不该随包分发；seeds 里的这四个
+  // 文件必须是空模板（src/lib/cli-seeds-guard.test.ts 会拦）。
+  //
+  // 唯一允许从 config/ 投影的是 apps.json：seeds 只承载**种子应用**——npm 安装的
+  // 第三方应用是用户本地运行态（其包不在 CLI 分发内），烘进 seeds 会让全新安装的
+  // bootstrap 报包解析失败。投影为仅种子条目（seeded === true；legacy
+  // `builtin: true` 兼容等价——Phase 4 迁移期一个版本后配置将只有 seeded）。
+  if (canRegenerateSeedApps) {
+    console.log(`   - 重投影种子应用清单（只保留 seeded 条目）...`);
+    const cfg = await readJsonSafe(path.join(CONFIG_DIR, "apps.json"));
+    if (cfg && Array.isArray(cfg.apps)) {
+      const seededOnly = {
+        ...cfg,
+        apps: cfg.apps.filter((a) => a.seeded === true || a.builtin === true),
+      };
+      await fs.mkdir(CLI_SEEDS_DIR, { recursive: true });
+      await fs.writeFile(
+        path.join(CLI_SEEDS_DIR, "apps.json"),
+        JSON.stringify(seededOnly, null, 2) + "\n"
+      );
     }
+  } else {
+    console.log(`   - 种子文件使用已提交模板（无 config/apps.json 可投影）`);
   }
 
   // 9.5 种子应用 tarball（单一应用模型迁移 Phase 4，§3.6）：对 seeds/apps.json

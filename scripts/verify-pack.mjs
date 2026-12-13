@@ -9,7 +9,7 @@
  * 用法：node scripts/verify-pack.mjs [--keep]
  */
 import crypto from "node:crypto";
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -18,7 +18,7 @@ import { promisify } from "node:util";
 const execFileAsync = promisify(execFile);
 
 import { PUBLISHED_PACKAGES as PACKAGES, SEED_PACKAGES } from "./published-packages.mjs";
-import { deriveRuntimeDependencies } from "./lib/app-runtime-deps.mjs";
+import { deriveRuntimeDependencies, detectDualSource } from "./lib/app-runtime-deps.mjs";
 
 /** 刻意不发布根入口的包（根入口内联客户端插槽组件，只能作客户端件）。
  *  全部五应用已切换 install 根出口（服务端安全的安装定义，npm 安装器 resolve
@@ -56,6 +56,67 @@ async function inspectTarball(tgz, cwd) {
     symlinks,
     manifest: JSON.parse(manifest),
   };
+}
+
+/**
+ * 种子文件安全校验（**打包边界**，与 src/lib/cli-seeds-guard.test.ts 同口径）。
+ *
+ * 事故背景：assemble 曾把开发机 config/*.json 烤进 seeds/，随 tarball 分发到每个
+ * 新用户的 $GINKGO_HOME/config/（含真实 GitLab token 与本机数据源连接串）。测试守
+ * "入库的模板是空的"，这里守"真正进 tarball 的 seeds 不含凭据"——中间还隔着一次
+ * assemble / 本地残留，两层都要过。
+ */
+const CREDENTIAL_KEY = /^(connectionstring|password|passwd|secret|token|apikey|api_key|private-token|authorization|accesskey|access_key|credential)$/i;
+const SECRET_VALUE = [
+  /glpat-[A-Za-z0-9_-]{10,}/,
+  /^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/\s:@]+:[^/\s@]+@/,
+  /^[A-Za-z0-9_-]{20,}$/,
+];
+
+function walkLeaves(value, trail = []) {
+  if (Array.isArray(value)) return value.flatMap((v, i) => walkLeaves(v, [...trail, String(i)]));
+  if (value && typeof value === "object") {
+    return Object.entries(value).flatMap(([k, v]) => walkLeaves(v, [...trail, k]));
+  }
+  return [{ trail, value }];
+}
+
+function scanSeedSafety(tgz, cwd) {
+  const stdout = execFileSync("tar", ["-tzf", tgz], {
+    cwd,
+    maxBuffer: 64 * 1024 * 1024,
+    encoding: "utf8",
+  });
+  const names = stdout.split("\n").filter((n) => /^package\/seeds\/[^/]+\.json$/.test(n));
+  const offenders = [];
+  for (const name of names) {
+    const raw = execFileSync("tar", ["-xzOf", tgz, name], {
+      cwd,
+      maxBuffer: 32 * 1024 * 1024,
+      encoding: "utf8",
+    });
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      offenders.push(`${name}: 不是合法 JSON`);
+      continue;
+    }
+    for (const { trail, value } of walkLeaves(parsed)) {
+      const key = String(trail.at(-1) ?? "");
+      if (CREDENTIAL_KEY.test(key)) offenders.push(`${name}: 键 ${trail.join(".")} 形似凭据`);
+      if (typeof value === "string" && SECRET_VALUE.some((re) => re.test(value))) {
+        offenders.push(`${name}: ${trail.join(".")} 命中凭据形态`);
+      }
+    }
+    if (name.endsWith("seeds/datasources.json") && (parsed.sources ?? []).length > 0) {
+      offenders.push(`${name}: 携带 ${parsed.sources.length} 个数据源（新用户不应继承）`);
+    }
+    if (name.endsWith("seeds/mcp-servers.json") && Array.isArray(parsed) && parsed.length > 0) {
+      offenders.push(`${name}: 携带 ${parsed.length} 个 MCP 服务器`);
+    }
+  }
+  return offenders;
 }
 
 async function main() {
@@ -119,6 +180,23 @@ async function main() {
             `运行期真外部依赖未在源清单声明：${notDeclared.join(", ")}（发布重写只做减法，会漏掉它们）`
           );
         }
+        // 内联/外置双源：应用内联了一份，runtime 里还有一份（两份状态不共享）
+        const runtimeNm = path.join(
+          path.resolve("packages/ginkgo-cli"),
+          "runtime",
+          "node_modules"
+        );
+        try {
+          const dual = await detectDualSource(path.resolve(pkgDir), derived.externals, runtimeNm);
+          if (dual.length > 0) {
+            console.log(
+              `     ⚠️  ${name}: 双源依赖 ${dual.join(", ")}（产物内联 + runtime 各一份，状态不共享；W2 Tier 规则落地后清零）`
+            );
+          }
+        } catch {
+          // 组装产物缺失时跳过（该场景已由上方 derive 报错覆盖）
+        }
+
         if (derived.dropped.length > 0) {
           console.log(
             `     ℹ️  ${name}: 发布时剥掉 ${derived.dropped.length} 个构建期内联声明（${derived.dropped
@@ -126,6 +204,11 @@ async function main() {
               .join(", ")}${derived.dropped.length > 4 ? "…" : ""}）`
           );
         }
+      }
+
+      // 种子文件不得携带本机数据/凭据（CLI 包才含 seeds/，其余包扫描结果为空）
+      for (const offender of scanSeedSafety(tgz, abs)) {
+        fail(name, `种子文件携带本机数据或凭据——${offender}`);
       }
 
       // npm registry 对含符号链接的 tarball 直接 415 拒收，必须在本地拦住
