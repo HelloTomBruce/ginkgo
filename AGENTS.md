@@ -78,6 +78,14 @@
 5. `runtimeServers.ts` 零 appId 字面量；宿主装配链（registry/runtimeServers/bootstrap/packageManager/seedInstaller）不得静态 import 应用包（唯一白名单：dev 源码通道两文件；client 面文件禁 install 导入——RSC 双面实测死路）；
 6. analytics 领域旧 REST 路由（`/api/dashboards/*`、`/api/methodology`）不得回潮——已收编进应用 `httpHandlers` 接缝 + 宿主 catch-all；宿主数据源路由面不得 import 应用包。
 
+## 文档语言
+
+- **计划 / 规划 / 开发过程文档只写中文**（`docs/*-plan.md`、`docs/*-remediation*.md`、评审记录、任务说明等），
+  **不建** `docs/en/` 镜像——这些文档的读者是参与开发的人，双语只会制造两份事实来源。
+- **产品与接入文档维持双语**（`docs/app-integration-guide.md`、`docs/package-publishing.md`、
+  `docs/theme-tokens.md`、环境变量说明等已有 en 镜像的，改动时两边同步）。
+- 判据：读者是"平台使用者/第三方接入方"→ 双语；读者是"本仓库开发者"→ 中文单份。
+
 ## 代码提交红线
 
 - **严禁未经授权自动提交（强红线）**：没有用户明确要求（如用户发出“提交”、“commit”、“push”等明确指令），**绝对不允许**擅自执行 `git commit` 或 `git push`。修改完成并通过质量门禁验证后，只需向用户汇报改动详情与验证结果，静候用户明确的提交指示。

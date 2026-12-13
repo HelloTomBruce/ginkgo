@@ -107,6 +107,18 @@ pnpm dev        # http://localhost:3006
 
 打开页面后，点击右上角「设置」填入 LLM API Key 即可开始（也可通过环境变量预置）。
 
+### 数据与配置存放在哪里
+
+| 场景 | 存储根 | 说明 |
+| --- | --- | --- |
+| 仓库内开发（`pnpm dev` / `pnpm start`） | 当前仓库目录 | 脚本显式注入 `GINKGO_LOCAL_STORAGE=1`，沿用既有 `./config`、`./data` |
+| CLI（`ginkgo start`） | `~/.ginkgo` | 可用 `--home <dir>` / `GINKGO_HOME` 覆盖；`--local` 显式改为当前目录 |
+| 直接 `next start`（无上述声明） | `~/.ginkgo` | **0.3.0 起不再"看到 `./data` 就沿用它"**——旧布局会打印迁移提示 |
+
+- `config/` 只放非敏感配置；**数据源连接串、MCP 令牌落在 `secrets/`（目录 0700 / 文件 0600）**，升级后首次启动会一次性把历史明文迁进去。
+- 应用安装的可复现记录在 `plugins/.resolved.json`（实际装下的版本 + integrity + 来源）；`GINKGO_APP_INSTALL_FROZEN=1` 时版本漂移会拒绝安装。
+- 详见 [环境变量](docs/guide/environment-variables.md)。
+
 ### 环境变量
 
 | 变量 | 说明 | 默认值 |
@@ -124,14 +136,14 @@ pnpm dev        # http://localhost:3006
 | `LLM_PLAN_MAX_STEPS` | plan 模式独立步数预算 | 25 |
 | `PGUSER` / `PGHOST` / `PGDATABASE` / `PGPASSWORD` / `PGPORT` | 分析库连接（缺表自动建表写示例数据） | 本机 `ginkgo_analytics` 库 |
 | 动态 DB 源（设置中配置） | `dbType` 四选：postgres / mysql / **sqlite** / **clickhouse**。全部只读双保险（词法守卫 + 引擎级只读） | — |
-| GitLab MCP Endpoint / Token | 在页面「设置」中配置，存于浏览器 localStorage | `http://127.0.0.1:5002/mcp` |
+| GitLab MCP Endpoint / Token | 在页面「设置 → MCP」配置；服务端落 `config/mcp-servers.json`，**令牌单独存 `secrets/mcp/<id>.json`（0600）** | `http://127.0.0.1:5002/mcp` |
 | `GINKGO_API_AUTH_TOKEN` | 部署模式 API 鉴权令牌；配置后所有 `/api/*` 须携带 `Authorization: Bearer <token>` | 无 |
 
 禅道数据源依赖本机已登录的 `zentao` CLI（`zentao mcp --read-only`），无需额外配置。
 
 ### 自定义分析方法卡
 
-内置 10 张通用方法卡（趋势/帕累托/漏斗/RFM/同期群/异常检测/归因/目标差距/排名/分布，资产在 `packages/apps/app-analytics/src/methodology`）。自定义卡放入 `data/methodology/*.json`（单卡对象或卡数组，字段见 `MethodCard` 契约）即可扩展或覆盖（同 id 覆盖内置），重启生效；坏文件跳过并告警，不影响启动。
+内置 10 张通用方法卡（趋势/帕累托/漏斗/RFM/同期群/异常检测/归因/目标差距/排名/分布，资产在 `packages/apps/app-analytics/src/methodology`）。自定义卡放入 `<存储根>/data/methodology/*.json`（仓库内开发即 `./data/methodology`，CLI 默认为 `~/.ginkgo/data/methodology`；单卡对象或卡数组，字段见 `MethodCard` 契约）即可扩展或覆盖（同 id 覆盖内置），重启生效；坏文件跳过并告警，不影响启动。
 
 ## 活看板（数据刷新）
 
@@ -191,7 +203,7 @@ pnpm dev        # http://localhost:3006
 
 ## 会话存储与操作
 
-会话（消息历史、数据源选择、标题）持久化在服务端**存储根**下的 `data/sessions/`（默认 `./data/sessions`，可用 `GINKGO_HOME` 外移，见 [环境变量](docs/guide/environment-variables.md)）（单会话单 JSON，原子写入）——换浏览器、清缓存会话不丢。接口：`GET/POST/PUT /api/sessions` 与 `GET/PUT/DELETE /api/sessions/:id`；旧版 localStorage 会话首次加载一次性自动迁移。
+会话（消息历史、数据源选择、标题）持久化在服务端**存储根**下的 `data/sessions/`（CLI 默认 `~/.ginkgo/data/sessions`；仓库内开发为 `./data/sessions`，可用 `GINKGO_HOME` 外移，见 [环境变量](docs/guide/environment-variables.md)）（单会话单 JSON，原子写入）——换浏览器、清缓存会话不丢。接口：`GET/POST/PUT /api/sessions` 与 `GET/PUT/DELETE /api/sessions/:id`；旧版 localStorage 会话首次加载一次性自动迁移。
 
 - **分叉**：任意消息「分叉」把到此为止的对话复制为新会话（继承数据源选择），适合从中间结论探索不同方向
 - **回滚重问**：用户消息「回滚重问」截断其后全部对话，内容回填输入框修订重发；token 锚点与摘要缓存随之重置
@@ -283,4 +295,5 @@ npm i @ginkgolab/app-sdk @ginkgolab/harness-core @ginkgolab/app-analytics
 1. 配置 `GINKGO_API_AUTH_TOKEN` 启用 API 鉴权；
 2. 为 PostgreSQL 连接使用**只读角色**（应用层守卫之外的第二道防线）；
 3. 限制可访问的 GitLab MCP endpoint 范围（SSRF 面）；
-4. `data/` 目录含敏感数据副本（`data/schema-cards/`、`data/files/`、`data/dashboards/`）——请收紧目录权限，并知悉这些文件**不经过任何鉴权**即可被本机进程读取。
+4. `data/` 目录含敏感数据副本（`data/schema-cards/`、`data/files/`、`data/dashboards/`）——请收紧目录权限，并知悉这些文件**不经过任何鉴权**即可被本机进程读取；
+5. `secrets/` 存数据源连接串与 MCP 令牌（平台写入时已 `0600`/`0700`，`.env` 过宽会在 CLI 启动时自动收紧）；`config/` 里不应再出现口令——升级后首次启动会自动迁移，若看到明文请检查启动日志。

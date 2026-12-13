@@ -34,7 +34,7 @@ ginkgo config
 echo 'GINKGO_ALLOW_APP_INSTALL=1' >> ~/.ginkgo/.env
 ```
 
-- 默认路径 `<存储根>/.env`（随 `--home` / `GINKGO_HOME` 变化）
+- 默认路径 `<存储根>/.env`（随 `--home` / `GINKGO_HOME` 变化）；权限宽于 `0600` 时启动会自动收紧并告警
 - 自定义：`ginkgo start --env ./my.env` 或 `GINKGO_ENV_FILE=/abs/path ginkgo`
 - **shell 中显式设置的变量优先**，文件只补空缺
 
@@ -55,6 +55,9 @@ ginkgo start --no-open
 
 # 指定数据与配置存储目录（默认存放在 ~/.ginkgo）
 ginkgo start --home /data/ginkgo-storage
+
+# 显式把数据放"当前目录"（自托管 / 便携目录场景；等价 GINKGO_LOCAL_STORAGE=1）
+ginkgo start --local
 
 # 查看存储目录与状态
 ginkgo config
@@ -81,11 +84,32 @@ DuckDB（文件数据源、`.duckdb` 方言）与 sharp（图片处理）依赖�
 
 ### 数据持久化说明
 
-Ginkgo CLI 服务启动后，所有用户配置、数据源连接、会话历史、看板记录以及插件扩展均持久化在用户本地主目录：
-- 默认目录：`~/.ginkgo`（支持通过 `GINKGO_HOME` 环境变量或 `--home` 命令行参数覆盖）；
+Ginkgo CLI 服务启动后，所有用户配置、数据源连接、会话历史、看板记录以及插件扩展均持久化在**存储根**：
+
+- 解析顺序（0.3.0 起）：`--home` / `GINKGO_HOME` → `--local` / `GINKGO_LOCAL_STORAGE=1` → `~/.ginkgo`；
+  启动日志第一行会打印实际使用的根与来源（`[storage] 数据根: …（来源: …）`）。
+- **不再根据目录内容猜测**：以前"当前目录有 `./data` 或 `./config` 就沿用它"，会导致 `ginkgo start`（`~/.ginkgo`）
+  与直接 `next start`（cwd）出现两套数据。现在要放在当前目录必须显式 `--local`；检测到旧布局会打印迁移提示
+  （`ginkgo storage:migrate` 只复制、不删源）。
 - 升级 `@ginkgolab/cli` 版本**完全不会丢失或覆盖既有数据**。
 
-首次启动时会把内置的默认配置模板（`seeds/*.json`）复制到 `~/.ginkgo/config/`，已存在的文件不会被覆盖。
+目录布局：
+
+```
+~/.ginkgo/
+  config/        非敏感配置（数据源清单、MCP 服务、应用清单…）
+  secrets/       敏感字段（0700/0600）：datasources/<id>.json、mcp/<id>.json
+  data/          会话、看板、上传文件、工作区沙箱
+  plugins/       已安装应用 + 依赖树（含 .resolved.json 解析记录）
+```
+
+- **口令与令牌不写 `config/`**：数据源连接串只留 `secretRef`，MCP 的 `headers` 迁到 `secrets/`；升级后首次启动
+  会一次性迁移历史明文（幂等，日志会打印迁移条数）。`.env` 权限过宽时启动会自动收紧为 `0600`。
+- 安装记录：`plugins/.resolved.json` 保存**实际装下**的版本（含 integrity 与来源 runtime/registry）。设置
+  `GINKGO_APP_INSTALL_FROZEN=1` 时，若本次解析结果与记录不一致会**拒绝安装**（可复现/审计场景）。
+
+首次启动时会把内置的默认配置模板（`seeds/*.json`）复制到 `<存储根>/config/`，已存在的文件不会被覆盖。
+模板本身是**空模板**（不含任何本机数据源/MCP/口径）——数据源与令牌一律由用户自行配置。
 
 ## 许可证
 

@@ -80,20 +80,46 @@
 | --- | --- | --- |
 | `GINKGO_API_AUTH_TOKEN` | 部署模式 API 鉴权令牌；配置后所有 `/api/*` 须携带 `Authorization: Bearer <token>` | 无 |
 
+## 应用安装与可复现
+
+| 变量 | 说明 | 默认值 |
+| --- | --- | --- |
+| `GINKGO_ALLOW_APP_INSTALL` | 允许从 UI/API 安装应用（会执行包内代码，高危） | 关闭 |
+| `GINKGO_APP_INSTALL_TOKEN` | 安装接口的独立令牌（配合上一条使用） | 无 |
+| `GINKGO_APP_INSTALL_FROZEN` | 设为 `1` 时：本次解析出的依赖版本与 `plugins/.resolved.json` 记录不一致就**拒绝安装**（可复现/审计场景） | 关闭 |
+
+安装会把**实际装下的版本**（含 integrity 与供给来源 runtime/registry）记录在
+`<存储根>/plugins/.resolved.json`——平台刻意不生成 npm lock，这份索引是"这个应用到底装了什么"
+的唯一答案，也是漂移检测与冻结安装的依据。清除它即可允许下一次安装按最新解析结果落地。
+
 ## 存储根
 
-平台的数据（会话、看板、上传文件、工作区沙箱）与配置（数据源、MCP、应用清单等）统一落在一个**存储根**下，按 `config/`、`data/`、`plugins/`、`logs/` 分类。
+平台的数据（会话、看板、上传文件、工作区沙箱）与配置（数据源、MCP、应用清单等）统一落在一个**存储根**下，按 `config/`、`data/`、`plugins/`、`logs/`、`secrets/` 分类。
 
 | 变量 | 说明 | 默认值 |
 | --- | --- | --- |
 | `GINKGO_HOME` | 存储根绝对路径（**显式指定才搬家**） | 见下方解析顺序 |
 | `GINKGO_DATA_DIR` | 旧变量名，等价于 `GINKGO_HOME`（同时设置时 `GINKGO_HOME` 优先） | 无 |
+| `GINKGO_LOCAL_STORAGE` | 设为 `1` 时**显式**把存储根放在当前目录（仓库内开发 / 自托管） | 关闭 |
 
-解析顺序（**默认零变更**是首要约束）：
+解析顺序（0.3.0 起：**不再根据目录内容猜测**）：
 
 1. `GINKGO_HOME` / `GINKGO_DATA_DIR` 显式配置 → 使用该路径；
-2. 仓库/工作目录下已存在 `./data` 或 `./config` → **沿用当前目录**（既有安装升级后不会搬家，与 `NODE_ENV` 无关）；
-3. 全新安装（两者都不存在）→ `~/.ginkgo`（Windows 回退 `%USERPROFILE%\.ginkgo`）。
+2. `GINKGO_LOCAL_STORAGE=1` → 当前目录（仓库内 `pnpm dev` / `pnpm start` 会自动注入该值，CLI 可用 `--local`）；
+3. 其余一律 `~/.ginkgo`（Windows 回退 `%USERPROFILE%\.ginkgo`）。
+
+> **0.3.0 破坏性变更**：旧版本在"当前目录已有 `./data` 或 `./config`"时会隐式沿用当前目录，导致
+> `ginkgo start`（用 `~/.ginkgo`）与直接 `next start`（用 cwd）出现**两个存储根**。现在是否落在 cwd
+> 必须显式声明；检测到旧布局时启动日志会给出迁移提示（见下）。
+
+### 秘密存储（`secrets/`）
+
+数据源连接串、MCP 令牌等敏感字段**不写 `config/`**，而是落在 `<存储根>/secrets/<分组>/<id>.json`：
+
+- `config/datasources.json` 只保留 `secretRef`（如 `datasources/psql`），配置可安全备份/贴进 issue；
+- `config/mcp-servers.json` 不含 `headers`（令牌在 `secrets/mcp/<id>.json`）；
+- 目录 `0700`、文件 `0600`（Windows 无 POSIX 位时尽力而为）；`.env` 若权限过宽，CLI 启动时会自动收紧为 `0600` 并告警；
+- 升级后首次启动会**一次性迁移**历史内联口令进 `secrets/`（幂等，日志会提示迁移条数）。
 
 ::: warning 迁移既有数据
 平台**不会自动迁移**。设置 `GINKGO_HOME` 后若本地仍有 `./data`/`./config`，启动日志会告警，并提供迁移助手：

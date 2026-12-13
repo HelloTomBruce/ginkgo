@@ -20,7 +20,7 @@ Ginkgo 平台的**深度应用**范例：多源数据探查、指标计算、深
 | `server/prompt.ts` | 三模式 System Prompt + schema 摘要段 + 认证口径段 + 方法索引/详情 + 跨源规则段 + few-shot |
 | `server/schemaDigest.ts` | 启用源结构卡摘要（8KB 总预算，按提问相关度展开） |
 | `server/methodSelector.ts` / `planExtractor.ts` | 方法卡详情注入 + plan 轮 PlanReviewCard.methods 提取（pendingPlan 交接） |
-| `server/methodologyLoader.ts` | 用户方法卡运行时装配（`data/methodology/*.json` 合并内置）+ 查看契约组装（`buildMethodologyOverview`，宿主 `/api/methodology` 薄壳消费） |
+| `server/methodologyLoader.ts` | 用户方法卡运行时装配（`<存储根>/data/methodology/*.json` 合并内置；仓库内开发即 `./data`，CLI 默认 `~/.ginkgo/data`）+ 查看契约组装（`buildMethodologyOverview`，宿主 `/api/methodology` 薄壳消费） |
 | `server/crossSource.ts` | 跨源映射注册表（`config/cross-source-map.json` 驱动，mtime 热加载 + 校验/原子写）+ `cross_source_link` 工具 |
 | `server/crossSourceRoutes.ts` | `/api/cross-source` 厚路由编排（清单读取/整份替换，宿主薄壳转发） |
 | `server/dashboardStore.ts` | 看板收藏存储（单记录单 JSON、原子写入、活看板字段校验） |

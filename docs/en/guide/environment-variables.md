@@ -80,20 +80,48 @@ The ZenTao data source relies on a locally logged-in `zentao` CLI (`zentao mcp -
 | --- | --- | --- |
 | `GINKGO_API_AUTH_TOKEN` | API auth token for deployment mode; once set, all `/api/*` calls must carry `Authorization: Bearer <token>` | none |
 
+## App installation & reproducibility
+
+| Variable | Description | Default |
+| --- | --- | --- |
+| `GINKGO_ALLOW_APP_INSTALL` | Allow installing apps from UI/API (executes code from the package — high risk) | off |
+| `GINKGO_APP_INSTALL_TOKEN` | Dedicated token for the install endpoint (used with the flag above) | none |
+| `GINKGO_APP_INSTALL_FROZEN` | When `1`, an install is **refused** if the freshly resolved dependency versions differ from `plugins/.resolved.json` (reproducible/audit setups) | off |
+
+Every install records the **versions actually installed** (with integrity and whether they came from the
+runtime or the registry) into `<storage root>/plugins/.resolved.json`. The platform deliberately generates
+no npm lockfile, so this index is the single answer to "what did this app actually install?", and the basis
+for drift detection and frozen installs. Delete it to let the next install follow the latest resolution.
+
 ## Storage Root
 
-Platform data (sessions, dashboards, uploaded files, workspace sandboxes) and configuration (data sources, MCP, app manifests, etc.) live under a single **storage root**, organized into `config/`, `data/`, `plugins/`, `logs/`.
+Platform data (sessions, dashboards, uploaded files, workspace sandboxes) and configuration (data sources, MCP, app manifests, etc.) live under a single **storage root**, organized into `config/`, `data/`, `plugins/`, `logs/`, `secrets/`.
 
 | Variable | Description | Default |
 | --- | --- | --- |
 | `GINKGO_HOME` | Absolute path of the storage root (**relocates only if explicitly set**) | see resolution order below |
 | `GINKGO_DATA_DIR` | Legacy variable, equivalent to `GINKGO_HOME` (`GINKGO_HOME` wins when both are set) | none |
+| `GINKGO_LOCAL_STORAGE` | Set to `1` to **explicitly** place the storage root in the current directory (in-repo dev / self-hosting) | off |
 
-Resolution order (**default zero-change** is the first constraint):
+Resolution order (0.3.0 onwards: **no more guessing from directory contents**):
 
 1. `GINKGO_HOME` / `GINKGO_DATA_DIR` explicitly set → use that path;
-2. `./data` or `./config` already exists under the repo/working directory → **keep the current directory** (existing installs never relocate after upgrading, regardless of `NODE_ENV`);
-3. Fresh install (neither exists) → `~/.ginkgo` (Windows falls back to `%USERPROFILE%\.ginkgo`).
+2. `GINKGO_LOCAL_STORAGE=1` → current directory (`pnpm dev` / `pnpm start` inject it automatically in this repo; the CLI supports `--local`);
+3. everything else → `~/.ginkgo` (Windows falls back to `%USERPROFILE%\.ginkgo`).
+
+> **0.3.0 breaking change**: older versions implicitly kept the current directory whenever `./data` or `./config`
+> existed, which produced **two storage roots** (`ginkgo start` → `~/.ginkgo`, plain `next start` → cwd). Placing
+> data in cwd must now be declared explicitly; startup logs offer a migration hint when legacy layout is detected.
+
+### Secrets (`secrets/`)
+
+Datasource connection strings, MCP tokens and similar sensitive fields are **not written into `config/`**; they live
+under `<storage root>/secrets/<group>/<id>.json`:
+
+- `config/datasources.json` keeps only a `secretRef` (e.g. `datasources/psql`), so the config is safe to back up or paste into an issue;
+- `config/mcp-servers.json` carries no `headers` (the token is in `secrets/mcp/<id>.json`);
+- directories are `0700`, files `0600` (best effort where POSIX modes are unavailable); a `.env` that is too permissive is tightened to `0600` at CLI startup with a warning;
+- the first start after upgrading performs a one-off, idempotent migration of inline credentials into `secrets/` (the log reports how many entries moved).
 
 ::: warning Migrating existing data
 The platform **never migrates automatically**. If `./data`/`./config` still exist locally after setting `GINKGO_HOME`, startup logs warn and a migration helper is offered:

@@ -57,7 +57,7 @@ pnpm dev        # 启动前自动执行 scripts/dev-install-apps.mjs：pack → 
 # 或单应用手动装配：pnpm --filter @ginkgolab/app-video dev:install
 ```
 
-`scripts/dev-install-apps.mjs` 是**领域中立**的 dev 装配器，覆盖 config/apps.json 里全部非内置 workspace 应用（ppt 与 video 同一套逻辑：tar 解包零剪枝、@ginkgolab/* 用最新 dist 桩、第三方依赖从 .pnpm 存储软链）。真实安装（生产/分发）仍走宿主标准安装器（npm install + 两段握手 + 权限确认），脚本不改变该链路。
+`scripts/dev-install-apps.mjs` 是**领域中立**的 dev 装配器，覆盖 config/apps.json 里全部非内置 workspace 应用（ppt 与 video 同一套逻辑：tar 解包零剪枝、@ginkgolab/* 用最新 dist 桩、第三方依赖从 .pnpm 存储软链）。真实安装（生产/分发）走宿主标准安装器：**`npm pack` 取物 + SRI 校验 + 平台自建依赖树**（平台独占 `plugins/`，npm 只负责解析与取物）+ 两段握手 + 权限确认；dev 装配脚本不改变该链路。
 
 验证点清单：
 
@@ -69,7 +69,7 @@ pnpm dev        # 启动前自动执行 scripts/dev-install-apps.mjs：pack → 
 
 已知环境注意事项：
 
-- **任何在 `plugins/` 目录的手工 `npm install` 之后，重跑一次 dev 装配**（`pnpm dev` 会自动执行）——npm 会把 `@ginkgolab/*` 桩替换/剪枝（registry 旧版缺新导出会直接崩）；
+- **不要在 `plugins/` 目录手工执行 `npm install`**：0.3.0 起插件树由平台独占（`npm pack` 只取物、不 reify），手工 npm 会把 `@ginkgolab/*` 桩替换/剪枝（registry 旧版缺新导出会直接崩），并留下会被启动期清理的 `package-lock.json`。需要重装应用请走应用中心或 `pnpm dev`（自动重跑 dev 装配）；
 - 本机 npm 缓存属主异常（`~/.npm` root 属主）会让 CLI 解析失败——healthCheck 的 remediation 会给出 chown 指引，或 `export npm_config_cache=<可写目录>`；
 - 渲染若报 Chrome SIGTRAP：CLI 自指引 `--docker`（本机未装 docker 时不可用）——部署侧按规划 §14 走 Docker 渲染容器；
 - sdk 发版（含 `aggregateEnvCheckStatus`）后，可改走应用中心标准 tarball 安装链路，dev 装配脚本即退役。
