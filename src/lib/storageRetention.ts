@@ -3,33 +3,43 @@ import path from "node:path";
 import { getWorkspacesRootDir } from "@/lib/storagePaths";
 
 /**
- * 存储保留策略（批次 E，W5d）：按时间/数量清理工作区沙箱（磁盘大头）。
+ * 存储保留策略（批次 E，W5d；批次内评审修订）。
+ *
+ * **清理对象 = 会话沙箱目录**（`data/workspaces/<appId>/<sessionId>/`，按目录
+ * mtime 判龄），**不是工作区记录**——初版错误地把清理目标当成"工作区记录 +
+ * 捏造的 sandbox/<id> 目录"：真实布局是沙箱按**会话**落盘（resolver:
+ * `<root>/<appId>/<safeSessionId>`），工作区记录只是廉价元数据；删记录孤儿化
+ * 会话引用、捏造路径让磁盘清理静默空转（评审 Critical 实测）。
  *
  * 配置：`<存储根>/config/storage.json`（可选，缺省全不清理——行为零变更）：
  *   { "workspaces": { "maxAgeDays": 90, "maxCount": 200 } }
+ *   - maxAgeDays：目录 mtime 早于 N 天 → 清理；
+ *   - maxCount：按 mtime 保留最近 N 个沙箱目录，其余清理。
  *
- * 语义：
- * - 只清理**沙箱型**工作区记录与目录（`ws_*` 且非默认工作区）；用户显式挂载的
- *   外部目录（有 path 字段）**永不删除**——那是用户自己的目录；
- * - 默认工作区（ws_default）永不清；
- * - dryRun 只返回计划，不动任何文件（`ginkgo doctor` 与启动日志预览用）。
+ * 语义红线：默认工作区/外部挂载目录不适用（它们不在 <appId>/<sessionId> 布局下，
+ * 挂载目录是用户自己的）；清理不可恢复，**默认 dryRun**。
  */
 
 export interface RetentionConfig {
   workspaces?: { maxAgeDays?: number; maxCount?: number };
 }
 
+export interface SandboxDirEntry {
+  /** 相对 workspaces 根的路径（<appId>/<sessionId>） */
+  rel: string;
+  /** 绝对路径 */
+  abs: string;
+  mtimeMs: number;
+}
+
 export interface RetentionPlanItem {
-  id: string;
-  name: string;
+  rel: string;
   reason: string;
-  /** 将被删除的沙箱目录（无 path 的沙箱型才有） */
-  sandboxDir?: string;
 }
 
 export interface RetentionPlan {
   items: RetentionPlanItem[];
-  /** 记录文件将被删除的数量（沙箱目录随之移除） */
+  scanned: number;
 }
 
 const DEFAULTS: RetentionConfig = {};
@@ -46,105 +56,103 @@ export async function readRetentionConfig(
   }
 }
 
-/** 纯函数：按配置算出应清理的工作区集合（不碰磁盘） */
-export function planRetention(
-  records: Array<{ id: string; name: string; path?: string; updatedAt: number }>,
+/** 枚举会话沙箱目录（<root>/<appId>/<sessionId>，两层） */
+export async function listSandboxDirs(
+  root: string
+): Promise<SandboxDirEntry[]> {
+  const entries: SandboxDirEntry[] = [];
+  let apps: string[] = [];
+  try {
+    apps = await fs.readdir(root);
+  } catch {
+    return entries;
+  }
+  for (const appId of apps) {
+    const appDir = path.join(root, appId);
+    let sessions: string[] = [];
+    try {
+      sessions = await fs.readdir(appDir);
+    } catch {
+      continue;
+    }
+    for (const sessionId of sessions) {
+      const abs = path.join(appDir, sessionId);
+      try {
+        const stat = await fs.stat(abs);
+        if (!stat.isDirectory()) continue;
+        entries.push({
+          rel: path.join(appId, sessionId),
+          abs,
+          mtimeMs: stat.mtimeMs,
+        });
+      } catch {
+        continue;
+      }
+    }
+  }
+  return entries;
+}
+
+/** 纯函数：按配置算出应清理的沙箱目录（不碰磁盘） */
+export function planSandboxRetention(
+  entries: SandboxDirEntry[],
   config: RetentionConfig,
   now: number = Date.now()
-): RetentionPlanItem[] {
+): RetentionPlan {
   const ws = config.workspaces ?? {};
-  const items: RetentionPlanItem[] = [];
-  const candidates = records.filter(
-    (r) => r.id !== "ws_default" && !r.path // 只有沙箱型可清；外部目录永不清
-  );
+  const flagged = new Map<string, RetentionPlanItem>();
 
   if (typeof ws.maxAgeDays === "number" && ws.maxAgeDays > 0) {
     const cutoff = now - ws.maxAgeDays * 24 * 60 * 60 * 1000;
-    for (const r of candidates) {
-      if (r.updatedAt < cutoff) {
-        items.push({
-          id: r.id,
-          name: r.name,
+    for (const e of entries) {
+      if (e.mtimeMs < cutoff) {
+        flagged.set(e.rel, {
+          rel: e.rel,
           reason: `超过 ${ws.maxAgeDays} 天未更新`,
-          sandboxDir: `workspaces/sandbox/${r.id}`,
         });
       }
     }
   }
 
   if (typeof ws.maxCount === "number" && ws.maxCount > 0) {
-    const exceed = candidates
-      .filter((r) => !items.some((i) => i.id === r.id))
-      .sort((a, b) => b.updatedAt - a.updatedAt)
-      .slice(Math.max(0, ws.maxCount - (candidates.length - items.length)));
-    // 数量语义：保留最近 maxCount 个候选，更旧的进入清理
-    const kept = candidates
+    const kept = entries
       .slice()
-      .sort((a, b) => b.updatedAt - a.updatedAt)
-      .slice(0, Math.max(0, ws.maxCount));
-    for (const r of candidates) {
-      if (!kept.some((k) => k.id === r.id) && !items.some((i) => i.id === r.id)) {
-        items.push({
-          id: r.id,
-          name: r.name,
+      .sort((a, b) => b.mtimeMs - a.mtimeMs)
+      .slice(0, ws.maxCount)
+      .map((e) => e.rel);
+    for (const e of entries) {
+      if (!kept.includes(e.rel) && !flagged.has(e.rel)) {
+        flagged.set(e.rel, {
+          rel: e.rel,
           reason: `超出数量上限 ${ws.maxCount}`,
-          sandboxDir: `workspaces/sandbox/${r.id}`,
         });
       }
     }
-    void exceed;
   }
 
-  return items;
+  return { items: [...flagged.values()], scanned: entries.length };
 }
 
-/**
- * 执行清理（dryRun=true 只返回计划）。返回删除的条目数。
- * 目录删除失败不阻断（记 warn，下次再试）。
- */
-export async function applyRetention(options: {
-  configDir: string;
+/** 执行清理（默认 dryRun=true）。返回计划。 */
+export async function applySandboxRetention(options: {
   workspacesRootDir?: string;
+  configDir: string;
   dryRun?: boolean;
-  /** 记录来源注入（默认 workspaceStore.list） */
-  listRecords?: () => Promise<
-    Array<{ id: string; name: string; path?: string; updatedAt: number }>
-  >;
-  removeRecord?: (id: string) => Promise<boolean>;
 }): Promise<RetentionPlan> {
-  const config = await readRetentionConfig(options.configDir);
-  const listRecords =
-    options.listRecords ??
-    (async () => {
-      const { workspaceStore } = await import("./workspaceStore");
-      return workspaceStore.list();
-    });
-  const removeRecord =
-    options.removeRecord ??
-    (async (id: string) => {
-      const { workspaceStore } = await import("./workspaceStore");
-      return workspaceStore.remove(id);
-    });
-
-  const records = await listRecords();
-  const plan: RetentionPlan = { items: planRetention(records, config) };
-  if (options.dryRun) return plan;
-
   const root = options.workspacesRootDir ?? getWorkspacesRootDir();
+  const config = await readRetentionConfig(options.configDir);
+  const entries = await listSandboxDirs(root);
+  const plan = planSandboxRetention(entries, config);
+  if (options.dryRun !== false) return plan;
+
   for (const item of plan.items) {
-    if (item.sandboxDir) {
-      await fs
-        .rm(path.join(root, path.basename(item.sandboxDir)), {
-          recursive: true,
-          force: true,
-        })
-        .catch((err) => {
-          console.warn(
-            `[retention] 沙箱目录删除失败（下次重试）：${item.id} — ${String(err)}`
-          );
-        });
-    }
-    await removeRecord(item.id).catch(() => {});
+    await fs
+      .rm(path.join(root, item.rel), { recursive: true, force: true })
+      .catch((err) => {
+        console.warn(
+          `[retention] 沙箱目录删除失败（下次重试）：${item.rel} — ${String(err)}`
+        );
+      });
   }
   return plan;
 }

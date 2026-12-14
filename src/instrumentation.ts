@@ -48,15 +48,20 @@ export async function register(): Promise<void> {
   // DSN（回归实测：只 curl /api/apps 时配置文件没被迁移）。这里只碰 config 层，
   // 不初始化 manager，避免把原生依赖（duckdb/sqlite）拖进启动路径。
   // 存储保留策略（批次 E W5d）：后台异步执行，不阻塞启动；默认无配置 = 不清理。
-  // 期间只碰沙箱型工作区（ws_*，非默认、非外部挂载目录）。
+  // 清理对象 = 会话沙箱目录（<appId>/<sessionId>，按 mtime 判龄）；工作区记录
+  // 只是元数据不清理。
   void (async () => {
     try {
-      const { applyRetention } = await import("@/lib/storageRetention");
-      const { getConfigDir } = await import("@/lib/storagePaths");
-      const plan = await applyRetention({ configDir: getConfigDir() });
+      const { applySandboxRetention } = await import("@/lib/storageRetention");
+      const { getConfigDir, getWorkspacesRootDir } = await import("@/lib/storagePaths");
+      const plan = await applySandboxRetention({
+        configDir: getConfigDir(),
+        workspacesRootDir: getWorkspacesRootDir(),
+        dryRun: false,
+      });
       if (plan.items.length > 0) {
         console.log(
-          `[retention] 已按 storage.json 策略清理 ${plan.items.length} 个过期工作区沙箱`
+          `[retention] 已按 storage.json 策略清理 ${plan.items.length}/${plan.scanned} 个过期会话沙箱目录`
         );
       }
     } catch (err) {

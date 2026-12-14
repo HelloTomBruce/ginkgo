@@ -1,54 +1,59 @@
 import { describe, expect, it } from "vitest";
-import { planRetention } from "./storageRetention";
+import { planSandboxRetention, type SandboxDirEntry } from "./storageRetention";
 
-/** 纯函数矩阵：策略语义 + 永不清默认工作区/外部目录（W5d） */
+/** 纯函数矩阵：目录按 mtime 判龄 / 数量上限；语义随用例名自述（W5d） */
 const now = 1_000_000_000_000;
 const DAY = 24 * 60 * 60 * 1000;
 
-function rec(id: string, updatedAt: number, path?: string) {
-  return { id, name: id, updatedAt, path };
+function entry(rel: string, ageDays: number): SandboxDirEntry {
+  return { rel, abs: `/root/${rel}`, mtimeMs: now - ageDays * DAY };
 }
 
-describe("planRetention", () => {
-  it("maxAgeDays：过期沙箱进计划；默认工作区与外部目录永不清", () => {
-    const plan = planRetention(
-      [
-        rec("ws_default", now - 400 * DAY), // 默认：永不清
-        rec("ws_old", now - 100 * DAY), // 过期
-        rec("ws_fresh", now - 1 * DAY),
-        rec("ws_mounted", now - 400 * DAY, "/Users/x/my-repo"), // 外部目录：永不清
-      ],
+describe("planSandboxRetention", () => {
+  it("maxAgeDays：过期目录进计划", () => {
+    const plan = planSandboxRetention(
+      [entry("analytics/sess-old", 100), entry("analytics/sess-new", 1)],
       { workspaces: { maxAgeDays: 90 } },
       now
     );
-    expect(plan.map((i) => i.id)).toEqual(["ws_old"]);
+    expect(plan.items.map((i) => i.rel)).toEqual(["analytics/sess-old"]);
   });
 
-  it("maxCount：保留最近 N 个沙箱，其余进计划", () => {
-    const plan = planRetention(
+  it("maxCount：按 mtime 保留最近 N 个，其余进计划", () => {
+    const plan = planSandboxRetention(
       [
-        rec("ws_default", now),
-        rec("ws_1", now - 1 * DAY),
-        rec("ws_2", now - 2 * DAY),
-        rec("ws_3", now - 3 * DAY),
+        entry("analytics/s1", 1),
+        entry("analytics/s2", 2),
+        entry("general/s3", 3),
       ],
       { workspaces: { maxCount: 2 } },
       now
     );
-    // 保留最近 2 个候选（ws_1/ws_2），清 ws_3
-    expect(plan.map((i) => i.id)).toEqual(["ws_3"]);
+    expect(plan.items.map((i) => i.rel)).toEqual(["general/s3"]);
   });
 
   it("未配置 → 空计划（行为零变更）", () => {
-    expect(planRetention([rec("ws_old", now - 400 * DAY)], {}, now)).toEqual([]);
+    expect(
+      planSandboxRetention([entry("a/s", 400)], {}, now).items
+    ).toEqual([]);
   });
 
   it("两个策略命中同一条不重复", () => {
-    const plan = planRetention(
-      [rec("ws_old", now - 100 * DAY), rec("ws_1", now - 1 * DAY)],
+    const plan = planSandboxRetention(
+      [entry("a/s-old", 100), entry("a/s-new", 1)],
       { workspaces: { maxAgeDays: 90, maxCount: 1 } },
       now
     );
-    expect(plan.map((i) => i.id)).toEqual(["ws_old"]);
+    expect(plan.items.map((i) => i.rel)).toEqual(["a/s-old"]);
+  });
+
+  it("plan 带 scanned 计数（doctor 展示用）", () => {
+    const plan = planSandboxRetention(
+      [entry("a/s1", 1), entry("a/s2", 2)],
+      { workspaces: { maxAgeDays: 90 } },
+      now
+    );
+    expect(plan.scanned).toBe(2);
+    expect(plan.items).toEqual([]);
   });
 });

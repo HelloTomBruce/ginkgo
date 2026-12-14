@@ -66,7 +66,14 @@ export function createJsonCollectionStore<T extends { [key: string]: unknown }>(
     validate,
   } = options;
 
+  const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+
   function fileFor(id: string): string {
+    // id 进文件名：拒绝空 id 与路径字符（/../ 绝对路径等）——通用 API 的调用方
+    // id 可能来自持久化内容，不能信任（防御性校验）
+    if (typeof id !== "string" || !ID_PATTERN.test(id)) {
+      throw new Error(`json-collection: 条目 id 非法（需匹配 ${ID_PATTERN}）: "${id}"`);
+    }
     return path.join(dir, `${id}.json`);
   }
 
