@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import type { CoreTool } from "ai";
+import type { HcTool } from "../ai";
 import { z } from "zod";
 import {
   composeToolInterceptors,
@@ -13,7 +13,7 @@ const dummyParameters = z.object({});
 
 describe("harness-core: tools interceptors", () => {
   it("passes through tools unmodified if interceptor list is empty", () => {
-    const rawTools: Record<string, CoreTool> = {
+    const rawTools: Record<string, HcTool> = {
       test: {
         description: "demo",
         parameters: dummyParameters,
@@ -41,7 +41,7 @@ describe("harness-core: tools interceptors", () => {
       return res;
     };
 
-    const rawTools: Record<string, CoreTool> = {
+    const rawTools: Record<string, HcTool> = {
       compute: {
         description: "add",
         parameters: dummyParameters,
@@ -70,7 +70,7 @@ describe("harness-core: tools interceptors", () => {
       runId: "run_test_123" as RunId,
     });
 
-    const rawTools: Record<string, CoreTool> = {
+    const rawTools: Record<string, HcTool> = {
       successTool: {
         parameters: dummyParameters,
         execute: async () => ({ hello: "world" }),
@@ -100,7 +100,7 @@ describe("harness-core: tools interceptors", () => {
   it("timeout interceptor throws ToolTimeoutError on slow tools", async () => {
     const interceptor = createTimeoutInterceptor(20);
 
-    const rawTools: Record<string, CoreTool> = {
+    const rawTools: Record<string, HcTool> = {
       slowTool: {
         parameters: dummyParameters,
         execute: async () => {

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import type { DataStreamWriter } from "ai";
+import type { LlmDataStreamWriter } from "./ai";
 import { zodTool, type RunId, type TelemetrySink } from "@ginkgolab/harness-core";
 import type { SessionContextStore } from "./contracts";
 
@@ -8,7 +8,7 @@ export interface HumanInputToolDeps {
   telemetry: TelemetrySink;
   runId: RunId;
   sessionIdForEvents?: string;
-  dataStream: DataStreamWriter;
+  dataStream: LlmDataStreamWriter;
   sessions?: SessionContextStore;
   clientSessionId?: string;
   /**

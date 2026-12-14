@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import type { LanguageModel } from "ai";
+import type { HcLanguageModel } from "../ai";
 import { HarnessPipeline, type HarnessContext } from "./pipeline";
 import { createConsoleSink } from "../telemetry/telemetry";
 
@@ -15,7 +15,7 @@ function createMockContext(): HarnessContext {
       baseURL: "https://api.openai.com/v1",
       protocol: "openai",
     },
-    languageModel: {} as unknown as LanguageModel,
+    languageModel: {} as unknown as HcLanguageModel,
     systemPrompt: "hello",
     messages: [],
     tools: {},

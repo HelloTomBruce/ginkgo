@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import type { CoreMessage } from "ai";
+import type { HcMessage } from "../ai";
 import {
   ContextEngine,
   computeContextBudget,
@@ -41,7 +41,7 @@ describe("harness-core: context", () => {
   });
 
   it("projectMessagesWithPruning leaves within-budget messages untouched", () => {
-    const messages: CoreMessage[] = [
+    const messages: HcMessage[] = [
       { role: "user", content: "hi" },
       { role: "assistant", content: "hello" },
     ];
@@ -61,12 +61,12 @@ describe("harness-core: context", () => {
       retainTokens: 30,
     };
 
-    const messages: CoreMessage[] = [
+    const messages: HcMessage[] = [
       { role: "user", content: "query database" },
       {
         role: "assistant",
         content: [{ type: "tool-call", toolCallId: "c1", toolName: "db_query", args: {} }],
-      } as unknown as CoreMessage,
+      } as unknown as HcMessage,
       {
         role: "tool",
         content: [
@@ -77,7 +77,7 @@ describe("harness-core: context", () => {
             result: { huge: "x".repeat(500) },
           },
         ],
-      } as unknown as CoreMessage,
+      } as unknown as HcMessage,
       { role: "user", content: "latest question" },
     ];
 
@@ -98,12 +98,12 @@ describe("harness-core: context", () => {
       retainTokens: 10,
     };
 
-    const messages: CoreMessage[] = [
+    const messages: HcMessage[] = [
       { role: "user", content: "msg 1" },
       {
         role: "tool",
         content: [{ type: "tool-result", toolCallId: "c1", toolName: "protected_tool", result: "secret" }],
-      } as unknown as CoreMessage,
+      } as unknown as HcMessage,
       { role: "user", content: "msg 3" },
     ];
 
@@ -121,8 +121,8 @@ describe("harness-core: context", () => {
   });
 
   it("trimOrphanToolMessages strips leading orphan tool messages and ensures user first", () => {
-    const orphanMessages: CoreMessage[] = [
-      { role: "tool", content: [{ type: "tool-result", toolCallId: "c1", toolName: "q", result: "ok" }] } as unknown as CoreMessage,
+    const orphanMessages: HcMessage[] = [
+      { role: "tool", content: [{ type: "tool-result", toolCallId: "c1", toolName: "q", result: "ok" }] } as unknown as HcMessage,
       { role: "assistant", content: "resuming" },
     ];
 

@@ -1,4 +1,4 @@
-import type { DataStreamWriter } from "ai";
+import type { LlmDataStreamWriter } from "./ai";
 import {
   classifyProviderError,
   isRetriableErrorClass,
@@ -35,7 +35,7 @@ export interface DataStreamSource {
  */
 export async function pumpDataStream(
   result: DataStreamSource,
-  dataStream: DataStreamWriter
+  dataStream: LlmDataStreamWriter
 ): Promise<void> {
   const reader = result
     .toDataStream({
@@ -92,7 +92,7 @@ export interface AttemptFailureDeps {
   telemetry: TelemetrySink;
   runId: RunId;
   sessionIdForEvents?: string;
-  dataStream: DataStreamWriter;
+  dataStream: LlmDataStreamWriter;
 }
 
 /**

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { streamText } from "ai";
+import { streamText } from "../ai";
 import { simulateReadableStream } from "ai/test";
 import { z } from "zod";
 import { zodTool } from "./zodTool";

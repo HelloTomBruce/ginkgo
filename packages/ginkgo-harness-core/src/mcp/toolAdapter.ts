@@ -1,22 +1,22 @@
-import { jsonSchema, type CoreTool } from "ai";
+import { jsonSchema, type HcTool } from "../ai";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import type { MCPClientManager } from "./clientManager";
 import type { MCPServerConfig } from "./types";
 
 /**
- * 将 MCP Tool 转换为 Vercel AI SDK 的 CoreTool 规范
+ * 将 MCP Tool 转换为 Vercel AI SDK 的 HcTool 规范
  */
 export function adaptMcpToolToCoreTool(
   tool: Tool,
   serverId: string,
   manager: MCPClientManager,
   config?: MCPServerConfig
-): CoreTool {
+): HcTool {
   const shouldPrefix = config?.prefixToolName ?? true;
   const toolName = shouldPrefix ? `${serverId}_${tool.name}` : tool.name;
 
-  const coreTool: CoreTool = {
+  const coreTool: HcTool = {
     description: tool.description ?? `MCP Tool: ${tool.name} (from ${serverId})`,
     parameters: tool.inputSchema
       ? jsonSchema<Record<string, unknown>>(
@@ -81,7 +81,7 @@ export function adaptMcpToolToCoreTool(
         : undefined;
   return mutating === undefined
     ? coreTool
-    : ({ ...coreTool, mutating } as CoreTool);
+    : ({ ...coreTool, mutating } as HcTool);
 }
 
 /**
@@ -90,8 +90,8 @@ export function adaptMcpToolToCoreTool(
 export async function getCoreToolsFromMcp(
   manager: MCPClientManager,
   configs: MCPServerConfig[]
-): Promise<Record<string, CoreTool>> {
-  const toolsMap: Record<string, CoreTool> = {};
+): Promise<Record<string, HcTool>> {
+  const toolsMap: Record<string, HcTool> = {};
 
   for (const conf of configs) {
     try {

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from "vitest";
-import type { LanguageModel } from "ai";
+import type { LlmLanguageModel } from "./ai";
 import {
   applyAnthropicCacheBreakpoints,
   anthropicCacheBreakpointMiddleware,
@@ -95,14 +95,14 @@ describe("anthropicCacheBreakpointMiddleware", () => {
 describe("withCacheBreakpointWrapper 协议门控", () => {
   it("openai 协议原样透传（同引用，零包装）", () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const base = { modelId: "gpt-4o" } as any as LanguageModel;
+    const base = { modelId: "gpt-4o" } as any as LlmLanguageModel;
     const out = withCacheBreakpointWrapper({ protocol: "openai" }, base);
     expect(out).toBe(base);
   });
 
   it("anthropic 协议返回包装后的新模型实例", () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const base = { modelId: "claude-sonnet-4-5" } as any as LanguageModel;
+    const base = { modelId: "claude-sonnet-4-5" } as any as LlmLanguageModel;
     const out = withCacheBreakpointWrapper({ protocol: "anthropic" }, base);
     expect(out).not.toBe(base);
     expect(out.modelId).toBe("claude-sonnet-4-5");

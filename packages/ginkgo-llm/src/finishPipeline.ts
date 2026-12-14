@@ -1,4 +1,4 @@
-import type { DataStreamWriter } from "ai";
+import type { LlmDataStreamWriter } from "./ai";
 import {
   computeCostUsd,
   createTerminationTool,
@@ -56,7 +56,7 @@ export interface FinishStageDeps {
   telemetry: TelemetrySink;
   runId: RunId;
   sessionIdForEvents?: string;
-  dataStream: DataStreamWriter;
+  dataStream: LlmDataStreamWriter;
   deliverable: FinishDeliverable;
   mode: TurnMode;
   confirm: boolean;

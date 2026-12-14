@@ -9,7 +9,7 @@ import {
   type TelemetrySink,
 } from "@ginkgolab/harness-core";
 import { readActionParams } from "@ginkgolab/app-sdk";
-import type { JSONValue } from "ai";
+import type { LlmJsonValue } from "./ai";
 import type {
   AnalyzeHandlerOptions,
   AnalyzeRequestBody,
@@ -20,7 +20,7 @@ import { normalizeTurn, type NormalizedTurn } from "./turnMode";
 import { inlineChatAttachments } from "./attachments";
 
 /** 协议级 providerOptions 形状（与 streamText 的 providerOptions 兼容） */
-export type ProviderOptionsMap = Record<string, Record<string, JSONValue>>;
+export type ProviderOptionsMap = Record<string, Record<string, LlmJsonValue>>;
 
 /** 本轮模型参数与模型链（凭证、能力判定、预算、韧性、链） */
 export interface TurnParams {

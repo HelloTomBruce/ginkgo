@@ -1,4 +1,4 @@
-import type { CoreMessage, CoreTool, LanguageModel } from "ai";
+import type { HcMessage, HcTool, HcLanguageModel } from "../ai";
 import type { TelemetrySink } from "../telemetry/telemetry";
 import type { ResolvedModelSpec } from "../providers/resilience";
 
@@ -19,15 +19,15 @@ export interface HarnessContext<TState = Record<string, unknown>> {
 
   /** 解析后的模型规格 */
   modelSpec: ResolvedModelSpec;
-  /** 当前装配的 LanguageModel 实例 */
-  languageModel: LanguageModel;
+  /** 当前装配的 HcLanguageModel 实例 */
+  languageModel: HcLanguageModel;
 
   /** 系统提示词 */
   systemPrompt: string;
   /** 待发送给模型的消息投影队列 */
-  messages: CoreMessage[];
+  messages: HcMessage[];
   /** 注册的工具字典 */
-  tools: Record<string, CoreTool>;
+  tools: Record<string, HcTool>;
 
   /** 用户自定义跨中间件共享状态字典 */
   state: TState;

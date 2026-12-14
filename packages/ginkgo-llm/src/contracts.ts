@@ -1,4 +1,4 @@
-import type { CoreMessage, CoreTool } from "ai";
+import type { LlmMessage, LlmTool } from "./ai";
 import type { AppDeliverableContract, AppTaskFinishEvent, TurnMode } from "@ginkgolab/app-sdk";
 import {
   type CostLedger,
@@ -178,8 +178,8 @@ export interface AnalyzeHandlerOptions {
     appId: string,
     ctx: AppResolutionContext
   ) =>
-    | Promise<Record<string, CoreTool> | undefined>
-    | Record<string, CoreTool>
+    | Promise<Record<string, LlmTool> | undefined>
+    | Record<string, LlmTool>
     | undefined;
   /**
    * 聊天附件供文接缝（可选注入）：按会话 + 沙箱相对路径读取用户上传的图片，
@@ -212,7 +212,7 @@ export interface AnalyzeHandlerOptions {
    * 领域应用可注入保留领域要素（如指标/表名/已确认方案）的摘要指导。
    */
   summaryPromptBuilder?: (opts: {
-    covered: CoreMessage[];
+    covered: LlmMessage[];
     previousSummary?: string;
   }) => string;
   /**

@@ -1,4 +1,4 @@
-import type { CoreMessage } from "ai";
+import type { HcMessage } from "../ai";
 
 function roleOf(m: unknown): string {
   return ((m as { role?: unknown } | null)?.role as string) ?? "";
@@ -10,9 +10,9 @@ function roleOf(m: unknown): string {
  * 2. 保证首条消息为 user 消息（主流 Provider 如 Anthropic 强制首条为 user）
  */
 export function trimOrphanToolMessages(
-  messages: CoreMessage[],
+  messages: HcMessage[],
   fallbackUserPrompt: string = "（以上是此前会话的摘要，请基于此继续当前任务。）"
-): CoreMessage[] {
+): HcMessage[] {
   let start = 0;
   while (start < messages.length && roleOf(messages[start]) === "tool") {
     start++;
@@ -25,7 +25,7 @@ export function trimOrphanToolMessages(
       {
         role: "user",
         content: fallbackUserPrompt,
-      } as CoreMessage,
+      } as HcMessage,
       ...trimmed,
     ];
   }

@@ -1,4 +1,4 @@
-import type { CoreMessage } from "ai";
+import type { LlmMessage } from "./ai";
 import {
   CONTEXT_WINDOW_MIN,
   CONTEXT_WINDOW_MAX,
@@ -54,7 +54,7 @@ export const PRUNED_PLACEHOLDER = DEFAULT_PRUNED_PLACEHOLDER;
  * 委托 @ginkgolab/harness-core 的通用 projectMessagesWithPruning 引擎。
  */
 export function projectMessages(opts: {
-  messages: CoreMessage[];
+  messages: LlmMessage[];
   budget: ContextBudget;
   /** usage.promptTokens 实测锚点（会话元数据） */
   anchorTokens?: number;
@@ -70,7 +70,7 @@ export function projectMessages(opts: {
  * 摘要裁剪后的边界清理：
  * 委托 @ginkgolab/harness-core 的 trimOrphanToolMessages
  */
-export function trimAfterSummaryCut(messages: CoreMessage[]): CoreMessage[] {
+export function trimAfterSummaryCut(messages: LlmMessage[]): LlmMessage[] {
   return trimOrphanToolMessages(messages);
 }
 

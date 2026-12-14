@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import http from "node:http";
-import { generateText } from "ai";
+import { generateText } from "../ai";
 import { buildLanguageModel } from "./factory";
 
 /**

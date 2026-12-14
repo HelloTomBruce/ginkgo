@@ -13,9 +13,9 @@ import {
   createAnalyzeHandler,
   type SessionContextStore,
 } from "../handler";
-import type { CoreTool } from "ai";
+import type { LlmTool } from "../ai";
 import type { HarnessEvent, TelemetrySink } from "@ginkgolab/harness-core";
-import { streamText, generateText } from "ai";
+import { streamText, generateText } from "../ai";
 
 vi.mock("@ai-sdk/openai", () => ({
   createOpenAI: vi.fn(() => vi.fn(() => ({}))),
@@ -46,7 +46,7 @@ function spyTelemetry(): { events: HarnessEvent[]; sink: TelemetrySink } {
 }
 
 /** 最小应用工具 stub:单工具,execute 返回脚本化结果(不触碰真实连接) */
-function stubAppTools(toolResult: unknown): Record<string, CoreTool> {
+function stubAppTools(toolResult: unknown): Record<string, LlmTool> {
   return {
     src1_query: {
       description: "查询",
@@ -75,7 +75,7 @@ interface TrajectoryResult {
  */
 async function runTrajectory(opts: {
   body?: Record<string, unknown>;
-  appTools?: Record<string, CoreTool>;
+  appTools?: Record<string, LlmTool>;
   sessions?: SessionContextStore;
   steps: StepScript[];
   invokeTools?: boolean;

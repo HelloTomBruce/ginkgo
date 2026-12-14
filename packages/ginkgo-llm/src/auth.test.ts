@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createAnalyzeHandler } from "./handler";
 import { SessionStreamHub, type HarnessEvent } from "@ginkgolab/harness-core";
 import type { AuthContext } from "./handler";
-import { streamText } from "ai";
+import { streamText } from "./ai";
 
 vi.mock("@ai-sdk/openai", () => ({
   createOpenAI: vi.fn(() => vi.fn(() => ({}))),

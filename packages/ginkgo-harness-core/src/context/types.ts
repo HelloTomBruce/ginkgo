@@ -1,4 +1,4 @@
-import type { CoreMessage } from "ai";
+import type { HcMessage } from "../ai";
 import type { TokenizerEstimator } from "../tokenizer/types";
 import type { ModelCatalog } from "../providers/registry";
 
@@ -13,7 +13,7 @@ export interface ContextBudget {
 
 export interface ProjectionResult {
   /** 投影后的消息列表（已应用工具结果精简占位符） */
-  messages: CoreMessage[];
+  messages: HcMessage[];
   /** 是否发生了裁剪/精简 */
   pruned: boolean;
   /** 被裁剪精简的 tool 结果数量 */
@@ -37,7 +37,7 @@ export interface ContextEngineOptions {
    * 返回 true 的消息即使在保留窗口之外也不会被裁剪或强制移出。
    */
   isProtectedMessage?: (
-    message: CoreMessage,
+    message: HcMessage,
     index: number,
     total: number
   ) => boolean;

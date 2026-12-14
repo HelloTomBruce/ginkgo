@@ -1,4 +1,4 @@
-import type { CoreMessage } from "ai";
+import type { HcMessage } from "../ai";
 import type {
   ContextBudget,
   ContextEngineOptions,
@@ -40,7 +40,7 @@ export class ContextEngine {
    * 执行消息投影与第一道 Pruning
    */
   project(opts: {
-    messages: CoreMessage[];
+    messages: HcMessage[];
     budget: ContextBudget;
     anchorTokens?: number;
     systemTokens?: number;
@@ -57,9 +57,9 @@ export class ContextEngine {
    * 净化摘要/截断后的消息边界，移除孤儿工具结果并确保首条为 user
    */
   trimBoundary(
-    messages: CoreMessage[],
+    messages: HcMessage[],
     fallbackUserPrompt?: string
-  ): CoreMessage[] {
+  ): HcMessage[] {
     return trimOrphanToolMessages(messages, fallbackUserPrompt);
   }
 }

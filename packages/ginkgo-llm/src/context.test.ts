@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import type { CoreMessage } from "ai";
+import type { LlmMessage } from "./ai";
 import {
   resolveContextWindow,
   computeBudget,
@@ -14,7 +14,7 @@ function toolResultMsg(
   toolName: string,
   resultLength: number,
   id = "c1"
-): CoreMessage {
+): LlmMessage {
   return {
     role: "tool",
     content: [
@@ -25,15 +25,15 @@ function toolResultMsg(
         result: "x".repeat(resultLength),
       },
     ],
-  } as unknown as CoreMessage;
+  } as unknown as LlmMessage;
 }
 
-function userMsg(text: string): CoreMessage {
-  return { role: "user", content: text } as CoreMessage;
+function userMsg(text: string): LlmMessage {
+  return { role: "user", content: text } as LlmMessage;
 }
 
-function assistantMsg(text: string): CoreMessage {
-  return { role: "assistant", content: text } as CoreMessage;
+function assistantMsg(text: string): LlmMessage {
+  return { role: "assistant", content: text } as LlmMessage;
 }
 
 describe("resolveContextWindow", () => {
@@ -78,7 +78,7 @@ describe("token 估算", () => {
         role: "assistant",
         content: "",
         parts: [{ type: "text", text: "x".repeat(1000) }],
-      } as unknown as CoreMessage,
+      } as unknown as LlmMessage,
     ]);
     expect(simple).toBeGreaterThan(0);
     expect(withParts).toBeGreaterThan(simple);

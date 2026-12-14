@@ -1,4 +1,4 @@
-import { type CoreTool } from "ai";
+import { type HcTool } from "../ai";
 import { z } from "zod";
 import { zodTool } from "../tools/zodTool";
 import type {
@@ -38,7 +38,7 @@ const terminationSchema = z.object({
  */
 export function createTerminationTool(
   options: TerminationToolOptions = {}
-): CoreTool {
+): HcTool {
   const desc =
     options.description ??
     "显式声明当前任务达到终态。必须在已完成分析并产出实质内容，或确认数据不足需澄清时调用。";

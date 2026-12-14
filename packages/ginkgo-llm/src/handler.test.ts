@@ -7,7 +7,7 @@ import {
   type ModelPricingTable,
   type MCPClientManager,
 } from "@ginkgolab/harness-core";
-import { streamText, generateText, InvalidToolArgumentsError, NoSuchToolError } from "ai";
+import { streamText, generateText, InvalidToolArgumentsError, NoSuchToolError } from "./ai";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";

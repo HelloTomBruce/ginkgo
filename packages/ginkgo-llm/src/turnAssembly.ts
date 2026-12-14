@@ -1,4 +1,4 @@
-import type { CoreTool } from "ai";
+import type { LlmTool } from "./ai";
 import {
   getPlatformBasePrompt,
   humanInputPendingSection,
@@ -40,7 +40,7 @@ function extractLatestUserQuery(messages: unknown[]): string | undefined {
 
 /** 本轮装配结果：工具表、最终系统提示词与会话上下文（续跑语义归收尾阶段） */
 export interface AssembledTurn {
-  loadedTools: Record<string, CoreTool>;
+  loadedTools: Record<string, LlmTool>;
   systemPrompt: string;
   sessionCtx?: SessionContextMeta;
 }
@@ -89,7 +89,7 @@ export async function assembleTurn(deps: AssembleTurnDeps): Promise<AssembledTur
     clientResume,
   } = deps;
 
-  const loadedTools: Record<string, CoreTool> = {};
+  const loadedTools: Record<string, LlmTool> = {};
   /** 平台装载的源摘要（MCP 源；应用自有数据源摘要由应用自行装配） */
   const mcpSummaries: AppSourceSummary[] = [];
 

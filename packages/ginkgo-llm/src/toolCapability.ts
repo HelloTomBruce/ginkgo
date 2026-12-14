@@ -1,4 +1,4 @@
-import type { CoreTool } from "ai";
+import type { LlmTool } from "./ai";
 import {
   composeToolInterceptors,
   createTelemetryInterceptor,
@@ -63,7 +63,7 @@ function createReadonlyGuardInterceptor(
 
 /** 工具执行遥测切面与只读守卫包装 */
 export function instrumentTools(
-  tools: Record<string, CoreTool>,
+  tools: Record<string, LlmTool>,
   ctx: {
     runId: RunId;
     sessionId?: string;
@@ -71,7 +71,7 @@ export function instrumentTools(
     telemetry: TelemetrySink;
     mode?: string;
   }
-): Record<string, CoreTool> {
+): Record<string, LlmTool> {
   const telemetryAspect = createTelemetryInterceptor(ctx);
   const readonlyAspect = createReadonlyGuardInterceptor(ctx.mode, (toolName) => {
     ctx.telemetry.emit({

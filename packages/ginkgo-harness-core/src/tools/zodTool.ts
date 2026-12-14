@@ -1,4 +1,4 @@
-import { tool, jsonSchema, type CoreTool } from "ai";
+import { tool, jsonSchema, type HcTool } from "../ai";
 import { z } from "zod";
 
 /**
@@ -21,7 +21,7 @@ export function zodTool<
   parameters: Args;
   /** 第二参数可选：需要取消语义的工具经此拿到 AbortSignal（向后兼容扩展） */
   execute: (args: z.output<Args>, options?: { abortSignal?: AbortSignal }) => Promise<unknown>;
-}): CoreTool {
+}): HcTool {
   // toJSONSchema 对个别无法映射的类型（z.date 等待 unbounded 大数/未知类型）会抛错：
   // 回退为宽松 object 定义（模型至少拿到工具名与描述，校验仍由 zod 兜底）
   let modelSchema: Record<string, unknown>;
@@ -51,5 +51,5 @@ export function zodTool<
       }
       return def.execute(parsed.data, { abortSignal: options?.abortSignal });
     },
-  }) as CoreTool;
+  }) as HcTool;
 }

@@ -1,8 +1,8 @@
 import {
   wrapLanguageModel,
   extractReasoningMiddleware,
-  type LanguageModel,
-} from "ai";
+  type HcLanguageModel,
+} from "../ai";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import {
@@ -35,7 +35,7 @@ export interface ModelFactoryOptions {
 }
 
 /**
- * 组装符合规范的 LanguageModel 实例：
+ * 组装符合规范的 HcLanguageModel 实例：
  * 1. 协议分派（OpenAI 兼容端点 / Anthropic 端点）
  * 2. 韧性注入（指数退避重试 + 尊重 Retry-After + 超时控制）
  * 3. 针对 OpenAI 兼容端点的非标思考流拦截与重复循环熔断
@@ -44,7 +44,7 @@ export interface ModelFactoryOptions {
 export function buildLanguageModel(
   spec: ResolvedModelSpec,
   options: ModelFactoryOptions = {}
-): LanguageModel {
+): HcLanguageModel {
   const baseFetch = options.customFetch ?? fetch;
   const resolvedPolicy = options.resiliencePolicy
     ? resolveResiliencePolicy(options.resiliencePolicy)

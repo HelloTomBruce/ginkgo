@@ -13,7 +13,7 @@
  * AbortError 由内层 safeExecutionAspect 透传，本守卫不吞不计。
  */
 import { createHash } from "node:crypto";
-import type { CoreTool, ToolExecutionOptions } from "ai";
+import type { LlmTool, LlmToolExecutionOptions } from "./ai";
 import { isToolFailureLike } from "@ginkgolab/app-sdk";
 
 /** 同一签名允许的真实失败执行次数；第 MAX+1 次同参调用被拦截 */
@@ -64,11 +64,11 @@ export function computeToolCallSignature(toolName: string, args: unknown): strin
  * telemetry/readonly/safeExecution 全部生效）。无 execute 的声明式工具原样透传。
  */
 export function withDeadlockGuard(
-  tools: Record<string, CoreTool>,
+  tools: Record<string, LlmTool>,
   state: ToolDeadlockState,
   options?: DeadlockGuardOptions
-): Record<string, CoreTool> {
-  const wrapped: Record<string, CoreTool> = {};
+): Record<string, LlmTool> {
+  const wrapped: Record<string, LlmTool> = {};
   for (const [name, tool] of Object.entries(tools)) {
     const execute = tool.execute;
     if (typeof execute !== "function") {
@@ -77,7 +77,7 @@ export function withDeadlockGuard(
     }
     wrapped[name] = {
       ...tool,
-      execute: async (args: unknown, execOptions: ToolExecutionOptions) => {
+      execute: async (args: unknown, execOptions: LlmToolExecutionOptions) => {
         const signature = computeToolCallSignature(name, args);
         const failedCount = state.failures.get(signature) ?? 0;
         if (failedCount >= MAX_IDENTICAL_FAILURES) {
@@ -96,7 +96,7 @@ export function withDeadlockGuard(
         }
         return result;
       },
-    } as CoreTool;
+    } as LlmTool;
   }
   return wrapped;
 }

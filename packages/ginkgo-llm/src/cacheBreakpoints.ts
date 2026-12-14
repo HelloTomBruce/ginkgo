@@ -25,7 +25,7 @@
  * 纯函数零污染：只浅克隆被标记的最后一条消息，其余同引用透传。
  * prompt 消息用结构化最小类型（@ai-sdk/provider 非本包直接依赖）。
  */
-import { wrapLanguageModel, type LanguageModel, type LanguageModelV1Middleware } from "ai";
+import { wrapLanguageModel, type LlmLanguageModel, type LlmModelMiddleware } from "./ai";
 
 /** 结构化最小 prompt 消息形态（仅断点标记所需字段） */
 interface CachePromptMessage {
@@ -64,7 +64,7 @@ export function applyAnthropicCacheBreakpoints<T extends CachePromptMessage>(
 }
 
 /** 缓存断点中间件：每次模型调用（generate/stream）前改写最终 prompt */
-export function anthropicCacheBreakpointMiddleware(): LanguageModelV1Middleware {
+export function anthropicCacheBreakpointMiddleware(): LlmModelMiddleware {
   return {
     middlewareVersion: "v1",
     transformParams: async ({ params }) => ({
@@ -80,8 +80,8 @@ export function anthropicCacheBreakpointMiddleware(): LanguageModelV1Middleware 
  */
 export function withCacheBreakpointWrapper(
   spec: { protocol?: string },
-  base: LanguageModel
-): LanguageModel {
+  base: LlmLanguageModel
+): LlmLanguageModel {
   return spec.protocol === "anthropic"
     ? wrapLanguageModel({ model: base, middleware: anthropicCacheBreakpointMiddleware() })
     : base;

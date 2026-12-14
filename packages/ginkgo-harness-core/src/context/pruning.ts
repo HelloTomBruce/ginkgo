@@ -1,4 +1,4 @@
-import type { CoreMessage } from "ai";
+import type { HcMessage } from "../ai";
 import type { ContextBudget, ProjectionResult } from "./types";
 import { estimateMessageTokens, estimateMessagesTokens } from "./estimator";
 import { estimateTextTokensHeuristic } from "../tokenizer/heuristic";
@@ -23,7 +23,7 @@ function toolNamesOf(m: unknown): string[] {
 }
 
 export interface ProjectMessagesOptions {
-  messages: CoreMessage[];
+  messages: HcMessage[];
   budget: ContextBudget;
   /** usage.promptTokens 实测锚点（若有，校准首轮/未修改阶段） */
   anchorTokens?: number;
@@ -33,7 +33,7 @@ export interface ProjectMessagesOptions {
   tokenizer?: TokenizerEstimator;
   /** 消息保护豁免谓词 */
   isProtectedMessage?: (
-    message: CoreMessage,
+    message: HcMessage,
     index: number,
     total: number
   ) => boolean;
@@ -129,7 +129,7 @@ export function projectMessagesWithPruning(
             }
           : p
       ),
-    } as CoreMessage;
+    } as HcMessage;
   });
 
   // 4. 重估裁剪后的 token

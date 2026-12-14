@@ -1,4 +1,4 @@
-import { streamText, generateText, createDataStreamResponse, type CoreMessage, type CoreTool, type LanguageModel } from "ai";
+import { streamText, generateText, createDataStreamResponse, type LlmMessage, type LlmTool, type LlmLanguageModel } from "./ai";
 import { computeBudget, estimateTextTokens, projectMessages, resolveContextWindow, trimAfterSummaryCut, buildGenericSummaryPrompt, SUMMARY_MAX_TOKENS } from "./context";
 import { withDeadlockGuard, createToolDeadlockState } from "./deadlockGuard";
 import { withCacheBreakpointWrapper } from "./cacheBreakpoints";
@@ -243,7 +243,7 @@ export function createAnalyzeHandler(
        * 按模型链上的某个 ModelSpec 装配 languageModel（委托 providers/factory 装配）。
        * anthropic 协议叠加 Prompt Caching 滑动断点中间件（openai 走自动前缀缓存不包装）
        */
-      const buildLanguageModel = (spec: ResolvedModelSpec): LanguageModel => {
+      const buildLanguageModel = (spec: ResolvedModelSpec): LlmLanguageModel => {
         const base = createConfiguredModel(spec, {
           resiliencePolicy,
           telemetryHooks: {
@@ -310,12 +310,12 @@ export function createAnalyzeHandler(
       const projectForModel = async (
         modelName: string,
         hint: unknown,
-        summaryModel: LanguageModel
-      ): Promise<{ system: string; messages: CoreMessage[] }> => {
+        summaryModel: LlmLanguageModel
+      ): Promise<{ system: string; messages: LlmMessage[] }> => {
         const contextWindow = resolveContextWindow(modelName, hint, modelCatalog);
         const budget = computeBudget(contextWindow, maxOutputTokens);
         const projection = projectMessages({
-          messages: messages as CoreMessage[],
+          messages: messages as LlmMessage[],
           budget,
           anchorTokens: sessionCtx?.lastPromptTokens,
           systemTokens: estimateTextTokens(systemFinal),
@@ -337,7 +337,7 @@ export function createAnalyzeHandler(
           const lastCovered = covered[covered.length - 1] as
             | { id?: unknown }
             | undefined;
-          // 游标优先用消息 id；CoreMessage 无 id 时退化为下标标记（单调递增语义）
+          // 游标优先用消息 id；LlmMessage 无 id 时退化为下标标记（单调递增语义）
           const marker =
             typeof lastCovered?.id === "string"
               ? (lastCovered.id as string)
@@ -538,7 +538,7 @@ export function createAnalyzeHandler(
                     : {}),
                   // 坏工具调用兜底：experimental_repairToolCall 的重定向目标
                   [TOOL_CALL_FEEDBACK_NAME]: toolCallFeedbackTool,
-                } as Record<string, CoreTool>,
+                } as Record<string, LlmTool>,
                 // 兜底工具对模型隐藏（activeTools 只过滤模型可见列表，repair
                 // 重定向后的执行走完整 tools 表不受影响）——防止模型主动调用
                 // 或模仿其命名

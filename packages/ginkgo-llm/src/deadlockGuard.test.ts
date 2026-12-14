@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, vi } from "vitest";
-import type { CoreTool } from "ai";
+import type { LlmTool } from "./ai";
 import {
   MAX_IDENTICAL_FAILURES,
   createToolDeadlockState,
@@ -10,7 +10,7 @@ import {
 } from "./deadlockGuard";
 
 /** 构造一个恒败工具（返回 toolFailure 形态结果，不抛异常） */
-function failingTool(): { tool: CoreTool; spy: ReturnType<typeof vi.fn> } {
+function failingTool(): { tool: LlmTool; spy: ReturnType<typeof vi.fn> } {
   const spy = vi.fn(async () => ({ success: false as const, error: "[flaky_tool] boom", isError: true as const }));
   return {
     spy,
@@ -87,7 +87,7 @@ describe("withDeadlockGuard", () => {
   it("成功清除该签名计数（失败→成功→失败，重新从 0 计）", async () => {
     const state = createToolDeadlockState();
     let calls = 0;
-    const tool: CoreTool = {
+    const tool: LlmTool = {
       description: "test",
       parameters: { type: "object", properties: {}, additionalProperties: true },
       execute: (async () => {
@@ -109,7 +109,7 @@ describe("withDeadlockGuard", () => {
 
   it("execute 抛出的异常原样透传（AbortError 语义不可吞）", async () => {
     const abortErr = Object.assign(new Error("aborted"), { name: "AbortError" });
-    const tool: CoreTool = {
+    const tool: LlmTool = {
       description: "test",
       parameters: { type: "object", properties: {}, additionalProperties: true },
       execute: (async () => {
@@ -121,7 +121,7 @@ describe("withDeadlockGuard", () => {
   });
 
   it("无 execute 的声明式工具原样透传", () => {
-    const declarative = { description: "d", parameters: {} } as unknown as CoreTool;
+    const declarative = { description: "d", parameters: {} } as unknown as LlmTool;
     const wrapped = withDeadlockGuard({ declarative }, createToolDeadlockState());
     expect(wrapped.declarative).toBe(declarative);
   });

@@ -1,4 +1,4 @@
-import type { CoreMessage } from "ai";
+import type { HcMessage } from "../ai";
 
 function roleOf(m: unknown): string {
   return ((m as { role?: unknown } | null)?.role as string) ?? "";
@@ -25,7 +25,7 @@ function textOf(m: unknown): string {
  * 序列化历史消息用于摘要输入，对单条超长消息截断以防超出摘要模型上下文
  */
 export function serializeMessagesForSummary(
-  messages: CoreMessage[],
+  messages: HcMessage[],
   maxCharsPerMessage: number = 4000
 ): string {
   return messages
@@ -42,7 +42,7 @@ export function serializeMessagesForSummary(
 
 export interface SummaryPromptOptions {
   /** 本次需要压缩的消息历史 */
-  covered: CoreMessage[];
+  covered: HcMessage[];
   /** 前序已有的摘要（增量压缩模式） */
   previousSummary?: string;
   /** 上层业务可注入的重点保留关注项（如关键指标、表名、决策等） */

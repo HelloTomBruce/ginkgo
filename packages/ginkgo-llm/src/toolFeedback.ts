@@ -1,4 +1,4 @@
-import { InvalidToolArgumentsError, NoSuchToolError } from "ai";
+import { InvalidToolArgumentsError, NoSuchToolError } from "./ai";
 import { z } from "zod";
 import { zodTool } from "@ginkgolab/harness-core";
 

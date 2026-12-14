@@ -1,20 +1,20 @@
-import type { CoreTool } from "ai";
+import type { HcTool } from "../ai";
 import type { ToolExecutionContext, ToolInterceptor } from "./types";
 
 /**
- * 将一组工具拦截器切面应用到 CoreTool 集合上，返回包装后的新工具集。
+ * 将一组工具拦截器切面应用到 HcTool 集合上，返回包装后的新工具集。
  * 无 execute 的纯声明式工具原样透传。
  */
 export function composeToolInterceptors(
-  tools: Record<string, CoreTool>,
+  tools: Record<string, HcTool>,
   interceptors: ToolInterceptor[],
   getContext?: (toolName: string) => Partial<ToolExecutionContext>
-): Record<string, CoreTool> {
+): Record<string, HcTool> {
   if (interceptors.length === 0) {
     return tools;
   }
 
-  const wrapped: Record<string, CoreTool> = {};
+  const wrapped: Record<string, HcTool> = {};
 
   for (const [name, t] of Object.entries(tools)) {
     const orig = t as {
@@ -54,7 +54,7 @@ export function composeToolInterceptors(
 
         return dispatch(0, args);
       },
-    } as CoreTool;
+    } as HcTool;
   }
 
   return wrapped;

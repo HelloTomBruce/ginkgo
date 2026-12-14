@@ -1,4 +1,4 @@
-import type { CoreTool } from "ai";
+import type { HcTool } from "../ai";
 import type {
   DeliverableAssertion,
   TaskTerminationResolution,
@@ -50,7 +50,7 @@ export class TaskLifecycleMachine {
   /**
    * 创建绑定的终态声明工具（如 finish_task）
    */
-  createTool(): CoreTool {
+  createTool(): HcTool {
     return createTerminationTool({
       toolName: this.options.toolName,
       assertion: this.options.assertion,
