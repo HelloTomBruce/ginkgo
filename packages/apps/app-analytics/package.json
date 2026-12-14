@@ -69,6 +69,8 @@
     "@ginkgolab/chart-spec": "workspace:*",
     "@ginkgolab/components": "workspace:*",
     "@ginkgolab/datasources": "workspace:*",
+    "@ginkgolab/harness-core": "workspace:*",
+    "@ginkgolab/llm": "workspace:*",
     "@openuidev/lang-core": "^0.3.1",
     "@openuidev/react-lang": "^0.3.1",
     "ai": "4.3.19",

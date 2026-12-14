@@ -39,7 +39,7 @@ export default defineConfig([
     // 解锁 builtin/external require——**banner 与 noExternal 必须成对存在**，
     // 拆掉 banner 会触发 "Dynamic require of ... is not supported"（实测）。
     external: ["react", "react-dom", "lucide-react"],
-    noExternal: [/^@ginkgolab\//, "zod"],
+    noExternal: ["@ginkgolab/app-sdk", "@ginkgolab/chart-spec", "@ginkgolab/models", "@ginkgolab/components"],
     banner: {
       js: "import { createRequire as __ginkgoCreateRequire } from 'node:module';\nconst require = __ginkgoCreateRequire(import.meta.url);",
     },

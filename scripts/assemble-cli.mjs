@@ -18,6 +18,7 @@
  * 的形态。版本从店内 package.json 逐包读取精确固定，避免重新解析漂移。
  */
 import fs from "node:fs/promises";
+import os from "node:os";
 import fssync from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -948,6 +949,90 @@ async function main() {
   // 简单物化软链又会破坏 realpath 解析，故整体重建。
   console.log(`   - 重建 node_modules（pnpm hoisted 布局）...`);
   await rebuildNodeModulesHoisted(CLI_RUNTIME_DIR);
+
+  // 8.6 有状态 L2 镜像（必须在 hoisted 重建之后——重建会整体删除并重写 node_modules）（批次 C+，Tier 规则改写）：应用 dist 对
+  // @ginkgolab/{datasources,harness-core,sandbox,llm} 保持 external（裸 require），
+  // 运行期从 runtime/node_modules 解析——这里把发布形态（pnpm pack，exports 指向
+  // dist）落进去，连同 @ai-sdk/{anthropic,openai}（llm/harness-core 的闭包，
+  // standalone 打包不含它们：宿主把 L2 bundle 进了 chunk）。种子闭包供给
+  // （provisionDependencyClosure）与动态安装（installAppPackage）都从这里取。
+  {
+    // L2 闭包镜像：五个有状态 L2 + 它们 dependencies 引用的两个纯包
+    //（datasources/harness-core/sandbox/llm 的 dist 都裸 require app-sdk；
+    //  llm 还 require models——镜像缺了会在"插件树 → runtime 副本"链上断掉）
+    const RUNTIME_SUPPLIED_L2 = [
+      "packages/ginkgo-datasources",
+      "packages/ginkgo-harness-core",
+      "packages/ginkgo-sandbox",
+      "packages/ginkgo-llm",
+      "packages/ginkgo-models",
+      "packages/ginkgo-app-sdk",
+      "packages/ginkgo-chart-spec",
+    ];
+    console.log(`   - 物化有状态 L2 到 runtime/node_modules（${RUNTIME_SUPPLIED_L2.length} 个）...`);
+    const l2Tmp = await fs.mkdtemp(path.join(os.tmpdir(), "ginkgo-l2-mirror-"));
+    try {
+      for (const rel of RUNTIME_SUPPLIED_L2) {
+        const abs = path.join(REPO_ROOT, rel);
+        const { stdout } = await execFileAsync(
+          "pnpm",
+          ["pack", "--json", "--pack-destination", l2Tmp],
+          { cwd: abs, maxBuffer: 64 * 1024 * 1024 }
+        );
+        // pnpm 可能夹带告警行；filename 可能是绝对路径（--pack-destination 绝对时）。
+        // 输出形态：单包为对象、多包为数组（与 seeds 9.5 同一容错）。
+        const jsonStart = stdout.indexOf("{");
+        const parsedPack = JSON.parse(stdout.slice(jsonStart));
+        const packInfo = Array.isArray(parsedPack) ? parsedPack[0] : parsedPack;
+        const tarball = path.basename(packInfo.filename);
+        const dest = path.join(
+          CLI_RUNTIME_DIR,
+          "node_modules",
+          "@ginkgolab",
+          path.basename(rel).replace("ginkgo-", "")
+        );
+        await fs.rm(dest, { recursive: true, force: true });
+        await fs.mkdir(dest, { recursive: true });
+        await execFileAsync("tar", ["-xzf", path.join(l2Tmp, tarball), "-C", dest, "--strip-components", "1"], {
+          maxBuffer: 64 * 1024 * 1024,
+        });
+        console.log(`     ✓ @ginkgolab/${path.basename(rel).replace("ginkgo-", "")}`);
+      }
+      // @ai-sdk/* 闭包：从仓库 node_modules 原样拷贝（普通 npm 包，锁文件钉版）
+      for (const aiSdk of ["@ai-sdk/anthropic", "@ai-sdk/openai"]) {
+        const src = await (async () => {
+          try {
+            return path.dirname(
+              (
+                await execFileAsync("node", [
+                  "-p",
+                  `require.resolve("${aiSdk}/package.json", { paths: [${JSON.stringify(REPO_ROOT)} + "/packages/ginkgo-harness-core"] })`,
+                ])
+              ).stdout.trim()
+            );
+          } catch {
+            return null;
+          }
+        })();
+        if (!src) {
+          throw new Error(
+            `组装校验失败：runtime 闭包缺 ${aiSdk}（llm/harness-core external 化的前置）——请先 pnpm install`
+          );
+        }
+        const dest = path.join(CLI_RUNTIME_DIR, "node_modules", aiSdk);
+        await fs.rm(dest, { recursive: true, force: true });
+        await fs.mkdir(dest, { recursive: true }); // cp -R src/. dest 需要 dest 已存在
+        if (process.platform !== "win32") {
+          await execFileAsync("cp", ["-R", `${src}/.`, dest]);
+        } else {
+          await copyDir(src, dest);
+        }
+      }
+    } finally {
+      await fs.rm(l2Tmp, { recursive: true, force: true });
+    }
+  }
+
 
   // 8. 禁止目录断言：runtime 里绝不允许出现本机数据/配置目录，
   // 这是发布前最后一道防数据泄露闸（发生在打包 tarball 之前）。

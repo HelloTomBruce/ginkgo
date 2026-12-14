@@ -64,18 +64,21 @@ async function fixNodeSqliteSpecifiers(): Promise<void> {
     await fs.writeFile(target, content.replaceAll('from "sqlite"', 'from "node:sqlite"'), "utf-8");
     patched++;
   }
-  // 唯一硬断言：server 入口引用 sqlite 时必须写成 node:sqlite（裸 "sqlite" 会让
-  // 消费方运行时报 Cannot find package 'sqlite'）。
+  // 硬断言（批次 C+ 后）：datasources 已外部化——server 入口必须含对它的裸 require
+  //（运行期由 CLI runtime 镜像供给）；若因 esbuild 行为变化消失，说明 server 入口
+  // 的 datasources 装配断了，必须查明而不是静默产出坏包。
   const server = await fs.readFile(path.join(distDir, "server.js"), "utf-8").catch(() => "");
-  if (!server.includes("sqlite")) {
+  if (!server.includes('"@ginkgolab/datasources"')) {
     throw new Error(
-      "[tsup] server.js 未引用 sqlite——内联 datasources 的 sqlite 方言应当出现；" +
+      "[tsup] server.js 未引用 @ginkgolab/datasources——datasources 外部化后应出现裸 require；" +
         "若 esbuild 行为变化，请核对本函数是否仍需要"
     );
   }
-  if (!server.includes('from "node:sqlite"')) {
+  // 产物内的裸 "sqlite" specifier 修正仍然保留（防御性：datasources 外部后本产物
+  // 一般不再含内联 sqlite 方言，修正退化为无操作）。
+  if (server.includes('from "sqlite"')) {
     throw new Error(
-      "[tsup] server.js 仍含裸 sqlite specifier——产物级修正失效（消费方运行时会找不到该包）"
+      "[tsup] server.js 仍含裸 sqlite specifier——消费方运行时会找不到该包"
     );
   }
   // 零修正且 server 已正确 = esbuild 已原生产出 node:sqlite：属于**成功**，
@@ -101,7 +104,7 @@ const serverEntry = {
   platform: "node" as const,
   target: "node22" as const,
   external,
-  noExternal: [/^@ginkgolab\//, "zod", "ai"] as (string | RegExp)[],
+  noExternal: ["@ginkgolab/app-sdk", "@ginkgolab/chart-spec", "@ginkgolab/models", "@ginkgolab/components"] as (string | RegExp)[],
   banner: {
     js: "import { createRequire as __ginkgoCreateRequire } from 'node:module';\nconst require = __ginkgoCreateRequire(import.meta.url);",
   },

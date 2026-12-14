@@ -36,7 +36,7 @@ const serverEntry = {
   splitting: false,
   target: "es2022" as const,
   external,
-  noExternal: [/^@ginkgolab\//, "zod", "ai"] as (string | RegExp)[],
+  noExternal: ["@ginkgolab/app-sdk", "@ginkgolab/chart-spec", "@ginkgolab/models", "@ginkgolab/components", "@ginkgolab/diagram"] as (string | RegExp)[],
   banner: {
     js: "import { createRequire as __ginkgoCreateRequire } from 'node:module';\nconst require = __ginkgoCreateRequire(import.meta.url);",
   },
@@ -53,7 +53,7 @@ export default defineConfig([
     splitting: false,
     target: "es2022",
     external,
-    noExternal: [/^@ginkgolab\//, "zod", "ai"],
+    noExternal: ["@ginkgolab/app-sdk", "@ginkgolab/chart-spec", "@ginkgolab/models", "@ginkgolab/components", "@ginkgolab/diagram"],
     banner: {
       js: '"use client";',
     },

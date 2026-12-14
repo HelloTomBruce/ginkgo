@@ -419,11 +419,18 @@ export async function provisionDependencyClosure(
       continue;
     }
 
-    // Tier 2 契约：`@ginkgolab/*` workspace 包在构建期被内联进 install 产物
-    // （tsup noExternal /^@ginkgolab\//），运行期**不需要**它们出现在插件树——
-    // 因此不是"缺失"，不能计入失败。唯一例外是 @ginkgolab/diagram：其资产目录
-    // 不能内联，需从 runtime 镜像链接（resolveRuntimePackageSource 有专门分支）。
-    if (name.startsWith("@ginkgolab/") && name !== "@ginkgolab/diagram") continue;
+    // Tier 契约（批次 C+ 起分两类）：纯函数包（app-sdk/chart-spec/models）与客户端件
+    // 仍内联进 install 产物，运行期不需要出现在插件树；**有状态 L2**（datasources/
+    // harness-core/sandbox/llm）自 0.4 起改为 external + runtime 供给（RUNTIME_SUPPLIED_L2），
+    // 必须随闭包供给（resolveRuntimePackageSource 从 runtime 镜像取）。diagram 资产
+    // 目录同理（专门分支）。
+    if (
+      name.startsWith("@ginkgolab/") &&
+      name !== "@ginkgolab/diagram" &&
+      !RUNTIME_SUPPLIED_L2.has(name)
+    ) {
+      continue;
+    }
 
     if (!source) {
       if (optional) continue; // 可选依赖（平台二进制等）缺失属正常
@@ -560,6 +567,19 @@ export type InstallAppFailureCode =
   | "dependency_fetch_failed";
 
 /** 解析出的单个依赖（来自 npm 的 lock，而不是我们自己猜） */
+/**
+ * 改为 **runtime 供给** 的有状态 L2（批次 C+，Tier 规则改写）：
+ * 应用 dist 对它们保持 external（裸 require），运行期从 CLI runtime 镜像供给
+ * （assemble 把发布形态拷进 runtime/node_modules）。纯函数包（app-sdk/chart-spec/
+ * models）与客户端件仍内联——零状态，无版本/单例敏感。
+ */
+export const RUNTIME_SUPPLIED_L2: ReadonlySet<string> = new Set([
+  "@ginkgolab/datasources",
+  "@ginkgolab/harness-core",
+  "@ginkgolab/sandbox",
+  "@ginkgolab/llm",
+]);
+
 export interface ResolvedDependency {
   name: string;
   version: string;
@@ -811,7 +831,13 @@ export function selectReachablePackages(
       const nestedKey = `${requirerPath}/node_modules/${name}`;
       const entry = byPath.get(nestedKey) ?? topByName.get(name);
       if (!entry?.version) continue;
-      if (name.startsWith("@ginkgolab/") && name !== "@ginkgolab/diagram") continue;
+      if (
+        name.startsWith("@ginkgolab/") &&
+        name !== "@ginkgolab/diagram" &&
+        !RUNTIME_SUPPLIED_L2.has(name)
+      ) {
+        continue;
+      }
       const flat = topByName.get(name) ?? entry;
       resolved.set(name, {
         name,

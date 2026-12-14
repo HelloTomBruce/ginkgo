@@ -33,7 +33,7 @@ const serverEntry = {
   splitting: false,
   target: "es2022" as const,
   external,
-  noExternal: [/^@ginkgolab\//, "zod"] as (string | RegExp)[],
+  noExternal: ["@ginkgolab/app-sdk", "@ginkgolab/chart-spec", "@ginkgolab/models"] as (string | RegExp)[],
   banner: {
     js: "import { createRequire as __ginkgoCreateRequire } from 'node:module';\nconst require = __ginkgoCreateRequire(import.meta.url);",
   },
