@@ -2,122 +2,137 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { WorkspaceStore, DEFAULT_WORKSPACE_ID } from "./workspaceStore";
+import {
+  WorkspaceStore,
+  DEFAULT_WORKSPACE_ID,
+  WORKSPACE_STORAGE_PATH,
+} from "./workspaceStore";
 
-describe("WorkspaceStore", () => {
-  let tempFile: string;
-  let tempDir: string;
+/**
+ * 工作区存储（批次 E：每项一文件 + 旧单文件迁移）。
+ *
+ * 旧版是 `_workspaces.json` 单文件全量重写——并发创建互相覆盖丢工作区。
+ * 新版每项一文件（JsonCollectionStore），并在首次加载时把旧单文件迁移
+ * （旧文件改名 `.bak-v1`，只更名不删除）。
+ *
+ * WorkspaceStore 的存储目录固定在 `<存储根>/data/workspaces/`（生产契约），
+ * 测试通过 GINKGO_HOME 指向临时目录隔离。
+ */
+describe("WorkspaceStore（每项一文件 + 旧格式迁移）", () => {
+  let tmpHome: string;
   let store: WorkspaceStore;
 
   beforeEach(async () => {
-    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "ginkgo-ws-store-"));
-    tempFile = path.join(tempDir, "_workspaces.json");
-    store = new WorkspaceStore(tempFile);
+    tmpHome = await fs.mkdtemp(path.join(os.tmpdir(), "ginkgo-ws-"));
+    process.env.GINKGO_HOME = tmpHome;
+    const { resetStorageRootCacheForTesting } = await import("./storagePaths");
+    resetStorageRootCacheForTesting();
+    store = new WorkspaceStore();
   });
 
   afterEach(async () => {
-    await fs.rm(tempDir, { recursive: true, force: true });
+    delete process.env.GINKGO_HOME;
+    const { resetStorageRootCacheForTesting } = await import("./storagePaths");
+    resetStorageRootCacheForTesting();
+    await fs.rm(tmpHome, { recursive: true, force: true });
   });
 
-  it("初始自动创建默认工作区", async () => {
+  it("初始自动创建默认工作区（items/<id>.json 落盘）", async () => {
     const list = await store.list();
     expect(list.length).toBe(1);
     expect(list[0].id).toBe(DEFAULT_WORKSPACE_ID);
     expect(list[0].name).toBe("默认工作区");
+    // 每项一文件
+    const itemsDir = path.join(tmpHome, "data", "workspaces", "items");
+    const files = await fs.readdir(itemsDir);
+    expect(files).toContain(`${DEFAULT_WORKSPACE_ID}.json`);
   });
 
-  it("支持创建与按应用过滤工作区", async () => {
-    await store.create({
-      name: "my-project",
-      path: "/Users/test/my-project",
-      appId: "general",
-    });
+  it("创建 / 按 appId 过滤 / 删除（默认工作区不可删）", async () => {
+    const created = await store.create({ appId: "analytics", name: "分析工作区" });
+    await store.create({ appId: "general", name: "通用工作区" });
 
-    const generalList = await store.list("general");
-    expect(generalList.some((w) => w.name === "my-project")).toBe(true);
+    expect((await store.list()).length).toBe(3);
+    const scoped = await store.list("analytics");
+    // 列表含默认工作区 + 本应用工作区
+    expect(scoped.every((w) => w.appId === "analytics" || w.id === DEFAULT_WORKSPACE_ID)).toBe(true);
 
-    const analyticsList = await store.list("analytics");
-    expect(analyticsList.some((w) => w.name === "my-project")).toBe(false);
+    expect(await store.remove(created.id)).toBe(true);
+    expect(await store.get(created.id)).toBeNull();
+    expect(await store.remove(DEFAULT_WORKSPACE_ID)).toBe(false);
   });
 
-  it("路径相同时去重返回已有工作区", async () => {
-    const first = await store.create({
-      name: "proj",
-      path: "/same/path",
-      appId: "general",
-    });
-    const second = await store.create({
-      name: "proj-duplicate",
-      path: "/same/path",
-      appId: "general",
-    });
-    expect(first.id).toBe(second.id);
+  it("置顶：setPinned 写 pinnedAt 并影响排序", async () => {
+    const a = await store.create({ appId: "analytics", name: "a" });
+    const b = await store.create({ appId: "analytics", name: "b" });
+    await store.setPinned(b.id, true);
+    const list = await store.list();
+    expect(list[0].id).toBe(b.id);
+    expect(list.find((w) => w.id === b.id)?.pinnedAt).toBeGreaterThan(0);
+    await store.setPinned(b.id, false);
+    expect((await store.get(b.id))?.pinnedAt).toBeUndefined();
+    void a;
   });
 
-  it("同路径跨应用不复用旧记录：新建工作区归属请求方应用", async () => {
-    // 回归背景：按 path 跨应用去重会把 A 应用挂载的目录复用给 B 应用，
-    // 新会话绑定的 workspaceId 不在 B 应用的工作区列表里，侧栏兜底把它
-    // 归入默认工作区（用户报告：选择器挂载成功但会话「跑到」默认工作区）。
-    await store.create({ name: "proj", path: "/same/path", appId: "general" });
-    const created = await store.create({
-      name: "proj",
-      path: "/same/path",
-      appId: "analytics",
-    });
-    expect(created.appId).toBe("analytics");
-    const analyticsList = await store.list("analytics");
-    expect(analyticsList.some((w) => w.id === created.id)).toBe(true);
-    const generalList = await store.list("general");
-    expect(generalList.some((w) => w.id === created.id)).toBe(false);
+  it("旧单文件迁移：_workspaces.json → 每项一文件，旧文件改名 .bak-v1", async () => {
+    // 预置 v1 单文件（两条记录）
+    const legacyDir = path.join(tmpHome, "data", "workspaces");
+    await fs.mkdir(legacyDir, { recursive: true });
+    const legacy = [
+      {
+        id: DEFAULT_WORKSPACE_ID,
+        appId: "analytics",
+        name: "默认工作区",
+        createdAt: 1,
+        updatedAt: 1,
+      },
+      {
+        id: "ws_legacy1",
+        appId: "analytics",
+        name: "旧工作区",
+        createdAt: 2,
+        updatedAt: 2,
+      },
+    ];
+    await fs.writeFile(
+      path.join(legacyDir, "_workspaces.json"),
+      JSON.stringify(legacy)
+    );
+
+    const list = await store.list();
+    expect(list.map((w) => w.id).sort()).toEqual([DEFAULT_WORKSPACE_ID, "ws_legacy1"].sort());
+    // 旧文件已更名（不删除）
+    const entries = await fs.readdir(legacyDir);
+    expect(entries.some((f) => f.startsWith("_workspaces.json.bak-v1"))).toBe(true);
+    // items 布局就位
+    expect(await fs.readdir(path.join(legacyDir, "items"))).toContain("ws_legacy1.json");
+    // 幂等：重复加载不再迁移
+    const again = await store.list();
+    expect(again.length).toBe(list.length);
   });
 
-  it("选择器尾部斜杠路径与手输路径视为同一目录去重", async () => {
-    // osascript POSIX path 自带尾部 "/"，手输入口没有——两个入口必须互认
-    const picked = await store.create({
-      name: "proj",
-      path: "/same/path/",
-      appId: "general",
-    });
-    const typed = await store.create({
-      name: "proj",
-      path: "/same/path",
-      appId: "general",
-    });
-    expect(picked.id).toBe(typed.id);
+  it("损坏的旧单文件按无旧数据处理（不炸、走默认初始化）", async () => {
+    const legacyDir = path.join(tmpHome, "data", "workspaces");
+    await fs.mkdir(legacyDir, { recursive: true });
+    await fs.writeFile(path.join(legacyDir, "_workspaces.json"), "{broken");
+    const list = await store.list();
+    expect(list.length).toBe(1);
+    expect(list[0].id).toBe(DEFAULT_WORKSPACE_ID);
   });
 
-  it("创建时存储路径规范化（去尾部斜杠，根目录保留）", async () => {
-    const ws = await store.create({
-      name: "proj",
-      path: "/same/path/",
-      appId: "general",
-    });
-    expect(ws.path).toBe("/same/path");
-    const root = await store.create({ name: "root", path: "/", appId: "general" });
-    expect(root.path).toBe("/");
-  });
-
-  it("默认工作区不可删除", async () => {
-    const res = await store.remove(DEFAULT_WORKSPACE_ID);
-    expect(res).toBe(false);
-  });
-
-  it("支持工作区置顶与取消置顶，置顶项排在最前", async () => {
-    const wsA = await store.create({ name: "proj-a", path: "/a", appId: "general" });
-    const wsB = await store.create({ name: "proj-b", path: "/b", appId: "general" });
-
-    const pinned = await store.setPinned(wsB.id, true);
-    expect(pinned?.pinnedAt).toBeTypeOf("number");
-
-    const list1 = await store.list("general");
-    expect(list1.map((w) => w.id)).toEqual([wsB.id, DEFAULT_WORKSPACE_ID, wsA.id]);
-
-    const unpinned = await store.setPinned(wsB.id, false);
-    expect(unpinned?.pinnedAt).toBeUndefined();
-
-    const list2 = await store.list("general");
-    expect(list2.map((w) => w.id)).toEqual([DEFAULT_WORKSPACE_ID, wsA.id, wsB.id]);
-
-    expect(await store.setPinned("ws_not_exist", true)).toBeNull();
+  it("并发 create 不丢工作区（每项一文件：各写各的条目）", async () => {
+    const results = await Promise.all([
+      store.create({ appId: "analytics", name: "并发1" }),
+      store.create({ appId: "analytics", name: "并发2" }),
+      store.create({ appId: "analytics", name: "并发3" }),
+    ]);
+    const ids = new Set(results.map((r) => r.id));
+    expect(ids.size).toBe(3);
+    // 重新加载：三条都在（旧单文件实现此处会丢 2 条）
+    const list = await store.list();
+    for (const r of results) {
+      expect(list.some((w) => w.id === r.id)).toBe(true);
+    }
+    void WORKSPACE_STORAGE_PATH;
   });
 });

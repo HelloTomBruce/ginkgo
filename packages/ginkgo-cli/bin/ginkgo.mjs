@@ -38,6 +38,7 @@ function printHelp() {
 命令列表:
   start                  启动 Ginkgo 服务
   config                 查看当前存储目录与配置信息
+  doctor [--dry-run]     存储体检：占用统计 + 保留策略清理计划（--dry-run 只看不做）
   version, -v, --version 打印版本号
   help, -h, --help       显示帮助信息
 
@@ -355,6 +356,100 @@ async function handleConfig() {
   }
 }
 
+
+/** doctor 子命令的 --home 解析（与 start 同语义） */
+function resolveDoctorHome(args) {
+  let home = process.env.GINKGO_HOME || process.env.GINKGO_DATA_DIR || path.join(os.homedir(), ".ginkgo");
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--home") home = path.resolve(process.cwd(), args[++i]);
+  }
+  return home;
+}
+
+/** 存储体检：各目录占用 + 保留策略计划（--dry-run / 默认只报告，不删除） */
+async function handleDoctor(args, { homeDir }) {
+  const dryRun = !args.includes("--apply");
+  const dirSize = async (dir) => {
+    try {
+      const entries = await fs.readdir(dir, { withFileTypes: true });
+      let total = 0;
+      for (const e of entries) {
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) total += await dirSize(full);
+        else {
+          const st = await fs.stat(full).catch(() => null);
+          total += st?.size ?? 0;
+        }
+      }
+      return total;
+    } catch {
+      return 0;
+    }
+  };
+  const fmt = (n) => `${(n / 1024 / 1024).toFixed(1)} MB`;
+  const stat = async (label, dir) => {
+    const size = await dirSize(dir);
+    console.log(`  ${label.padEnd(12)} ${fmt(size).padStart(10)}  ${dir}`);
+    return size;
+  };
+
+  console.log(`[doctor] 存储根: ${homeDir}${dryRun ? "（dry-run：只报告，不删除；加 --apply 执行清理）" : ""}`);
+  let total = 0;
+  total += await stat("config/", path.join(homeDir, "config"));
+  total += await stat("secrets/", path.join(homeDir, "secrets"));
+  total += await stat("data/", path.join(homeDir, "data"));
+  total += await stat("plugins/", path.join(homeDir, "plugins"));
+  console.log(`  ${"合计".padEnd(12)} ${fmt(total).padStart(10)}`);
+
+  // 保留策略计划（读取 config/storage.json，与服务器同一语义）
+  const workspacesFile = path.join(homeDir, "data", "workspaces", "items");
+  try {
+    const files = await fs.readdir(workspacesFile).catch(() => []);
+    const records = [];
+    for (const f of files.filter((f) => f.endsWith(".json") && !f.startsWith("_"))) {
+      try {
+        const r = JSON.parse(await fs.readFile(path.join(workspacesFile, f), "utf-8"));
+        records.push({ id: r.id ?? f.replace(/\.json$/, ""), name: r.name ?? r.id, path: r.path, updatedAt: r.updatedAt ?? 0 });
+      } catch {}
+    }
+    const storageJson = path.join(homeDir, "config", "storage.json");
+    let config = {};
+    try {
+      config = JSON.parse(await fs.readFile(storageJson, "utf-8"));
+    } catch {}
+    const ws = config.workspaces ?? {};
+    if (!ws.maxAgeDays && !ws.maxCount) {
+      console.log("[doctor] 未配置保留策略（config/storage.json）——不做清理。示例：");
+      console.log('  { "workspaces": { "maxAgeDays": 90, "maxCount": 200 } }');
+    } else {
+      const DAY = 86400000;
+      const now = Date.now();
+      const candidates = records.filter((r) => r.id !== "ws_default" && !r.path);
+      const stale = candidates.filter((r) => ws.maxAgeDays && r.updatedAt < now - ws.maxAgeDays * DAY);
+      const kept = candidates.slice().sort((a, b) => b.updatedAt - a.updatedAt).slice(0, Math.max(0, ws.maxCount ?? Infinity));
+      const over = candidates.filter((r) => !kept.some((k) => k.id === r.id));
+      const ids = new Set([...stale.map((r) => r.id), ...over.map((r) => r.id)].filter(Boolean));
+      console.log(`[doctor] 保留策略命中 ${ids.size} 个工作区沙箱（将删除沙箱目录并移除记录）`);
+      for (const r of candidates.filter((r) => ids.has(r.id))) {
+        console.log(`  - ${r.id}  ${r.name}`);
+      }
+      if (!dryRun) {
+        for (const id of ids) {
+          await fs
+            .rm(path.join(homeDir, "data", "workspaces", "sandbox", id), { recursive: true, force: true })
+            .catch(() => {});
+          await fs
+            .rm(path.join(homeDir, "data", "workspaces", "items", `${id}.json`), { force: true })
+            .catch(() => {});
+        }
+        console.log(`[doctor] 已清理 ${ids.size} 个（--apply）`);
+      }
+    }
+  } catch (err) {
+    console.warn(`[doctor] 工作区扫描异常（已忽略）: ${String(err)}`);
+  }
+}
+
 async function main() {
   const rawArgs = process.argv.slice(2);
   const first = rawArgs[0];
@@ -365,6 +460,8 @@ async function main() {
     console.log(`v${pkgVersion}`);
   } else if (first === "-h" || first === "--help" || first === "help") {
     printHelp();
+  } else if (first === "doctor") {
+    await handleDoctor(rawArgs.slice(1), { homeDir: resolveDoctorHome(rawArgs.slice(1)) });
   } else if (first === "config") {
     await handleConfig();
   } else {

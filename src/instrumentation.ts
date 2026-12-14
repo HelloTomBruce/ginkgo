@@ -47,6 +47,23 @@ export async function register(): Promise<void> {
   // 只在"首次访问数据源管理器"时迁移是不够的——不打开设置面板的用户会一直保留明文
   // DSN（回归实测：只 curl /api/apps 时配置文件没被迁移）。这里只碰 config 层，
   // 不初始化 manager，避免把原生依赖（duckdb/sqlite）拖进启动路径。
+  // 存储保留策略（批次 E W5d）：后台异步执行，不阻塞启动；默认无配置 = 不清理。
+  // 期间只碰沙箱型工作区（ws_*，非默认、非外部挂载目录）。
+  void (async () => {
+    try {
+      const { applyRetention } = await import("@/lib/storageRetention");
+      const { getConfigDir } = await import("@/lib/storagePaths");
+      const plan = await applyRetention({ configDir: getConfigDir() });
+      if (plan.items.length > 0) {
+        console.log(
+          `[retention] 已按 storage.json 策略清理 ${plan.items.length} 个过期工作区沙箱`
+        );
+      }
+    } catch (err) {
+      console.warn("[retention] 清理异常（已忽略）:", err);
+    }
+  })();
+
   try {
     const { migrateInlineSecrets } = await import("@ginkgolab/datasources");
     const moved = migrateInlineSecrets(
