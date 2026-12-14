@@ -1106,6 +1106,42 @@ async function main() {
   assertPeerCompatibility(CLI_PKG_DIR + "/runtime");
   }
 
+  // 11.5 diagram 代码形态就位（批次 C+ Tier 改写）：diagram 与其他有状态 L2 同判
+  // ——external + runtime 供给，但落点用 **packages/ginkgo-diagram 同一目录**：
+  // assetResolver 的 package-json 策略要求"包目录同时有 references/assets/scripts"，
+  // 代码 require 与资产定位共用一根。做法：pnpm pack 发布形态（exports→dist）就地
+  // 解包覆盖（资产目录以发布形态为准），再把 references/scripts/assets 的**运行时
+  // 裁剪版**保留（发布形态资产超集时以包内为准即可）。plugins 树对 diagram 的
+  // 符号链接（resolveRuntimePackageSource 专门分支）指向本目录，代码/资产同源。
+  {
+    const diagramDir = path.join(CLI_RUNTIME_DIR, "packages", "ginkgo-diagram");
+    if (fssync.existsSync(diagramDir)) {
+      console.log(`   - diagram 代码形态就位（pack → 覆盖 packages/ginkgo-diagram）...`);
+      const l2Tmp = await fs.mkdtemp(path.join(os.tmpdir(), "ginkgo-diagram-mirror-"));
+      try {
+        const { stdout } = await execFileAsync(
+          "pnpm",
+          ["pack", "--json", "--pack-destination", l2Tmp],
+          { cwd: path.join(REPO_ROOT, "packages", "ginkgo-diagram"), maxBuffer: 128 * 1024 * 1024 }
+        );
+        const jsonStart = stdout.indexOf("{");
+        const parsedPack = JSON.parse(stdout.slice(jsonStart));
+        const packInfo = Array.isArray(parsedPack) ? parsedPack[0] : parsedPack;
+        const tgz = path.isAbsolute(packInfo.filename)
+          ? packInfo.filename
+          : path.join(l2Tmp, packInfo.filename);
+        // 解包覆盖：dist 与 publish package.json 就位；references/assets/scripts
+        // 若包内版本与运行时裁剪版并存，以解包结果为准（发布态是权威来源）
+        await execFileAsync("tar", ["-xzf", tgz, "-C", diagramDir, "--strip-components", "1"], {
+          maxBuffer: 128 * 1024 * 1024,
+        });
+        console.log(`     ✓ diagram dist + assets 同根就位`);
+      } finally {
+        await fs.rm(l2Tmp, { recursive: true, force: true });
+      }
+    }
+  }
+
   // 12. diagram 能力包资产断言：发布态必须携带完整规范/模板/提取脚本，
   // 且被剪成运行时形态（无 src/dist/test-fixtures）。缺失即图表能力在 CLI 安装态不可用。
   {
@@ -1137,10 +1173,15 @@ async function main() {
     if (missingScripts.length > 0) {
       throw new Error(`组装校验失败：diagram scripts 缺少 ${missingScripts.join(", ")}`);
     }
-    for (const pruned of ["src", "dist", "test-fixtures"]) {
+    // 批次 C+ 后 dist/ 是**合法内容**（diagram external 化：代码 require 与资产定位
+    // 同根，见 11.5）——只禁止 src/ 与 test-fixtures/（源码与测试不入发布产物）
+    for (const pruned of ["src", "test-fixtures"]) {
       if (fssync.existsSync(path.join(diagramAssets, pruned))) {
         throw new Error(`组装校验失败：diagram 资产仍含构建期内容 ${pruned}/（应已修剪）`);
       }
+    }
+    if (!fssync.existsSync(path.join(diagramAssets, "dist", "index.js"))) {
+      throw new Error("组装校验失败：diagram dist/index.js 缺失（external 化后代码 require 不可解析）");
     }
     console.log(
       `     ✓ diagram 能力包资产完整（references ${referencesMd.length} 份 · assets ${assets.length} 文件 · scripts ${scripts.length} 脚本）`

@@ -161,6 +161,9 @@ export default defineConfig([
     splitting: false,
     dts: false,
     minify: true,
+    // IIFE 必须全量内联 @ginkgolab/*（浏览器自包含 = clientAbi 契约）；
+    // 显式声明而非继承 base——base 的 noExternal 已按 Tier 收窄（服务端面）
+    noExternal: [/^@ginkgolab\//] as (string | RegExp)[],
     esbuildPlugins: [runtimeShimPlugin as never],
   },
 ]);

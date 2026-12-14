@@ -36,7 +36,7 @@ const serverEntry = {
   splitting: false,
   target: "es2022" as const,
   external,
-  noExternal: ["@ginkgolab/app-sdk", "@ginkgolab/chart-spec", "@ginkgolab/models", "@ginkgolab/components", "@ginkgolab/diagram"] as (string | RegExp)[],
+  noExternal: ["@ginkgolab/app-sdk", "@ginkgolab/chart-spec", "@ginkgolab/models", "@ginkgolab/components"] as (string | RegExp)[],
   banner: {
     js: "import { createRequire as __ginkgoCreateRequire } from 'node:module';\nconst require = __ginkgoCreateRequire(import.meta.url);",
   },
@@ -53,7 +53,7 @@ export default defineConfig([
     splitting: false,
     target: "es2022",
     external,
-    noExternal: ["@ginkgolab/app-sdk", "@ginkgolab/chart-spec", "@ginkgolab/models", "@ginkgolab/components", "@ginkgolab/diagram"],
+    noExternal: ["@ginkgolab/app-sdk", "@ginkgolab/chart-spec", "@ginkgolab/models", "@ginkgolab/components"],
     banner: {
       js: '"use client";',
     },
@@ -82,6 +82,8 @@ export default defineConfig([
     splitting: false,
     dts: false,
     minify: true,
+    // IIFE 全量内联 @ginkgolab/*（浏览器自包含 = clientAbi 契约），显式声明而非继承
+    noExternal: [/^@ginkgolab\//] as (string | RegExp)[],
     esbuildPlugins: [runtimeShimPlugin as never],
   },
 ]);
