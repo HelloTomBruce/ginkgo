@@ -13,13 +13,14 @@
  * 本用例先写红（应用自建实例 ≠ 宿主实例），修复后转绿。
  */
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, expect, it } from "vitest";
 
 let tmpHome: string;
 
 beforeAll(async () => {
-  tmpHome = await fs.mkdtemp(path.join("ginkgo-singleton-"));
+  tmpHome = await fs.mkdtemp(path.join(os.tmpdir(), "ginkgo-singleton-"));
   process.env.GINKGO_HOME = tmpHome;
   const { resetStorageRootCacheForTesting } = await import("@/lib/storagePaths");
   resetStorageRootCacheForTesting();
