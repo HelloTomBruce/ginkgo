@@ -388,7 +388,7 @@ $GINKGO_HOME/
 | **A** | W7 + W4 密钥 + W5(a)(e) 存储根 + W6(a)(c) 依赖互斥/可复现 | `pnpm verify` 绿；权限位/迁移幂等用例；`pkg:verify` 新断言 | 2–3 天 |
 | **B** | W1 版本契约 + W6(b)(d) peer 断言/projection 派生 + **W3 L1** | ✅ **已完成（2026-12-14）**：compatibility.ts 纯函数（含 semver ^ 对 0.x 锁 minor 语义）+ 10 用例矩阵；装载路径（registerInstalledApps）与安装预检（不兼容→回滚+incompatible_app 409）双接入；runtimeBridge 暴露 abiVersion；五应用 manifest 声明 engines/clientAbi；未声明→放行+告警（0.4 收紧拒绝）；全权确认握手（未声明 permissions=完整访问权，409+fullAccess，前端警告面板）；token 移入 sessionStorage（legacy 接管）；安装来源留痕 installSource+来源标签；peer 断言（optional peer 跳过，豁免清单仅 ai/zod 一条）；projection 从 FIELD_DISPOSITION 登记表派生（satisfies 强制新字段表态） | ✅ |
 | **→ 0.3.0** | **A + B 合并发布**（一次破坏性窗口：存储根） | release note 置顶存储根变更 + `storage:migrate` 提示 | — |
-| **C** | W2 Step 1：`ctx.services` 注入（analytics 试点） | "改配置立即生效"端到端用例转绿；单例 `===` 断言 | 2 天 |
+| **C** | W2 Step 1：canonical 单例（analytics 试点） | ✅ **已完成（2026-12-14）**：datasources 管理器收敛为 canonical 单例——宿主 `src/lib/datasources.ts` 无条件写 `globalThis.__ginkgo_datasources__`，analytics 安装形态优先复用（独立使用时才自建，命名空间隔离）；验收用例先红后绿（宿主实例 === 应用实例 + 共享写入立即可见）。**决策**：`ctx.services` 的 per-request 注入深度重构移入 C+——analytics server 在模块作用域捕获 manager（闭包），per-request 注入需要重构全部方法的取用方式；而 canonical 单例已消除实际缺陷（双实例连接池/secrets 接线分裂），且配置本身有 mtime 失效兜底。C+ 随 Tier external 化（datasources 改 runtime 供给）一并处理，避免同一文件两次重构 | ✅ |
 | **C+** | W2 Step 2：五应用 Tier 规则改写 | 五应用安装态回归；`pkg:verify` + `cli:smoke` 双场景绿 | 3–5 天 |
 | **→ 0.3.x / 0.4.0** | C 走 `0.3.x`（无破坏）；C+ 随 `0.4.0` | — | — |
 | **E** | W5(b)(c)(d) 存储治理 | 迁移链用例；并发写用例；retention dry-run | 3–4 天 |

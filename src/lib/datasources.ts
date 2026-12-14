@@ -12,7 +12,14 @@ const globalForDatasources = globalThis as unknown as {
   __ginkgo_datasources__?: DatasourceManager;
 };
 
-/** 应用级单例：挂载在 globalThis 防止 Next.js 开发环境热重载与路由分包产生多实例 */
+/**
+ * 应用级单例：挂载在 globalThis 防止 Next.js 开发环境热重载与路由分包产生多实例。
+ *
+ * **canonical 单例（批次 C，W2 Step 1）**：无条件写回 globalThis（此前仅开发态写，
+ * 生产态应用包经 globalThis 复用时会拿不到 → 各自自建副本）。应用安装形态
+ * （app-analytics install 等）优先复用本实例——同进程共享配置缓存/连接缓存/
+ * secrets 接线，杜绝"设置改完应用侧读到旧值"与行为分裂。
+ */
 export const datasources =
   globalForDatasources.__ginkgo_datasources__ ??
   createDatasourceManager({
@@ -22,6 +29,9 @@ export const datasources =
     secretsDir: getSecretsDir(),
   });
 
-if (process.env.NODE_ENV !== "production") {
-  globalForDatasources.__ginkgo_datasources__ = datasources;
+globalForDatasources.__ginkgo_datasources__ = datasources;
+
+/** 测试/诊断用访问器：返回 canonical 单例（与 globalThis 同一对象） */
+export function getDatasources() {
+  return datasources;
 }

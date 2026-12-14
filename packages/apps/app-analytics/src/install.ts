@@ -59,25 +59,30 @@ export default analyticsInstallPackage;
 export * from "./manifestMeta";
 
 /**
- * 安装形态的 datasources 管理器单例（模块级 + globalThis 双保险，防 Next 场景
- * 热重载多实例）。存储根解析与宿主组合根同源（GINKGO_HOME / GINKGO_DATA_DIR →
- * GINKGO_RESOLVED_HOME → cwd，见 storage.ts）——宿主显式配置存储根时，安装形态
- * 与内置形态读写同一份 config/datasources.json 与 data/files。
+ * 安装形态的 datasources 管理器获取器（批次 C，W2 Step 1）。
  *
- * 单例语义核对（方案 §9 风险登记册）：管理器实例无跨实例共享状态需求
- * （配置缓存 + 连接缓存均实例内聚），安装形态独立进程/独立实例不与宿主形态
- * 同时共存（二选一的运行形态），双实例风险仅存在于测试并挂场景。
+ * **canonical 单例优先**：宿主组合根（src/lib/datasources.ts）把管理器挂在
+ * `globalThis.__ginkgo_datasources__`——平台运行态里应用与宿主同进程，直接复用
+ * 同一实例（同一配置缓存/连接缓存/秘密接线）。旧实现自建副本，配置虽有 mtime
+ * 失效兜底，但连接池与 secrets 行为分裂过（W4 之前副本没有 secretsDir）。
+ *
+ * 仅当宿主单例不存在（应用被独立使用/测试直跑，无宿主进程）时才自建——自建副本
+ * 挂在 `__ginkgo_analytics_datasources__`，与宿主命名空间隔离，防 Next 热重载多实例。
  */
-function getInstalledDatasourceManager(): DatasourceManager {
+export function getInstalledDatasourceManager(): DatasourceManager {
   const globalForDatasources = globalThis as unknown as {
+    /** 宿主 canonical 单例（src/lib/datasources.ts 写入） */
+    __ginkgo_datasources__?: DatasourceManager;
     __ginkgo_analytics_datasources__?: DatasourceManager;
   };
+  const hostSingleton = globalForDatasources.__ginkgo_datasources__;
+  if (hostSingleton) return hostSingleton;
+
   if (!globalForDatasources.__ginkgo_analytics_datasources__) {
     const dirs = resolveAnalyticsStorageDirs();
     globalForDatasources.__ginkgo_analytics_datasources__ = createDatasourceManager({
       configPath: path.join(dirs.configDir, "datasources.json"),
       filesDir: path.join(dirs.dataDir, "files"),
-      // 与宿主 src/lib/datasources.ts 同一份秘密目录，禁用配置里的明文口令
       secretsDir: dirs.secretsDir,
     });
   }

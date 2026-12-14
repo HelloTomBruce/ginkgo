@@ -1,0 +1,12 @@
+{
+  "sources": [
+    {
+      "id": "shared-a",
+      "name": "共享源",
+      "kind": "db",
+      "dbType": "sqlite",
+      "enabled": true,
+      "secretRef": "datasources/shared-a"
+    }
+  ]
+}
