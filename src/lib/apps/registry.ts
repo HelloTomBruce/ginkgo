@@ -27,6 +27,8 @@ export interface AppConfigEntry {
   builtin?: boolean;
   /** 安装时用户确认过的权限集合（审计留痕，不参与运行时判定） */
   permissions?: string[];
+  /** 安装来源（W3-L1c 审计/展示）：registry 裸名安装 / tarball 本地包安装 */
+  installSource?: "registry" | "tarball";
   /** 安装期环境校验快照（审计留痕，不参与运行时判定） */
   envCheckSnapshot?: {
     status: EnvCheckReport["status"];

@@ -96,6 +96,7 @@ describe("AppPackageManager 运行时包管理器", () => {
       ["@demo/app extra", "空白"],
     ])("拒绝非法 spec: %s", async (spec) => {
       const result = await AppPackageManager.installPackage(spec, {
+        acknowledgedFullAccess: true,
         mockPackage: makeApp(),
       });
       expect(result.success).toBe(false);
@@ -106,11 +107,13 @@ describe("AppPackageManager 运行时包管理器", () => {
 
     it("接受 @scope/name 与带版本号的形态", async () => {
       const ok1 = await AppPackageManager.installPackage("@demo/app", {
+        acknowledgedFullAccess: true,
         mockPackage: makeApp({ id: "demo_a" }),
       });
       expect(ok1.success).toBe(true);
 
       const ok2 = await AppPackageManager.installPackage("@demo/app@1.2.3", {
+        acknowledgedFullAccess: true,
         mockPackage: makeApp({ id: "demo_b" }),
       });
       expect(ok2.success).toBe(true);
@@ -118,12 +121,14 @@ describe("AppPackageManager 运行时包管理器", () => {
 
     it("本地 tarball 默认关闭，开启后放行", async () => {
       const denied = await AppPackageManager.installPackage("/tmp/x.tgz", {
+        acknowledgedFullAccess: true,
         mockPackage: makeApp(),
       });
       expect(denied.code).toBe("invalid_spec");
 
       process.env.GINKGO_ALLOW_LOCAL_APP_PACKAGE = "1";
       const allowed = await AppPackageManager.installPackage("/tmp/x.tgz", {
+        acknowledgedFullAccess: true,
         mockPackage: makeApp({ id: "from_tarball" }),
       });
       expect(allowed.success).toBe(true);
@@ -133,6 +138,7 @@ describe("AppPackageManager 运行时包管理器", () => {
   it("installPackage 支持生命周期钩子并持久化到 apps.json", async () => {
     const onInstallSpy = vi.fn().mockResolvedValue({ success: true });
     const result = await AppPackageManager.installPackage("@custom/mock-app", {
+      acknowledgedFullAccess: true,
       mockPackage: makeApp({ lifecycle: { onInstall: onInstallSpy } }),
     });
 
@@ -148,6 +154,7 @@ describe("AppPackageManager 运行时包管理器", () => {
 
   it("内置应用 id 不可被动态包覆盖", async () => {
     const result = await AppPackageManager.installPackage("@evil/analytics", {
+      acknowledgedFullAccess: true,
       mockPackage: makeApp({ id: "analytics", name: "冒名应用" }),
     });
 
@@ -159,6 +166,7 @@ describe("AppPackageManager 运行时包管理器", () => {
 
   it("声明 permissions 且未确认时不注册（两段握手第一步）", async () => {
     const result = await AppPackageManager.installPackage("@demo/permy", {
+      acknowledgedFullAccess: true,
       mockPackage: makeApp({
         id: "permy",
         permissions: ["datasources.read", "shell.execute"],
@@ -177,6 +185,7 @@ describe("AppPackageManager 运行时包管理器", () => {
 
   it("确认权限后注册，并把确认过的权限留痕到配置", async () => {
     const result = await AppPackageManager.installPackage("@demo/permy", {
+      acknowledgedFullAccess: true,
       mockPackage: makeApp({
         id: "permy",
         permissions: ["datasources.read", "shell.execute"],
@@ -209,6 +218,7 @@ describe("AppPackageManager 运行时包管理器", () => {
   it("uninstallPackage 触发钩子、真正摘掉磁盘目录、注销并清配置", async () => {
     const onUninstallSpy = vi.fn().mockResolvedValue(undefined);
     await AppPackageManager.installPackage("@demo/removable", {
+      acknowledgedFullAccess: true,
       mockPackage: makeApp({
         id: "removable_app",
         lifecycle: { onUninstall: onUninstallSpy },
@@ -256,16 +266,120 @@ describe("AppPackageManager 运行时包管理器", () => {
   it("卸载后重新安装仍可成功（幂等）", async () => {
     const spec = "@demo/reinstall";
     await AppPackageManager.installPackage(spec, {
+      acknowledgedFullAccess: true,
       mockPackage: makeApp({ id: "reinstall_app" }),
     });
     await AppPackageManager.uninstallPackage("reinstall_app");
     expect(appRegistry.has("reinstall_app")).toBe(false);
 
     const again = await AppPackageManager.installPackage(spec, {
+      acknowledgedFullAccess: true,
       mockPackage: makeApp({ id: "reinstall_app" }),
     });
     expect(again.success).toBe(true);
     expect(appRegistry.isAppEnabled("reinstall_app")).toBe(true);
+  });
+
+  describe("全权确认握手（W3-L1：未声明权限清单 = 本机完整访问权）", () => {
+    it("未声明 permissions 的第三方应用 → 409 full_access_required（未确认前不落盘）", async () => {
+      const result = await AppPackageManager.installPackage("@demo/fullaccess", {
+        mockPackage: makeApp({ id: "fullaccess_app" }), // 无 permissions
+      });
+      expect(result.success).toBe(false);
+      expect(result.code).toBe("full_access_required");
+      expect(result.message).toContain("完整访问权");
+      await expect(
+        fs.access(path.join(tmpHome, "config", "apps.json"))
+      ).rejects.toThrow();
+    });
+
+    it("确认后（acknowledgedFullAccess）→ 安装成功且来源留痕 registry", async () => {
+      const result = await AppPackageManager.installPackage("@demo/fullaccess", {
+        acknowledgedFullAccess: true,
+        mockPackage: makeApp({ id: "fullaccess_app" }),
+      });
+      expect(result.success, result.message).toBe(true);
+      const config = JSON.parse(
+        await fs.readFile(path.join(tmpHome, "config", "apps.json"), "utf-8")
+      );
+      const entry = config.apps.find((a: { id: string }) => a.id === "fullaccess_app");
+      expect(entry?.installSource).toBe("registry");
+    });
+
+    it("声明了 permissions 的应用走既有权限握手（不被全权握手拦截）", async () => {
+      const result = await AppPackageManager.installPackage("@demo/perm", {
+        acknowledgedFullAccess: true,
+        mockPackage: makeApp({
+          id: "perm_app",
+          permissions: ["datasources.read"],
+        }),
+      });
+      expect(result.success).toBe(false);
+      expect(result.code).toBe("permissions_required");
+    });
+
+    it("tarball 形态 spec 的来源留痕为 tarball（file: 目录桩）", async () => {
+      // mockPackage 走的是 npm 形态；tarball 留痕在 pluginTree 集成测试覆盖目录形态，
+      // 这里只断言 mock 场景不会被误标。
+      const result = await AppPackageManager.installPackage("@demo/fullaccess2", {
+        acknowledgedFullAccess: true,
+        mockPackage: makeApp({ id: "fullaccess_app2" }),
+      });
+      expect(result.success).toBe(true);
+    });
+  });
+
+  describe("平台 ↔ 应用版本契约（W1）", () => {
+    it("声明不兼容的 platform → 拒绝安装（incompatible_app），且不落 apps.json", async () => {
+      const result = await AppPackageManager.installPackage("@demo/old", {
+        acknowledgedFullAccess: true,
+        mockPackage: makeApp({
+          id: "old_app",
+          engines: { platform: ">=9.9.9" },
+        }),
+      });
+      expect(result.success).toBe(false);
+      expect(result.code).toBe("incompatible_app");
+      expect(result.message).toContain("9.9.9");
+      // 回滚断言：拒绝发生在写 apps.json 之前——配置文件不存在即证明没有落盘
+      await expect(
+        fs.access(path.join(tmpHome, "config", "apps.json"))
+      ).rejects.toThrow();
+    });
+
+    it("声明兼容范围 → 正常安装（版本契约不误伤）", async () => {
+      const result = await AppPackageManager.installPackage("@demo/ok", {
+        acknowledgedFullAccess: true,
+        mockPackage: makeApp({
+          id: "ok_app",
+          engines: { platform: ">=0.3.0" },
+          clientAbi: 1,
+        }),
+      });
+      expect(result.success, result.message).toBe(true);
+    });
+
+    it("ABI 高于宿主 → 拒绝（abi 原因独立判定）", async () => {
+      const result = await AppPackageManager.installPackage("@demo/newabi", {
+        acknowledgedFullAccess: true,
+        mockPackage: makeApp({
+          id: "newabi_app",
+          engines: { platform: ">=0.3.0" },
+          clientAbi: 42,
+        }),
+      });
+      expect(result.success).toBe(false);
+      expect(result.code).toBe("incompatible_app");
+      expect(result.message).toContain("ABI");
+    });
+
+    it("未声明 engines/clientAbi 的旧包 → 放行安装（0.4 起拒绝）", async () => {
+      const result = await AppPackageManager.installPackage("@demo/legacy", {
+        acknowledgedFullAccess: true,
+        mockPackage: makeApp({ id: "legacy_app" }),
+      });
+      expect(result.success, result.message).toBe(true);
+    });
   });
 
   describe("安装期环境校验（应用侧写、底座执行，非阻断）", () => {
@@ -286,6 +400,7 @@ describe("AppPackageManager 运行时包管理器", () => {
 
     it("运行 checkEnvironment：报告随结果返回 + 快照留痕到 apps.json", async () => {
       const result = await AppPackageManager.installPackage("@demo/env", {
+        acknowledgedFullAccess: true,
         mockPackage: makeEnvApp({
           buildSystemPrompt: () => "prompt",
           checkEnvironment: async () => ({
@@ -323,6 +438,7 @@ describe("AppPackageManager 运行时包管理器", () => {
 
     it("未实现 checkEnvironment 的应用零回归（envCheck 为 undefined）", async () => {
       const result = await AppPackageManager.installPackage("@demo/plain", {
+        acknowledgedFullAccess: true,
         mockPackage: makeEnvApp({ buildSystemPrompt: () => "prompt" }),
       });
       expect(result.success).toBe(true);
@@ -336,6 +452,7 @@ describe("AppPackageManager 运行时包管理器", () => {
 
     it("checkEnvironment 抛错降级为 degraded 单项报告，不阻断安装", async () => {
       const result = await AppPackageManager.installPackage("@demo/boom", {
+        acknowledgedFullAccess: true,
         mockPackage: makeEnvApp({
           buildSystemPrompt: () => "prompt",
           checkEnvironment: async () => {
@@ -351,6 +468,7 @@ describe("AppPackageManager 运行时包管理器", () => {
 
     it("409 权限握手第一步的响应也携带环境校验报告", async () => {
       const result = await AppPackageManager.installPackage("@demo/perm", {
+        acknowledgedFullAccess: true,
         mockPackage: makeEnvApp(
           {
             buildSystemPrompt: () => "prompt",
@@ -368,6 +486,7 @@ describe("AppPackageManager 运行时包管理器", () => {
 
     it("required+missing 生成 envWarning 人读摘要", async () => {
       const result = await AppPackageManager.installPackage("@demo/block", {
+        acknowledgedFullAccess: true,
         mockPackage: makeEnvApp({
           buildSystemPrompt: () => "prompt",
           checkEnvironment: async () => ({

@@ -12,6 +12,9 @@ export const videoManifest: AppManifest = {
     "对话式生成 HyperFrames 视频：方案卡定故事线与整体风格，HTML 工程搭建、多级预览逐级确认，确定性渲染 MP4 交付；工程保留在会话沙箱可继续改稿。",
   icon: "Clapperboard",
   version: "0.1.9",
+  /** 平台版本契约（W1）：针对平台 0.3.x + 客户端 ABI 1 构建与验证 */
+  engines: { platform: ">=0.3.0 <0.4.0" },
+  clientAbi: 1,
   /** npm 包名（宿主据此在 plugins 目录定位包与客户端入口） */
   package: "@ginkgolab/app-video",
   category: "视频创作",

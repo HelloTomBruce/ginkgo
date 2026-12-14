@@ -573,6 +573,68 @@ async function rebuildNodeModulesHoisted(runtimeDir) {
   if (residual > 0) console.log(`     ✓ 物化了 ${residual} 个残留软链`);
 }
 
+/**
+ * peer 兼容断言（W6b）：runtime 平铺根里每个已安装包的 peerDependencies 都必须
+ * 能被闭包满足。历史上 `ai@4`（peer zod ^3）× 平台 zod 4 靠 `--legacy-peer-deps`
+ * 静默通过——本断言把这类违约从"静默"变成"显式豁免"：每条豁免必须写理由。
+ *
+ * 判定用**实装版本**（node_modules 里的 package.json），不是语义推断。
+ */
+const PEER_EXEMPTIONS = [
+  {
+    // 0.3.x 已知豁免：ai@4 声明 peer zod@^3，平台运行时是 zod 4（工具调用/流式
+    // 路径已人工验证无 zod3 专属 API）。ai@5 升级（批次 F）后删除本条。
+    pkg: "ai",
+    peer: "zod",
+    reason: "ai@4 peer zod@^3 × 平台 zod4：llm/harness-core 已人工回归（批次 F 升 ai@5 后移除）",
+  },
+];
+
+function assertPeerCompatibility(runtimeNm) {
+  const nmDir = path.join(runtimeNm, "node_modules");
+  if (!fssync.existsSync(nmDir)) return;
+  const violations = [];
+  for (const entry of fssync.readdirSync(nmDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    // scoped 与普通包统一遍历
+    const candidates = entry.name.startsWith("@")
+      ? fssync
+          .readdirSync(path.join(nmDir, entry.name), { withFileTypes: true })
+          .filter((e) => e.isDirectory())
+          .map((e) => `${entry.name}/${e.name}`)
+      : [entry.name];
+    for (const name of candidates) {
+      const pkgJson = path.join(nmDir, name, "package.json");
+      let pkg;
+      try {
+        pkg = JSON.parse(fssync.readFileSync(pkgJson, "utf-8"));
+      } catch {
+        continue;
+      }
+      for (const [peer, range] of Object.entries(pkg.peerDependencies ?? {})) {
+        // 可选 peer（peerDependenciesMeta.optional）按设计可缺席：ws 的 bufferutil/
+        // utf-8-validate、vitest 的 happy-dom/jsdom 都是这一类，不进断言也不进豁免表
+        if (pkg.peerDependenciesMeta?.[peer]?.optional === true) continue;
+        const installed = fssync.existsSync(path.join(nmDir, peer, "package.json"));
+        if (installed) continue; // 已安装：语义冲突由 npm 解析层判定，这里只拦"缺失"
+        const exempted = PEER_EXEMPTIONS.some(
+          (e) => e.pkg === name && e.peer === peer
+        );
+        if (!exempted) {
+          violations.push(`${name} 缺 peer ${peer}（声明 ${range}）`);
+        }
+      }
+    }
+  }
+  if (violations.length > 0) {
+    throw new Error(
+      "runtime 闭包存在未豁免的 peer 依赖缺失：\n  - " +
+        violations.join("\n  - ") +
+        "\n修复方式：补依赖，或在 scripts/assemble-cli.mjs PEER_EXEMPTIONS 登记并写明理由"
+    );
+  }
+}
+
 async function main() {
   console.log(`📦 [assemble-cli] 正在组装 @ginkgolab/cli 产物...`);
   // 种子应用 package 名 → workspace 目录（9.5 打包与 9.6 闭包物化共用）
@@ -955,6 +1017,8 @@ async function main() {
       }
     }
     console.log(`     ✓ 关键依赖可解析（${probeTargets.join(" / ")}，与运行时同一解析路径）`);
+  // peer 兼容断言（W6b）：闭包内 peer 缺失必须显式豁免（见 PEER_EXEMPTIONS）
+  assertPeerCompatibility(CLI_PKG_DIR + "/runtime");
   }
 
   // 12. diagram 能力包资产断言：发布态必须携带完整规范/模板/提取脚本，

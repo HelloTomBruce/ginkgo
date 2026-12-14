@@ -40,6 +40,8 @@ export interface AppStoreItem {
   package?: string;
   enabled: boolean;
   builtin: boolean;
+  /** 安装来源（W3-L1c）：registry=应用中心安装 / tarball=本地包安装；内置应用无 */
+  installSource?: "registry" | "tarball";
   isRegistered: boolean;
   /** 载入失败原因（未注册时有值） */
   loadError?: string;
@@ -88,6 +90,11 @@ export function AppStoreModal({
     name?: string;
     packageSpec: string;
     permissions: string[];
+  } | null>(null);
+  /** 全权握手第一步的产物（W3-L1）：未声明权限清单的应用 = 本机完整访问权 */
+  const [pendingFullAccess, setPendingFullAccess] = useState<{
+    name?: string;
+    packageSpec: string;
   } | null>(null);
   const [copiedCmd, setCopiedCmd] = useState(false);
   /** 安装期环境校验报告（底座执行、非阻断；409 与成功响应均可能携带） */
@@ -181,7 +188,11 @@ export function AppStoreModal({
    * 用户在弹窗内确认后才带上 acknowledgedPermissions 重试。
    */
   const postInstall = useCallback(
-    async (packageSpec: string, acknowledgedPermissions?: string[]) => {
+    async (
+      packageSpec: string,
+      acknowledgedPermissions?: string[],
+      acknowledgedFullAccess?: boolean
+    ) => {
       const res = await fetch("/api/apps/install", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -191,6 +202,7 @@ export function AppStoreModal({
           ...(acknowledgedPermissions
             ? { acknowledgedPermissions }
             : {}),
+          ...(acknowledgedFullAccess ? { acknowledgedFullAccess: true } : {}),
         }),
       });
       return { res, data: await res.json() };
@@ -206,11 +218,17 @@ export function AppStoreModal({
     setIsInstalling(true);
     setInstallError(null);
     setPendingPermissions(null);
+    setPendingFullAccess(null);
     setEnvCheck(null);
 
     try {
       const { res, data } = await postInstall(pkg);
 
+      // 全权握手（W3-L1）：未声明权限清单 → 409 + fullAccess，渲染警告面板
+      if (res.status === 409 && data.fullAccess === true) {
+        setPendingFullAccess({ name: data.name, packageSpec: pkg });
+        return;
+      }
       if (res.status === 409 && Array.isArray(data.requiredPermissions)) {
         // 环境校验矩阵随 409 下发：权限确认与环境提示同屏完成
         setEnvCheck(data.envCheck ?? null);
@@ -227,6 +245,33 @@ export function AppStoreModal({
         return;
       }
       setEnvCheck(data.envCheck ?? null);
+      setInstallPackageInput("");
+      await fetchApps();
+      onAppsChanged?.();
+    } catch (err) {
+      setInstallError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsInstalling(false);
+    }
+  };
+
+  /** 用户确认"本机完整访问权"后重试安装（W3-L1 全权握手第二步） */
+  const handleConfirmFullAccess = async () => {
+    if (!pendingFullAccess) return;
+    setIsInstalling(true);
+    setInstallError(null);
+    try {
+      const { res, data } = await postInstall(
+        pendingFullAccess.packageSpec,
+        undefined,
+        true
+      );
+      if (data.envCheck) setEnvCheck(data.envCheck);
+      if (!res.ok) {
+        setInstallError(data.error || t("appStore.installFailedShort"));
+        return;
+      }
+      setPendingFullAccess(null);
       setInstallPackageInput("");
       await fetchApps();
       onAppsChanged?.();
@@ -452,6 +497,42 @@ export function AppStoreModal({
         {/* 环境校验矩阵（应用声明、底座执行，非阻断提示） */}
         {envCheck && <EnvCheckMatrix report={envCheck} />}
 
+        {/* 全权确认（W3-L1 两段握手第二步）：未声明权限清单 = 本机完整访问权 */}
+        {pendingFullAccess && (
+          <div
+            className="p-3.5 rounded-xl border border-danger-border bg-danger-soft/30 text-xs space-y-2.5 shrink-0"
+            data-testid="full-access-confirm-panel"
+          >
+            <div className="flex items-center gap-1.5 font-semibold text-danger-fg">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>
+                {t("appStore.fullAccessTitle", {
+                  name: pendingFullAccess.name || pendingFullAccess.packageSpec,
+                })}
+              </span>
+            </div>
+            <p className="text-foreground-subtle">{t("appStore.fullAccessBody")}</p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleConfirmFullAccess()}
+                disabled={isInstalling}
+                className="px-3 py-1 rounded-md bg-foreground text-background font-medium hover:bg-foreground-strong disabled:opacity-50 transition-colors cursor-pointer"
+                data-testid="confirm-full-access-button"
+              >
+                {t("appStore.fullAccessConfirm")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingFullAccess(null)}
+                className="px-3 py-1 rounded-md border border-border text-foreground-subtle hover:text-foreground transition-colors cursor-pointer"
+              >
+                {t("appStore.fullAccessCancel")}
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* 权限确认（两段握手第二步） */}
         {pendingPermissions && (
           <div
@@ -623,6 +704,18 @@ export function AppStoreModal({
                           </button>
                         )}
                       </div>
+
+                      {/* 安装来源标签（W3-L1c 审计/展示） */}
+                      {!app.builtin && app.installSource && (
+                        <span
+                          className="px-1.5 py-0.5 rounded border border-border text-11 text-foreground-subtle shrink-0"
+                          title={t("appStore.installSourceTitle")}
+                        >
+                          {app.installSource === "registry"
+                            ? t("appStore.sourceRegistry")
+                            : t("appStore.sourceTarball")}
+                        </span>
+                      )}
 
                       {/* 卸载操作（仅非内置应用支持） */}
                       {!app.builtin && (

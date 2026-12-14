@@ -12,6 +12,9 @@ export const pptManifest: AppManifest = {
     "把传统演示文稿应用改造为智能体应用：一句话需求到叙事大纲与逐页设计，交付可在 PowerPoint / WPS 打开继续编辑的 .pptx，附可放映网页版幻灯片；工作台只是沙箱产物的只读投影。",
   icon: "Presentation",
   version: "0.1.0",
+  /** 平台版本契约（W1）：针对平台 0.3.x + 客户端 ABI 1 构建与验证 */
+  engines: { platform: ">=0.3.0 <0.4.0" },
+  clientAbi: 1,
   /** npm 包名（宿主据此在 plugins 目录定位包与客户端入口） */
   package: "@ginkgolab/app-ppt",
   /**

@@ -7,7 +7,9 @@ import type {
 } from "@ginkgolab/app-sdk";
 import {
   buildEnvCheckReport,
+  checkAppCompatibility,
   diffUnacknowledgedPermissions,
+  currentHostRuntime,
 } from "@ginkgolab/app-sdk";
 import { getPluginsDir, getConfigDir, getStoragePath } from "@/lib/storagePaths";
 import { appRegistry, isSeededEntry } from "./registry";
@@ -29,8 +31,13 @@ export interface InstallResult {
   appId?: string;
   name?: string;
   message?: string;
-  /** 失败码：供路由映射状态码（permissions_required → 409） */
-  code?: "invalid_spec" | "permissions_required" | "install_failed";
+  /** 失败码：供路由映射状态码（permissions_required / incompatible_app → 409） */
+  code?:
+    | "invalid_spec"
+    | "permissions_required"
+    | "install_failed"
+    | "incompatible_app"
+    | "full_access_required";
   /** 需要用户确认的权限（仅 code=permissions_required 时有值） */
   requiredPermissions?: AppPermission[];
   /**
@@ -300,6 +307,18 @@ export class AppPackageManager {
             `manifest.id (${pkg.manifest.id}) 与配置 id (${entry.id}) 不一致`
           );
         }
+        // 平台 ↔ 应用版本契约（W1）：不兼容不注册，原因进入 failures（UI 可见）；
+        // 未声明 engines/clientAbi 的旧包放行但打"未验证"告警（0.4 收紧为拒绝）。
+        const compat = checkAppCompatibility(pkg.manifest, currentHostRuntime());
+        if (!compat.ok) {
+          throw new Error(`应用与平台不兼容：${compat.detail}`);
+        }
+        if (compat.unverified) {
+          console.warn(
+            `[apps] 应用 [${entry.id}] 未声明 engines/clientAbi（兼容性未验证）；` +
+              "0.4 起未声明的包将被拒绝装载——发布方请在 manifest 补充声明。"
+          );
+        }
         appRegistry.register(adaptLifecycleHealthCheck(pkg), {
           enabled: entry.enabled !== false,
         });
@@ -355,6 +374,8 @@ export class AppPackageManager {
       enableImmediately?: boolean;
       mockPackage?: AppPackageDefinition;
       acknowledgedPermissions?: readonly string[];
+      /** 用户已确认"未声明权限清单 = 本机完整访问权"（W3-L1 全权确认流） */
+      acknowledgedFullAccess?: boolean;
     }
   ): Promise<InstallResult> {
     const validation = validatePackageSpec(packageSpec);
@@ -416,6 +437,32 @@ export class AppPackageManager {
 
       const appId = loadedApp.manifest.id;
 
+      // 安装预检（W1）：不兼容 → 回滚刚装的应用目录并返回 incompatible_app
+      //（路由映射 409）。必须在写 apps.json / 注册之前完成——半兼容状态不能留盘。
+      {
+        const compat = checkAppCompatibility(
+          loadedApp.manifest,
+          currentHostRuntime()
+        );
+        if (!compat.ok) {
+          if (!options?.mockPackage && packageName) {
+            await removeAppPackage(pluginsDir, packageName).catch(() => {});
+          }
+          return {
+            success: false,
+            appId,
+            code: "incompatible_app",
+            message: compat.detail,
+          };
+        }
+        if (compat.unverified) {
+          console.warn(
+            `[packageManager] 应用 [${appId}] 未声明 engines/clientAbi（兼容性未验证），已安装；` +
+              "0.4 起未声明的包将被拒绝安装。"
+          );
+        }
+      }
+
       // 平台种子应用不可被动态覆盖（防「装 A 冒名 B」覆盖平台自带能力；
       // 种子的升级走 CLI 版本升级 + 首启幂等预装，不走动态安装）
       const config = await loadAppsConfig();
@@ -426,6 +473,23 @@ export class AppPackageManager {
           appId,
           code: "install_failed",
           message: `应用 id [${appId}] 属于平台种子应用，不允许被动态包覆盖`,
+        };
+      }
+
+      // 全权确认握手（W3-L1）：未声明 permissions 的第三方应用 = 本机完整访问权
+      // （服务端同进程、客户端同源）。平台种子豁免（信任自有应用）。用户未确认 →
+      // 409 + fullAccess 标记，前端渲染"完整访问权"警告面板后带确认重试。
+      if (
+        !isSeededEntry(config.apps.find((item) => item.id === appId) ?? { id: appId }) &&
+        !(loadedApp.manifest.permissions?.length) &&
+        options?.acknowledgedFullAccess !== true
+      ) {
+        return {
+          success: false,
+          appId,
+          code: "full_access_required",
+          message:
+            "该应用未声明权限清单：安装即授予本机完整访问权（服务端代码执行与文件/网络访问）。请确认后重试。",
         };
       }
 
@@ -504,6 +568,10 @@ export class AppPackageManager {
           package: packageName || spec.spec,
           enabled: isEnabled,
           builtin: false,
+          // 留痕：安装来源（W3-L1c 审计/展示用；npm 裸名=registry，file:/http=tarball）
+          installSource: (spec.kind === "npm" ? "registry" : "tarball") as
+            | "registry"
+            | "tarball",
           // 留痕：确认过的权限集合（审计用）
           ...(loadedApp?.manifest.permissions
             ? { permissions: [...loadedApp.manifest.permissions] }

@@ -59,6 +59,8 @@ export async function GET() {
         package: entry.package,
         enabled: isEnabled,
         builtin: entry.builtin ?? true,
+        /** 安装来源（W3-L1c）：应用中心展示"来源标签"（registry/tarball/内置无） */
+        installSource: entry.installSource,
         isRegistered,
         /** 载入失败原因（仅未注册时有值），供 UI 展示可操作信息 */
         loadError: isRegistered ? undefined : getAppLoadFailure(entry.id),

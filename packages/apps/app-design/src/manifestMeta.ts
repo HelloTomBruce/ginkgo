@@ -10,6 +10,9 @@ export const designManifest: AppManifest = {
   description: "交互式画板视觉设计、Design System Token 规范管理与前端合规代码审查",
   icon: "Palette",
   version: "1.0.0",
+  /** 平台版本契约（W1）：针对平台 0.3.x + 客户端 ABI 1 构建与验证 */
+  engines: { platform: ">=0.3.0 <0.4.0" },
+  clientAbi: 1,
   category: "设计与创意",
   tags: ["UI/UX", "画板", "设计系统", "Tokens", "原型"],
   author: "Ginkgo Team",

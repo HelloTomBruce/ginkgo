@@ -104,6 +104,17 @@ export interface AppManifest {
   icon: string;
   /** 版本号 */
   version?: string;
+  /**
+   * 应用要求的平台版本范围（semver 子集：`>=a.b.c` / `^a.b.c` / 空格组合，详见
+   * compatibility.ts）。声明后宿主装载时强校验：不满足 → 不注册，错误直接可见。
+   * **未声明视为未知旧包：0.3.x 放行 + 告警"未验证"，0.4 收紧为拒绝。**
+   */
+  engines?: { platform?: string };
+  /**
+   * 客户端运行期 ABI：应用编译时针对的 `window.__GINKGO_RUNTIME__` 形状版本
+   * （整数，只增不减）。应用 ABI 高于宿主 → 拒绝装载；低于 → 允许（宿主向后兼容）。
+   */
+  clientAbi?: number;
   /** 关联 npm 包名称，如 "@ginkgolab/app-design" */
   package?: string;
   /** 业务分类，如 "数据智能", "通用助理", "研发效能" */

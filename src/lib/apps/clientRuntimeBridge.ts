@@ -17,6 +17,7 @@ import {
   useSetFieldValue,
   Renderer,
 } from "@openuidev/react-lang";
+import { CLIENT_RUNTIME_ABI_VERSION } from "@ginkgolab/app-sdk";
 import { getLocale } from "@/i18n";
 
 export interface GinkgoClientRuntime {
@@ -50,6 +51,11 @@ export interface GinkgoClientRuntime {
    * 旧宿主未暴露时为 undefined，插件侧需容错回落（与 useSetFieldValue 同款降级）。
    */
   readonly locale?: string;
+  /**
+   * 客户端运行期 ABI（W1 版本契约）：插件据此判断宿主 shim 形状是否满足自己
+   * 编译时的假设；旧宿主未暴露时为 undefined（= ABI 0 时代的宿主）。
+   */
+  readonly abiVersion?: number;
 }
 
 /** 插件 IIFE 的约定全局名（tsup globalName） */
@@ -75,6 +81,11 @@ if (typeof window !== "undefined") {
   // locale 以 getter 挂载：语言切换（setLocale）后插件无需重新注册即可读到新值
   Object.defineProperty(runtime, "locale", {
     get: () => getLocale(),
+    enumerable: true,
+  });
+  // ABI 为常量：形状版本只在破坏性变更时 +1（compatibility.ts 契约）
+  Object.defineProperty(runtime, "abiVersion", {
+    get: () => CLIENT_RUNTIME_ABI_VERSION,
     enumerable: true,
   });
   window.__GINKGO_RUNTIME__ = runtime;

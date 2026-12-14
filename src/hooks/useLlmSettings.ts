@@ -1,7 +1,11 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import { ACCESS_TOKEN_STORAGE_KEY, authHeaders } from "@/lib/auth";
+import {
+  authHeaders,
+  getAccessToken,
+  setAccessToken as persistAccessToken,
+} from "@/lib/auth";
 import {
   findPreset,
   inferProviderByBaseURL,
@@ -160,10 +164,12 @@ export function useLlmSettings() {
     return list.find((m) => m.id === activeModel) || list[0];
   }, [activeProvider, activeModel]);
 
-  // 全局/通用参数
-  const [accessToken, setAccessToken] = useState(() =>
-    readStored(ACCESS_TOKEN_STORAGE_KEY, "")
-  );
+  // 全局/通用参数（部署令牌走 sessionStorage，getAccessToken 内含 legacy 接管）
+  const [accessToken, setAccessTokenState] = useState(() => getAccessToken());
+  const setAccessToken = useCallback((value: string) => {
+    setAccessTokenState(value);
+    persistAccessToken(value);
+  }, []);
   const [temperature, setTemperature] = useState(() =>
     readStored(STORAGE_KEYS.temperature, DEFAULT_TEMPERATURE)
   );
@@ -373,12 +379,14 @@ export function useLlmSettings() {
       localStorage.setItem(STORAGE_KEYS.contextWindow, contextWindow);
       localStorage.setItem(STORAGE_KEYS.protocol, protocol);
       localStorage.setItem(STORAGE_KEYS.fallbackModels, fallbackModels);
-      localStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, accessToken);
+      // 部署令牌走 sessionStorage（W3-L1：同源 IIFE 可读 localStorage 是泄漏面）
+      setAccessToken(accessToken);
     }
     setActiveProviderId(providerId);
     setActiveModel(model);
     setShowSettings(false);
   }, [
+    setAccessToken,
     providerId,
     apiKey,
     baseURL,

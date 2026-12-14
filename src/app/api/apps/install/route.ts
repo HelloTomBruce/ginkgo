@@ -32,6 +32,8 @@ interface InstallBody {
   enableImmediately?: unknown;
   /** 用户已确认的权限清单（两段握手第二步） */
   acknowledgedPermissions?: unknown;
+  /** 用户已确认"未声明权限清单 = 本机完整访问权"（W3-L1 全权握手第二步） */
+  acknowledgedFullAccess?: unknown;
 }
 
 export async function POST(req: Request) {
@@ -77,6 +79,9 @@ export async function POST(req: Request) {
       {
         enableImmediately: body.enableImmediately !== false,
         ...(acknowledged ? { acknowledgedPermissions: acknowledged } : {}),
+        ...(body.acknowledgedFullAccess === true
+          ? { acknowledgedFullAccess: true }
+          : {}),
       }
     );
 
@@ -104,7 +109,28 @@ export async function POST(req: Request) {
       );
     }
 
-    const status = result.code === "invalid_spec" ? 400 : 500;
+    // 全权确认握手（W3-L1）：未声明权限清单的应用 → 409 + fullAccess，
+    // 前端渲染"本机完整访问权"警告面板，确认后带 acknowledgedFullAccess 重试
+    if (result.code === "full_access_required") {
+      return NextResponse.json(
+        {
+          error: result.message,
+          code: result.code,
+          appId: result.appId,
+          name: result.name,
+          fullAccess: true,
+          hint: "确认接受本机完整访问权后，带上 acknowledgedFullAccess: true 重新提交即可完成安装",
+        },
+        { status: 409 }
+      );
+    }
+
+    const status =
+      result.code === "invalid_spec"
+        ? 400
+        : result.code === "incompatible_app"
+          ? 409
+          : 500;
     return NextResponse.json(
       {
         error: result.message,

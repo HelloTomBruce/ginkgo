@@ -1,6 +1,50 @@
 import type { AppClientContract } from "@ginkgolab/app-sdk";
 
 /**
+ * 契约字段处置登记表（W6d，2026-12 评审）：**新增 AppClientContract 字段必须在这里
+ * 表态**（satisfies 编译期强制），否则 TS 报错——替代"加字段忘了投影"的手工漏项
+ * （messages 曾漏过一次）。
+ *
+ * 处置语义：
+ *   - `data`     → 原样透传（纯数据，宿主纯数据驱动渲染）；
+ *   - `derived`  → 由 buildClientProjection 里的专用逻辑生成（hasWorkspace 等
+ *                  存在性归一字段，不能照抄）；
+ *   - `drop`     → 投影丢弃（组件/函数不可序列化，或宿主暂不渲染）。
+ */
+const FIELD_DISPOSITION = {
+  // ---- data：纯数据，原样保留 ----
+  welcomeMessage: "data",
+  presetQueries: "data",
+  messages: "data",
+  defaultSessionTitle: "data",
+  defaultInteractionMode: "data",
+  streamingHint: "data",
+  workspaceTitle: "data",
+  sidebarTabs: "data",
+  dashboardToolbar: "data",
+  workspaceView: "data",
+  workspaceMount: "data",
+  messageExtensions: "data",
+  toolRenderers: "data",
+  // ---- derived：由专用逻辑生成（存在性归一 / 函数剥离）----
+  hasWorkspace: "derived",
+  hasInputAccessory: "derived",
+  approvalRules: "derived", // 剥离 condition 函数后透传
+  sidebarQuickActions: "derived", // 剥离 onClick/Component 后按宿主能力过滤
+  // ---- drop：不可序列化或宿主暂不渲染 ----
+  WorkspaceComponent: "drop",
+  InputAccessoryComponent: "drop",
+  settingsSections: "drop",
+  dashboardLibrary: "drop",
+  resolvePresetQueries: "drop",
+} as const satisfies Record<keyof AppClientContract, "data" | "derived" | "drop">;
+
+/** 纯数据字段集合（由登记表派生，勿手工维护） */
+const DATA_FIELDS = Object.entries(FIELD_DISPOSITION)
+  .filter(([, disposition]) => disposition === "data")
+  .map(([key]) => key as keyof AppClientContract);
+
+/**
  * 客户端契约投影（服务端 → 浏览器）。
  *
  * 背景：客户端 registry 单例是打包期常量（只含内置种子），npm 安装的第三方
@@ -39,45 +83,29 @@ export function buildClientProjection(
   // 无需应用自带组件；canvas 视图语义强依赖应用插槽组件，仅当存在组件或声明 clientEntry 时保留 true。
   const filesViewFallback = (client.workspaceView ?? "files") === "files";
 
-  const projection: AppClientContract = {
-    welcomeMessage: client.welcomeMessage,
-    presetQueries: client.presetQueries,
-    ...(client.defaultSessionTitle !== undefined
-      ? { defaultSessionTitle: client.defaultSessionTitle }
-      : {}),
-    ...(client.defaultInteractionMode !== undefined
-      ? { defaultInteractionMode: client.defaultInteractionMode }
-      : {}),
+  // 纯数据字段：按登记表派生（新增 data 字段自动透传，无需改本函数）。
+  // welcomeMessage/presetQueries 是契约必填，循环一定覆盖（在 DATA_FIELDS 里），
+  // 断言类型用 Partial + 收口转正。
+  const dataProjection: Partial<AppClientContract> = {};
+  for (const key of DATA_FIELDS) {
+    const value = client[key];
+    if (value !== undefined) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (dataProjection as any)[key] = value;
+    }
+  }
+
+  const projection = {
+    ...dataProjection,
+    welcomeMessage: dataProjection.welcomeMessage ?? "",
+    presetQueries: dataProjection.presetQueries ?? [],
+
     hasWorkspace:
       Boolean(client.hasWorkspace) &&
       (hasWorkspaceComponent || filesViewFallback || hasClientEntry),
-    ...(client.workspaceTitle !== undefined
-      ? { workspaceTitle: client.workspaceTitle }
-      : {}),
     hasInputAccessory:
       Boolean(client.hasInputAccessory) &&
       (hasInputAccessoryComponent || hasClientEntry),
-    ...(client.sidebarTabs !== undefined ? { sidebarTabs: client.sidebarTabs } : {}),
-    ...(client.dashboardToolbar !== undefined
-      ? { dashboardToolbar: client.dashboardToolbar }
-      : {}),
-    ...(client.streamingHint !== undefined
-      ? { streamingHint: client.streamingHint }
-      : {}),
-    ...(client.workspaceView !== undefined
-      ? { workspaceView: client.workspaceView }
-      : {}),
-    ...(client.workspaceMount !== undefined
-      ? { workspaceMount: client.workspaceMount }
-      : {}),
-    ...(client.messageExtensions !== undefined
-      ? { messageExtensions: client.messageExtensions }
-      : {}),
-    // 多语言覆盖层：纯数据，按「数据字段原样保留」规则透传（docs/i18n-plan.md §4.2）
-    ...(client.messages !== undefined ? { messages: client.messages } : {}),
-    ...(client.toolRenderers !== undefined
-      ? { toolRenderers: client.toolRenderers }
-      : {}),
     ...(client.approvalRules !== undefined
       ? {
           approvalRules: client.approvalRules.map((rule) => {
