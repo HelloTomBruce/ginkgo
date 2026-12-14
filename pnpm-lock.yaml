@@ -305,12 +305,6 @@ importers:
       '@ginkgolab/datasources':
         specifier: workspace:*
         version: link:../../ginkgo-datasources
-      '@ginkgolab/harness-core':
-        specifier: workspace:*
-        version: link:../../ginkgo-harness-core
-      '@ginkgolab/llm':
-        specifier: workspace:*
-        version: link:../../ginkgo-llm
       '@openuidev/lang-core':
         specifier: ^0.3.1
         version: 0.3.1(@modelcontextprotocol/sdk@1.32.1(supports-color@7.2.0)(zod@4.6.7))(zod@4.6.7)
@@ -342,6 +336,12 @@ importers:
         specifier: ^3.10.1
         version: 3.10.1(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react-is@17.0.2)(react@19.3.1)(redux@5.0.1)
     devDependencies:
+      '@ginkgolab/harness-core':
+        specifier: workspace:*
+        version: link:../../ginkgo-harness-core
+      '@ginkgolab/llm':
+        specifier: workspace:*
+        version: link:../../ginkgo-llm
       '@testing-library/jest-dom':
         specifier: ^7.0.1
         version: 7.0.1(@testing-library/dom@10.4.2)(vitest@5.1.0)
@@ -537,9 +537,6 @@ importers:
       '@ginkgolab/harness-core':
         specifier: workspace:*
         version: link:../../ginkgo-harness-core
-      '@ginkgolab/llm':
-        specifier: workspace:*
-        version: link:../../ginkgo-llm
       '@ginkgolab/sandbox':
         specifier: workspace:*
         version: link:../../ginkgo-sandbox
@@ -556,6 +553,9 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      '@ginkgolab/llm':
+        specifier: workspace:*
+        version: link:../../ginkgo-llm
       '@testing-library/react':
         specifier: ^16.3.3
         version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)

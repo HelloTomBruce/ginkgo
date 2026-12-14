@@ -52,7 +52,6 @@
   "dependencies": {
     "@ginkgolab/app-sdk": "workspace:*",
     "@ginkgolab/harness-core": "workspace:*",
-    "@ginkgolab/llm": "workspace:*",
     "@ginkgolab/sandbox": "workspace:*",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",

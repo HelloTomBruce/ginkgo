@@ -149,7 +149,13 @@ const DUAL_SOURCE_SENSITIVE = [
   /^zod$/,
   /^ai$/,
   /^@ai-sdk\//,
-  /^@ginkgolab\/(?!diagram$)/,
+  // 有状态 L2（与 src/lib/apps/pluginTree.ts 的 RUNTIME_SUPPLIED_L2 同一份名单；
+  // 纯包 app-sdk/chart-spec/models 虽经镜像供给外部化 L2 的传递需要，但无状态，
+  // 应用内联副本与镜像副本并存无害，不报）
+  "^@ginkgolab/datasources$",
+  "^@ginkgolab/harness-core$",
+  "^@ginkgolab/sandbox$",
+  "^@ginkgolab/llm$",
 ];
 
 export async function detectDualSource(packageDir, externals, runtimeNm) {
@@ -159,8 +165,11 @@ export async function detectDualSource(packageDir, externals, runtimeNm) {
   const declared = Object.keys(manifest.dependencies ?? {});
   const inlined = declared.filter((name) => !externals.includes(name));
   const dual = [];
+  const sensitive = DUAL_SOURCE_SENSITIVE.map((entry) =>
+    typeof entry === "string" ? new RegExp(entry) : entry
+  );
   for (const name of inlined) {
-    if (!DUAL_SOURCE_SENSITIVE.some((re) => re.test(name))) continue;
+    if (!sensitive.some((re) => re.test(name))) continue;
     if (fssync.existsSync(path.join(runtimeNm, name, "package.json"))) {
       dual.push(name);
     }
