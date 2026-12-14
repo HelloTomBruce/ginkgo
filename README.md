@@ -36,6 +36,7 @@
 │  components（看板组件库+渲染基建+UI 原语）· chart-spec（spec 契约）│
 │  methodology（方法卡资产）· harness-core（通用 Agent 底座）      │
 │  models（零依赖同构模型与 Provider 规范契约+元数据）            │
+│  diagram（架构图能力：规范/模板/提取脚本+渲染，资产随 runtime） │
 ├────────────────────────────────────────────────────────────────┤
 │ L1 编排层 ginkgo-llm（领域中立）                                 │
 │  streamText + 模型链韧性 + StreamHub 流中继 + 三维熔断 +         │
@@ -84,7 +85,9 @@
 
 **服务端接缝**（`AppServerContract`）：`buildSystemPrompt` / `getTools` / `needsWorkspace`（会话沙箱注入）/ `requiresDataTools` / `listArtifacts` / `refreshArtifact` / `dispatchAction`（应用自治动作网关）/ `onSessionEnd`（会话终止钩子）；`requiredCapabilities` 按 `KNOWN_APP_CAPABILITIES` 词汇表在组合根校验（未知告警不拦截）；`ctx.mode`（direct/plan/execute）贯穿 prompt 与工具装配——如 plan 模式沙箱与浏览器自动收敛为只读档。
 
-**能力消费**：沙箱工具（`@ginkgolab/sandbox`）、浏览器自动化（`@ginkgolab/browser`）、数据源网关（datasources）、看板渲染（components + chart-spec）、方法卡（methodology）、`zodTool` 等底座设施（harness-core）。能力包不 import 应用与宿主，经协议层类型解耦。
+**能力消费**：沙箱工具（`@ginkgolab/sandbox`）、浏览器自动化（`@ginkgolab/browser`）、数据源网关（datasources）、看板渲染（components + chart-spec）、方法卡（methodology）、`zodTool` 等底座设施（harness-core）、架构图（diagram）。能力包不 import 应用与宿主，经协议层类型解耦。
+
+**Tier 供给格局**（0.4 起）：应用 dist 只内联**纯函数/纯 UI 包**（app-sdk/chart-spec/models/components/web + diagram 客户端件）；一切**有状态能力**（datasources/harness-core/sandbox/llm）对外部化，由 CLI runtime 镜像供给（零下载）——杜绝"每个应用一份能力实现"的双实例分裂。第三方应用需在 manifest 声明 `engines.platform`（平台版本范围）与 `clientAbi`（客户端 ABI）：不兼容 → 不注册；未声明 → 放行但标记"未验证"（0.4 收紧为拒绝）。
 
 ## 新应用接入质量准入清单（Checklist）
 
@@ -117,6 +120,8 @@ pnpm dev        # http://localhost:3006
 
 - `config/` 只放非敏感配置；**数据源连接串、MCP 令牌落在 `secrets/`（目录 0700 / 文件 0600）**，升级后首次启动会一次性把历史明文迁进去。
 - 应用安装的可复现记录在 `plugins/.resolved.json`（实际装下的版本 + integrity + 来源）；`GINKGO_APP_INSTALL_FROZEN=1` 时版本漂移会拒绝安装。
+- **保留策略**（可选）：`config/storage.json` 配置 `{"workspaces":{"maxAgeDays":90,"maxCount":200}}`，服务器启动时后台清理过期**会话沙箱目录**（默认工作区与外部挂载目录永不清）；`ginkgo doctor [--apply]` 查看占用统计与清理计划。
+- **第三方应用信任边界**：安装未声明权限清单的应用时，应用中心会要求确认"本机完整访问权"；部署鉴权令牌保存在 `sessionStorage`（会话级），不再落 localStorage。
 - 详见 [环境变量](docs/guide/environment-variables.md)。
 
 ### 环境变量
@@ -249,14 +254,15 @@ pnpm docs:build   # 文档站构建（产物 docs/.vitepress/dist）
 
 ## npm 分发（`@ginkgolab/*`）
 
-10 个包已发布到 npm 公共 registry（MIT）：8 个平台包 + 2 个应用包，按依赖分四层。
+14 个包已发布到 npm 公共 registry（MIT）：10 个平台包 + 4 个应用包，按依赖分五层。
 
 | 层 | 包 |
 | --- | --- |
 | 1 · 协议与基础 | `@ginkgolab/app-sdk` · `@ginkgolab/models` · `@ginkgolab/chart-spec` · `@ginkgolab/datasources` |
 | 2 · 能力 | `@ginkgolab/components` · `@ginkgolab/harness-core` |
-| 3 · 能力 | `@ginkgolab/sandbox` · `@ginkgolab/llm` |
-| 4 · 应用 | `@ginkgolab/app-analytics` · `@ginkgolab/app-design` |
+| 3 · 能力 | `@ginkgolab/sandbox` · `@ginkgolab/llm` · `@ginkgolab/diagram` · `@ginkgolab/web` |
+| 4 · 应用 | `@ginkgolab/app-analytics` · `@ginkgolab/app-design` · `@ginkgolab/app-ppt` · `@ginkgolab/app-video` |
+| 5 · 分发 | `@ginkgolab/cli` |
 
 ```bash
 npm i @ginkgolab/app-sdk @ginkgolab/harness-core @ginkgolab/app-analytics

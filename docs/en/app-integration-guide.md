@@ -47,7 +47,7 @@
 ## 2. App Package Structure Standard
 
 ```text
-packages/apps/app-<id>/
+packages/apps/app-`<id>`/
 ├── package.json          # dev-time source exports; publishConfig points to dist at publish time
 │                         # exports: ./manifest / ./server / ./definition / ./client (+ ./isomorphic)
 ├── tsconfig.json         # no paths reaching into the host
@@ -99,6 +99,30 @@ packages/apps/app-<id>/
 data in the table above (booleans / enums / substring patterns); appId comparisons, phrasing
 regexes, or hardcoded copy inside host components are forbidden. Any new interaction extension
 must first add a contract field, then have the host render according to the declaration.
+
+### 3.1 Version contract & trust boundary (enforced from 0.4)
+
+The manifest may declare two compatibility fields (`AppManifest`):
+
+| Field | Meaning | Default behaviour |
+| --- | --- | --- |
+| `engines.platform` | Platform version range the app requires (semver subset: `>=a.b.c` / `^a.b.c` / space-combined) | Unset = "unverified" (loaded with a warning; **rejected from 0.4**) |
+| `clientAbi` | The `window.__GINKGO_RUNTIME__` shape version the app was built against (integer, grows only) | Same |
+
+The host validates at **both load and install time**: incompatible → not registered /
+install rolled back (409 `incompatible_app`, the message contains the required range and
+the current platform version). Declared and matching → loads normally. A `clientAbi`
+higher than the host → rejected (the app is newer than the host).
+
+**Trust boundary (at install time)**:
+
+- Apps that declare `permissions`: unacknowledged list → 409 + permission confirmation
+  (default deny — tools that are not declared are never mounted);
+- Apps that declare **no** permissions are treated as requesting **full local access**
+  (server-side code execution plus file/network access) → 409 + a full-access
+  confirmation panel; after confirmation the retry carries `acknowledgedFullAccess`;
+- The install source (registry / local tarball) is recorded on the app entry and shown
+  in the App Center.
 
 Slot component Props contracts: see `AppWorkspaceProps` / `AppInputAccessoryProps` /
 `AppSidebarTabProps`; the canvas pin payload type is the protocol-level `AppCanvasData`. Rendering
@@ -572,7 +596,7 @@ business API routes per app:
 // AppServerContract addition (app-sdk)
 interface AppHttpHandler {
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-  /** Path relative to the mount namespace /api/apps/<appId>/ (with :param segments) */
+  /** Path relative to the mount namespace /api/apps/`<appId>`/ (with :param segments) */
   pattern: string;
   handler: (req: AppHttpRequest) => Promise<Response> | Response;
   /** Reserved slot for available modes; default is all modes. plan-mode read-only

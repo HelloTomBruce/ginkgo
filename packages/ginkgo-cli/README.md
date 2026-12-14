@@ -62,6 +62,10 @@ ginkgo start --local
 # 查看存储目录与状态
 ginkgo config
 
+# 存储体检：占用统计 + 保留策略清理计划（--apply 才真删）
+ginkgo doctor            # 只报告（dry-run）
+ginkgo doctor --apply    # 按策略执行清理
+
 # 查看当前版本
 ginkgo version
 ```
@@ -110,6 +114,19 @@ Ginkgo CLI 服务启动后，所有用户配置、数据源连接、会话历史
 
 首次启动时会把内置的默认配置模板（`seeds/*.json`）复制到 `<存储根>/config/`，已存在的文件不会被覆盖。
 模板本身是**空模板**（不含任何本机数据源/MCP/口径）——数据源与令牌一律由用户自行配置。
+
+### 保留策略（可选）
+
+`<存储根>/config/storage.json`（缺省不清理）：
+
+```json
+{ "workspaces": { "maxAgeDays": 90, "maxCount": 200 } }
+```
+
+- 清理对象是**会话沙箱目录**（`data/workspaces/<appId>/<sessionId>`，按 mtime 判龄/数量上限）；
+  默认工作区与用户显式挂载的外部目录**永不清**；
+- 服务器启动时后台执行（不阻塞）；`ginkgo doctor` 查看占用统计与清理计划（默认 dry-run，
+  `doctor --apply` 真删）。
 
 ## 许可证
 

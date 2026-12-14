@@ -44,7 +44,7 @@
 ## 2. 应用包结构标准
 
 ```text
-packages/apps/app-<id>/
+packages/apps/app-`<id>`/
 ├── package.json          # 开发期源码出口；发布期经 publishConfig 指向 dist
 │                          # 出口：./manifest / ./server / ./definition / ./client（+ ./isomorphic）
 ├── tsconfig.json         # 无 paths 穿透宿主
@@ -90,6 +90,31 @@ packages/apps/app-<id>/
 | `messageExtensions` | | 消息区扩展声明：`planConfirm`（patterns 子串匹配 → 确认按钮；全应用统一语义——方案就绪后**键入回复保持 Plan**（修订意见不是确认），确认按钮是唯一升级 Execute 的路径） / `completion`（finish_task 后无看板代码的总结卡）/ `toolSettledHint`（工具完成过渡文案）；未声明的应用全部中性渲染 |
 | `messages` | | 界面文案多语言覆盖层（`Partial<Record<语言标签, AppMessages>>`，i18n-plan §4）：宿主按当前界面语言以 `messages[locale]?.[field] ?? 扁平字段` 解析 `welcomeMessage` / `defaultSessionTitle` / `workspaceTitle` / `streamingHint`，并按 id/key 覆盖 `presetQueries[].text` 与 `sidebarTabs[].label`；**覆盖层不是替换**——扁平字段照旧必填，不声明 messages 即维持现状 |
 | `hasWorkspace` / `hasInputAccessory` | | 标志位（快速判定，避免取组件判空） |
+
+**语义声明化红线**：宿主区分应用的判断只能消费上表的声明数据（布尔/枚举/子串
+pattern），禁止在宿主组件里写 appId 比较、话术正则或硬编码文案。新交互扩展一律
+先加契约字段、再让宿主按声明渲染。
+
+### 3.1 版本契约与信任边界（0.4 起强制）
+
+manifest 可声明两个兼容字段（`AppManifest`）：
+
+| 字段 | 说明 | 缺省行为 |
+| --- | --- | --- |
+| `engines.platform` | 应用要求的平台版本范围（semver 子集：`>=a.b.c` / `^a.b.c` / 空格组合） | 未声明 = "未验证"（放行 + 告警；**0.4 起拒绝装载**） |
+| `clientAbi` | 编译时针对的 `window.__GINKGO_RUNTIME__` 形状版本（整数，只增） | 同上 |
+
+宿主在**装载与安装两处**校验：不兼容 → 不注册 / 安装回滚（409 `incompatible_app`，
+错误文案含要求的范围与当前平台版本）。声明且命中 → 正常；声明 `clientAbi` 高于宿主
+→ 拒绝（应用比宿主新）。
+
+**信任边界（安装时）**：
+
+- 声明了 `permissions` 的应用：未确认清单 → 409 + 权限确认（default deny，未声明的
+  工具不挂载）；
+- **未声明** `permissions` 的应用：视为请求**本机完整访问权**（服务端代码执行与
+  文件/网络访问）→ 409 + 全权确认面板，确认后带 `acknowledgedFullAccess` 重试；
+- 安装来源（registry / 本地 tarball）记录在应用条目并在应用中心展示。
 
 **语义声明化红线**：宿主区分应用的判断只能消费上表的声明数据（布尔/枚举/子串
 pattern），禁止在宿主组件里写 appId 比较、话术正则或硬编码文案。新交互扩展一律
@@ -450,7 +475,7 @@ server: {
 // AppServerContract 增补（app-sdk）
 interface AppHttpHandler {
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-  /** 相对于挂载命名空间 /api/apps/<appId>/ 的路径（含 :param 段） */
+  /** 相对于挂载命名空间 /api/apps/`<appId>`/ 的路径（含 :param 段） */
   pattern: string;
   handler: (req: AppHttpRequest) => Promise<Response> | Response;
   /** 可用模式预留位；缺省全部模式。plan 档只读收敛语义由 handler 自担 */

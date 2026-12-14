@@ -50,7 +50,7 @@
 // app-sdk（L0）
 export interface AppManifest {
   // ...
-  /** 应用要求的平台版本范围（semver range，如 ">=0.3 <0.5"）；缺省 = 任意（仅告警） */
+  /** 应用要求的平台版本范围（semver range，如 ">=0.3 `<0.5`"）；缺省 = 任意（仅告警） */
   engines?: { platform?: string };
   /** 客户端运行期 ABI：应用编译时针对的 __GINKGO_RUNTIME__ 版本（整数，只增） */
   clientAbi?: number;
@@ -230,11 +230,11 @@ export interface AppServerServices {
 ```
 $GINKGO_HOME/
   secrets/                 0700
-    mcp/<id>.json          0600   {"headers": {...}}
-    datasources/<id>.json  0600   {"connectionString": "..."}
+    mcp/`<id>`.json          0600   {"headers": {...}}
+    datasources/`<id>`.json  0600   {"connectionString": "..."}
   config/                  0700
-    mcp-servers.json       ← 引用语义：{ id, url, enabled, secretRef: "mcp/<id>" }（无明文）
-    datasources.json       ← { id, name, kind, dbType, enabled, secretRef: "datasources/<id>" }
+    mcp-servers.json       ← 引用语义：{ id, url, enabled, secretRef: "mcp/`<id>`" }（无明文）
+    datasources.json       ← { id, name, kind, dbType, enabled, secretRef: "datasources/`<id>`" }
 ```
 - 新增 `src/lib/secrets.ts`：`get(dir)`、`set(ref, obj)`（原子写 + `chmod 600`）、`remove(ref)`；
   目录 `chmod 700`（Windows 尽力而为 + 文档说明）。
@@ -391,7 +391,7 @@ $GINKGO_HOME/
 | **C** | W2 Step 1：canonical 单例（analytics 试点） | ✅ **已完成（2026-12-14）**：datasources 管理器收敛为 canonical 单例——宿主 `src/lib/datasources.ts` 无条件写 `globalThis.__ginkgo_datasources__`，analytics 安装形态优先复用（独立使用时才自建，命名空间隔离）；验收用例先红后绿（宿主实例 === 应用实例 + 共享写入立即可见）。**决策**：`ctx.services` 的 per-request 注入深度重构移入 C+——analytics server 在模块作用域捕获 manager（闭包），per-request 注入需要重构全部方法的取用方式；而 canonical 单例已消除实际缺陷（双实例连接池/secrets 接线分裂），且配置本身有 mtime 失效兜底。C+ 随 Tier external 化（datasources 改 runtime 供给）一并处理，避免同一文件两次重构 | ✅ |
 | **C+** | W2 Step 2：五应用 Tier 规则改写 | ✅ **已完成（2026-12-14，含 diagram 修订）**：五应用服务端 tsup noExternal 收窄为纯函数/纯 UI 包（app-sdk/chart-spec/models/components/web）；**全部有状态 L2 外部化 + runtime 供给——含 diagram**（评审修订：diagram 是能力包，应用生命周期按需声明即可，不该因"服务端消费代码"留在应用包里）。供给形态：`runtime/packages/ginkgo-diagram` 单根承载 **dist 代码 + assets/references/scripts 资产**（assetResolver 的 package-json 策略恰好要求同根），assemble 11.5 用 pnpm pack 覆盖式解包；plugins 树对 diagram 的符号链接（resolveRuntimePackageSource 专门分支）代码/资产同源；裁剪断言允许 dist/、仍禁止 src//test-fixtures/。assemble 8.6 L2 镜像 7 包 + @ai-sdk 闭包（置于 hoisted 重建后）；双源告警 **0**；e2e：general/analytics ready（diagram 代码+资产双通道）、种子/动态安装零下载；cli:smoke 两场景绿。**教训**：launcher 跑 standalone 编译副本，改 src 后必须 `pnpm build` | ✅ |
 | **→ 0.3.x / 0.4.0** | C 走 `0.3.x`（无破坏）；C+ 随 `0.4.0` | — | — |
-| **E** | W5(b)(c)(d) 存储治理 | ✅ **已完成（2026-12-14，`a2af56e` + 评审修复 `2fde6ab`）**：JsonCollectionStore（每项一文件+原子写+迁移链，tmp 名含随机段防并发撞名）；workspaceStore 迁移为每项一文件（旧单文件自动迁移 .bak-v1；并发用例锁定——旧实现并发创建丢工作区）；storageRetention 清理**会话沙箱目录**（按 mtime/数量）+ `ginkgo doctor [--apply]`。**评审 Critical**：初版清理目标捏造了 sandbox/<id> 布局且删记录孤儿化会话引用（实测 apply 后沙箱残留、清理空转）——已重设计为目录语义；JsonCollectionStore 补 id 白名单校验（防路径穿越） | ✅ |
+| **E** | W5(b)(c)(d) 存储治理 | ✅ **已完成（2026-12-14，`a2af56e` + 评审修复 `2fde6ab`）**：JsonCollectionStore（每项一文件+原子写+迁移链，tmp 名含随机段防并发撞名）；workspaceStore 迁移为每项一文件（旧单文件自动迁移 .bak-v1；并发用例锁定——旧实现并发创建丢工作区）；storageRetention 清理**会话沙箱目录**（按 mtime/数量）+ `ginkgo doctor [--apply]`。**评审 Critical**：初版清理目标捏造了 sandbox/`<id>` 布局且删记录孤儿化会话引用（实测 apply 后沙箱残留、清理空转）——已重设计为目录语义；JsonCollectionStore 补 id 白名单校验（防路径穿越） | ✅ |
 | **F** | W8 `ai@5`（含防腐层）——**排在 C+ 之后，不与之并行** | **F-1 已完成（2026-12-14，`de620da`）**：防腐层落地——llm/harness-core 各持 `src/ai/` 唯一出口（41 文件机械改写、类型改项目名 Llm*/Hc*、每包 ai-guard 守卫），llm+harness 298 用例全绿、零行为变化。**F-2（v5 实际升级）未启动，爆炸半径实测后升级为跨栈协议迁移**：① 服务端（适配器+handler 两调用点+流式 part 映射+测试 mock）；② **前端 `@ai-sdk/react` v1→v2**——`useChat` 换 UIMessage 协议，`tool-invocation` 部件在 22 处 UI 代码/测试中消费，part 形状语义变更（state→output-available、result→output）；③ 数据流协议头变更（x-vercel-ai-data-stream→ui-message-stream）。估时上调为 **5–8 天，需专项会话**，建议在 hook 层 toast 迁移（P1 欠账）之后一并排期（同触 useChatSessionController/MessageList 区域） | F-1 ✅ / F-2 待专项 |
 
 **执行顺序（串行主线）**：**0.3.0（A+B）→ C（0.3.x）→ C+（0.4.0）→ E → F（ai@5）**；W3 L2/L3 待市场时间点。
