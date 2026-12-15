@@ -174,6 +174,17 @@ App installation downloads the package from the registry and `import()`s third-p
 | `GINKGO_APP_INSTALL_TOKEN` | Dedicated token for the install endpoint; requests must carry the `x-ginkgo-install-token` header | none |
 | `GINKGO_ALLOW_LOCAL_APP_PACKAGE` | Set to `1` to allow installing from local tarballs (`file:` / absolute-path `.tgz`) | off |
 
+## Local dev links (dev-link, high risk)
+
+`ginkgo dev` / `ginkgo link` let the platform load **built artifacts from an external app directory** — equivalent to executing arbitrary local code on this machine. It only takes effect when explicitly enabled; plain `ginkgo` / `ginkgo start` ignores local links entirely.
+
+| Variable | Description | Default |
+| --- | --- | --- |
+| `GINKGO_DEV_APPS` | Injected automatically by `ginkgo dev` (set to `1` to read link config and load external apps); you normally never set it by hand | off |
+| `GINKGO_DEV_APP_PATHS` | Temporary links injected by `ginkgo dev <dir>` (JSON string array); when set (even to an empty array), the persisted `config/dev-apps.json` links are ignored | none |
+
+Persistent links live in `<storage root>/config/dev-apps.json` (managed via `ginkgo link/unlink/links`). Enable/disable/uninstall/install operations on dev-linked apps are rejected by the platform APIs and managed from the CLI.
+
 ::: warning Read this for shared/public environments
 `GINKGO_API_AUTH_TOKEN` is **unset by default** (local single-machine mode allows everything), and the install endpoint's blast radius far exceeds other write endpoints. When deploying to a shared environment, always set `GINKGO_ALLOW_APP_INSTALL=1` + `GINKGO_APP_INSTALL_TOKEN` together.
 :::

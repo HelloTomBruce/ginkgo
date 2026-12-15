@@ -538,6 +538,26 @@ workspace development `exports` point to `./src/*.ts` (Next divides RSC boundari
 > pg/duckdb into the browser bundle). App imports are allowed only in the two dev source
 > channel files (enforced by architecture guards).
 
+### 4.11 Developing Outside This Repo (dev-link)
+
+Apps do not have to be developed in this repository. After globally installing `@ginkgolab/cli`, build the app in its own repo and attach it via a dev link:
+
+```bash
+# App repo: keep the build watcher running
+pnpm dev        # tsup watch keeps dist/install.js fresh
+
+# Anywhere: start the platform in dev mode (temporary link)
+ginkgo dev ./my-app
+```
+
+- The CLI watches the app's build output directory and restarts the platform automatically on changes; client-side changes trigger a browser reload;
+- Linked apps require build artifacts matching the published form: root export `publishConfig.exports["."]` pointing to the built install entry (ESM), client slots via the `manifest.clientEntry` IIFE;
+- The build toolchain is consolidated in [`@ginkgolab/app-build`](https://github.com/HelloTomBruce/ginkgo/blob/main/packages/ginkgo-app-build/README.md): `serverInstallBuild` / `clientRuntimeBuild` dual-entry presets + the runtime shim plugin + a [minimal app template](https://github.com/HelloTomBruce/ginkgo/tree/main/packages/ginkgo-app-build/template) (copy and go) — never hand-copy tsup/shim configs;
+- `ginkgo link/unlink/links` manage persistent links (`<storage root>/config/dev-apps.json`); linked apps are badged "Dev link" in the platform and their enable/disable/uninstall are CLI-managed;
+- Dev mode executes local code (full local-machine access) and is for local development only; plain `ginkgo start` never loads links; **verify with a real install before publishing** (App Center or a local tarball).
+
+See [CLI local dev plan](../cli-local-dev-plan.md) for design details.
+
 ### 4.11 Publishing Exports (Entry Conventions)
 
 | Subpath | Contents | Runtime environment |

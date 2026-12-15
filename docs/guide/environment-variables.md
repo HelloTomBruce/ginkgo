@@ -179,3 +179,14 @@ ginkgo
 :::
 
 即便开启安装，仍有三道内建约束：包名必须是 `@scope/name[@semver]` 形态（拒绝路径穿越与裸包名）；内置应用 id 不可被动态包覆盖；声明了 `permissions` 的包必须在 UI 中确认权限后才会启用（未映射的工具一律不挂载）。
+
+## 本地开发链接（dev-link，高危能力）
+
+`ginkgo dev` / `ginkgo link` 允许平台直接加载**外仓应用目录的构建产物**——等同于在本机执行任意本地代码，只在显式开启时生效；普通 `ginkgo` / `ginkgo start` 完全忽略本地链接。详见 [CLI 本地开发能力](../cli-local-dev-plan.md)。
+
+| 变量 | 说明 | 默认值 |
+| --- | --- | --- |
+| `GINKGO_DEV_APPS` | 由 `ginkgo dev` 自动注入（设为 `1` 才读取链接配置并加载外仓应用）；手工 `next start` 时一般不需要自行设置 | 关闭 |
+| `GINKGO_DEV_APP_PATHS` | 由 `ginkgo dev <目录>` 自动注入的临时链接（JSON 字符串数组）；显式设置（含空数组）时忽略 `config/dev-apps.json` 持久链接 | 无 |
+
+持久链接保存在 `<存储根>/config/dev-apps.json`（`ginkgo link/unlink/links` 管理）。链接应用的启停/卸载/安装由 CLI 管理，平台写操作接口会拒绝 dev-link 中的应用。
