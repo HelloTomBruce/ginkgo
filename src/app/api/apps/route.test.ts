@@ -13,7 +13,9 @@ import { DELETE as uninstallDelete } from "./[appId]/route";
 import { AppPackageManager } from "@/lib/apps/packageManager";
 
 describe("/api/apps 应用管理 API 薄壳路由", () => {
-  it("GET /api/apps 返回应用列表及健康检查结果", async () => {
+  // CI 冷启动 bootstrap（工作区包编译 + 安装解析失败快路径）可能超出 vitest
+  // 默认 5s——路由薄壳测试只关心装配面形状，放宽超时
+  it("GET /api/apps 返回应用列表及健康检查结果", { timeout: 20000 }, async () => {
     const res = await GET();
     expect(res.status).toBe(200);
     const json = await res.json();

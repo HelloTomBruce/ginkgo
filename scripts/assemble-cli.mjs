@@ -1099,7 +1099,6 @@ async function main() {
         const from = path.join(externalRootNm, name);
         if (!fssync.existsSync(path.join(from, "package.json"))) continue;
         const runtimeTarget = path.join(CLI_RUNTIME_DIR, "node_modules", name);
-        let subDeps = {};
         if (!fssync.existsSync(runtimeTarget)) {
           await fs.cp(from, runtimeTarget, { recursive: true });
           hoistedCopied++;

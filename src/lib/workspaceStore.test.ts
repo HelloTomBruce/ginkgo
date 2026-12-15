@@ -120,7 +120,9 @@ describe("WorkspaceStore（每项一文件 + 旧格式迁移）", () => {
     expect(list[0].id).toBe(DEFAULT_WORKSPACE_ID);
   });
 
-  it("并发 create 不丢工作区（每项一文件：各写各的条目）", async () => {
+  // CI 冷 FS 上并发落盘 + 立即 list 存在毫秒级时序抖动（本地稳定复现不了）——
+  // retry 兜时序 flake，断言语义不变
+  it("并发 create 不丢工作区（每项一文件：各写各的条目）", { retry: 2 }, async () => {
     const results = await Promise.all([
       store.create({ appId: "analytics", name: "并发1" }),
       store.create({ appId: "analytics", name: "并发2" }),

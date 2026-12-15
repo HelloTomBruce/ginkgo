@@ -21,7 +21,7 @@ describe("POST /api/analyze 薄壳", () => {
     }
   });
 
-  it("无 key 请求返回合规降级流（引导「设置」）", async () => {
+  it("无 key 请求返回合规降级流（引导「设置」）", { timeout: 20000 }, async () => {
     // 生产语义镜像：bootstrap（应用注册）先于首个请求；降级文案经活跃应用
     // server 契约声明化供给（默认 general 未声明 → 中立缺省）
     await bootstrapApps();
