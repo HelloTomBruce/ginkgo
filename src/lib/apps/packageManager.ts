@@ -323,15 +323,16 @@ export class AppPackageManager {
           );
         }
         // 平台 ↔ 应用版本契约（W1）：不兼容不注册，原因进入 failures（UI 可见）；
-        // 未声明 engines/clientAbi 的旧包放行但打"未验证"告警（0.4 收紧为拒绝）。
+        // 0.4 兑现预告：未声明 engines/clientAbi 的包拒绝装载（兼容性不可静默未知）
         const compat = checkAppCompatibility(pkg.manifest, currentHostRuntime());
         if (!compat.ok) {
           throw new Error(`应用与平台不兼容：${compat.detail}`);
         }
         if (compat.unverified) {
-          console.warn(
-            `[apps] 应用 [${entry.id}] 未声明 engines/clientAbi（兼容性未验证）；` +
-              "0.4 起未声明的包将被拒绝装载——发布方请在 manifest 补充声明。"
+          const field = compat.reason === "no-engines" ? "engines.platform" : "clientAbi";
+          throw new Error(
+            `应用 [${entry.id}] 未声明 ${field}（0.4 起拒绝装载未声明兼容字段的包）——` +
+              "发布方请在 manifest 补充 engines.platform 与 clientAbi 后重新打包"
           );
         }
         appRegistry.register(adaptLifecycleHealthCheck(pkg), {

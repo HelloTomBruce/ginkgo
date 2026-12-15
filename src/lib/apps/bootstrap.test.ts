@@ -54,6 +54,9 @@ module.exports = {
     version: "1.0.0",
     description: "启动引导测试用",
     icon: "Bot",
+    // 0.4 收紧：合法应用必须声明兼容字段
+    engines: { platform: ">=0.3.0 <0.5.0" },
+    clientAbi: 1,
   },
   client: { welcomeMessage: "hi", presetQueries: [] },
   server: { buildSystemPrompt: () => "demo prompt" },
@@ -253,6 +256,9 @@ describe("应用启动引导 bootstrapApps", () => {
       description: "dev-link fixture",
       icon: "Bot",
       package: `@scope/app-${appId}`,
+      // 0.4 兑现收紧：未声明兼容字段的链接应用拒绝装载
+      engines: { platform: ">=0.3.0 <0.5.0" },
+      clientAbi: 1,
     };
     if (options?.clientEntry) manifest.clientEntry = options.clientEntry;
     await fs.writeFile(

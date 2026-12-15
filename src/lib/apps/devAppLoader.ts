@@ -279,10 +279,15 @@ export async function loadDevApp(rawAppRoot: string): Promise<DevAppLoadResult> 
       entryPath: entry.entryPath,
     });
   }
-  const compatWarning =
-    compat.ok && compat.unverified
-      ? `应用未声明 ${compat.reason === "no-engines" ? "engines.platform" : "clientAbi"}（兼容性未验证），已加载；0.4 起未声明的包将被拒绝`
-      : undefined;
+  // 0.4 兑现预告：未声明 engines/clientAbi 拒绝装载（与安装链路同口径）
+  if (compat.ok && compat.unverified) {
+    const field = compat.reason === "no-engines" ? "engines.platform" : "clientAbi";
+    return fail(
+      `应用未声明 ${field}（0.4 起拒绝装载未声明兼容字段的包）——请在 manifest 补充声明`,
+      { packageName, entryPath: entry.entryPath }
+    );
+  }
+  const compatWarning = undefined;
 
   // 5. 客户端入口（可缺失；存在性独立校验——服务端能力不受其影响）
   const clientEntry = resolveClientEntryPath(manifest.clientEntry, appRoot);

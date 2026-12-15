@@ -45,6 +45,9 @@ describe("devAppLoader", () => {
       icon: "Bot",
       package: "@scope/app-demo",
       version: "0.1.0",
+      // 0.4 收紧：合法 fixture 必须声明兼容字段（未声明拒绝有专项用例覆盖）
+      engines: { platform: ">=0.3.0 <0.5.0" },
+      clientAbi: 1,
       ...(options?.manifest ?? {}),
     };
     const installSource =
@@ -167,13 +170,13 @@ export default def;`;
     if (!result.ok) expect(result.error).toContain("兼容性");
   });
 
-  it("未声明 engines/clientAbi → 放行但带未验证告警", async () => {
+  it("未声明 engines/clientAbi → 拒绝装载（0.4 收紧，与安装链路同口径）", async () => {
     const appRoot = await writeFixture(path.join(tmp, "app"), {
       manifest: { engines: undefined, clientAbi: undefined },
     });
     const result = await loadDevApp(appRoot);
-    expect(result.ok).toBe(true);
-    if (result.ok) expect(result.compatWarning).toBeTruthy();
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain("未声明");
   });
 
   it("clientEntry 文件缺失 → 失败；存在 → 记录绝对路径", async () => {
