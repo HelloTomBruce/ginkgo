@@ -37,7 +37,12 @@ export interface UseSessionManagerOptions {
   defaultSessionTitle?: string;
 }
 
-/** 这些标题视为「未命名」，首条用户消息到达时自动按内容生成标题 */
+/**
+ * 这些标题视为「未命名」，首条用户消息到达时自动按内容生成标题。
+ * 「分析」系三条为 analytics 时代（迁出 ginkgo-apps 前）的默认标题——
+ * 保留是为存量会话的自动重命名兼容；新应用默认标题经 client
+ * defaultSessionTitle 声明（迁出应用自带），宿主集合不再增补领域值。
+ */
 export const DEFAULT_TITLES = new Set([
   "新建会话",
   "新会话",

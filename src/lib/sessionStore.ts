@@ -66,7 +66,7 @@ export interface SessionContextMeta {
 
 export interface SessionRecord {
   id: string;
-  /** 所属应用 ID；缺省回落至 DEFAULT_APP_ID ("analytics") */
+  /** 所属应用 ID；缺省回落至 DEFAULT_APP_ID（registry 唯一定义） */
   appId?: string;
   title: string;
   createdAt: number;
