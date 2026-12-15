@@ -1,8 +1,10 @@
 import path from "node:path";
 import fs from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { appRegistry } from "@/lib/apps/registry";
 import { getPluginsDir } from "@/lib/storagePaths";
+import { isDevAppsEnabled, getDevLinkByAppId } from "@/lib/apps/devLinks";
 
 /**
  * 第三方应用客户端入口下发（领域中立机制）
@@ -41,9 +43,11 @@ export async function GET(
     );
   }
 
-  // 包根目录：plugins 目录下的 node_modules/<packageName>
-  const pluginsDir = getPluginsDir();
-  const packageRoot = path.join(pluginsDir, "node_modules", packageName);
+  // 包根目录：dev-link 应用取链接目录；安装应用取 plugins 目录下的包目录
+  const devLink = isDevAppsEnabled() ? getDevLinkByAppId(appId) : undefined;
+  const packageRoot = devLink?.status === "ready"
+    ? devLink.appRoot
+    : path.join(getPluginsDir(), "node_modules", packageName);
   const target = path.resolve(packageRoot, clientEntry);
 
   // 路径穿越守卫：解析结果必须在该包目录内
@@ -60,7 +64,10 @@ export async function GET(
     // 强校验器：应用版本变化即 ETag 变化（analytics IIFE ≈1.2MB，no-store 会让
     // 浏览器每次加载都全量重下重解析）。no-cache + ETag = 每次以 304 复核，
     // 升级后立刻失效——既拿到缓存收益，又保住「应用升级必须立刻生效」。
-    const etag = `W/"${appId}-${app?.manifest.version ?? "0"}-${source.length}"`;
+    // dev-link 应用版本号在开发期通常不变，改用**内容哈希**：重建即失效。
+    const etag = devLink?.status === "ready"
+      ? `W/"${appId}-dev-${createHash("sha1").update(source).digest("hex").slice(0, 16)}"`
+      : `W/"${appId}-${app?.manifest.version ?? "0"}-${source.length}"`;
     const request = _req;
     if (request.headers.get("if-none-match") === etag) {
       return new Response(null, {

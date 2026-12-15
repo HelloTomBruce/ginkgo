@@ -1,11 +1,20 @@
-import { appRegistry } from "./registry";
+import { appRegistry, isSeededEntry } from "./registry";
 import { isDevWorkspaceSource, resolveWorkspaceInstallDevApp } from "./workspaceAppsInstallDev";
 import { loadAppsConfigWithFallback } from "./appConfigServer";
 import {
   AppPackageManager,
+  runEnvironmentCheck,
   type InstalledAppLoadFailure,
 } from "./packageManager";
-import { getGinkgoHomeDir } from "@/lib/storagePaths";
+import { getGinkgoHomeDir, getConfigDir } from "@/lib/storagePaths";
+import {
+  isDevAppsEnabled,
+  resolveDevLinkPaths,
+  recordDevLink,
+  listDevLinks,
+  type DevLinkRecord,
+} from "./devLinks";
+import { loadDevApp, type DevAppLoadSuccess } from "./devAppLoader";
 
 /**
  * 应用启动引导：让「已安装应用」在进程重启后仍然可用。
@@ -25,6 +34,8 @@ export interface AppsBootstrapReport {
   failures: InstalledAppLoadFailure[];
   /** 配置损坏等可降级问题的提示（UI 可展示） */
   warning?: string;
+  /** dev-link 模式摘要（GINKGO_DEV_APPS=1 时才有意义） */
+  devLinks?: { ready: number; failed: number; source: string };
 }
 
 let bootstrapPromise: Promise<AppsBootstrapReport> | null = null;
@@ -70,12 +81,22 @@ async function runBootstrap(): Promise<AppsBootstrapReport> {
   // 2. 载入配置声明的第三方应用（单个失败不阻断其余；dev 通道已注册的 id 跳过）
   const failures = await AppPackageManager.registerInstalledApps(config);
 
+  // 2.5 dev-link 通道（docs/cli-local-dev-plan.md）：仅 GINKGO_DEV_APPS=1 时
+  //     加载外仓链接应用（CLI supervisor 传入的临时路径或 config/dev-apps.json）。
+  //     linked 按 manifest.id 覆盖同 id 的已安装非种子应用（类似 npm link），
+  //     种子应用 id 不可覆盖；冲突/失败只记录不阻断其余应用与平台启动。
+  let devLinkSummary: AppsBootstrapReport["devLinks"];
+  if (isDevAppsEnabled()) {
+    devLinkSummary = await registerDevLinkedApps(config);
+  }
+
   const report: AppsBootstrapReport = {
     storageRoot,
     registeredAppIds: appRegistry.getRegisteredIds(),
     enabledAppIds: appRegistry.list().map((app) => app.manifest.id),
     failures,
     ...(warning ? { warning } : {}),
+    ...(devLinkSummary ? { devLinks: devLinkSummary } : {}),
   };
   lastReport = report;
 
@@ -85,7 +106,10 @@ async function runBootstrap(): Promise<AppsBootstrapReport> {
   console.log(
     `[apps] 已注册 ${report.registeredAppIds.length} 个应用` +
       `（启用 ${report.enabledAppIds.length} 个）` +
-      (failures.length > 0 ? `，${failures.length} 个载入失败` : "")
+      (failures.length > 0 ? `，${failures.length} 个载入失败` : "") +
+      (devLinkSummary
+        ? `，dev-link 就绪 ${devLinkSummary.ready}/失败 ${devLinkSummary.failed}（来源: ${devLinkSummary.source}）`
+        : "")
   );
   for (const failure of failures) {
     console.warn(
@@ -108,6 +132,125 @@ async function runBootstrap(): Promise<AppsBootstrapReport> {
   }
 
   return report;
+}
+
+/**
+ * dev-link 通道：加载并注册外仓链接应用（仅 dev 门禁开启时被调用）。
+ *
+ * 规则（docs/cli-local-dev-plan.md §5.2）：
+ * - 临时路径（GINKGO_DEV_APP_PATHS）优先于 config/dev-apps.json；
+ * - 同 id 冲突的两个链接**都不生效**（避免不确定覆盖）；
+ * - 种子应用 id 不可覆盖；已安装非种子应用被 linked 覆盖（安装目录不动，
+ *   unlink 后重启即回退安装版）；
+ * - 权限/兼容性/环境检查在 loader 内完成；这里只做冲突裁决与注册。
+ */
+async function registerDevLinkedApps(
+  config: Awaited<ReturnType<typeof loadAppsConfigWithFallback>>["config"]
+): Promise<NonNullable<AppsBootstrapReport["devLinks"]>> {
+  const { paths, source, warnings } = await resolveDevLinkPaths();
+  for (const warn of warnings) {
+    console.warn(`[apps] dev-link: ${warn}`);
+  }
+  if (paths.length === 0) return { ready: 0, failed: 0, source };
+
+  // 逐目录加载（顺序保持日志可读；单个失败不阻断其余）
+  const loaded: DevAppLoadSuccess[] = [];
+  for (const linkPath of paths) {
+    const result = await loadDevApp(linkPath);
+    if (result.ok) {
+      if (result.compatWarning) {
+        console.warn(`[apps] dev-link [${result.packageName}]: ${result.compatWarning}`);
+      }
+      loaded.push(result);
+    } else {
+      console.warn(`[apps] dev-link 载入失败（${result.appRoot}）: ${result.error}`);
+    }
+  }
+
+  // 同 id 冲突裁决：两个链接解析出同一 appId → 都标记为冲突错误
+  const byId = new Map<string, DevAppLoadSuccess>();
+  for (const result of loaded) {
+    const id = result.app.manifest.id;
+    const prev = byId.get(id);
+    if (!prev) {
+      byId.set(id, result);
+      continue;
+    }
+    const conflictError = `appId "${id}" 与另一个链接冲突（${prev.appRoot}），两个链接均不生效`;
+    for (const dup of [prev, result]) {
+      const record: DevLinkRecord = {
+        appRoot: dup.appRoot,
+        packageName: dup.packageName,
+        entryPath: dup.entryPath,
+        ...(dup.clientEntryPath ? { clientEntryPath: dup.clientEntryPath } : {}),
+        status: "error",
+        error: conflictError,
+      };
+      recordDevLink(record);
+    }
+    console.warn(`[apps] dev-link: ${conflictError}`);
+    byId.delete(id);
+  }
+
+  // 注册：种子 id 拒绝；已安装非种子 id 覆盖；新 id 追加
+  let ready = 0;
+  for (const result of byId.values()) {
+    const appId = result.app.manifest.id;
+    const existingEntry = config.apps.find((item) => item.id === appId);
+    if (existingEntry && isSeededEntry(existingEntry)) {
+      const error = `appId "${appId}" 属于平台种子应用，dev-link 不允许覆盖`;
+      recordDevLink({
+        appRoot: result.appRoot,
+        appId,
+        packageName: result.packageName,
+        entryPath: result.entryPath,
+        ...(result.clientEntryPath ? { clientEntryPath: result.clientEntryPath } : {}),
+        status: "error",
+        error,
+      });
+      console.warn(`[apps] dev-link: ${error}`);
+      continue;
+    }
+    // 环境检查（非阻断，与安装链路同一探测实现）
+    try {
+      const envCheck = await runEnvironmentCheck(result.app, getConfigDir());
+      if (envCheck?.status === "missing_deps") {
+        const missing = envCheck.items
+          .filter((item) => item.status === "missing")
+          .map((item) => item.title)
+          .join("、");
+        console.warn(
+          `[apps] dev-link [${appId}] 环境校验存在缺失项（不拦截加载）：${missing || envCheck.status}`
+        );
+      }
+    } catch {
+      // 探测异常不影响加载
+    }
+    if (!result.app.manifest.permissions?.length) {
+      console.warn(
+        `[apps] dev-link [${appId}] 未声明权限清单：加载即授予本机完整访问权（服务端代码执行与文件/网络访问）——dev 模式下由显式命令视为授权`
+      );
+    }
+    appRegistry.register(result.app, {
+      enabled: existingEntry ? existingEntry.enabled !== false : true,
+    });
+    recordDevLink({
+      appRoot: result.appRoot,
+      appId,
+      packageName: result.packageName,
+      entryPath: result.entryPath,
+      ...(result.clientEntryPath ? { clientEntryPath: result.clientEntryPath } : {}),
+      status: "ready",
+      ...(existingEntry ? { overrideInstalled: true } : {}),
+    });
+    if (existingEntry) {
+      console.log(`[apps] dev-link [${appId}] 已覆盖同 id 已安装应用（${result.appRoot}）`);
+    }
+    ready += 1;
+  }
+
+  const failed = listDevLinks().filter((record) => record.status === "error").length;
+  return { ready, failed, source };
 }
 
 /**

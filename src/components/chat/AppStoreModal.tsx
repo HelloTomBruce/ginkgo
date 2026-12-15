@@ -13,6 +13,7 @@ import {
   Check,
   AlertTriangle,
   CheckCircle2,
+  FlaskConical,
   Trash2,
   Copy,
   TrendingUp,
@@ -31,6 +32,14 @@ import { EnvCheckMatrix } from "./EnvCheckMatrix";
 import { toast } from "@/lib/toast";
 import { useLocale } from "@/i18n";
 
+/** /api/apps devLinks 诊断条目（GINKGO_DEV_APPS=1 时返回） */
+export interface AppDevLinkInfo {
+  appId?: string;
+  path: string;
+  status: "ready" | "error";
+  error?: string;
+}
+
 export interface AppStoreItem {
   id: string;
   name: string;
@@ -43,6 +52,8 @@ export interface AppStoreItem {
   /** 安装来源（W3-L1c）：registry=应用中心安装 / tarball=本地包安装；内置应用无 */
   installSource?: "registry" | "tarball";
   isRegistered: boolean;
+  /** 本地开发链接（GINKGO_DEV_APPS=1 且该 app 由 ginkgo dev/link 注入） */
+  devLinked?: boolean;
   /** 载入失败原因（未注册时有值） */
   loadError?: string;
   /** 健康检查结果（与 SDK 契约同源，避免本地重复定义漂移） */
@@ -77,6 +88,7 @@ export function AppStoreModal({
 }: AppStoreModalProps) {
   const { t } = useLocale();
   const [apps, setApps] = useState<AppStoreItem[]>([]);
+  const [devLinks, setDevLinks] = useState<AppDevLinkInfo[]>([]);
   // 挂载即视为加载中：避免在 effect 内同步 setState 触发级联渲染
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
@@ -101,20 +113,28 @@ export function AppStoreModal({
   const [envCheck, setEnvCheck] = useState<EnvCheckReport | null>(null);
 
   /** 取数唯一实现（挂载 effect 与手动刷新共用，避免两份 fetch 逻辑漂移） */
-  const loadApps = useCallback(async (signal?: AbortSignal): Promise<AppStoreItem[]> => {
+  const loadApps = useCallback(
+    async (
+      signal?: AbortSignal
+    ): Promise<{ apps: AppStoreItem[]; devLinks: AppDevLinkInfo[] }> => {
     const res = await fetch("/api/apps", signal ? { signal } : undefined);
     if (!res.ok) {
       throw new Error(t("appStore.loadFailedHttp", { status: res.status }));
     }
-    const data = (await res.json()) as { apps?: AppStoreItem[] };
-    return data.apps ?? [];
+    const data = (await res.json()) as {
+      apps?: AppStoreItem[];
+      devLinks?: AppDevLinkInfo[];
+    };
+    return { apps: data.apps ?? [], devLinks: data.devLinks ?? [] };
   }, [t]);
 
   /** 手动刷新（按钮/安装完成后） */
   const fetchApps = useCallback(async () => {
     setIsLoading(true);
     try {
-      setApps(await loadApps());
+      const { apps: items, devLinks: links } = await loadApps();
+      setApps(items);
+      setDevLinks(links);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
     } finally {
@@ -127,7 +147,10 @@ export function AppStoreModal({
     if (!isOpen) return;
     const controller = new AbortController();
     loadApps(controller.signal)
-      .then((items) => setApps(items))
+      .then(({ apps: items, devLinks: links }) => {
+        setApps(items);
+        setDevLinks(links);
+      })
       .catch((err: unknown) => {
         if (err instanceof DOMException && err.name === "AbortError") return;
         toast.error(err instanceof Error ? err.message : String(err));
@@ -406,6 +429,50 @@ export function AppStoreModal({
           </div>
         </div>
 
+        {/* dev-link 状态面板（仅 ginkgo dev 进程返回非空清单时渲染） */}
+        {devLinks.length > 0 && (
+          <div
+            className="rounded-xl border border-gold-border bg-gold-soft/50 px-3 py-2 text-11 shrink-0"
+            data-testid="app-store-dev-links"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-foreground flex items-center gap-1.5">
+                <FlaskConical className="w-3.5 h-3.5 text-gold-fg" />
+                {t("appStore.devLinkPanelTitle")}
+              </span>
+              <span className="text-foreground-faint">{t("appStore.devLinkPanelHint")}</span>
+            </div>
+            <ul className="mt-1.5 space-y-1">
+              {devLinks.map((link) => (
+                <li key={link.path} className="flex items-start gap-1.5 min-w-0">
+                  {link.status === "ready" ? (
+                    <CheckCircle2 className="w-3 h-3 mt-0.5 text-success-fg shrink-0" />
+                  ) : (
+                    <AlertTriangle className="w-3 h-3 mt-0.5 text-warning-fg shrink-0" />
+                  )}
+                  <span className="min-w-0">
+                    <span className="font-mono text-foreground-subtle break-all">
+                      {link.path}
+                    </span>
+                    {link.appId && (
+                      <span className="text-foreground-faint"> · {link.appId}</span>
+                    )}
+                    {link.status === "error" && link.error && (
+                      <span className="block text-warning-fg break-all">{link.error}</span>
+                    )}
+                    {link.status === "ready" && (
+                      <span className="text-foreground-faint">
+                        {" "}
+                        · {t("appStore.devLinkReady")}
+                      </span>
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         {/* 搜索与分类栏 */}
         <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center justify-between shrink-0">
           <div className="relative flex-1">
@@ -641,6 +708,14 @@ export function AppStoreModal({
                                   {t("appStore.builtin")}
                                 </span>
                               )}
+                              {app.devLinked && (
+                                <span
+                                  className="text-2xs px-1.5 py-0.5 rounded bg-gold-soft text-gold-fg shrink-0 font-normal"
+                                  title={t("appStore.devLinkedTitle")}
+                                >
+                                  {t("appStore.devLinked")}
+                                </span>
+                              )}
                             </div>
                             <span className="text-2xs text-foreground-faint font-mono mt-0.5 block truncate">
                               ID: {app.id} {app.package ? `· ${app.package}` : ""}
@@ -654,14 +729,19 @@ export function AppStoreModal({
                             type="button"
                             role="switch"
                             aria-checked={app.enabled}
+                            disabled={app.devLinked}
                             onClick={() => handleToggle(app.id, app.enabled)}
-                            className={`w-9 h-5 rounded-full transition-colors relative cursor-pointer ${
-                              app.enabled ? "bg-brand-fg" : "bg-border-strong"
-                            }`}
+                            className={`w-9 h-5 rounded-full transition-colors relative ${
+                              app.devLinked
+                                ? "opacity-50 cursor-not-allowed"
+                                : "cursor-pointer"
+                            } ${app.enabled ? "bg-brand-fg" : "bg-border-strong"}`}
                             title={
-                              app.enabled
-                                ? t("datasource.disable")
-                                : t("datasource.enable")
+                              app.devLinked
+                                ? t("appStore.devLinkedTitle")
+                                : app.enabled
+                                  ? t("datasource.disable")
+                                  : t("datasource.enable")
                             }
                           >
                             <span
@@ -717,13 +797,18 @@ export function AppStoreModal({
                         </span>
                       )}
 
-                      {/* 卸载操作（仅非内置应用支持） */}
+                      {/* 卸载操作（仅非内置应用支持；dev-link 中禁用） */}
                       {!app.builtin && (
                         <button
                           type="button"
+                          disabled={app.devLinked}
                           onClick={() => handleUninstall(app.id)}
-                          className="text-danger-fg hover:bg-danger-soft/40 p-1 rounded-md transition-colors cursor-pointer flex items-center gap-1 text-11"
-                          title={t("appStore.uninstallTitle")}
+                          className={`p-1 rounded-md transition-colors flex items-center gap-1 text-11 ${
+                            app.devLinked
+                              ? "text-foreground-faint cursor-not-allowed"
+                              : "text-danger-fg hover:bg-danger-soft/40 cursor-pointer"
+                          }`}
+                          title={app.devLinked ? t("appStore.devLinkedTitle") : t("appStore.uninstallTitle")}
                         >
                           <Trash2 className="w-3 h-3" />
                           <span>{t("appStore.uninstall")}</span>

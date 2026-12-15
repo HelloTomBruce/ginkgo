@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { AppPackageManager } from "@/lib/apps/packageManager";
 import { validatePackageSpec } from "@/lib/apps/appSpec";
+import { isDevAppsEnabled, listDevLinks } from "@/lib/apps/devLinks";
 import type { AppPermission } from "@ginkgolab/app-sdk";
 
 /**
@@ -66,6 +67,22 @@ export async function POST(req: Request) {
         { error: `非法的应用包标识：${validation.reason}` },
         { status: 400 }
       );
+    }
+
+    // dev-link 冲突防护：npm 名与链接中的包名一致 → 拒绝（安装会覆盖插件树，
+    // 而 linked 定义仍会覆盖注册表，产生「装了却跑链接版」的迷惑状态）
+    if (isDevAppsEnabled() && validation.value.packageName) {
+      const linked = listDevLinks().find(
+        (record) => record.packageName === validation.value.packageName
+      );
+      if (linked) {
+        return NextResponse.json(
+          {
+            error: `包 ${validation.value.packageName} 正在本地开发链接（${linked.appRoot}）中运行，请先在 CLI 侧 unlink 再安装`,
+          },
+          { status: 409 }
+        );
+      }
     }
 
     const acknowledged = Array.isArray(body.acknowledgedPermissions)

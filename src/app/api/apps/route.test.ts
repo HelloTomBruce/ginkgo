@@ -1,5 +1,11 @@
 // @vitest-environment node
 import { describe, it, expect, vi, afterEach } from "vitest";
+// GET 路由内的 connection()（动态渲染守卫）依赖 Next 请求作用域——单测直调
+// handler 时不存在该作用域，mock 为空实现（生产环境由 Next 运行时提供）。
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/server")>()),
+  connection: async () => {},
+}));
 import { GET } from "./route";
 import { POST as installPost } from "./install/route";
 import { POST as togglePost } from "./[appId]/toggle/route";

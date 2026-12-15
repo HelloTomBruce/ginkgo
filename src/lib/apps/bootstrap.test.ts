@@ -13,6 +13,7 @@ import { appRegistry } from "./registry";
 import { saveAppsConfig } from "./appConfigServer";
 import { AppPackageManager } from "./packageManager";
 import { resetStorageRootCacheForTesting } from "@/lib/storagePaths";
+import { resetDevLinksForTesting, listDevLinks } from "./devLinks";
 
 /**
  * 引导期的 D1 自愈会去 registry 取包；单元测试必须与网络隔离（否则在满负载的
@@ -93,16 +94,20 @@ describe("应用启动引导 bootstrapApps", () => {
 
   beforeEach(async () => {
     process.env = { ...originalEnv };
-    tmpHome = await fs.mkdtemp(path.join(os.tmpdir(), "ginkgo-bootstrap-"));
+    // realpath：macOS /var → /private/var，dev-link 加载器按 realpath 记录 appRoot，
+    // 断言与 fixture 路径必须同源
+    tmpHome = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "ginkgo-bootstrap-")));
     process.env.GINKGO_HOME = tmpHome;
     resetStorageRootCacheForTesting();
     resetAppsBootstrapForTesting();
+    resetDevLinksForTesting();
   });
 
   afterEach(async () => {
     process.env = originalEnv;
     resetStorageRootCacheForTesting();
     resetAppsBootstrapForTesting();
+    resetDevLinksForTesting();
     vi.restoreAllMocks();
     await fs.rm(tmpHome, { recursive: true, force: true }).catch(() => {});
   });
@@ -228,5 +233,133 @@ describe("应用启动引导 bootstrapApps", () => {
     expect(report.warning).toContain("损坏");
     expect(report.registeredAppIds).toContain("analytics");
     expect(appRegistry.isAppEnabled("analytics")).toBe(true);
+  });
+
+  // ---------- dev-link 通道（GINKGO_DEV_APPS=1） ----------
+
+  /** 写一个构建产物形态的 linked 应用 fixture（ESM install.mjs，可直接 import） */
+  async function writeLinkedApp(
+    dir: string,
+    appId: string,
+    options?: { clientEntry?: string; writeClient?: boolean }
+  ): Promise<string> {
+    await fs.mkdir(path.join(dir, "dist"), { recursive: true });
+    const manifest: Record<string, unknown> = {
+      id: appId,
+      name: `Linked ${appId}`,
+      version: "0.1.0",
+      description: "dev-link fixture",
+      icon: "Bot",
+      package: `@scope/app-${appId}`,
+    };
+    if (options?.clientEntry) manifest.clientEntry = options.clientEntry;
+    await fs.writeFile(
+      path.join(dir, "dist", "install.mjs"),
+      `export default { manifest: ${JSON.stringify(manifest)}, client: { welcomeMessage: "linked", presetQueries: [] }, server: {} };`
+    );
+    if (options?.writeClient && options.clientEntry) {
+      await fs.writeFile(
+        path.join(dir, "dist", path.basename(options.clientEntry)),
+        "var __GINKGO_PLUGIN__ = {}; __GINKGO_PLUGIN__;"
+      );
+    }
+    await fs.writeFile(
+      path.join(dir, "package.json"),
+      JSON.stringify({
+        name: `@scope/app-${appId}`,
+        type: "module",
+        publishConfig: {
+          exports: { ".": { import: "./dist/install.mjs", default: "./dist/install.mjs" } },
+        },
+      })
+    );
+    return dir;
+  }
+
+  it("dev 关闭（默认）：即使存在 GINKGO_DEV_APP_PATHS 也不加载链接应用", async () => {
+    const linkDir = await writeLinkedApp(path.join(tmpHome, "linked-app"), "linkedapp");
+    process.env.GINKGO_DEV_APP_PATHS = JSON.stringify([linkDir]);
+
+    await bootstrapApps();
+
+    expect(appRegistry.has("linkedapp")).toBe(false);
+    expect(listDevLinks()).toHaveLength(0);
+  });
+
+  it("dev 开启：临时路径链接应用注册成功，manifest/package 一致", async () => {
+    const linkDir = await writeLinkedApp(path.join(tmpHome, "linked-app"), "linkedapp");
+    process.env.GINKGO_DEV_APPS = "1";
+    process.env.GINKGO_DEV_APP_PATHS = JSON.stringify([linkDir]);
+
+    const report = await bootstrapApps();
+
+    expect(appRegistry.has("linkedapp")).toBe(true);
+    expect(appRegistry.getEnabled("linkedapp")?.manifest.name).toBe("Linked linkedapp");
+    expect(report.devLinks).toEqual({ ready: 1, failed: 0, source: "env" });
+  });
+
+  it("dev 开启：linked 覆盖同 id 已安装非种子应用，卸载配置不动", async () => {
+    await installFakePackage("@demo/app");
+    await writeConfig([
+      { id: "analytics", package: "@ginkgolab/app-analytics", enabled: true, builtin: true },
+      { id: "demo", package: "@demo/app", enabled: true, builtin: false },
+    ]);
+    // fixture 的 linked manifest.id 必须与已安装 id 一致：直接写 demo id
+    const linkDir = await writeLinkedApp(path.join(tmpHome, "linked-demo"), "demo");
+    process.env.GINKGO_DEV_APPS = "1";
+    process.env.GINKGO_DEV_APP_PATHS = JSON.stringify([linkDir]);
+
+    const report = await bootstrapApps();
+
+    expect(appRegistry.getEnabled("demo")?.manifest.name).toBe("Linked demo");
+    expect(appRegistry.getEnabled("demo")?.client.welcomeMessage).toBe("linked");
+    const record = listDevLinks().find((r) => r.appId === "demo");
+    expect(record?.overrideInstalled).toBe(true);
+    // 安装目录与配置都没动
+    expect(report.failures).toHaveLength(0);
+  });
+
+  it("dev 开启：链接 id 命中种子应用 → 拒绝覆盖", async () => {
+    const linkDir = await writeLinkedApp(path.join(tmpHome, "linked-analytics"), "analytics");
+    process.env.GINKGO_DEV_APPS = "1";
+    process.env.GINKGO_DEV_APP_PATHS = JSON.stringify([linkDir]);
+
+    await bootstrapApps();
+
+    // 种子 analytics 仍是 workspace/install 实现
+    expect(appRegistry.getEnabled("analytics")?.manifest.name).not.toBe("Linked analytics");
+    const record = listDevLinks().find((r) => r.appRoot === linkDir);
+    expect(record?.status).toBe("error");
+    expect(record?.error).toContain("种子");
+  });
+
+  it("dev 开启：两个链接同 id 冲突 → 都不注册且可诊断", async () => {
+    const dirA = await writeLinkedApp(path.join(tmpHome, "link-a"), "clash");
+    const dirB = await writeLinkedApp(path.join(tmpHome, "link-b"), "clash");
+    process.env.GINKGO_DEV_APPS = "1";
+    process.env.GINKGO_DEV_APP_PATHS = JSON.stringify([dirA, dirB]);
+
+    await bootstrapApps();
+
+    expect(appRegistry.has("clash")).toBe(false);
+    const errors = listDevLinks().filter((r) => r.status === "error");
+    expect(errors).toHaveLength(2);
+    expect(errors.every((r) => r.error?.includes("冲突"))).toBe(true);
+  });
+
+  it("dev 开启：持久链接（config/dev-apps.json）在无临时路径时生效", async () => {
+    const linkDir = await writeLinkedApp(path.join(tmpHome, "linked-saved"), "savedapp");
+    const configFile = path.join(tmpHome, "config", "dev-apps.json");
+    await fs.mkdir(path.dirname(configFile), { recursive: true });
+    await fs.writeFile(
+      configFile,
+      JSON.stringify({ version: 1, links: [{ path: linkDir, addedAt: "2026-12-15T00:00:00.000Z" }] })
+    );
+    process.env.GINKGO_DEV_APPS = "1";
+
+    const report = await bootstrapApps();
+
+    expect(appRegistry.has("savedapp")).toBe(true);
+    expect(report.devLinks?.source).toBe("config");
   });
 });

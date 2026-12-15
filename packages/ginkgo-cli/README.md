@@ -72,6 +72,43 @@ ginkgo version
 
 ---
 
+## 开发应用（dev-link 本地开发）
+
+在独立仓库开发 Ginkgo 应用时，无需发布 npm 或反复打包安装，直接以**构建产物形态**接入平台：
+
+```bash
+# 终端 1：应用仓库自己的构建监听（tsup watch 等，持续产出 dist/）
+pnpm dev
+
+# 终端 2：临时链接启动（只本次生效）
+ginkgo dev ./my-app --home /tmp/ginkgo-app-dev -p 3106
+```
+
+- 修改服务端 prompt/tool/action → CLI 自动重启平台子进程，下一次请求生效；
+- 修改客户端工作台组件 → 浏览器自动整页刷新；
+- 构建失败时平台保留可用状态并打印错误，修复后自动恢复；
+- 应用在侧栏带「本地开发」标识；启停/卸载由 CLI 管理（平台 UI 会拒绝操作）。
+
+长期开发可保存链接：
+
+```bash
+ginkgo link ./my-app     # 写入 <存储根>/config/dev-apps.json
+ginkgo dev               # 无参数启动，加载保存的链接
+ginkgo links             # 查看保存的链接
+ginkgo unlink ./my-app   # 移除；重启后回退到同 id 已安装版本（如有）
+```
+
+要求与边界：
+
+- 应用须为构建后的 ESM install 形态（`publishConfig.exports["."]` 指向 `dist/install.js`，`"type": "module"`）；客户端插槽经 `manifest.clientEntry` 的 IIFE 提供；
+- dev 模式会执行本地应用代码（等同本机完整访问权），**只在本机开发使用**；绑定非 loopback 地址时 CLI 会打印安全提示；
+- 普通 `ginkgo` / `ginkgo start` 永远不加载本地链接；发布前请用应用中心或本地 tarball 完成一次真实安装验证。
+
+完整设计见仓库 `docs/cli-local-dev-plan.md`。
+
+
+---
+
 ## 运行环境与平台支持
 
 - **Node.js >= 22.12**（见 `engines`）
