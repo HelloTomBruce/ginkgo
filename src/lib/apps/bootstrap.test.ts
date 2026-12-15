@@ -318,18 +318,23 @@ describe("应用启动引导 bootstrapApps", () => {
     expect(report.failures).toHaveLength(0);
   });
 
-  it("dev 开启：链接 id 命中种子应用 → 拒绝覆盖", async () => {
+  it("dev 开启：链接 id 命中种子应用 → 覆盖注册并打 overrideSeeded 标记（config 种子标记不动）", async () => {
+    await writeConfig([
+      { id: "analytics", package: "@ginkgolab/app-analytics", enabled: true, seeded: true },
+    ]);
     const linkDir = await writeLinkedApp(path.join(tmpHome, "linked-analytics"), "analytics");
     process.env.GINKGO_DEV_APPS = "1";
     process.env.GINKGO_DEV_APP_PATHS = JSON.stringify([linkDir]);
 
-    await bootstrapApps();
+    const report = await bootstrapApps();
 
-    // 种子 analytics 仍是 workspace/install 实现
-    expect(appRegistry.getEnabled("analytics")?.manifest.name).not.toBe("Linked analytics");
+    // dev-link 是显式开发者意图：迁出后的种子应用（analytics）开发工作流
+    // 即「dev-link 覆盖种子安装」——注册成功且可诊断
+    expect(appRegistry.getEnabled("analytics")?.manifest.name).toBe("Linked analytics");
     const record = listDevLinks().find((r) => r.appRoot === linkDir);
-    expect(record?.status).toBe("error");
-    expect(record?.error).toContain("种子");
+    expect(record?.status).toBe("ready");
+    expect(record?.overrideSeeded).toBe(true);
+    expect(report.failures).toHaveLength(0);
   });
 
   it("dev 开启：两个链接同 id 冲突 → 都不注册且可诊断", async () => {

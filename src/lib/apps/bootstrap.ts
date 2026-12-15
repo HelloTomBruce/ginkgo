@@ -192,25 +192,14 @@ async function registerDevLinkedApps(
     byId.delete(id);
   }
 
-  // 注册：种子 id 拒绝；已安装非种子 id 覆盖；新 id 追加
+  // 注册：任意已有 id（含种子）都允许覆盖——dev-link 是显式开发者意图，
+  // 迁出后的种子应用（analytics 等）开发工作流即「dev-link 覆盖种子安装」；
+  // 新 id 追加。种子覆盖打专属标记与 warn（可诊断，config 种子标记不动）
   let ready = 0;
   for (const result of byId.values()) {
     const appId = result.app.manifest.id;
     const existingEntry = config.apps.find((item) => item.id === appId);
-    if (existingEntry && isSeededEntry(existingEntry)) {
-      const error = `appId "${appId}" 属于平台种子应用，dev-link 不允许覆盖`;
-      recordDevLink({
-        appRoot: result.appRoot,
-        appId,
-        packageName: result.packageName,
-        entryPath: result.entryPath,
-        ...(result.clientEntryPath ? { clientEntryPath: result.clientEntryPath } : {}),
-        status: "error",
-        error,
-      });
-      console.warn(`[apps] dev-link: ${error}`);
-      continue;
-    }
+    const overridesSeeded = existingEntry !== undefined && isSeededEntry(existingEntry);
     // 环境检查（非阻断，与安装链路同一探测实现）
     try {
       const envCheck = await runEnvironmentCheck(result.app, getConfigDir());
@@ -242,8 +231,13 @@ async function registerDevLinkedApps(
       ...(result.clientEntryPath ? { clientEntryPath: result.clientEntryPath } : {}),
       status: "ready",
       ...(existingEntry ? { overrideInstalled: true } : {}),
+      ...(overridesSeeded ? { overrideSeeded: true } : {}),
     });
-    if (existingEntry) {
+    if (overridesSeeded) {
+      console.warn(
+        `[apps] dev-link [${appId}] 已覆盖同 id 种子应用（config 种子标记不动；无 dev-link 的启动仍走种子安装）`
+      );
+    } else if (existingEntry) {
       console.log(`[apps] dev-link [${appId}] 已覆盖同 id 已安装应用（${result.appRoot}）`);
     }
     ready += 1;

@@ -171,6 +171,8 @@ export interface DevLinkRecord {
   error?: string;
   /** 是否覆盖了同 id 的已安装（非种子）应用 */
   overrideInstalled?: boolean;
+  /** 是否覆盖了同 id 的种子应用（显式 dev-link 即意图；config 种子标记不动） */
+  overrideSeeded?: boolean;
 }
 
 const devLinkRecords = /* 遵循仓库 globalThis 单例惯例（registry/datasources 同款）：
