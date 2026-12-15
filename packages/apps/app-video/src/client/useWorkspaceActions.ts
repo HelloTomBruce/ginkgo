@@ -169,9 +169,8 @@ export function useWorkspaceActions(
     });
   }, [previewUrl]);
 
-  /** 变量保存后的故事板刷新（服务端已自动 re-snapshot，客户端仅重拉清单） */
+  /** 故事板刷新：只重拉清单、不先清空（避免轮询/切 Tab 时列表闪烁） */
   const reloadSnapshots = useCallback(async () => {
-    setSnapshots([]);
     const snapRes = await callAction("video_list_snapshots");
     if (snapRes?.ok) setSnapshots(snapRes.snapshots ?? []);
   }, [callAction]);

@@ -12,6 +12,8 @@
  * 时抛出可识别的错误，其余数据源与页面正常工作。
  */
 
+import { resolvePackageRoot } from "@ginkgolab/app-sdk/package-resolution";
+
 /** DuckDB 原生二进制不可用（可被上层捕获并降级，不应扩散为全站 500） */
 export class DuckDBNativeUnavailableError extends Error {
   constructor(options?: { cause?: unknown }) {
@@ -43,9 +45,18 @@ let cached: DuckDBApi | null = null;
 export async function loadDuckDBApi(): Promise<DuckDBApi> {
   if (cached) return cached;
   try {
+    // 统一经 L0 定位器解析：Next dev 会把本包打进 .next chunk，直接
+    // createRequire(import.meta.url) 会从 chunk 目录解析（pnpm 非提升布局下
+    // 根 node_modules 没有 @duckdb），表现为原生模块"不可用"。
+    const resolved = resolvePackageRoot("@duckdb/node-api", {
+      from: "@ginkgolab/datasources",
+    });
+    if (!resolved) {
+      throw new Error("未在依赖树中定位到 @duckdb/node-api");
+    }
     const { createRequire } = await import("node:module");
-    const runtimeRequire = createRequire(import.meta.url);
-    // 运行时拼接：刻意避免打包器的静态分析
+    const runtimeRequire = createRequire(resolved.packageJson);
+    // 运行时拼接：刻意避免打包器的静态分析（保持懒加载边界）
     const specifier = ["@duckdb", "node-api"].join("/");
     cached = runtimeRequire(specifier) as DuckDBApi;
     return cached;

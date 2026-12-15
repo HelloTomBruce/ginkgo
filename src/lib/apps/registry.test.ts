@@ -257,3 +257,12 @@ describe("AppRegistry 配置驱动注册表", () => {
     expect(appRegistry.list().map((a) => a.manifest.id)).toHaveLength(5);
   });
 });
+
+describe("appRegistry canonical 单例", () => {
+  it("挂载 globalThis，路由分包/开发态热重载共享同一注册表（防 App not found）", () => {
+    expect(
+      (globalThis as unknown as { __ginkgo_app_registry__?: unknown })
+        .__ginkgo_app_registry__
+    ).toBe(appRegistry);
+  });
+});

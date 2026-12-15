@@ -145,6 +145,32 @@ describe("架构守卫", () => {
     ).toEqual([]);
   });
 
+  it("应用/能力包的服务端依赖定位不得直连 createRequire(import.meta.url)（须走 L0 定位器）", async () => {
+    // Next/Turbopack 会把应用/能力包源码打进 .next chunk：import.meta.url 不再是包位置，
+    // 静态 require.resolve 还可能被改写成内部模块 id。统一走 @ginkgolab/app-sdk/package-resolution。
+    const packagesDir = path.join(REPO_ROOT, "packages");
+    const targets = [path.join(REPO_ROOT, "packages/apps")];
+    for (const entry of await fs.readdir(packagesDir, { withFileTypes: true })) {
+      if (entry.isDirectory() && entry.name.startsWith("ginkgo-")) {
+        targets.push(path.join(packagesDir, entry.name, "src"));
+      }
+    }
+    const offenses: Offense[] = [];
+    for (const target of targets) {
+      offenses.push(
+        ...(await scan(target, [/createRequire\s*\(\s*import\.meta\.url\s*\)/], {
+          skipTests: true,
+          skip: (file) => file.endsWith(path.join("ginkgo-app-sdk", "src", "packageResolution.ts")),
+          ignoreComments: true,
+        }))
+      );
+    }
+    expect(
+      offenses,
+      `请改用 @ginkgolab/app-sdk/package-resolution 的 resolvePackageRoot：\n${format(offenses)}`
+    ).toEqual([]);
+  });
+
   it("应用包与能力包不得 import 宿主 @/（依赖单向）", async () => {
     const targets = [
       "packages/ginkgo-llm/src",

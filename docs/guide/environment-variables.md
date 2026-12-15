@@ -18,7 +18,7 @@
 | `LLM_TASK_TOKEN_BUDGET` | 单任务累计 token 预算（超限写 `budget_exhausted` 终态并中止） | **不限制**（显式给 >0 值启用，钳 10k–5M；≤0 视为不限制） |
 | `LLM_MAX_CONCURRENT_TASKS` | 进程级同时 running 任务数上限（超限返回 429） | 8（钳 1–64） |
 | `LLM_TOOL_OUTPUT_MAX_BYTES` | 单个工具结果进入模型上下文的字节上限（头尾保留截断） | 32768（钳 4KB–1MB） |
-| `LLM_MAX_OUTPUT_TOKENS` | 每步输出 token 上限 | 16384（钳 1024–65536） |
+| `LLM_MAX_OUTPUT_TOKENS` | 每步输出 token 上限 | 16384（钳 1024–1000000） |
 | `LLM_MAX_STEPS` | 全局步数熔断上限 | execute 50 / plan 25（钳 1–150） |
 | `LLM_BUILD_MAX_STEPS` | execute/build 模式独立步数预算 | 50 |
 | `LLM_PLAN_MAX_STEPS` | plan 模式独立步数预算 | 25 |

@@ -44,6 +44,8 @@ Ginkgo 是**智能体应用平台**（不是单一定制产品）。分层与依
 | `packages/apps/app-analytics` | `createAnalyticsServer` | 智能数据分析师应用（深度应用）：三模式 prompt、schema 摘要、方法卡、跨源映射、数据源工具、看板产物域全自持 |
 | `packages/apps/app-design` | `getDesignTools` | 体验设计工坊应用：多端响应式视觉画板 (iframe)、设计系统 Token 大盘与样式合规审计 |
 | `packages/apps/app-general` | `getGeneralTools` | 通用智能助手应用：沙箱原子工具（ginkgo-sandbox）+ 浏览器自动化工具（ginkgo-browser）、ArtifactViewer 多维工作台（文件/Git/终端/浏览器 Tab） |
+| `packages/apps/app-ppt` | `pptAppPackage` | 演示工坊应用：演示文稿工程、排版与导出 |
+| `packages/apps/app-video` | `videoAppPackage` | 视频创作工坊应用：HyperFrames 工程、关键帧故事板与视频渲染 |
 | `packages/ginkgo-sandbox` | `createSandboxTools` | 沙箱工作区能力包：四原子工具（read/edit/write/bash）+ explorer 只读增强预设、full/readonly 权限档、run_command env 白名单 |
 | `packages/ginkgo-browser` | `createBrowserTools` / `buildBrowserPromptSection` | 浏览器自动化能力包：dsh-browser-view（Playwright）→ AI SDK Tool 适配、full/readonly 权限档（装配层 allowlist 裁剪）、core/all 工具集、会话作用域隔离、prompt 同源派生 |
 | `packages/ginkgo-models` | `isReasoningModel` / `resolveContextWindow` / `findPreset` | **L2 契约与元数据**：零依赖同构模型包。Provider 预设目录、模型参数归一化、推理判定、动态 models.dev 目录合并与缓存、上下文容量规范 |
@@ -53,7 +55,9 @@ Ginkgo 是**智能体应用平台**（不是单一定制产品）。分层与依
 | `packages/ginkgo-components` | `analyticsLibrary` | 看板规范展示组件库（24 组件）+ 渲染基建（UiSpecRenderer / DSL 校验器 / FilterBus）+ 共享 UI 原语 |
 | `packages/ginkgo-llm` | `createAnalyzeHandler` | **领域中立** LLM 编排：模型链韧性、StreamHub 流中继、三维熔断、上下文投影治理、四接缝 |
 
-宿主 `src/` 只保留：组合根装配、通用 UI 框架（会话流/消息时间线/设置中心）、API 薄壳路由（`analyze` / `dashboards` / `methodology` / `sessions` / `workspace` 等均为拆包转发）。
+宿主 `src/` 只保留：组合根装配（注册表 / bootstrap / 应用安装与种子预装）、通用 UI 框架（会话流/消息时间线/设置中心/应用中心）、API 薄壳路由（`/api/analyze`、`/api/apps/[appId]/action`、`/api/apps/[appId]/[...path]`、`/api/datasources/*`、`/api/cross-source`、`sessions`、`workspace` 等均为拆包转发；原 `/api/dashboards/*`、`/api/methodology` 已迁入 analytics 的 `httpHandlers`）。
+
+**应用装载与依赖**：五个应用统一为 npm 安装形态（根出口 `"."` → install 定义，客户端插槽走 `clientEntry` IIFE）；dev 期浏览器用 index 定义、服务端由 bootstrap 用 install 定义富化。应用 server 契约自带全量运行时逻辑（工具/动作/产物/健康检查/生命周期），宿主 `runtimeServers.ts` 只透传注册表；应用运行时定位外部包/资产使用 `@ginkgolab/app-sdk/package-resolution`。
 
 ## 底座契约：插槽与能力
 
@@ -61,7 +65,7 @@ Ginkgo 是**智能体应用平台**（不是单一定制产品）。分层与依
 
 **客户端插槽**（`AppClientContract`）：`welcomeMessage`、`presetQueries` + `resolvePresetQueries`、`WorkspaceComponent` / `InputAccessoryComponent`、`sidebarTabs` / `sidebarQuickActions`、`dashboardToolbar`、`dashboardLibrary`（UiSpec 组件库）、`messageExtensions`、`workspaceView` / `workspaceMount`。
 
-**服务端接缝**（`AppServerContract`）：`buildSystemPrompt` / `getTools` / `needsWorkspace` / `requiresDataTools` / `listArtifacts` / `refreshArtifact`；`ctx.mode`（direct/plan/execute）贯穿 prompt 与工具装配——plan 模式沙箱自动收敛为只读档。
+**服务端接缝**（`AppServerContract`）：`buildSystemPrompt` / `getTools` / `dispatchAction` / `httpHandlers` / `healthCheck` / `checkEnvironment` / `listArtifacts` / `refreshArtifact` / `onSessionEnd`，以及 `deliverable` / `onTaskFinish` 收尾契约；`ctx.mode`（direct/plan/execute）贯穿 prompt 与工具装配——plan 模式沙箱自动收敛为只读档。
 
 **能力消费**：沙箱工具（`@ginkgolab/sandbox`）、浏览器自动化（`@ginkgolab/browser`）、数据源网关（datasources）、看板渲染（components + chart-spec）、方法卡（methodology）、`zodTool` 等底座设施（harness-core）。能力包不 import 应用与宿主，经协议层类型解耦。
 

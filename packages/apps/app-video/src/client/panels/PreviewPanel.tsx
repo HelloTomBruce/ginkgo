@@ -79,7 +79,7 @@ export function PreviewPanel({
         <div className="flex-1 flex items-center justify-center text-foreground-subtle rounded-md border border-border bg-muted/30 px-4 text-center">
           {previewLoading
             ? "预览服务启动中（首次需编译工程，约数秒）…"
-            : "点「启动预览」在新窗口打开实时可交互预览（HyperFrames Studio）"}
+            : "点「启动预览」获取 HyperFrames Studio 实时预览链接；随后点「在新窗口打开实时预览」进入编辑器"}
         </div>
       )}
     </div>

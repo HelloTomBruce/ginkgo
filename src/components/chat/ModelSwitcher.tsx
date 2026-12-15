@@ -63,7 +63,9 @@ export function ModelSwitcher({
   const activeProvider =
     providers.find((p) => p.id === activeProviderId) || providers[0];
 
+  const hasProviders = providers.length > 0;
   const hasApiKey = Boolean(activeProvider?.apiKey?.trim());
+  const unconfiguredLabel = t("modelSwitcher.unconfigured");
 
   // 聚焦搜索输入框
   useEffect(() => {
@@ -111,7 +113,16 @@ export function ModelSwitcher({
     };
   }, [isOpen]);
 
-  const displayName = activeProvider?.name || activeProviderId || "OpenAI";
+  // 空态不伪装成任何默认 provider/model（不再回落 "OpenAI"；首次运行显示「未配置模型」）
+  const displayName = activeProvider?.name || activeProviderId;
+  const hasActiveModel = hasProviders && Boolean(activeModel);
+  const triggerLabel = !hasActiveModel
+    ? hasProviders && displayName
+      ? `${displayName} / ${unconfiguredLabel}`
+      : unconfiguredLabel
+    : shouldShowProvider
+      ? `${displayName} / ${activeModel}`
+      : activeModel;
 
   // 获取最近使用模型列表（最近 3 个）
   const recentList = useMemo(() => {
@@ -175,9 +186,11 @@ export function ModelSwitcher({
         aria-haspopup="listbox"
         aria-expanded={isOpen}
         aria-label={
-          shouldShowProvider
-            ? t("modelSwitcher.ariaWithProvider", { provider: displayName, model: activeModel })
-            : t("modelSwitcher.aria", { model: activeModel })
+          !hasActiveModel
+            ? t("modelSwitcher.ariaUnconfigured")
+            : shouldShowProvider
+              ? t("modelSwitcher.ariaWithProvider", { provider: displayName, model: activeModel })
+              : t("modelSwitcher.aria", { model: activeModel })
         }
         className={
           variant === "header"
@@ -193,7 +206,7 @@ export function ModelSwitcher({
         />
         <Bot className="w-3.5 h-3.5 text-brand-fg shrink-0" />
         <span className="font-medium truncate max-w-[140px] sm:max-w-[200px]">
-          {shouldShowProvider ? `${displayName} / ${activeModel}` : activeModel}
+          {triggerLabel}
         </span>
         <ChevronDown
           className={`w-3 h-3 text-muted-foreground transition-transform ${
@@ -311,8 +324,17 @@ export function ModelSwitcher({
               </div>
             )}
 
-            {/* 无搜索结果 */}
-            {searchQuery.trim() && totalFilteredModels === 0 ? (
+            {/* 尚未配置任何 Provider：不展示任何默认模型，给出引导入口 */}
+            {providers.length === 0 ? (
+              <div className="py-8 px-4 text-center space-y-1.5">
+                <div className="text-xs font-medium text-foreground">
+                  {t("modelSwitcher.emptyProviders")}
+                </div>
+                <div className="text-11 text-foreground-faint">
+                  {t("modelSwitcher.emptyProvidersHint")}
+                </div>
+              </div>
+            ) : searchQuery.trim() && totalFilteredModels === 0 ? (
               <div className="py-6 text-center text-foreground-faint text-xs">
                 {t("modelSwitcher.noMatch")}
               </div>

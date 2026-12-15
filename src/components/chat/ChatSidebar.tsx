@@ -132,6 +132,8 @@ interface ChatSidebarProps {
   onTogglePinSession?: (e: React.MouseEvent, sessionId: string) => void;
   /** 正在输出（流式生成）中的会话 ID 集合 */
   streamingSessionIds?: ReadonlySet<string>;
+  /** 有会话正在输出的应用 ID 集合（应用切换器徽标） */
+  streamingAppIds?: ReadonlySet<string>;
   onEditTitleChange: (text: string) => void;
   onCancelEdit: () => void;
   onPresetSelect: (preset: string) => void;
@@ -190,6 +192,7 @@ export function ChatSidebar({
   onDeleteSession,
   onTogglePinSession,
   streamingSessionIds,
+  streamingAppIds,
   onEditTitleChange,
   onCancelEdit,
   onPresetSelect,
@@ -458,6 +461,7 @@ export function ChatSidebar({
           activeAppId={activeAppId}
           onSwitchApp={onSwitchApp ?? (() => {})}
           onOpenAppStore={onOpenAppStore}
+          streamingAppIds={streamingAppIds}
           {...(apps ? { apps } : {})}
         />
       </div>

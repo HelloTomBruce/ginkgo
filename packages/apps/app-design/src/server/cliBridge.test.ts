@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -51,6 +51,44 @@ describe("CliBridge 本地 bin 寻址与降级防护", () => {
     expect(res.stderr).toContain("[依赖缺失]");
     expect(res.stderr).toContain("completely_fake_cli_xyz_999");
     expect(res.stderr).toContain("npm install -g");
+  });
+
+  it("serveDesignSystem 把 CLI 的 JSON 错误规整为可读 message（不把转义 JSON 丢给 UI）", async () => {
+    const spy = vi.spyOn(CliBridge, "runCommand").mockResolvedValueOnce({
+      code: 1,
+      stdout: "",
+      stderr: JSON.stringify({
+        error: "NOT_A_DESIGN_SYSTEM",
+        message:
+          "project/design-system.json is missing or not a valid design system index",
+      }),
+    } as Awaited<ReturnType<typeof CliBridge.runCommand>>);
+
+    const res = await CliBridge.serveDesignSystem(tmpDir);
+    expect(res.error).toBe(
+      "project/design-system.json is missing or not a valid design system index"
+    );
+    spy.mockRestore();
+  });
+
+  it("checkDesignSystem 透传 problems/issues/notes", async () => {
+    const spy = vi.spyOn(CliBridge, "runCommand").mockResolvedValueOnce({
+      code: 1,
+      stdout: JSON.stringify({
+        problems: 1,
+        issues: [
+          { file: "tokens.json", message: "color.tokens must be a list" },
+        ],
+        notes: [{ file: "components/Cover/preview.html", message: "missing" }],
+      }),
+      stderr: "",
+    } as Awaited<ReturnType<typeof CliBridge.runCommand>>);
+
+    const res = await CliBridge.checkDesignSystem(tmpDir);
+    expect(res.problems).toBe(1);
+    expect(res.issues?.[0]?.message).toBe("color.tokens must be a list");
+    expect(res.notes?.[0]?.file).toBe("components/Cover/preview.html");
+    spy.mockRestore();
   });
 
   it("已知设计 CLI 的 bin 名映射到真实可安装的 scoped 包名（未知 bin 原样返回）", () => {

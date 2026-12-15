@@ -18,6 +18,10 @@ describe("useLlmSettings", () => {
     // 空态下活跃指针不指向不存在的 provider
     expect(result.current.activeProvider).toBeUndefined();
     expect(localStorage.getItem("ginkgo_llm_providers")).toBeNull();
+    // 空态不假设默认模型/端点：activeModel 为空，chatBody 不下发 model/baseURL
+    expect(result.current.activeModel).toBe("");
+    expect(result.current.chatBody.model).toBeUndefined();
+    expect(result.current.chatBody.baseURL).toBeUndefined();
   });
 
   it("legacy 单 key 配置迁移：只迁移凭据本身，不带入内置预设骨架", () => {

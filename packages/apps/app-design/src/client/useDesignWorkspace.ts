@@ -61,6 +61,8 @@ export function useDesignWorkspace({ sessionId, appId, activeTab }: UseDesignWor
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
   const [fileContent, setFileContent] = useState<string>("");
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  /** 最近一次工作台动作（启停服务等）的失败原因：直接展示在 UI，不再只落 console */
+  const [actionError, setActionError] = useState<string | null>(null);
   const pollTriesRef = useRef(0);
 
   const fileTree = useMemo(() => buildFileTree(files), [files]);
@@ -253,61 +255,82 @@ export function useDesignWorkspace({ sessionId, appId, activeTab }: UseDesignWor
     return () => clearInterval(interval);
   }, [activeTab, previewUrl, systemPreviewUrl, hasDesignSystem, loadDesignStatus]);
 
+  // 网关动作失败约定：HTTP 200 但 body 带非空 error 字段（如 CLI 依赖/产物校验失败）
+  const throwIfActionError = useCallback((data: Record<string, unknown>) => {
+    if (typeof data.error === "string" && data.error.trim()) {
+      throw new Error(data.error.trim());
+    }
+  }, []);
+
   // 4. 启动画板预览服务
   const handleStartServe = useCallback(async () => {
+    setActionError(null);
     try {
       setIsLoading(true);
       const data = await sendAppAction("serve");
+      throwIfActionError(data);
       if (typeof data.url === "string") {
         setPreviewUrl(data.url);
       }
     } catch (err) {
       console.error("Failed to start serve:", err);
+      setActionError(err instanceof Error ? err.message : String(err));
     } finally {
       setIsLoading(false);
     }
-  }, [sendAppAction]);
+  }, [sendAppAction, throwIfActionError]);
 
   // 5. 停止画板预览服务
   const handleStopServe = useCallback(async () => {
+    setActionError(null);
     try {
       setIsLoading(true);
-      await sendAppAction("stop");
+      const data = await sendAppAction("stop");
+      throwIfActionError(data);
       setPreviewUrl(null);
     } catch (err) {
       console.error("Failed to stop serve:", err);
+      setActionError(err instanceof Error ? err.message : String(err));
     } finally {
       setIsLoading(false);
     }
-  }, [sendAppAction]);
+  }, [sendAppAction, throwIfActionError]);
 
   // 6. 启动设计系统预览服务 (claude-design-system open)
   const handleStartSystemServe = useCallback(async () => {
+    setActionError(null);
     try {
       setIsLoading(true);
       const data = await sendAppAction("serve_system");
+      throwIfActionError(data);
       if (typeof data.url === "string") {
         setSystemPreviewUrl(data.url);
       }
     } catch (err) {
       console.error("Failed to start system serve:", err);
+      setActionError(err instanceof Error ? err.message : String(err));
     } finally {
       setIsLoading(false);
     }
-  }, [sendAppAction]);
+  }, [sendAppAction, throwIfActionError]);
 
   // 7. 停止设计系统预览服务 (claude-design-system stop)
   const handleStopSystemServe = useCallback(async () => {
+    setActionError(null);
     try {
       setIsLoading(true);
-      await sendAppAction("stop_system");
+      const data = await sendAppAction("stop_system");
+      throwIfActionError(data);
       setSystemPreviewUrl(null);
     } catch (err) {
       console.error("Failed to stop system serve:", err);
+      setActionError(err instanceof Error ? err.message : String(err));
     } finally {
       setIsLoading(false);
     }
-  }, [sendAppAction]);
+  }, [sendAppAction, throwIfActionError]);
+
+  const clearActionError = useCallback(() => setActionError(null), []);
 
   // 8. 执行设计系统 Token 审查
   const handleRunAudit = useCallback(async () => {
@@ -345,6 +368,7 @@ export function useDesignWorkspace({ sessionId, appId, activeTab }: UseDesignWor
     selectedFile,
     fileContent,
     isLoading,
+    actionError,
     // 派生
     fileTree,
     activeDashboard,
@@ -359,6 +383,7 @@ export function useDesignWorkspace({ sessionId, appId, activeTab }: UseDesignWor
     handleStartSystemServe,
     handleStopSystemServe,
     handleRunAudit,
+    clearActionError,
   };
 }
 

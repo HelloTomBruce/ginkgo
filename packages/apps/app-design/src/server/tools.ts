@@ -5,6 +5,7 @@ import { zodTool } from "@ginkgolab/harness-core";
 import { createSandboxTools, permissionForMode } from "@ginkgolab/sandbox";
 import type { AppServerContext } from "@ginkgolab/app-sdk";
 import { CliBridge } from "./cliBridge";
+import { initializeDesignSystem } from "./designSystemInit";
 
 /**
  * 设计工坊工具集类型：
@@ -17,6 +18,8 @@ export type DesignTools = ReturnType<typeof createSandboxTools> & {
   design_canvas_check: ReturnType<typeof zodTool>;
   design_canvas_serve?: ReturnType<typeof zodTool>;
   design_canvas_stop?: ReturnType<typeof zodTool>;
+  design_system_init?: ReturnType<typeof zodTool>;
+  design_system_check?: ReturnType<typeof zodTool>;
   design_system_serve?: ReturnType<typeof zodTool>;
   design_system_stop?: ReturnType<typeof zodTool>;
   design_system_audit: ReturnType<typeof zodTool>;
@@ -156,8 +159,37 @@ class Component extends DCLogic {
     },
   });
 
+  const design_system_init = zodTool({
+    description:
+      "初始化或确认设计系统产物：在 project/ 下创建符合 claude-design-system v3 文件型格式的 design-system.json 索引、tokens.json 骨架与 README.md；已有合法索引不覆盖，已有非法旧文件返回修复指引。",
+    inputSchema: z.object({
+      title: z.string().describe("设计系统名称（写入索引 title 与 tokens.json name）"),
+      namespace: z
+        .string()
+        .optional()
+        .describe("可选：组件 bundle 的全局命名空间（合法 JS 标识符，≤64 字符）"),
+    }),
+    execute: async ({ title, namespace }) => {
+      if (isReadonly) {
+        return {
+          error: "当前处于 Plan 规划模式（只读）。请在获得构建权限后再初始化设计系统产物。",
+          isError: true,
+        };
+      }
+      return initializeDesignSystem(workspaceDir, { title, namespace });
+    },
+  });
+
+  const design_system_check = zodTool({
+    description:
+      "调用 claude-design-system check 校验设计系统产物（索引 v3 files、Tokens 列表格式等）。返回 problems/issues/notes；problems 为 0 后再启动预览服务。",
+    inputSchema: z.object({}),
+    execute: async () => CliBridge.checkDesignSystem(workspaceDir),
+  });
+
   const design_system_serve = zodTool({
-    description: "启动或查询当前设计系统 (Design System) 的本地交互式预览编辑器服务 (claude-design-system open)，返回本地 URL 供在右侧工作坊呈现规范、组件与 Tokens",
+    description:
+      "先确保已通过 design_system_check（problems 为 0），再启动或查询当前设计系统 (Design System) 的本地交互式预览编辑器服务 (claude-design-system open)，返回本地 URL 供在右侧工作坊呈现规范、组件与 Tokens",
     inputSchema: z.object({}),
     execute: async () => {
       const result = await CliBridge.serveDesignSystem(workspaceDir);
@@ -191,6 +223,7 @@ class Component extends DCLogic {
     return {
       ...sandboxTools,
       design_canvas_check,
+      design_system_check,
       design_system_audit,
     };
   }
@@ -201,6 +234,8 @@ class Component extends DCLogic {
     design_canvas_check,
     design_canvas_serve,
     design_canvas_stop,
+    design_system_init,
+    design_system_check,
     design_system_serve,
     design_system_stop,
     design_system_audit,

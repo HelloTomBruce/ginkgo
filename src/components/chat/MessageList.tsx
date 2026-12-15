@@ -242,6 +242,42 @@ const ReasoningViewer = React.memo(function ReasoningViewer({
   );
 });
 
+/** 控制面工具（编排层协议，非业务操作）：不出现在用户可见的工具时间线 */
+const CONTROL_PLANE_TOOLS = new Set(["finish_task"]);
+
+/**
+ * 可见块末位标记重算：隐藏的控制面工具 part（finish_task 等）不产生可见块，
+ * 若沿原始 parts 下标判 isLast，正文块会被判成「非末块」→ 流式 caret/思考态消失，
+ * 页面在后台仍生成隐藏工具调用时看起来已经停住。
+ */
+function markLastVisibleBlock(blocks: ContentBlock[]): ContentBlock[] {
+  const lastIndex = blocks.length - 1;
+  blocks.forEach((block, index) => {
+    if (block.type === "text" || block.type === "reasoning") {
+      block.isLast = index === lastIndex;
+    }
+  });
+  return blocks;
+}
+
+/**
+ * 流式 assistant 消息是否尚无任何可见内容：
+ * ai@5 的 UI 流先发 start 分块，useChat 会立即物化一条空 assistant 消息（parts=[]）。
+ * 若照常渲染就是空白气泡（白框 + 光标），直到首个 reasoning/text 分块抵达。
+ * 该阶段应继续展示「AI 正在分析意图…」加载卡，保持与旧版一致的首响应等待体验。
+ */
+function isEmptyStreamingAssistantMessage(msg: ViewModelMessage): boolean {
+  if (msg.role !== "assistant") return false;
+  if (msg.content.trim().length > 0) return false;
+  const raw = msg as unknown as {
+    parts?: unknown[];
+    toolInvocations?: unknown[];
+  };
+  const hasParts = Array.isArray(raw.parts) && raw.parts.length > 0;
+  const hasTools = Array.isArray(raw.toolInvocations) && raw.toolInvocations.length > 0;
+  return !hasParts && !hasTools;
+}
+
 /**
  * 单条消息（memo 化）。流式期间仅最后一条消息的 content/parts 变化，
  * 历史消息跳过重渲染与 ginkgo DSL 的重复 AST 解析。
@@ -291,11 +327,47 @@ const MessageItem = React.memo(function MessageItem({
     return extractHumanInputAnnotation(msg.annotations as unknown[]);
   }, [msg.annotations]);
 
+  // 平台终态载荷（data-ginkgo task_finish）：用于截断/续写引导（纯顺序扫描，成本 O(n)）
+  const taskFinishAnnotation = (() => {
+    const annotations = msg.annotations as unknown[] | undefined;
+    if (!Array.isArray(annotations)) return undefined;
+    for (let i = annotations.length - 1; i >= 0; i -= 1) {
+      const a = annotations[i] as { type?: unknown; status?: unknown; termination?: unknown } | null;
+      if (a && typeof a === "object" && a.type === "task_finish") {
+        return {
+          status: typeof a.status === "string" ? a.status : undefined,
+          termination: typeof a.termination === "string" ? a.termination : undefined,
+        };
+      }
+    }
+    return undefined;
+  })();
+  /** 非用户主动中止的截断才展示「达到上限」引导（aborted 是用户停止，不打扰） */
+  const taskTruncated =
+    taskFinishAnnotation?.status === "truncated" &&
+    taskFinishAnnotation.termination !== "aborted";
+
+  // 流式末尾仍在输出隐藏的控制面工具（finish_task 等）：消息区没有任何可见变化，
+  // 需要给一个明确的「仍在处理」指示，否则页面看起来已停住而后台其实在跑。
+  const trailingControlPlaneActivity = (() => {
+    if (!isStreaming) return false;
+    const list = Array.isArray(parts) ? parts : [];
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      const p = list[i] as { type?: string; toolInvocation?: { toolName?: string } } | null;
+      if (!p) continue;
+      if (p.type === "step-start") continue;
+      if (p.type === "tool-invocation" && p.toolInvocation?.toolName) {
+        return CONTROL_PLANE_TOOLS.has(p.toolInvocation.toolName);
+      }
+      return false;
+    }
+    return false;
+  })();
+
   // 将消息解析为按真实执行顺序排列的内容块（文本/工具/思考）
   const blocks = useMemo<ContentBlock[]>(() => {
     // 控制面工具（编排层协议，非业务操作）：不出现在用户可见的工具时间线。
     // finishSummary 等数据层消费仍走 rawMsg.toolInvocations，不受此渲染过滤影响。
-    const CONTROL_PLANE_TOOLS = new Set(["finish_task"]);
     const supportsDashboard = Boolean(dashboardLibrary);
 
     // 1. 若存在 AI SDK 的 parts 数组，按真实执行流构建交错分块
@@ -352,7 +424,7 @@ const MessageItem = React.memo(function MessageItem({
       flushTools();
 
       // ===== 消息内冗余去重与防御（纯函数，见 contentBlocks.ts）：避免单条回复渲染两套一模一样的报告与看板 =====
-      return dedupeContentBlocks(result);
+      return markLastVisibleBlock(dedupeContentBlocks(result));
     }
 
     // 2. 兜底回退：兼容无 parts 消息（历史会话或非流式消息）
@@ -380,7 +452,7 @@ const MessageItem = React.memo(function MessageItem({
         isLast: true,
       });
     }
-    return result;
+    return markLastVisibleBlock(result);
   }, [rawContent, parts, toolInvocations, dashboardLibrary]);
 
   if (msg.role === "user") {
@@ -555,11 +627,11 @@ const MessageItem = React.memo(function MessageItem({
                     content={isStreaming && block.isLast ? block.textPart.trimStart() : block.textPart.trim()}
                     isStreaming={isStreaming && block.isLast}
                   />
-                  {isStreaming && block.isLast && !block.uiSpecPart && (
+                  {isStreaming && block.isLast && !block.uiSpecPart && !trailingControlPlaneActivity && (
                     <span className="stream-caret ml-1 align-middle" />
                   )}
                 </div>
-              ) : isStreaming && block.isLast && !block.uiSpecPart && !isWaitingAfterTools ? (
+              ) : isStreaming && block.isLast && !block.uiSpecPart && !isWaitingAfterTools && !trailingControlPlaneActivity ? (
                 <div className="no-print leading-relaxed">
                   <span className="stream-caret" />
                 </div>
@@ -719,6 +791,35 @@ const MessageItem = React.memo(function MessageItem({
           );
         })}
 
+        {/* 任务级截断兜底：没有看板代码时也必须有可见的截断状态与续写入口
+            （此前截断提示只挂在看板 fence 内，纯文本截断完全不可见） */}
+        {!isStreaming && !hasGinkgoPart && taskTruncated && (
+            <div
+              data-testid="task-truncated-banner"
+              className="no-print mt-3 p-3.5 rounded-xl border border-warning-border bg-warning-soft/30 space-y-2"
+            >
+              <div className="flex items-center gap-2 text-xs font-semibold text-warning-fg-strong">
+                <AlertTriangle className="w-4 h-4 text-warning-fg shrink-0" />
+                <span>{t("chat.taskTruncatedTitle")}</span>
+              </div>
+              <div className="text-xs text-foreground-subtle leading-relaxed">
+                {t("chat.taskTruncatedDesc")}
+              </div>
+              <div className="pt-1 flex items-center justify-end">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onRendererAction({ prompt: t("chat.taskTruncatedResumePrompt") })
+                  }
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-foreground text-background hover:bg-foreground-strong transition-colors shadow-2xs cursor-pointer select-none"
+                >
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                  <span>{t("chat.taskTruncatedResume")}</span>
+                </button>
+              </div>
+            </div>
+          )}
+
         {/* 终态闭环兜底（应用声明 messageExtensions.completion）：finish_task 已执行但无看板代码时，
             渲染总结与一键生成按钮；未声明的应用 finish_task 总结直接以消息文本交付 */}
         {messageExtensions?.completion && !hasGinkgoPart && !isStreaming && finishSummary && (
@@ -743,6 +844,17 @@ const MessageItem = React.memo(function MessageItem({
                 <span>{messageExtensions.completion.buttonLabel}</span>
               </button>
             </div>
+          </div>
+        )}
+
+        {/* 流式末尾在刷隐藏的控制面工具调用：明确告知仍在处理，避免页面像停住 */}
+        {isStreaming && trailingControlPlaneActivity && (
+          <div
+            data-testid="control-plane-activity"
+            className="flex items-center gap-2 text-xs text-foreground-subtle py-1 font-medium animate-pulse"
+          >
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-brand-fg" />
+            <span>{t("chat.working")}</span>
           </div>
         )}
 
@@ -1164,7 +1276,16 @@ export function MessageList({
         </div>
       ) : null}
 
-      {messages.map((msg, index) => (
+      {messages.map((msg, index) => {
+        // 空流式 assistant 消息由下方加载卡占位，不渲染空白气泡
+        if (
+          isLoading &&
+          index === messages.length - 1 &&
+          isEmptyStreamingAssistantMessage(msg)
+        ) {
+          return null;
+        }
+        return (
         <MessageItem
           key={msg.id || `msg-${index}`}
           msg={msg}
@@ -1191,10 +1312,18 @@ export function MessageList({
           onForkMessage={onForkMessage}
           onRewindMessage={onRewindMessage}
         />
-      ))}
+        );
+      })}
 
-      {/* 当用户刚发出消息，大模型尚在准备第一阶段响应时的全局 Thinking Loading 卡片 */}
-      {isLoading && messages[messages.length - 1]?.role === "user" && (
+      {/* 当用户刚发出消息，大模型尚在准备第一阶段响应时的全局 Thinking Loading 卡片
+          （含 ai@5 已物化但尚无可见 part 的空 assistant 消息阶段） */}
+      {isLoading &&
+        (messages[messages.length - 1]?.role === "user" ||
+          isEmptyStreamingAssistantMessage(messages[messages.length - 1] ?? {
+            id: "",
+            role: "assistant",
+            content: "",
+          })) && (
         <div className="flex flex-col items-start">
           <div className="max-w-4xl rounded-2xl p-4 text-sm bg-card border border-border text-foreground-strong rounded-bl-xs w-full shadow-xs space-y-3">
             <div className="flex items-center justify-between text-xs text-brand-fg font-medium">

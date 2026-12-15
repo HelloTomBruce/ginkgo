@@ -272,28 +272,13 @@ export function useSessionManager(options?: UseSessionManagerOptions) {
         }
 
         setSessions(result.sessions);
-        if (result.sessions.length > 0) {
-          const targetId =
-            result.activeId && result.sessions.some((s) => s.id === result.activeId)
-              ? result.activeId
-              : result.sessions[0].id;
-          setCurrentSessionIdState(targetId);
-          currentSessionIdRef.current = targetId;
-          switchSeqRef.current++;
-
-          const record = await loadSessionRecord(targetId);
-          if (cancelled) return;
-          if (record) {
-            // 存量 v4 会话 JSON → v5 UIMessage 归一化（读旧写新，幂等）
-          setMessages((record.messages as unknown[]).map(normalizeLegacyMessage));
-          }
-        } else {
-          // 目标应用尚无会话：同样进入欢迎空态（不落库）
-          setCurrentSessionIdState("");
-          currentSessionIdRef.current = "";
-          switchSeqRef.current++;
-          setMessages([]);
-        }
+        // 切换应用一律进入「新建会话」欢迎页（草稿态，不自动打开目标应用的旧会话，
+        // 避免跨应用上下文串显）；用户仍可从侧栏会话列表点选历史会话。
+        // 欢迎页不落库建会话，首次发送时才经 ensureSessionId 建会话（既有空态语义）。
+        setCurrentSessionIdState("");
+        currentSessionIdRef.current = "";
+        switchSeqRef.current++;
+        setMessages([]);
       } finally {
         if (!cancelled) setLoaded(true);
       }
@@ -302,7 +287,7 @@ export function useSessionManager(options?: UseSessionManagerOptions) {
     return () => {
       cancelled = true;
     };
-  }, [currentAppId, loadSessionRecord, setMessages]);
+  }, [currentAppId, setMessages]);
 
   // ========== 写操作（乐观更新 + 后台同步服务端） ==========
 

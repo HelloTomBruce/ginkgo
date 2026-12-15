@@ -1418,3 +1418,150 @@ describe("streamingHint 声明链（T0-1 回归锁）", () => {
     );
   });
 });
+
+
+describe("hidden control-plane 工具流式与任务截断可见性", () => {
+  const userMsg: ViewModelMessage = { id: "u1", role: "user", content: "继续" };
+  const baseProps = {
+    status: "ready" as const,
+    error: undefined,
+    dashboardLibrary: {},
+    onRendererAction: vi.fn(),
+    onReload: vi.fn(),
+  };
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it("流式空 assistant 消息（v5 start 分块已物化）不渲染空白气泡，显示分析意图加载卡", () => {
+    const emptyAssistant = {
+      id: "a-empty",
+      role: "assistant",
+      content: "",
+      parts: [],
+    } as unknown as ViewModelMessage;
+
+    render(
+      <MessageList
+        {...baseProps}
+        status="streaming"
+        messages={[userMsg, emptyAssistant]}
+      />
+    );
+
+    expect(screen.getByText(/正在分析意图/)).toBeInTheDocument();
+    // 空白气泡不再渲染（此前会先出现白框，等 reasoning 分块抵达才有内容）
+    expect(document.getElementById("message-a-empty")).toBeNull();
+  });
+
+  it("空 assistant 收到 reasoning 分块后展示思考过程，不再显示加载卡", () => {
+    const thinkingMsg = {
+      id: "a-think",
+      role: "assistant",
+      content: "",
+      parts: [{ type: "reasoning", reasoning: "先分析一下" }],
+    } as unknown as ViewModelMessage;
+
+    render(
+      <MessageList
+        {...baseProps}
+        status="streaming"
+        messages={[userMsg, thinkingMsg]}
+      />
+    );
+
+    expect(screen.queryByText(/正在分析意图/)).toBeNull();
+    expect(screen.getByText(/正在深度思考/)).toBeInTheDocument();
+  });
+
+  it("流式末尾只有隐藏的 finish_task 工具 part 时显示「仍在处理」指示（不渲染工具卡）", () => {
+    const msg = {
+      id: "a-hidden",
+      role: "assistant",
+      content: "",
+      parts: [
+        { type: "text", text: "收到，继续执行行动项" },
+        {
+          type: "tool-invocation",
+          toolInvocation: {
+            state: "call",
+            toolCallId: "c1",
+            toolName: "finish_task",
+            args: {},
+          },
+        },
+      ],
+    } as unknown as ViewModelMessage;
+
+    render(
+      <MessageList
+        {...baseProps}
+        status="streaming"
+        messages={[userMsg, msg]}
+      />
+    );
+
+    expect(screen.getByTestId("control-plane-activity")).toBeInTheDocument();
+    expect(screen.getByText("模型正在继续处理...")).toBeInTheDocument();
+    // 隐藏的控制面工具不出现在可见工具时间线
+    expect(screen.queryByText(/finish_task/)).not.toBeInTheDocument();
+  });
+
+  it("error 状态结束流后不再显示「仍在处理」指示", () => {
+    const msg = {
+      id: "a-hidden2",
+      role: "assistant",
+      content: "",
+      parts: [
+        { type: "text", text: "收到" },
+        {
+          type: "tool-invocation",
+          toolInvocation: {
+            state: "call",
+            toolCallId: "c1",
+            toolName: "finish_task",
+            args: {},
+          },
+        },
+      ],
+    } as unknown as ViewModelMessage;
+
+    render(
+      <MessageList {...baseProps} status="ready" messages={[userMsg, msg]} />
+    );
+    expect(screen.queryByTestId("control-plane-activity")).not.toBeInTheDocument();
+  });
+
+  it("task_finish 为 truncated 且无看板代码时显示截断提示与继续生成按钮", () => {
+    const onRendererAction = vi.fn();
+    const msg = {
+      id: "a-truncated-task",
+      role: "assistant",
+      content: "收到，继续执行行动项",
+      annotations: [
+        {
+          type: "task_finish",
+          termination: "step_limit_reached",
+          status: "truncated",
+          resumable: true,
+        },
+      ],
+    } as unknown as ViewModelMessage;
+
+    render(
+      <MessageList
+        {...baseProps}
+        onRendererAction={onRendererAction}
+        messages={[userMsg, msg]}
+      />
+    );
+
+    expect(screen.getByTestId("task-truncated-banner")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "继续生成" }));
+    expect(onRendererAction).toHaveBeenCalledWith({
+      prompt: expect.stringContaining("截断"),
+    });
+  });
+});

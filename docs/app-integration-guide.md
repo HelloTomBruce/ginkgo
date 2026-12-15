@@ -12,11 +12,11 @@
 ┌─────────────────────────────────────────────────────────────────┐
 │ 宿主壳层 src/（应用无关）                                          │
 │ ChatDashboard · AppSwitcher · ChatSidebar · MessageList ·        │
-│ /api/analyze（统一入口）· proxy · sessionStore/dashboardStore   │
+│ /api/analyze · /api/apps/*（动作/HTTP/安装）· proxy · sessions │
 ├─────────────────────────────────────────────────────────────────┤
 │ 应用插件层 packages/apps/*（协议：@ginkgolab/app-sdk）       │
-│   app-analytics：数据智能（深度应用，工厂装配）                      │
-│   app-general：通用助理（轻应用，静态包即全量）                      │
+│   app-analytics / app-general / app-design / app-ppt / app-video │
+│   （统一 npm install 形态；dev: client index + server install）   │
 ├─────────────────────────────────────────────────────────────────┤
 │ 平台服务层                                                        │
 │ ① Agent 编排：ginkgo-llm（领域中立）+ harness-core（执行底座）      │
@@ -38,36 +38,35 @@
   不得配置 `@/*` 指向宿主；可复用 UI 原语**一律**从 `@ginkgolab/components/ui/*`
   消费，禁止在应用包内自持拷贝——原语已全量下沉组件包，宿主 `src/components/ui/`
   已删除）。
-- 宿主组合根（`src/lib/analyticsRuntime.ts` + `src/lib/apps/runtimeServers.ts` +
-  `src/app/api/analyze/route.ts`）是**唯一**允许出现 appId 装配特判的地方。
+- 应用注册只发生在 bootstrap（dev 源码通道 / 安装解析）与 CLI 种子预装器；`src/lib/apps/registry.ts` 是注册表与 `DEFAULT_APP_ID` 唯一定义，`runtimeServers.ts` 只做注册表透传（**零 appId 分支**）。宿主装配链不得静态 import 应用包（唯一白名单：dev 源码通道两文件）。
 
 ## 2. 应用包结构标准
 
 ```text
 packages/apps/app-`<id>`/
-├── package.json          # 开发期源码出口；发布期经 publishConfig 指向 dist
-│                          # 出口：./manifest / ./server / ./definition / ./client（+ ./isomorphic）
+├── package.json          # dev exports → src；publishConfig.exports → dist
+│                          # 根出口 "." → install；子出口：./manifest / ./server / ./install /
+│                          # ./definition / ./client / ./client-runtime（可选）/ ./isomorphic（可选）
 ├── tsconfig.json         # 无 paths 穿透宿主
 ├── vitest.config.ts      # node 环境，include src/**/*.test.ts
 └── src/
-    ├── index.ts          # defineApp(...) 静态包定义 + 默认导出
-    ├── manifest.ts       # manifest + client contract（含插槽组件声明）
+    ├── index.ts          # workspace 完整定义（manifest + client + 插槽组件），dev 客户端入口
+    ├── install.ts        # npm/CLI 安装根出口：纯数据 client 契约 + 自带全量 server 契约
+    ├── manifestMeta.ts   # 纯元数据 manifest
+    ├── clientContract.ts # 纯数据客户端契约（可 JSON 投影）
     ├── client/           # 客户端插槽组件（Workspace / InputAccessory / 侧栏面板）
     │   ├── index.ts
     │   │                 # UI 原语一律 import @ginkgolab/components/ui/*，
     │   │                 # 不建本地 ui/ 目录（自持拷贝属违规）
-    ├── server/           # 服务端：prompt 构造 / 工具装配 / 产物服务
-    │   └── index.ts      # createXxxServer(deps) 工厂（需运行时依赖时）
+    ├── server/           # 服务端：prompt 构造 / 工具装配 / 产物服务 / 动作与 HTTP
+    │   └── index.ts      # createXxxServer(deps) 工厂（由应用自己的入口装配依赖）
     └── evals/            # 真实模型评测（可选，缺 Key 自动跳过）
 ```
 
-**静态包 vs 运行时工厂**：
-- **轻应用**（无运行时依赖）：直接在 `server` 契约上提供 `buildSystemPrompt` / `getTools`
-  （见 app-general）。静态包即全量。
-- **深度应用**（需要宿主单例：数据源管理器、方法论库、产物存储…）：静态包 `server` 只带
-  元数据（`requiresDataTools` / `requiredCapabilities`），运行时逻辑经
-  `createXxxServer(deps)` 工厂装配，宿主组合根注入依赖后使用工厂实例
-  （见 app-analytics 的 `createAnalyticsServer`）。
+**dev 源码通道 vs 安装形态**：
+- **workspace 开发态**：浏览器侧使用 `index` 完整定义（含真实插槽组件，HMR）；服务端由 bootstrap 用 `install` 定义合并富化，注册表里得到全量 server 契约。
+- **npm/CLI 安装态**：根出口 `"."` → `dist/install.js`（manifest + 纯数据 client 契约 + 全量 server 契约）；插槽组件由 `manifest.clientEntry` 的 IIFE 合并。
+- 应用运行时依赖（数据源管理器、方法论库、产物存储等）在应用自己的 install/server 入口装配：可直接复用宿主 canonical 单例（如数据源管理器挂在 `globalThis.__ginkgo_datasources__`）或按存储根环境变量契约自建；宿主不再为应用写工厂注入或 appId 分支。
 
 ## 3. 清单与客户端插槽（AppClientContract）
 
@@ -259,7 +258,7 @@ finish_task `completed` 被拒（空跑防护不变量）。
 Certified Queries 是平台数据语义层，任何数据类应用可复用：
 
 ```ts
-// 应用工厂内（依赖注入，包不自建单例）
+// 应用 server 入口内（依赖由应用自行装配/复用，不自建旁路配置）
 export function createXxxServer(deps: { datasources: DatasourceManager; ... }) {
   return {
     async getTools(ctx) {
@@ -271,8 +270,7 @@ export function createXxxServer(deps: { datasources: DatasourceManager; ... }) {
 }
 ```
 
-宿主组合根注入：`src/lib/analyticsRuntime.ts` 是范例（datasources / methodology /
-artifacts 三类依赖的装配点）。
+依赖获取：当前单一应用模型下，宿主组合根不再向应用注入依赖。应用在 install/server 入口自行装配；若宿主进程存在 canonical 单例（如 `globalThis.__ginkgo_datasources__`）优先复用，独立使用/测试时按 `GINKGO_RESOLVED_HOME` / 存储根契约自建同配置实例（见 app-analytics 的 `getInstalledDatasourceManager` / `getInstalledArtifactServices`）。
 
 **工具模式能力声明（plan 档安全边界）**：应用装配的每个工具可选带 `mutating: boolean`
 标记（类型 `ToolModeCapability` 定义在 `@ginkgolab/harness-core`）——`true` 表示产生副作用
@@ -413,7 +411,7 @@ server: {
 
 ### 4.10 出口形态（单一应用模型，2026-12 落地）
 
-所有应用（含首带五应用）统一为 **npm 安装形态**：workspace 开发期 `exports` 指向 `./src/*.ts`（Next 按**文件级** `"use client"` 划分 RSC 边界）；发布形态 `publishConfig.exports` 指向 **install 自包含 dist**（根出口 `"."` → `dist/install.js`）。
+所有应用（含首批五应用）统一为 **npm 安装形态**：workspace 开发期 `exports` 指向 `./src/*.ts`（Next 按**文件级** `"use client"` 划分 RSC 边界）；发布形态 `publishConfig.exports` 指向 **install 自包含 dist**（根出口 `"."` → `dist/install.js`）。
 
 - **根出口 `"."` 必须发布**，指向服务端安全的 install 定义（manifest + 纯数据 client 契约 + server 全量，工具装配随定义自带）——宿主安装器与 CLI 种子预装器都从 plugins 目录 `resolve(裸包名)` 加载它。exports 条件须同时声明 `"import"` 与 `"default"`（安装器用 CJS `require.resolve`）。
 - **install/server 产物自包含（Tier 2 规则）**：tsup `noExternal: [/^@ginkgolab\//, "zod", "ai"]` + 入口级 **createRequire banner**——不在发布清单内的 workspace 包一律内联（不依赖 plugins 快照完整性），被内联 CJS 链（cross-spawn 等）的 builtin/external require 由 banner 解锁。**banner 与 noExternal 必须成对存在**（拆掉 banner 触发 `Dynamic require of ... is not supported`）。
@@ -425,6 +423,7 @@ server: {
   3. **平台建树**（解包 → 原子换入 → 声明），种子预装与动态安装共用同一套物理原语。
   依赖供给顺序决定"谁能赢"：**runtime 优先**（平台固定分发的闭包是唯一被验证过的版本组合，命中即链接/落地，零下载、离线可用）→ 其余按**应用真正可达**的解析闭包取物 → **optional 依赖**（平台相关二进制）运行时没有就跳过。`@ginkgolab/*` 平台包按发布契约（Tier 2 noExternal）一律内联，安装器**连它们的依赖子树一起跳过**（唯一例外 `@ginkgolab/diagram` 的资产目录）。因此依赖必须满足：真实 external 要在 `dependencies` 里声明（内联进产物的依赖不必声明）；**发布清单由构建产物倒推**——`scripts/lib/app-runtime-deps.mjs` 扫描服务端产物（`install`/`server`/chunk）的裸 require 得到"运行期真外部依赖"，`publish-packages.mjs` 在发布那一刻把 `dependencies` 精确重写为该集合（构建期内联的声明被剥掉，漏声明的由 `pkg:verify` 提前拦住）；静态扫描看不到的运行期依赖（`createRequire` 动态加载、CLI 二进制定位、资产目录）必须登记到 `RUNTIME_EXTERNAL_ALLOWLIST` 并写明理由；**大版本**必须与平台运行时一致，否则 runtime 胜出并在日志里点名——应用若需要不同大版本，请把该依赖内联进产物。runtime 的平铺版本在 CLI 组装期被钉到**宿主解析到的版本**（`scripts/assemble-cli.mjs` 的安装后校验），所以"平台版本"不是碰运气来的：同名多版本的其它版本会按依赖边嵌进对应消费者的私有 `node_modules`。
 
+- **服务端依赖/资产定位**：应用/能力包在服务端需要按包名定位依赖或资产时，统一使用 `@ginkgolab/app-sdk/package-resolution`（纯文件系统解析，按 `from-anchor → module-anchor → workspace → plugin-home` 策略查找）；**禁止**在服务端业务代码写 `createRequire(import.meta.url)`——Next/Turbopack 会把 chunk 内的 `import.meta.url`/静态 require 改写为内部模块锚点，导致解析失败（架构守卫已固化）。
 
 > ⚠️ registry.ts 会被客户端组件链与服务端路由共同 import——**任何一侧的应用定义静态导入都会在另一侧炸掉**（index 定义在 server 条件触发模块级 `createContext`；install 定义把 pg/duckdb 拖进浏览器 bundle）。应用导入只允许出现在 dev 源码通道两文件（守卫断言）。
 
@@ -459,7 +458,7 @@ server: {
 | --- | --- |
 | 配置存储 | `@ginkgolab/datasources` 的 `createDatasourceManager`（宿主只传路径） |
 | 配置 UI | 宿主设置中心（平台级 Tab，对所有应用可见；表单 dbType 枚举消费能力包的 `SUPPORTED_DB_TYPES`） |
-| 工具装配 | 声明了 `requiresDataTools` 的应用（组合根注入 manager 实例） |
+| 工具装配 | 声明了 `requiresDataTools` 的应用（在应用 server 入口装配；优先复用宿主 canonical manager 单例，独立运行按存储根自建） |
 | 会话粒度 | `enabledSources`（会话记录字段） |
 
 **未声明 `requiresDataTools` 的应用**：设置中心里配置数据源仍然可见可用（全局资产），
@@ -504,19 +503,16 @@ interface AppHttpHandler {
 | 刷新 | `refreshArtifact({artifactId}) → AppArtifactRefreshVerdict`（compute-only，平台路由负责持久化） | 活看板查询重放 + transforms 重算 + SpecChart 物化（零 LLM） |
 
 失败原因归一：`readonly`（静态快照）/ `not-found` / `unsupported`（应用未启用刷新）/
-`source-unavailable` / `replay-failed` / `dsl-invalid`。HTTP 映射见
-`src/app/api/dashboards/[id]/refresh/route.ts`。
+`source-unavailable` / `replay-failed` / `dsl-invalid`。HTTP 映射由 analytics 的 `httpHandlers` 提供：
+`POST /api/apps/analytics/dashboards/:id/refresh`。
 
-## 7. 注册与组合根接线
+## 7. 注册与运行时装配
 
-1. **静态注册**：`src/lib/apps/registry.ts` 构造器 `register(xxxAppPackage)`（import 静态包）。
-2. **运行时装配**（仅深度应用需要）：在 `src/lib/<app>Runtime.ts` 建工厂实例，
-   并在 `src/lib/apps/runtimeServers.ts` 的 `resolveRuntimeServer` 加一行 appId 特判。
-3. **接缝接线**：`src/app/api/analyze/route.ts` 的 `createAnalyzeHandler` 注入四接缝
-   （已通用化：`resolveRuntimeServer` 分发 prompt/tools，`deliverable`/`onTaskFinish`
-   指向应用运行时实例）。
-4. **产物接线**（可选）：应用实现 `refreshArtifact` 后，产物刷新路由自动按
-   `record.appId` 分发。
+1. **新增应用**：新建 `packages/apps/app-<id>/` 包，提供 index（dev client 完整定义）与 install（server/安装全量定义）；把 package 加入 `src/lib/apps/workspaceAppsClientDev.ts`（index）与 `src/lib/apps/workspaceAppsInstallDev.ts`（install）映射，并在 `config/apps.json` 增加条目。
+2. **dev 注册**：浏览器侧 `registerWorkspaceAppsForClient` 注册 index（含真实插槽组件）；服务端 bootstrap 加载 `workspaceAppsInstallDev` 并用 install 定义富化同一 `appRegistry` 条目的 server 契约。
+3. **安装态注册**：CLI/应用中心把包装进 plugins 树后，bootstrap 从包根 `"."` 加载 install 定义；插槽组件由 `clientEntry` IIFE 下发合并。
+4. **查询**：`resolveRuntimeServer(appId)` 只是 `appRegistry.getEnabled(appId)?.server` 的透传，不需要、也不允许在宿主写 appId 分支。`analyze` 统一读取 `resolveAppPrompt` / `resolveAppTools` / `deliverable` / `onTaskFinish`。
+5. **产物刷新**：应用实现 `refreshArtifact` 后按 `record.appId` 自动分发到对应应用；analytics 的 HTTP 路由面由应用自己的 `httpHandlers` 提供。
 
 ## 8. 测试与评测约定
 
@@ -532,17 +528,16 @@ interface AppHttpHandler {
 
 ## 9. 接入检查清单
 
-- [ ] `defineApp()` 定义静态包；manifest.id 匹配 `^[a-z0-9_-]{1,64}$`
-- [ ] 出口按用途拆分（`./manifest` 服务端安全 / `./server` 运行时 / `./definition` 完整定义 / `./client` 纯 UI）；
-      发布形态**不暴露根入口**；tsconfig 无宿主 paths 穿透
+- [ ] `defineApp()` 定义 workspace index（client 完整定义）与 install（server 全量）；manifest.id 匹配 `^[a-z0-9_-]{1,64}$`
+- [ ] 出口按用途拆分（根出口 `"."` = install / `./manifest` 服务端安全 / `./server` 运行时 / `./install` 同源 / `./definition` 完整定义 / `./client` 纯 UI / 可选 `./client-runtime`）；根出口 `exports` 同时声明 `"import"` 与 `"default"`，tsconfig 无宿主 paths 穿透
 - [ ] welcomeMessage / presetQueries 已配置；默认交互模式已声明
-- [ ] 需要数据工具 → `requiresDataTools: true` + 工厂内 resolveActive 装配（失败源降级）
+- [ ] 需要数据工具 → `requiresDataTools: true` + 应用 server 入口装配 resolveActive（失败源降级；优先复用宿主 canonical datasources）
 - [ ] System Prompt 由 `buildSystemPrompt` 自治产出（勿依赖平台内置业务段；注入防御段
       平台会强制追加，勿重复内联）
 - [ ] 交付物语义 → `AppDeliverableContract`（含证据标记）；plan→execute 状态经
       `sessions.pendingPlan` 交接（消费即清空）
 - [ ] 产物（若有）→ `appId` 归属 + `listArtifacts` + （可刷新则）`refreshArtifact`
-- [ ] registry 注册 + （深度应用）runtimeServers 装配
+- [ ] dev 通道两文件登记（client index / server install）+ `config/apps.json` 条目；生产由 plugins 根出口装载（宿主零 appId 装配）
 - [ ] 外部依赖（CLI/服务）→ `server.healthCheck` 自治探测（不要指望平台知道你的命令名）
 - [ ] （可选）安装期环境校验 → `server.checkEnvironment`（浅探测声明，底座执行 + 30s 守卫 +
       非阻断降级；与 healthCheck 同源复用，见 §4.8.1）
@@ -552,4 +547,5 @@ interface AppHttpHandler {
       `dashboardLibrary` 并 shim `@openuidev/react-lang`（详见 §3.1）
 - [ ] （可选但推荐）多语言：`client.messages` 提供 en 词条覆盖（首屏文案优先）+
       System Prompt 末尾追加 `outputLanguageInstruction(ctx)`（i18n-plan §4/§5）
+- [ ] 服务端依赖/资产定位使用 `@ginkgolab/app-sdk/package-resolution`，不写 `createRequire(import.meta.url)`
 - [ ] `pnpm verify` 全绿（lint + typecheck + test + build）；prompt 变更跑一次 `pnpm eval:tier-b`

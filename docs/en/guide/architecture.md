@@ -52,6 +52,8 @@ Ginkgo is an **agent-application platform** (not a single bespoke product). Laye
 | `packages/apps/app-analytics` | `createAnalyticsServer` | Data Analyst app (deep app): three-mode prompts, schema summaries, method cards, cross-source mapping, data-source tools, fully self-owned dashboard artifact domain |
 | `packages/apps/app-design` | `getDesignTools` | Design Studio app: multi-viewport responsive visual boards (iframe), design-system token board, style compliance audits |
 | `packages/apps/app-general` | `getGeneralTools` | General Assistant app: sandbox atomic tools (ginkgo-sandbox) + browser automation (ginkgo-browser), ArtifactViewer multi-view workbench (files / Git / terminal / browser tabs) |
+| `packages/apps/app-ppt` | `pptAppPackage` | Presentation Studio app: presentation projects, layout, and export |
+| `packages/apps/app-video` | `videoAppPackage` | Video Studio app: HyperFrames projects, keyframe storyboards, and video rendering |
 | `packages/ginkgo-sandbox` | `createSandboxTools` | Sandbox workspace capability package: four atomic tools (read/edit/write/bash) + explorer read-only enhancement preset, full/readonly permission scopes, run_command env whitelist |
 | `packages/ginkgo-browser` | `createBrowserTools` / `buildBrowserPromptSection` | Browser automation capability package: dsh-browser-view (Playwright) → AI SDK Tool adapter, full/readonly permission scopes (allowlist pruning at wiring), core/all toolsets, session-scope isolation, prompt derived from the same source |
 | `packages/ginkgo-models` | `isReasoningModel` / `resolveContextWindow` / `findPreset` | **L2 contracts & metadata**: zero-dependency isomorphic model package. Provider preset catalog, model parameter normalization, reasoning detection, dynamic models.dev catalog merge & cache, context-window specs |
@@ -61,7 +63,9 @@ Ginkgo is an **agent-application platform** (not a single bespoke product). Laye
 | `packages/ginkgo-components` | `analyticsLibrary` | Dashboard presentation component library (24 components) + rendering infra (UiSpecRenderer / DSL validator / FilterBus) + shared UI primitives |
 | `packages/ginkgo-llm` | `createAnalyzeHandler` | **Domain-neutral** LLM orchestration: model-chain resilience, StreamHub relay, three-dimensional circuit breaking, context projection governance, four seams |
 
-The host `src/` keeps only: composition-root assembly, the shared UI framework (session flow / message timeline / settings center), and thin API routes (`analyze` / `dashboards` / `methodology` / `sessions` / `workspace` etc. are all package-forwarding).
+The host `src/` keeps only: composition-root assembly (registry / bootstrap / app installation and seed preinstall), the shared UI framework (session flow / message timeline / settings center / App Center), and thin API routes (`/api/analyze`, `/api/apps/[appId]/action`, `/api/apps/[appId]/[...path]`, `/api/datasources/*`, `/api/cross-source`, `sessions`, `workspace`, etc. are all package-forwarding; the former `/api/dashboards/*` and `/api/methodology` now live in analytics' `httpHandlers`).
+
+**App loading and dependencies**: all five apps share the npm install form (root export `"."` → install definition; client slots via the `clientEntry` IIFE). In dev, the browser uses the index definition while bootstrap enriches the server with the install definition. The app's server contract carries all runtime logic (tools / actions / artifacts / health / lifecycle), and the host `runtimeServers.ts` only passes through the registry. Apps locate external packages/assets with `@ginkgolab/app-sdk/package-resolution`.
 
 ## Foundation Contract: Slots & Capabilities
 
@@ -69,7 +73,7 @@ Apps **declare** client slots (the host renders per declaration), **implement** 
 
 **Client slots** (`AppClientContract`): `welcomeMessage`, `presetQueries` + `resolvePresetQueries`, `WorkspaceComponent` / `InputAccessoryComponent`, `sidebarTabs` / `sidebarQuickActions`, `dashboardToolbar`, `dashboardLibrary` (UiSpec component library), `messageExtensions`, `workspaceView` / `workspaceMount`.
 
-**Server seams** (`AppServerContract`): `buildSystemPrompt` / `getTools` / `needsWorkspace` / `requiresDataTools` / `listArtifacts` / `refreshArtifact`; `ctx.mode` (direct/plan/execute) flows through prompts and tool wiring — plan mode collapses the sandbox to the read-only scope automatically.
+**Server seams** (`AppServerContract`): `buildSystemPrompt` / `getTools` / `dispatchAction` / `httpHandlers` / `healthCheck` / `checkEnvironment` / `listArtifacts` / `refreshArtifact` / `onSessionEnd`, plus the `deliverable` / `onTaskFinish` wrap-up contracts; `ctx.mode` (direct/plan/execute) flows through prompts and tool wiring — plan mode collapses the sandbox to the read-only scope automatically.
 
 **Capability consumption**: sandbox tools (`@ginkgolab/sandbox`), browser automation (`@ginkgolab/browser`), the data-source gateway (datasources), dashboard rendering (components + chart-spec), method cards (methodology), and base facilities like `zodTool` (harness-core). Capability packages never import apps or the host — they decouple via protocol-layer types.
 

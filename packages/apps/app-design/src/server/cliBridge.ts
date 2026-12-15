@@ -131,6 +131,18 @@ export interface CanvasCheckResult {
   rawOutput?: string;
 }
 
+export interface DesignSystemCheckResult {
+  root?: string;
+  title?: string;
+  namespace?: string | null;
+  problems: number;
+  issues?: Array<{ file: string; message: string }>;
+  notes?: Array<{ file: string; message: string }>;
+  next?: string;
+  notChecked?: string;
+  error?: string;
+}
+
 export interface ServeResult {
   url?: string;
   root?: string;
@@ -166,6 +178,28 @@ export interface WorkspaceDesignMeta {
   dashboards: DashboardArtifact[];
   hasDesignSystem: boolean;
   designSystemJson?: Record<string, unknown>;
+}
+
+/**
+ * 把 CLI 输出的 JSON 错误（形如 {"error":"NOT_A_DESIGN_SYSTEM","message":"..."}）
+ * 规整为可读 message：客户端会把它直接展示给用户，不能把转义 JSON 原样抛出。
+ * 非 JSON 输出原样返回；空输出回退到给定文案。
+ */
+function formatCliError(raw: string, fallback: string): string {
+  const text = raw.trim();
+  if (!text) return fallback;
+  try {
+    const parsed = JSON.parse(text) as { message?: unknown; error?: unknown };
+    if (typeof parsed?.message === "string" && parsed.message.trim()) {
+      return parsed.message.trim();
+    }
+    if (typeof parsed?.error === "string" && parsed.error.trim()) {
+      return parsed.error.trim();
+    }
+  } catch {
+    // 非 JSON：保留原始输出
+  }
+  return text;
 }
 
 export class CliBridge {
@@ -258,7 +292,7 @@ export class CliBridge {
         return { url: match ? match[0] : undefined };
       }
       return {
-        error: res.stderr || res.stdout || "启动画板服务失败",
+        error: formatCliError(res.stderr || res.stdout, "启动画板服务失败"),
       };
     }
   }
@@ -290,6 +324,38 @@ export class CliBridge {
   }
 
   /**
+   * 校验设计系统产物（claude-design-system check <root>）：
+   * 检查 v3 files 索引、tokens 列表格式与可读性；problems 为 0 才应启动服务。
+   */
+  static async checkDesignSystem(workspaceDir: string): Promise<DesignSystemCheckResult> {
+    const res = await this.runCommand("claude-design-system", ["check", workspaceDir], workspaceDir);
+    try {
+      const parsed = JSON.parse(res.stdout) as Partial<DesignSystemCheckResult>;
+      if (typeof parsed.problems !== "number") {
+        return {
+          problems: 1,
+          error: formatCliError(res.stderr || res.stdout, "检查设计系统失败"),
+        };
+      }
+      return {
+        problems: parsed.problems,
+        ...(Array.isArray(parsed.issues) ? { issues: parsed.issues } : {}),
+        ...(Array.isArray(parsed.notes) ? { notes: parsed.notes } : {}),
+        ...(typeof parsed.root === "string" ? { root: parsed.root } : {}),
+        ...(typeof parsed.title === "string" ? { title: parsed.title } : {}),
+        ...(parsed.namespace !== undefined ? { namespace: parsed.namespace } : {}),
+        ...(typeof parsed.next === "string" ? { next: parsed.next } : {}),
+        ...(typeof parsed.notChecked === "string" ? { notChecked: parsed.notChecked } : {}),
+      };
+    } catch {
+      return {
+        problems: 1,
+        error: formatCliError(res.stderr || res.stdout, "检查设计系统失败"),
+      };
+    }
+  }
+
+  /**
    * 启动设计系统编辑器本地服务 (claude-design-system open <root> [--port <port>])
    */
   static async serveDesignSystem(workspaceDir: string, port?: number): Promise<ServeResult> {
@@ -311,7 +377,9 @@ export class CliBridge {
         const match = res.stdout.match(/https?:\/\/[^\s]+/);
         return { url: match ? match[0] : undefined };
       }
-      return { error: res.stderr || res.stdout || "启动设计系统服务失败" };
+      return {
+        error: formatCliError(res.stderr || res.stdout, "启动设计系统服务失败"),
+      };
     }
   }
 

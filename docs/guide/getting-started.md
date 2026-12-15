@@ -25,15 +25,17 @@ pnpm dev        # http://localhost:3006
 
 ## 内置应用
 
-平台开箱自带三个标准应用，在侧边栏顶部切换：
+仓库开发模式（`config/apps.json`）默认列出五款应用，在侧边栏顶部切换；CLI 首启种子预装 `analytics` / `general`，`design` / `ppt` / `video` 可在应用中心安装：
 
 | 应用 | 能力 |
 | --- | --- |
 | **数据分析（analytics）** | 自然语言提问，LLM 编排多路数据源取数，流式生成可交互看板（KPI 卡、漏斗、热力图、雷达图、预算模拟器等 24 种组件） |
-| **体验设计（design）** | 多端响应式视觉画板、设计系统 Token 大盘与样式合规审计 |
 | **通用助手（general）** | 沙箱原子工具（read/edit/write/bash）+ ArtifactViewer 产物工作台 |
+| **体验设计（design）** | 多端响应式视觉画板、设计系统 Token 大盘与样式合规审计 |
+| **演示工坊（ppt）** | 演示文稿工程、排版与导出 |
+| **视频创作工坊（video）** | HyperFrames 视频工程、关键帧故事板与视频渲染 |
 
-新应用接入零宿主改动，见 [应用接入规范](/app-integration-guide)。
+新应用以 npm 包接入，dev 源码通道需登记包映射，见 [应用接入规范](/app-integration-guide)。
 
 ## 数据源配置
 

@@ -176,26 +176,30 @@ describe("createAnalyzeHandler 全动态装配", () => {
     expect(streamText).toHaveBeenCalledTimes(1);
   });
 
-  it("maxTokens：请求体优先并钳制 1024–65536；缺省 16384；env LLM_MAX_OUTPUT_TOKENS 兜底", async () => {
+  it("maxTokens：请求体优先并钳制 1024–1000000；缺省 16384；env LLM_MAX_OUTPUT_TOKENS 兜底", async () => {
     const POST = createAnalyzeHandler({ resolveAppTools: async () => ({}) });
 
-    // 请求体超上限 → 钳到 65536
-    await POST(makeRequest({ messages: [], apiKey: "k", maxTokens: 999999 }));
-    expect(vi.mocked(streamText).mock.calls[0][0].maxOutputTokens).toBe(65536);
+    // 请求体超上限 → 钳到 1000000
+    await POST(makeRequest({ messages: [], apiKey: "k", maxTokens: 9999999 }));
+    expect(vi.mocked(streamText).mock.calls[0][0].maxOutputTokens).toBe(1000000);
+
+    // 大输出档模型（128k/256k 输出）不再被旧 65536 上限截断
+    await POST(makeRequest({ messages: [], apiKey: "k", maxTokens: 131072 }));
+    expect(vi.mocked(streamText).mock.calls[1][0].maxOutputTokens).toBe(131072);
 
     // 请求体低于下限 → 钳到 1024
     await POST(makeRequest({ messages: [], apiKey: "k", maxTokens: 100 }));
-    expect(vi.mocked(streamText).mock.calls[1][0].maxOutputTokens).toBe(1024);
+    expect(vi.mocked(streamText).mock.calls[2][0].maxOutputTokens).toBe(1024);
 
     // 缺省 → 16384
     await POST(makeRequest({ messages: [], apiKey: "k" }));
-    expect(vi.mocked(streamText).mock.calls[2][0].maxOutputTokens).toBe(16384);
+    expect(vi.mocked(streamText).mock.calls[3][0].maxOutputTokens).toBe(16384);
 
     // env 覆盖缺省
     process.env.LLM_MAX_OUTPUT_TOKENS = "32768";
     try {
       await POST(makeRequest({ messages: [], apiKey: "k" }));
-      expect(vi.mocked(streamText).mock.calls[3][0].maxOutputTokens).toBe(32768);
+      expect(vi.mocked(streamText).mock.calls[4][0].maxOutputTokens).toBe(32768);
     } finally {
       delete process.env.LLM_MAX_OUTPUT_TOKENS;
     }

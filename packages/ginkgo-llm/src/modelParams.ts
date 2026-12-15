@@ -162,7 +162,8 @@ export async function resolveTurnParams(deps: ResolveTurnParamsDeps): Promise<Tu
       }
     : undefined;
 
-  // 输出 token 上限：请求体 maxTokens 优先，其次 LLM_MAX_OUTPUT_TOKENS，缺省 16384；钳制 1024–65536
+  // 输出 token 上限：请求体 maxTokens 优先，其次 LLM_MAX_OUTPUT_TOKENS，缺省 16384；
+  // 钳制 1024–1,000,000（旧上限 65536 已跟不上 128k/256k 输出档模型；默认仍保守 16384）
   const envMaxTokens = Number(process.env.LLM_MAX_OUTPUT_TOKENS);
   const parsedMaxTokens = Number(clientMaxTokens);
   const maxOutputTokensBase =
@@ -171,14 +172,18 @@ export async function resolveTurnParams(deps: ResolveTurnParamsDeps): Promise<Tu
       : Number.isFinite(envMaxTokens) && process.env.LLM_MAX_OUTPUT_TOKENS !== undefined
         ? envMaxTokens
         : 16384;
-  const maxOutputTokens = Math.min(Math.max(Math.round(maxOutputTokensBase), 1024), 65536);
+  const MAX_OUTPUT_TOKENS_LIMIT = 1_000_000;
+  const maxOutputTokens = Math.min(
+    Math.max(Math.round(maxOutputTokensBase), 1024),
+    MAX_OUTPUT_TOKENS_LIMIT
+  );
   // Anthropic 协议要求 max_tokens 严格大于 thinking.budget_tokens，否则 400；
-  // 需要时抬升输出上限（+2048 余量容纳思考后的正文），仍钳制在 65536 内。
+  // 需要时抬升输出上限（+2048 余量容纳思考后的正文），仍钳制在 1,000,000 内。
   // 仅 anthropic 分支消费抬升值——openai 端点保持原 maxTokens 语义不变。
   const anthropicMaxTokens = reasoningEffort
     ? Math.min(
         Math.max(maxOutputTokens, ANTHROPIC_THINKING_BUDGET[reasoningEffort] + 2048),
-        65536
+        MAX_OUTPUT_TOKENS_LIMIT
       )
     : maxOutputTokens;
 

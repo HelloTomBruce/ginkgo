@@ -16,7 +16,7 @@
  * - useVariableForm                   变量表单草稿状态机
  * - panels/*                          七个展示型面板（props 注入，无自有动作）
  */
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Clapperboard,
   Film,
@@ -66,6 +66,19 @@ export function VideoWorkspace({
   const vars = useVariableForm(actions.callAction, actions.setError, actions.reloadSnapshots);
   const [tab, setTab] = useState<Tab>("概览");
   const appIdStr = String(appId ?? "video");
+
+  const reloadSnapshots = actions.reloadSnapshots;
+  // 故事板自动同步：Agent 在对话中生成关键帧后，工作台无需手动刷新；
+  // 进入该 Tab 立即重拉 + 停留期间轻量轮询（隐藏标签页不轮询）。
+  useEffect(() => {
+    if (tab !== "故事板") return;
+    void reloadSnapshots();
+    const timer = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      void reloadSnapshots();
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [tab, reloadSnapshots]);
 
   /** Tab 级懒加载编排：预览拉链接、变量拉声明、时间线/检查按缓存直通 CLI */
   const loadTab = useCallback(

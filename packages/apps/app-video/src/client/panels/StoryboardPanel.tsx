@@ -16,10 +16,10 @@ export function StoryboardPanel({
 }) {
   return (
     <div>
-      <div className="font-medium text-foreground mb-2">关键帧（{snapshots.length}）</div>
+      <div className="font-medium text-foreground mb-2">关键帧 / 快照（{snapshots.length}）</div>
       {snapshots.length === 0 ? (
         <div>
-          暂无关键帧：制作阶段经 video_snapshot 把关键帧 PNG 落到工程的 storyboard/ 目录，并同步显示在这里。
+          暂无关键帧：调用 video_snapshot_strip 生成故事板关键帧（project/storyboard/），或用 video_snapshot 生成单帧快照（project/snapshots/），生成后会自动显示在这里。
         </div>
       ) : (
         <div className="grid grid-cols-3 gap-2">

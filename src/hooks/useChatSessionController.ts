@@ -381,7 +381,13 @@ export function useChatSessionController(options: {
     clearBackground,
     isBackgroundRunning,
     streamingSessionIds,
-  } = useStreamingSessionTracking({ currentSessionId, isLoading, authHeaders });
+    streamingAppIds,
+  } = useStreamingSessionTracking({
+    currentSessionId,
+    currentAppId: appId,
+    isLoading,
+    authHeaders,
+  });
   // latest-ref 注入：让构造于 useChat 之前的 handleChatError 拿到终结动作
   // （markStreamEnd 恒稳定，本 effect 实际只运行一次）
   useEffect(() => {
@@ -745,7 +751,7 @@ export function useChatSessionController(options: {
       if (!isLoading) return;
       const activeId = streamingSessionIdRef.current ?? currentSessionId;
       if (!opts?.killServer && activeId) {
-        markDetached(activeId);
+        markDetached(activeId, appId);
       }
       markStreamEnd();
       stop();
@@ -761,7 +767,7 @@ export function useChatSessionController(options: {
       });
       if (!opts?.silent) toast("已暂停生成", "info");
     },
-    [isLoading, currentSessionId, stop, getMessages, saveCurrentSessionMessages, authHeaders, markDetached, markStreamEnd]
+    [isLoading, currentSessionId, appId, stop, getMessages, saveCurrentSessionMessages, authHeaders, markDetached, markStreamEnd]
   );
   // 暂停/中止当前会话生成（用户显式停止：保留已有内容并即刻持久化，服务端任务一并终止）
   const handleStop = useCallback(
@@ -888,6 +894,9 @@ export function useChatSessionController(options: {
     markStreamStart,
     // 流式跟踪
     streamingSessionIds,
+    streamingAppIds,
+    // 平台载荷清理（切换应用等跨会话场景复用）
+    clearPlatformData,
     // 派生
     sourcesLocked,
     contextUsage,

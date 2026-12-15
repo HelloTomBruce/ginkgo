@@ -1,5 +1,8 @@
 import { streamText, generateText, createUIMessageStream, createUIMessageStreamResponse, stepCountIs, convertToModelMessages, type LlmMessage, type LlmTool, type LlmLanguageModel } from "./ai";
-import { uiStreamErrorResponse, writeTransientPayload } from "./streamWriter";
+import {
+  uiStreamErrorResponse,
+  writeTransientPayload,
+} from "./streamWriter";
 import { isRecord } from "./toolHistorySanitize";
 import { computeBudget, estimateTextTokens, projectMessages, resolveContextWindow, trimAfterSummaryCut, buildGenericSummaryPrompt, SUMMARY_MAX_TOKENS } from "./context";
 import { withDeadlockGuard, createToolDeadlockState } from "./deadlockGuard";

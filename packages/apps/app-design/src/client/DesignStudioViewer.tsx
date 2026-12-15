@@ -167,6 +167,7 @@ export function DesignStudioViewer({
     designSystemData,
     auditReport,
     auditPassed,
+    actionError,
     files,
     selectedFile,
     fileContent,
@@ -182,6 +183,7 @@ export function DesignStudioViewer({
     handleStartSystemServe,
     handleStopSystemServe,
     handleRunAudit,
+    clearActionError,
   } = useDesignWorkspace({ sessionId, appId, activeTab });
 
   // 选中的画板详情
@@ -331,6 +333,25 @@ export function DesignStudioViewer({
 
       {/* 主体工作区 */}
       <div className="flex-1 overflow-hidden relative flex flex-col">
+        {/* 工作台动作失败提示：启停服务等错误直接可见（不再只进 console） */}
+        {actionError && (
+          <div
+            data-testid="design-action-error"
+            role="alert"
+            className="mx-3 mt-3 flex items-start gap-2 px-3 py-2 rounded-lg bg-danger-soft border border-danger-border text-danger-fg text-xs shrink-0"
+          >
+            <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+            <div className="flex-1 min-w-0 break-words whitespace-pre-wrap">{actionError}</div>
+            <button
+              type="button"
+              onClick={clearActionError}
+              aria-label="关闭错误提示"
+              className="p-0.5 rounded hover:bg-danger-soft-hover shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
         {/* ===================== TAB 1: 视觉画板 (Canvas Preview) ===================== */}
         {activeTab === "canvas" && (
           <div className="flex-1 flex flex-col h-full overflow-hidden">

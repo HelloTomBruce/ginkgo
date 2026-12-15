@@ -1,16 +1,33 @@
 import { describe, expect, it } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
 import {
   HYPERFRAMES_FLOOR,
   HYPERFRAMES_SPEC,
   isNodeSupported,
   isVersionAtLeast,
   parseVersion,
+  resolveCliBin,
+  resolveHyperframesRoot,
 } from "./cliBridge";
 
 describe("版本契约常量", () => {
   it("spec 带下限 pin（防命中低于安全线的旧 npx 缓存）", () => {
     expect(HYPERFRAMES_SPEC).toBe("hyperframes@^0.10.17");
     expect(HYPERFRAMES_FLOOR).toBe("0.10.17");
+  });
+});
+
+describe("hyperframes 依赖树解析", () => {
+  it("能从应用包依赖树解析到 hyperframes CLI（版本不低于安全下限）", () => {
+    const root = resolveHyperframesRoot();
+    expect(root).toBeTruthy();
+    const pkg = JSON.parse(
+      fs.readFileSync(path.join(root!, "package.json"), "utf-8")
+    ) as { name?: string; version?: string };
+    expect(pkg.name).toBe("hyperframes");
+    expect(isVersionAtLeast(pkg.version ?? "0.0.0", HYPERFRAMES_FLOOR)).toBe(true);
+    expect(resolveCliBin()).toBeTruthy();
   });
 });
 

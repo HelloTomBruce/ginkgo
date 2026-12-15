@@ -1,12 +1,11 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { resolvePackageRoot } from "@ginkgolab/app-sdk/package-resolution";
 import { accessSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { promisify } from "node:util";
-import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
 const execFileAsync = promisify(execFile);
-const requireFromHere = createRequire(import.meta.url);
 
 /**
  * HyperFrames CLI 版本契约单点（应用侧唯一事实来源）。
@@ -24,6 +23,18 @@ export const HYPERFRAMES_FLOOR = "0.10.17";
 let hyperframesRootCache: string | undefined;
 
 /**
+ * 解析 hyperframes/package.json 的绝对路径。
+ *
+ * 统一走 L0 `@ginkgolab/app-sdk/package-resolution`：Next/Turbopack dev 会把
+ * 本模块打进 `.next` chunk，不能依赖 `import.meta.url` 的包相对解析；共享
+ * 定位器自带 runtime → 锚定包 → workspace → plugins 的兜底顺序。
+ */
+function resolveHyperframesPackageJson(): string | undefined {
+  return resolvePackageRoot("hyperframes", { from: "@ginkgolab/app-video" })
+    ?.packageJson;
+}
+
+/**
  * hyperframes 已是本应用的**常规 npm 依赖**（package.json dependencies）——
  * 经 createRequire 从本包出发解析其安装根，得到确定性的 CLI 入口。
  * 依赖路径直连后：零 npx、零 registry 往返、零缓存写入、版本由 lockfile 固定——
@@ -33,7 +44,8 @@ let hyperframesRootCache: string | undefined;
 export function resolveHyperframesRoot(): string | undefined {
   if (hyperframesRootCache && existsSync(hyperframesRootCache)) return hyperframesRootCache;
   try {
-    const pkgPath = requireFromHere.resolve("hyperframes/package.json");
+    const pkgPath = resolveHyperframesPackageJson();
+    if (!pkgPath) return undefined;
     const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as {
       name?: string;
       version?: string;

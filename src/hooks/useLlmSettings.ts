@@ -38,7 +38,6 @@ const STORAGE_KEYS = {
 } as const;
 
 const DEFAULT_BASE_URL = "https://api.openai.com/v1";
-const DEFAULT_MODEL = "gpt-4o-mini";
 const DEFAULT_TEMPERATURE = "0.2";
 const DEFAULT_REASONING_EFFORT = "medium";
 // 留空 → 服务端默认 16384（Anthropic 协议端点必须显式带 max_tokens，避免 finishReason=length 静默截断）
@@ -85,7 +84,7 @@ function loadInitialProviders(): ConfiguredProvider[] {
   // 不带入任何内置预设骨架）
   const legacyKey = localStorage.getItem(STORAGE_KEYS.apiKey) || "";
   const legacyBaseURL = localStorage.getItem(STORAGE_KEYS.baseURL);
-  const legacyModel = localStorage.getItem(STORAGE_KEYS.model) || DEFAULT_MODEL;
+  const legacyModel = localStorage.getItem(STORAGE_KEYS.model) || "";
   const legacyProtocol = (localStorage.getItem(STORAGE_KEYS.protocol) || DEFAULT_PROTOCOL) as "openai" | "anthropic";
   const legacyProviderId =
     localStorage.getItem(STORAGE_KEYS.provider) ||
@@ -103,7 +102,7 @@ function loadInitialProviders(): ConfiguredProvider[] {
       protocol: legacyProtocol,
       baseURL: legacyBaseURL || DEFAULT_BASE_URL,
       apiKey: legacyKey,
-      models: [legacyModel],
+      models: legacyModel ? [legacyModel] : [],
       defaultModel: legacyModel,
       enabled: true,
     },
@@ -154,7 +153,7 @@ export function useLlmSettings() {
     const initialList = loadInitialProviders();
     const active = initialList.find((p) => p.id === activeProviderId) || initialList[0];
     const firstModel = active?.models?.[0];
-    return active?.defaultModel || (firstModel ? getModelId(firstModel) : DEFAULT_MODEL);
+    return active?.defaultModel || (firstModel ? getModelId(firstModel) : "");
   });
 
   // 当前活跃模型的独立配置项（支持模型绑定的 contextWindow 与 maxTokens）
@@ -193,7 +192,7 @@ export function useLlmSettings() {
   // 保持单项状态受控（为了兼容现有单个 provider 字段或旧组件）
   const [providerId, setProviderId] = useState(() => activeProvider?.id || "");
   const [apiKey, setApiKey] = useState(() => activeProvider?.apiKey || "");
-  const [baseURL, setBaseURL] = useState(() => activeProvider?.baseURL || DEFAULT_BASE_URL);
+  const [baseURL, setBaseURL] = useState(() => activeProvider?.baseURL || "");
   const [protocol, setProtocol] = useState<"openai" | "anthropic">(
     () => activeProvider?.protocol || "openai"
   );
@@ -209,7 +208,7 @@ export function useLlmSettings() {
     const chosenModel =
       targetModel ||
       p.defaultModel ||
-      (p.models[0] ? getModelId(p.models[0]) : DEFAULT_MODEL);
+      (p.models[0] ? getModelId(p.models[0]) : "");
     setModel(chosenModel);
   }, []);
 
@@ -303,7 +302,7 @@ export function useLlmSettings() {
           const nextActive = remaining[0];
           const nextModel =
             nextActive.defaultModel ||
-            (nextActive.models[0] ? getModelId(nextActive.models[0]) : DEFAULT_MODEL);
+            (nextActive.models[0] ? getModelId(nextActive.models[0]) : "");
           switchActiveModel(nextActive.id, nextModel);
         }
       }

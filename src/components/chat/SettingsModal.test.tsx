@@ -379,6 +379,56 @@ describe("SettingsModal 多 Provider 管理能力（参考 dsh）", () => {
     expect(screen.getByRole("button", { name: "创建提供商" })).toBeInTheDocument();
   });
 
+  it("首次运行（providers=[]）：展示空态与「添加模型提供商」入口，不落入 legacy 手输模型表单", () => {
+    renderModal({
+      providers: [],
+      onSaveProvider: vi.fn(),
+    });
+
+    // 回归：旧实现按 providers.length>0 分流，空数组会落入单 Provider 旧表单，
+    // 导致新用户看不到「添加模型提供商」预设流程、只能手输模型名
+    expect(screen.getByText(/还没有配置模型提供商/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "添加模型提供商" })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Model（手动输入/)).toBeNull();
+  });
+
+  it("首次运行点击添加模型提供商：预设模型自动带入，无需手动输入模型名", () => {
+    renderModal({
+      providers: [],
+      onSaveProvider: vi.fn(),
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "添加模型提供商" }));
+    // 默认预设为 DeepSeek：高级区展开后模型目录已预填预设模型清单
+    fireEvent.click(
+      screen.getByRole("button", { name: /自定义设置（API 地址、协议与模型目录）/ })
+    );
+    expect(screen.getByText("deepseek-chat")).toBeInTheDocument();
+    expect(screen.getByText("deepseek-reasoner")).toBeInTheDocument();
+  });
+
+  it("编辑预设提供商时「添加模型」提供预设模型建议（datalist），可用建议替代手输", () => {
+    renderModal({
+      providers: MOCK_PROVIDERS,
+      onSaveProvider: vi.fn(),
+    });
+
+    fireEvent.click(screen.getAllByRole("button", { name: "编辑" })[0]);
+    fireEvent.click(
+      screen.getByRole("button", { name: /自定义设置（API 地址、协议与模型目录）/ })
+    );
+    fireEvent.click(screen.getByRole("button", { name: "添加模型" }));
+
+    const input = document.getElementById("model-input-id") as HTMLInputElement;
+    expect(input).not.toBeNull();
+    const datalist = document.getElementById(input.getAttribute("list") ?? "");
+    expect(datalist).not.toBeNull();
+    const values = Array.from(datalist?.querySelectorAll("option") ?? []).map(
+      (o) => (o as HTMLOptionElement).value
+    );
+    expect(values).toEqual(expect.arrayContaining(["deepseek-chat", "deepseek-reasoner"]));
+  });
+
   it("编辑已有提供商时可修改 API 密钥与模型列表并保存", () => {
     const onSaveProvider = vi.fn();
     renderModal({
@@ -425,6 +475,27 @@ describe("SettingsModal 多 Provider 管理能力（参考 dsh）", () => {
     expect(onDeleteProvider).toHaveBeenCalledWith("deepseek");
 
     confirmSpy.mockRestore();
+  });
+
+  it("模型参数「常用」档位覆盖现代大模型：上下文 256k/2M、输出 128k/256k，上限 1,000,000", () => {
+    renderModal({
+      providers: MOCK_PROVIDERS,
+      onSaveProvider: vi.fn(),
+    });
+    fireEvent.click(screen.getAllByRole("button", { name: "编辑" })[0]);
+    fireEvent.click(screen.getByRole("button", { name: /自定义设置/ }));
+    fireEvent.click(screen.getByRole("button", { name: "添加模型" }));
+
+    const maxTokensInput = screen.getByLabelText(
+      /最大输出 Tokens/
+    ) as HTMLInputElement;
+    expect(maxTokensInput.max).toBe("1000000");
+
+    // 128k/256k 同时出现在上下文与输出的常用档位（至少各 2 个按钮）
+    expect(screen.getAllByRole("button", { name: "128k" }).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByRole("button", { name: "256k" }).length).toBeGreaterThanOrEqual(2);
+    // 2M 仅上下文窗口档位
+    expect(screen.getByRole("button", { name: "2M" })).toBeInTheDocument();
   });
 
   it("模型目录支持独立配置与展示每个模型的上下文窗口与最大输出 Tokens", () => {

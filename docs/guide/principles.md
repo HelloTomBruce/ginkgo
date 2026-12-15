@@ -10,7 +10,7 @@
 
 ## 2. 组合根唯一
 
-appId→实现的绑定**只在** `src/lib/apps/registry.ts` / `runtimeServers.ts` / API 薄壳路由。宿主其余代码禁止 appId 比较、缺省值散布——一律 import registry 的 `DEFAULT_APP_ID` / `getOrDefault`。
+应用注册只发生在 bootstrap（dev 源码通道 / 安装解析）与 CLI 种子预装器；`src/lib/apps/registry.ts` 保存唯一注册表与 `DEFAULT_APP_ID`，`runtimeServers.ts` 只做注册表透传（**零 appId 分支**）。宿主其余代码禁止 appId 比较、缺省值散布与静态 import 应用包（唯一白名单：dev 源码通道两文件）——一律 import registry 的 `DEFAULT_APP_ID` / `getOrDefault`。
 
 ## 3. 语义声明化
 
@@ -18,7 +18,7 @@ appId→实现的绑定**只在** `src/lib/apps/registry.ts` / `runtimeServers.t
 
 ## 4. API 薄壳化
 
-Next.js 文件路由只做「拆包 → 委托应用/能力包 handler → 状态码映射」，业务校验与编排归包（如 `/api/dashboards/*` → `@ginkgolab/app-analytics/server`，datasources 管理器经 deps 注入）。
+Next.js 文件路由只做「拆包 → 委托应用/能力包 handler → 状态码映射」，业务校验与编排归包（如 `/api/apps/[appId]/[...path]` → 应用 `httpHandlers`、`/api/apps/[appId]/action` → `dispatchAction`、`/api/datasources/*` → `@ginkgolab/datasources/http`）。
 
 ## 5. 依赖单向
 
@@ -48,3 +48,5 @@ Next.js 文件路由只做「拆包 → 委托应用/能力包 handler → 状�
 ### 应用包边界
 
 应用包**禁止**穿透宿主：tsconfig 不得配置 `@/*` 指向宿主 `src/`；需要的共享渲染/UI 基建从 `@ginkgolab/components` 取或包内自持。
+
+- 服务端定位外部包/资产统一使用 `@ginkgolab/app-sdk/package-resolution`（纯文件系统解析），不要在应用/能力包服务端代码里写 `createRequire(import.meta.url)`——Next/Turbopack 会改写 chunk 内的模块锚点，导致定位失效；架构守卫已固化该约束。

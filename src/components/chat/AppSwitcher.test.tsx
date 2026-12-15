@@ -67,6 +67,24 @@ describe("AppSwitcher 组件", () => {
     expect(handleSwitch).toHaveBeenCalledWith("general");
   });
 
+  it("为有正在输出会话的应用展示「输出中」标记（当前应用/菜单行）", () => {
+    render(
+      <AppSwitcher
+        activeAppId="analytics"
+        onSwitchApp={vi.fn()}
+        apps={mockApps}
+        streamingAppIds={new Set(["analytics", "general"])}
+      />
+    );
+
+    // 当前应用按钮也显示输出中
+    expect(screen.getByTestId("app-switcher-current-streaming")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("app-switcher-button"));
+    expect(screen.getByTestId("app-switcher-streaming-analytics")).toBeInTheDocument();
+    expect(screen.getByTestId("app-switcher-streaming-general")).toBeInTheDocument();
+  });
+
   it("当下拉展开且传入 onOpenAppStore 时，渲染应用中心入口并可点击触发", () => {
     const handleOpenAppStore = vi.fn();
     render(

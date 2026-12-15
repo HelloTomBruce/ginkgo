@@ -45,6 +45,26 @@ describe("ModelSwitcher", () => {
     expect(screen.getByText("DeepSeek / deepseek-chat")).toBeInTheDocument();
   });
 
+  it("尚未配置任何 provider：显示「未配置模型」，不伪装默认 OpenAI / gpt-4o-mini，下拉给空态引导", () => {
+    render(
+      <ModelSwitcher
+        providers={[]}
+        activeProviderId=""
+        activeModel=""
+        onSwitchModel={vi.fn()}
+        onOpenSettings={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText("未配置模型")).toBeInTheDocument();
+    expect(screen.queryByText(/OpenAI/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/gpt-4o-mini/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /尚未配置模型/ }));
+    expect(screen.getByText("尚未配置模型提供商")).toBeInTheDocument();
+    expect(screen.getByText(/添加模型提供商并配置 API Key 后即可选择模型/)).toBeInTheDocument();
+  });
+
   it("compact 模式（输入框场景）仅展示模型名，不展示 provider", () => {
     render(
       <ModelSwitcher

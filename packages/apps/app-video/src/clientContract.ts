@@ -2,9 +2,11 @@ import type { AppClientContract } from "@ginkgolab/app-sdk";
 
 /**
  * 客户端契约（纯数据，服务端安全）：GET /api/apps 投影可序列化。
- * - `hasWorkspace` 由 npm 安装定义（install.ts）追加；
+ * - `hasWorkspace` 是纯数据（随契约投影），dev 源码通道与 npm 安装形态共用——
+ *   否则 dev 浏览器只注册 index 定义时会漏掉工作台入口；
  * - 工作台组件（VideoWorkspace）与方案卡组件库（videoLibrary）经 clientEntry
- *   IIFE 送达（TASK-043），未就绪时回落宿主通用文件产物工作台。
+ *   IIFE 送达（TASK-043），dev 源码通道由 index.ts 直接挂载；
+ *   未就绪时回落宿主通用文件产物工作台。
  */
 export const videoClientData: AppClientContract = {
   // 围栏块流式提示：video 的 ginkgo 围栏内容是方案卡（非数据看板）
@@ -28,6 +30,7 @@ export const videoClientData: AppClientContract = {
       category: "风格探索",
     },
   ],
+  hasWorkspace: true,
   workspaceView: "files",
   workspaceMount: true,
   // 界面文案多语言覆盖层（i18n-plan §4）：messages[locale]?.[field] ?? 扁平字段

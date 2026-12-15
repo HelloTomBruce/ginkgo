@@ -282,6 +282,8 @@ export default function ChatDashboard() {
     pendingSubmitRef,
     markStreamStart,
     streamingSessionIds,
+    streamingAppIds,
+    clearPlatformData,
     sourcesLocked,
     contextUsage,
     cumulativeStats,
@@ -307,6 +309,24 @@ export default function ChatDashboard() {
     planMode,
     setPlanMode,
   });
+  /** 应用切换：先脱钩旧应用在途流（服务端后台续跑 + 输出中徽标），再切应用 */
+  const handleSwitchAppSafe = useCallback(
+    (appId: string) => {
+      if (appId === activeAppId) return;
+      stopActiveStream({ silent: true });
+      streamingSessionIdRef.current = null;
+      clearPlatformData();
+      handleSwitchApp(appId);
+    },
+    [
+      activeAppId,
+      stopActiveStream,
+      streamingSessionIdRef,
+      clearPlatformData,
+      handleSwitchApp,
+    ]
+  );
+
   const { presetQueries, handlePresetSelect } = usePresetQueries({
     app: effectiveApp,
     appId: activeAppId,
@@ -430,8 +450,9 @@ export default function ChatDashboard() {
         onToggleCollapse={handleToggleSidebar}
         activeAppId={activeAppId}
         currentApp={effectiveApp}
-        onSwitchApp={handleSwitchApp}
+        onSwitchApp={handleSwitchAppSafe}
         apps={switcherApps}
+        streamingAppIds={streamingAppIds}
         onOpenAppStore={() => setShowAppStore(true)}
         sessions={sessions}
         currentSessionId={currentSessionId}

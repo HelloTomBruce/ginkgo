@@ -10,7 +10,7 @@ New capabilities enter the contract first, then the implementation; bypassing th
 
 ## 2. One Composition Root
 
-The appId→implementation binding lives **only** in `src/lib/apps/registry.ts` / `runtimeServers.ts` / the thin API routes. The rest of the host is forbidden from comparing appIds or scattering defaults — always import the registry's `DEFAULT_APP_ID` / `getOrDefault`.
+App registration happens only in bootstrap (the dev source channel / installed-package resolution) and the CLI seed preinstaller. `src/lib/apps/registry.ts` owns the single registry and `DEFAULT_APP_ID`, while `runtimeServers.ts` only passes through the registry (**zero appId branches**). The rest of the host is forbidden from comparing appIds, scattering defaults, or statically importing app packages (the only allowlist: the two dev source-channel files) — always import the registry's `DEFAULT_APP_ID` / `getOrDefault`.
 
 ## 3. Semantics as Declarations
 
@@ -18,7 +18,7 @@ The host's app-distinction logic must be **data** declared by the app (booleans 
 
 ## 4. Thin API Shell
 
-Next.js file routes only do "unwrap the package → delegate to the app/capability handler → map status codes"; business validation and orchestration belong to packages (e.g. `/api/dashboards/*` → `@ginkgolab/app-analytics/server`; the datasources manager is injected via deps).
+Next.js file routes only do "unwrap the package → delegate to the app/capability handler → map status codes"; business validation and orchestration belong to packages (e.g. `/api/apps/[appId]/[...path]` → the app's `httpHandlers`, `/api/apps/[appId]/action` → `dispatchAction`, `/api/datasources/*` → `@ginkgolab/datasources/http`).
 
 ## 5. One-Way Dependencies
 
@@ -48,3 +48,5 @@ Shell → Apps → Capabilities → Contracts; apps never import each other, and
 ### App Package Boundaries
 
 App packages must **never** pierce the host: tsconfig must not configure `@/*` pointing at the host `src/`; shared rendering/UI infrastructure comes from `@ginkgolab/components` or is owned inside the package.
+
+- Server-side package/asset location must go through `@ginkgolab/app-sdk/package-resolution` (pure filesystem resolution). Do not write `createRequire(import.meta.url)` in app/capability server code — Next/Turbopack rewrites module anchors inside chunks, breaking resolution; an architecture guard enforces this.

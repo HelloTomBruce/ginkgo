@@ -263,9 +263,19 @@ export class AppRegistry {
 }
 
 /**
- * 全局应用注册表单例
+ * 全局应用注册表单例。
+ *
+ * 挂载 globalThis：Next.js 开发态热重载 / 路由分包会各自求值模块，模块级
+ * `new AppRegistry()` 会产生多实例——instrumentation 启动引导只写入其中一个，
+ * 其它路由（/api/apps/[appId]/action、catch-all 等）拿到空注册表，报
+ * 「App not found: <id>」。与 datasources canonical 单例同款做法，无条件写回。
  */
-export const appRegistry = new AppRegistry();
+const globalForAppRegistry = globalThis as unknown as {
+  __ginkgo_app_registry__?: AppRegistry;
+};
+export const appRegistry =
+  globalForAppRegistry.__ginkgo_app_registry__ ?? new AppRegistry();
+globalForAppRegistry.__ginkgo_app_registry__ = appRegistry;
 
 /**
  * 获取默认应用

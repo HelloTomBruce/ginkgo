@@ -681,6 +681,38 @@ describe("会话切换与消息快照", () => {
     expect(server.records.size).toBe(1);
   });
 
+  it("切换 appId：目标应用已有会话也不自动打开，进入新建会话欢迎态（不自动建会话）", async () => {
+    const analyticsSession = makeSessionRecord({
+      appId: "analytics",
+      title: "analytics 会话",
+      messages: [userMessage],
+    });
+    const generalSession = makeSessionRecord({
+      appId: "general",
+      title: "general 历史会话",
+      messages: [userMessage],
+    });
+    server.seed([analyticsSession, generalSession], analyticsSession.id);
+
+    const { result, rerender } = renderHook(
+      ({ appId }: { appId: string }) => useSessionManager({ appId }),
+      { initialProps: { appId: "analytics" } }
+    );
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+
+    rerender({ appId: "general" });
+    await waitFor(() => expect(result.current.sessions.length).toBe(1));
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+
+    // 切应用进入新建会话欢迎页（空草稿），不自动打开目标应用旧会话
+    expect(result.current.currentSessionId).toBe("");
+    expect(result.current.activeSession).toBeUndefined();
+    expect(result.current.getMessages()).toEqual([]);
+    expect(result.current.sessions[0].title).toBe("general 历史会话");
+    // 未自动创建新会话
+    expect(server.records.size).toBe(2);
+  });
+
   it("首挂载 bootstrap 时按 options.appId 隔离会话，全局 activeId 属于其他应用时不产生串显", async () => {
     // 预置两个不同应用的会话，且全局活跃指针指向 design 会话
     const analyticsSession = makeSessionRecord({

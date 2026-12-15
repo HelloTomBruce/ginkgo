@@ -100,6 +100,59 @@ describe("DesignStudioViewer", () => {
     fireEvent.click(desktopBtn);
   });
 
+  it("启动设计系统服务失败时在界面展示错误提示（不再静默失败）", async () => {
+    const baseStatus = {
+      hasCanvas: true,
+      canvasTitle: "营销页面设计",
+      boardCount: 1,
+      boardsDetail: [
+        { key: "Main.dc.html", title: "主页面", width: 880, height: 560 },
+      ],
+      hasDesignSystem: true,
+      designSystem: { colors: { primary: "#38bdf8" } },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url.includes("/api/apps/design/action")) {
+          let action = "";
+          try {
+            action = JSON.parse(String(init?.body ?? "{}")).action;
+          } catch {
+            // ignore
+          }
+          if (action === "serve_system") {
+            return {
+              ok: true,
+              json: async () => ({
+                error:
+                  "project/design-system.json is missing or not a valid design system index",
+              }),
+            };
+          }
+          return { ok: true, json: async () => baseStatus };
+        }
+        if (url.includes("/api/workspace") && !url.includes("filePath=")) {
+          return { ok: true, json: async () => ({ files: [] }) };
+        }
+        return { ok: true, json: async () => ({ content: "" }) };
+      })
+    );
+
+    render(<DesignStudioViewer sessionId="sess-viewer-test" appId="design" />);
+
+    fireEvent.click(screen.getByRole("button", { name: /设计系统/ }));
+    const startBtn = await screen.findByRole("button", {
+      name: /立即启动设计系统服务/,
+    });
+    fireEvent.click(startBtn);
+
+    const alert = await screen.findByTestId("design-action-error");
+    expect(alert.textContent).toContain(
+      "not a valid design system index"
+    );
+  });
+
   it("支持切换到设计系统 Tab 并默认展示交互预览 iframe，支持切到体检与 Tokens", async () => {
     render(<DesignStudioViewer sessionId="sess-viewer-test" appId="design" />);
 

@@ -52,6 +52,7 @@ describe("createDesignTools", () => {
     expect(tools.design_canvas_init).toBeUndefined();
     expect(tools.design_canvas_serve).toBeUndefined();
     expect(tools.design_canvas_stop).toBeUndefined();
+    expect(tools.design_system_init).toBeUndefined();
     expect(tools.design_system_serve).toBeUndefined();
     expect(tools.design_system_stop).toBeUndefined();
     expect((tools as Record<string, unknown>).write_file).toBeUndefined();
@@ -60,6 +61,7 @@ describe("createDesignTools", () => {
     // 只读分析与审查工具保留
     expect(tools.read_file).toBeDefined();
     expect(tools.design_canvas_check).toBeDefined();
+    expect(tools.design_system_check).toBeDefined();
     expect(tools.design_system_audit).toBeDefined();
   });
 
@@ -80,6 +82,8 @@ describe("createDesignTools", () => {
       workspace: { sandboxDir: tempDir },
     } as unknown as AppServerContext);
     expect(executeTools.design_canvas_init).toBeDefined();
+    expect(executeTools.design_system_init).toBeDefined();
+    expect(executeTools.design_system_check).toBeDefined();
     expect(executeTools.write_file).toBeDefined();
 
     const directTools = getDesignTools({

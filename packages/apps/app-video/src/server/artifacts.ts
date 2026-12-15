@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, statSync, type Dirent } from "node:fs";
 import { join, relative } from "node:path";
+import { backfillCurrentRevisionSnapshots } from "./snapshotSync";
 import type {
   AppArtifactItem,
   AppWorkspaceContext,
@@ -97,36 +98,52 @@ const SNAPSHOT_DIRS = ["storyboard", "snapshots"] as const;
  * 关键帧快照枚举：扫描各工程的 storyboard/*.png（兼容工程根与 snapshots/）。
  * 预览阶梯 L3 故事板的数据源——工作台「故事板」Tab 经 video_list_snapshots 消费。
  */
+function collectProjectSnapshots(
+  sandboxDir: string,
+  project: string
+): AppArtifactItem[] {
+  const items: AppArtifactItem[] = [];
+  for (const sub of SNAPSHOT_DIRS) {
+    const dir = sub ? join(project, sub) : project;
+    let files: Dirent[];
+    try {
+      files = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const f of files) {
+      if (!f.isFile() || !f.name.endsWith(".png")) continue;
+      const full = join(dir, f.name);
+      try {
+        const st = statSync(full);
+        const rel = relative(sandboxDir, full).replace(/\\/g, "/");
+        items.push({
+          id: rel,
+          name: f.name,
+          type: "image",
+          path: rel,
+          sizeBytes: st.size,
+          updatedAt: st.mtimeMs,
+        });
+      } catch {
+        // 竞态删除跳过
+      }
+    }
+  }
+  return items;
+}
+
 export function listVideoSnapshots(sandboxDir: string): AppArtifactItem[] {
   const items: AppArtifactItem[] = [];
   for (const project of listProjectDirs(sandboxDir)) {
-    for (const sub of SNAPSHOT_DIRS) {
-      const dir = sub ? join(project, sub) : project;
-      let files: Dirent[];
-      try {
-        files = readdirSync(dir, { withFileTypes: true });
-      } catch {
-        continue;
-      }
-      for (const f of files) {
-        if (!f.isFile() || !f.name.endsWith(".png")) continue;
-        const full = join(dir, f.name);
-        try {
-          const st = statSync(full);
-          const rel = relative(sandboxDir, full).replace(/\\/g, "/");
-          items.push({
-            id: rel,
-            name: f.name,
-            type: "image",
-            path: rel,
-            sizeBytes: st.size,
-            updatedAt: st.mtimeMs,
-          });
-        } catch {
-          // 竞态删除跳过
-        }
-      }
+    let projectItems = collectProjectSnapshots(sandboxDir, project);
+    // 历史数据自愈：旧版工具把快照留在 .hyperframes 缓存、未同步到工程目录；
+    // 当前 revision 有快照记录且工程专用目录为空时回填 project/snapshots/。
+    if (projectItems.length === 0) {
+      backfillCurrentRevisionSnapshots(project);
+      projectItems = collectProjectSnapshots(sandboxDir, project);
     }
+    items.push(...projectItems);
   }
   return items.sort((a, b) => b.updatedAt - a.updatedAt);
 }

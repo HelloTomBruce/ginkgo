@@ -1,6 +1,8 @@
 import { defineApp, type AppPackageDefinition } from "@ginkgolab/app-sdk";
 import { videoManifest } from "./manifestMeta";
 import { videoClientData } from "./clientContract";
+import { VideoWorkspace } from "./client/VideoWorkspace";
+import { videoLibrary } from "./client/videoLibrary";
 import { videoDeliverable } from "./deliverable";
 import { buildVideoSystemPrompt } from "./prompt";
 import { videoToolPermissions } from "./toolPermissions";
@@ -12,7 +14,12 @@ import { videoToolPermissions } from "./toolPermissions";
 // npm 安装形态的运行时全量见 ./install（工具装配随定义自带）。
 export const videoAppPackage: AppPackageDefinition = defineApp({
   manifest: videoManifest,
-  client: videoClientData,
+  client: {
+    ...videoClientData,
+    // dev 源码通道走本 index 定义（不经 clientEntry IIFE 时组件也必须可用）
+    WorkspaceComponent: VideoWorkspace,
+    dashboardLibrary: videoLibrary,
+  },
   server: {
     buildSystemPrompt: buildVideoSystemPrompt,
     deliverable: videoDeliverable,

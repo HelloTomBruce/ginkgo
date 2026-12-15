@@ -255,6 +255,8 @@ export const zh = {
 
   // ===== 应用切换器（P0 批次 2）=====
   "appSwitcher.menuTitle": "选择切换工作台应用",
+  "appSwitcher.streamingBadge": "输出中",
+  "appSwitcher.streamingAria": "{name} 有会话正在输出",
   "appSwitcher.openStore": "探索与管理应用中心",
 
   // ===== 工作区（P0 批次 2：新建/挂载对话框、系统选择器回退、错误边界）=====
@@ -296,6 +298,10 @@ export const zh = {
   "modelSwitcher.custom": "自定义",
   "modelSwitcher.modelCount": "{count} 个模型",
   "modelSwitcher.noModels": "暂无配置模型",
+  "modelSwitcher.unconfigured": "未配置模型",
+  "modelSwitcher.ariaUnconfigured": "切换模型：尚未配置模型",
+  "modelSwitcher.emptyProviders": "尚未配置模型提供商",
+  "modelSwitcher.emptyProvidersHint": "添加模型提供商并配置 API Key 后即可选择模型",
   "modelSwitcher.manageProviders": "添加或管理模型提供商...",
 
   // ===== 思考预算切换器（P0 批次 2）=====
@@ -378,6 +384,11 @@ export const zh = {
   "chat.truncatedResumePrompt": "上面的 ```ginkgo 看板代码由于达到长度上限被截断未闭合。请继续输出未完成的看板代码，确保完整闭合并渲染。",
   "chat.resumeDashboard": "继续生成完整看板",
   "chat.completionHint": "未检测到可视化看板代码，点击一键产出：",
+  "chat.working": "模型正在继续处理...",
+  "chat.taskTruncatedTitle": "本次输出因达到上限被截断",
+  "chat.taskTruncatedDesc": "模型在输出过程中达到单次长度上限，未能完成本轮内容。可点击下方按钮让模型继续完成剩余部分。",
+  "chat.taskTruncatedResumePrompt": "上次回答因达到单次输出上限而被截断，请从中断处继续完成剩余的分析与交付，不要重复已经输出的内容。",
+  "chat.taskTruncatedResume": "继续生成",
   "chat.toolSettledHint": "工具执行完成，正在组织回复...",
   "chat.fallback.from": "原模型",
   "chat.fallback.reason": "调用异常（{reason}），已自动无缝降级至",

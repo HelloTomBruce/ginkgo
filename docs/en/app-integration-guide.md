@@ -13,11 +13,11 @@
 ┌────────────────────────────────────────────────────────────────────────────────┐
 │ Host shell layer src/ (app-agnostic)                                           │
 │ ChatDashboard · AppSwitcher · ChatSidebar · MessageList ·                      │
-│ /api/analyze (unified entry) · proxy · sessionStore/dashboardStore            │
+│ /api/analyze · /api/apps/* (action/http/install) · proxy · sessions           │
 ├────────────────────────────────────────────────────────────────────────────────┤
 │ App plugin layer packages/apps/* (protocol: @ginkgolab/app-sdk)                │
-│   app-analytics: data intelligence (deep app, factory assembly)                │
-│   app-general: general assistant (light app, static package is complete)       │
+│   app-analytics / app-general / app-design / app-ppt / app-video              │
+│   (uniform npm install form; dev: client index + server install)              │
 ├────────────────────────────────────────────────────────────────────────────────┤
 │ Platform service layer                                                         │
 │ ① Agent orchestration: ginkgo-llm (domain-neutral) + harness-core (execution base) │
@@ -40,38 +40,35 @@
   reusable UI primitives must **always** be consumed from `@ginkgolab/components/ui/*`, and
   self-maintained copies inside app packages are forbidden — the primitives have all moved down
   into the components package, and the host `src/components/ui/` has been deleted).
-- The host composition root (`src/lib/analyticsRuntime.ts` + `src/lib/apps/runtimeServers.ts` +
-  `src/app/api/analyze/route.ts`) is the **only** place where appId-specific assembly branching
-  may appear.
+- App registration happens only in bootstrap (the dev source channel / installed-package resolution) and the CLI seed preinstaller. `src/lib/apps/registry.ts` owns the single registry and `DEFAULT_APP_ID`; `runtimeServers.ts` only passes through the registry (**zero appId branches**). The host wiring chain must not statically import app packages (the only allowlist: the two dev source-channel files).
 
 ## 2. App Package Structure Standard
 
 ```text
 packages/apps/app-`<id>`/
-├── package.json          # dev-time source exports; publishConfig points to dist at publish time
-│                         # exports: ./manifest / ./server / ./definition / ./client (+ ./isomorphic)
+├── package.json          # dev exports → src; publishConfig.exports → dist
+│                         # root "." → install; subpaths: ./manifest / ./server / ./install /
+│                         # ./definition / ./client / ./client-runtime (optional) / ./isomorphic (optional)
 ├── tsconfig.json         # no paths reaching into the host
 ├── vitest.config.ts      # node environment, include src/**/*.test.ts
 └── src/
-    ├── index.ts          # defineApp(...) static package definition + default export
-    ├── manifest.ts       # manifest + client contract (incl. slot component declarations)
+    ├── index.ts          # full workspace definition (manifest + client + slot components), dev client entry
+    ├── install.ts        # npm/CLI install root: pure-data client contract + full server contract
+    ├── manifestMeta.ts   # pure metadata manifest
+    ├── clientContract.ts # pure-data client contract (JSON-projectable)
     ├── client/           # client slot components (Workspace / InputAccessory / sidebar panels)
     │   ├── index.ts
     │   │                 # UI primitives always import @ginkgolab/components/ui/*,
     │   │                 # never create a local ui/ directory (self-maintained copies are a violation)
-    ├── server/           # server side: prompt building / tool assembly / artifact services
-    │   └── index.ts      # createXxxServer(deps) factory (when runtime dependencies are needed)
+    ├── server/           # server side: prompt building / tool assembly / artifacts / actions & HTTP
+    │   └── index.ts      # createXxxServer(deps) factory (deps assembled by the app's own entry)
     └── evals/            # real-model evals (optional, auto-skipped without a Key)
 ```
 
-**Static package vs runtime factory**:
-- **Light apps** (no runtime dependencies): provide `buildSystemPrompt` / `getTools` directly on
-  the `server` contract (see app-general). The static package is the whole implementation.
-- **Deep apps** (need host singletons: datasource manager, methodology library, artifact store,
-  …): the static package `server` carries only metadata (`requiresDataTools` /
-  `requiredCapabilities`), runtime logic is assembled via the `createXxxServer(deps)` factory,
-  and the host composition root injects dependencies and uses the factory instance (see
-  app-analytics's `createAnalyticsServer`).
+**Dev source channel vs install form**:
+- **Workspace development**: the browser uses the full `index` definition (real slot components, HMR); on the server, bootstrap enriches the registered package with the `install` definition, yielding the full server contract.
+- **npm/CLI install form**: root export `"."` → `dist/install.js` (manifest + pure-data client contract + full server contract); slot components are merged in via the `manifest.clientEntry` IIFE.
+- App runtime dependencies (datasource manager, methodology library, artifact store, …) are assembled in the app's own install/server entry: reuse the host canonical singleton when present (e.g. the datasource manager at `globalThis.__ginkgo_datasources__`) or build an instance from the storage-root env contract. The host no longer wires factories or appId branches for apps.
 
 ## 3. Manifest and Client Slots (AppClientContract)
 
@@ -280,7 +277,7 @@ guards), the Schema Card, and Certified Queries form the platform's data semanti
 reusable by any data-driven app:
 
 ```ts
-// Inside the app factory (dependency injection; the package builds no singleton)
+// Inside the app's server entry (deps are assembled/reused by the app itself, without a side config)
 export function createXxxServer(deps: { datasources: DatasourceManager; ... }) {
   return {
     async getTools(ctx) {
@@ -292,8 +289,11 @@ export function createXxxServer(deps: { datasources: DatasourceManager; ... }) {
 }
 ```
 
-Host composition root injection: `src/lib/analyticsRuntime.ts` is the reference example (the
-assembly point for the three dependency kinds: datasources / methodology / artifacts).
+Dependency access: under the current single-app model, the host composition root no longer injects
+app dependencies. Apps assemble them in their own install/server entry; if a host canonical
+singleton exists in the process (e.g. `globalThis.__ginkgo_datasources__`), reuse it; for
+standalone use/tests, build an instance from the `GINKGO_RESOLVED_HOME` / storage-root contract
+(see `getInstalledDatasourceManager` / `getInstalledArtifactServices` in app-analytics).
 
 **Tool-mode capability declaration (plan-tier safety boundary)**: each tool assembled by the app
 may optionally carry a `mutating: boolean` marker (the `ToolModeCapability` type is defined in
@@ -530,6 +530,8 @@ workspace development `exports` point to `./src/*.ts` (Next divides RSC boundari
   nested into the depending consumer's private `node_modules`.
 
 
+- **Server-side package/asset resolution**: when an app/capability package must locate a dependency or asset by package name on the server, use `@ginkgolab/app-sdk/package-resolution` (pure filesystem resolution; strategies `from-anchor → module-anchor → workspace → plugin-home`). **Do not** write `createRequire(import.meta.url)` in server business code — Next/Turbopack rewrites module anchors inside chunks and breaks resolution (enforced by an architecture guard).
+
 > ⚠️ registry.ts is imported by both the client component chain and server-side routes —
 > **a static import of app definitions on either side blows up the other** (index definitions
 > trigger a module-level `createContext` under the server condition; install definitions drag
@@ -576,7 +578,7 @@ Datasource inventory (platform-global)    config/datasources.json, a single glob
 | --- | --- |
 | Config storage | `@ginkgolab/datasources`'s `createDatasourceManager` (the host only passes the path) |
 | Config UI | Host Settings Center (platform-level tab, visible to all apps; the form's dbType enum consumes the capability package's `SUPPORTED_DB_TYPES`) |
-| Tool assembly | Apps that declare `requiresDataTools` (the composition root injects the manager instance) |
+| Tool assembly | Apps that declare `requiresDataTools` (assembled in the app's server entry; prefer the host canonical manager singleton, or build one from the storage root when standalone) |
 | Session granularity | `enabledSources` (a session record field) |
 
 **Apps that don't declare `requiresDataTools`**: datasources configured in the Settings Center
@@ -636,20 +638,16 @@ interface AppHttpHandler {
 
 Failure reasons are normalized: `readonly` (static snapshot) / `not-found` / `unsupported`
 (refresh not enabled by the app) / `source-unavailable` / `replay-failed` / `dsl-invalid`. For
-the HTTP mapping see `src/app/api/dashboards/[id]/refresh/route.ts`.
+the HTTP mapping is provided by analytics' `httpHandlers`:
+`POST /api/apps/analytics/dashboards/:id/refresh`.
 
-## 7. Registration and Composition-Root Wiring
+## 7. Registration and Runtime Assembly
 
-1. **Static registration**: the `src/lib/apps/registry.ts` constructor `register(xxxAppPackage)`
-   (import the static package).
-2. **Runtime assembly** (deep apps only): build the factory instance in
-   `src/lib/<app>Runtime.ts` and add one appId-specific line to `resolveRuntimeServer` in
-   `src/lib/apps/runtimeServers.ts`.
-3. **Seam wiring**: `createAnalyzeHandler` in `src/app/api/analyze/route.ts` injects the four
-   seams (already generalized: `resolveRuntimeServer` dispatches prompt/tools;
-   `deliverable`/`onTaskFinish` point to the app runtime instance).
-4. **Artifact wiring** (optional): once the app implements `refreshArtifact`, the artifact refresh
-   route dispatches automatically by `record.appId`.
+1. **Adding an app**: create `packages/apps/app-<id>/` with an index (full dev client definition) and an install entry (full server/install definition); add the package mapping to `src/lib/apps/workspaceAppsClientDev.ts` (index) and `src/lib/apps/workspaceAppsInstallDev.ts` (install), and add an entry to `config/apps.json`.
+2. **Dev registration**: in the browser, `registerWorkspaceAppsForClient` registers the index (with real slot components); on the server, bootstrap loads `workspaceAppsInstallDev` and enriches the same `appRegistry` entry with the install definition's server contract.
+3. **Install registration**: after the CLI/App Center installs the package into the plugins tree, bootstrap loads the install definition from the package root `"."`; slot components are delivered via the `clientEntry` IIFE and merged.
+4. **Lookup**: `resolveRuntimeServer(appId)` is only a pass-through of `appRegistry.getEnabled(appId)?.server`; appId branches in the host are neither needed nor allowed. `analyze` reads `resolveAppPrompt` / `resolveAppTools` / `deliverable` / `onTaskFinish` generically.
+5. **Artifact refresh**: once an app implements `refreshArtifact`, it is dispatched automatically by `record.appId`; analytics' HTTP route surface is provided by the app's own `httpHandlers`.
 
 ## 8. Testing and Evaluation Conventions
 
@@ -669,18 +667,17 @@ the HTTP mapping see `src/app/api/dashboards/[id]/refresh/route.ts`.
 
 ## 9. Integration Checklist
 
-- [ ] Define the static package with `defineApp()`; manifest.id matches `^[a-z0-9_-]{1,64}$`
-- [ ] Exports split by purpose (`./manifest` server-safe / `./server` runtime / `./definition` full definition / `./client` pure UI);
-      the published form **exposes no root entry**; tsconfig has no host paths reach-through
+- [ ] Define the workspace index (full client definition) and install entry (full server) with `defineApp()`; manifest.id matches `^[a-z0-9_-]{1,64}$`
+- [ ] Exports split by purpose (root `"."` = install / `./manifest` server-safe / `./server` runtime / `./install` same-origin / `./definition` full definition / `./client` pure UI / optional `./client-runtime`); the root export's `exports` declare both `"import"` and `"default"`; tsconfig has no host paths reach-through
 - [ ] welcomeMessage / presetQueries configured; default interaction mode declared
-- [ ] Need data tools → `requiresDataTools: true` + factory-level resolveActive assembly (failing sources degrade)
+- [ ] Need data tools → `requiresDataTools: true` + resolveActive assembly in the app's server entry (failing sources degrade; prefer the host canonical datasources singleton)
 - [ ] System Prompt produced autonomously by `buildSystemPrompt` (don't rely on platform built-in
       business sections; the injected defense section is force-appended by the platform — don't
       inline it again)
 - [ ] Deliverable semantics → `AppDeliverableContract` (with evidence markers); plan→execute state
       handed off via `sessions.pendingPlan` (cleared on consumption)
 - [ ] Artifacts (if any) → `appId` ownership + `listArtifacts` + (if refreshable) `refreshArtifact`
-- [ ] registry registration + (deep apps) runtimeServers assembly
+- [ ] Register in the two dev channel files (client index / server install) + a `config/apps.json` entry; production loads the plugins root export (zero host appId assembly)
 - [ ] External dependencies (CLIs/services) → self-probing via `server.healthCheck` (don't expect
       the platform to know your command names)
 - [ ] (optional) Install-time environment check → `server.checkEnvironment` (shallow-probe
@@ -694,5 +691,6 @@ the HTTP mapping see `src/app/api/dashboards/[id]/refresh/route.ts`.
 - [ ] (Optional but recommended) Internationalization: provide en entries via `client.messages`
       (first-screen copy first) + append `outputLanguageInstruction(ctx)` to the system prompt
       (i18n-plan §4/§5)
+- [ ] Server-side package/asset resolution uses `@ginkgolab/app-sdk/package-resolution`; no `createRequire(import.meta.url)`
 - [ ] `pnpm verify` all green (lint + typecheck + test + build); run `pnpm eval:tier-b` once on
       prompt changes

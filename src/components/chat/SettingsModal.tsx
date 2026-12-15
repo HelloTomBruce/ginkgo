@@ -342,6 +342,9 @@ function ModelCatalogEditor({
   presetId?: string;
 }) {
   const { t } = useLocale();
+  // 添加模型时的候选建议：当前 Provider 预设自带的模型清单（与单 Provider 表单的
+  // datalist 交互一致）。自定义/未知预设无建议，可手动输入或先用「获取可用模型」拉取
+  const presetModelCandidates = (presetId ? findPreset(presetId)?.models : undefined) ?? [];
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [isAdding, setIsAdding] = useState(false);
   const [modelInputId, setModelInputId] = useState("");
@@ -582,6 +585,7 @@ function ModelCatalogEditor({
               <input
                 id="model-input-id"
                 type="text"
+                list={presetModelCandidates.length > 0 ? "model-input-id-options" : undefined}
                 value={modelInputId}
                 onChange={(e) => {
                   const val = e.target.value;
@@ -603,6 +607,13 @@ function ModelCatalogEditor({
                 className="w-full p-2 rounded-lg border border-border bg-card font-mono text-xs focus:outline-none focus:ring-1 focus:ring-ring"
                 autoFocus
               />
+              {presetModelCandidates.length > 0 && (
+                <datalist id="model-input-id-options">
+                  {presetModelCandidates.map((modelId) => (
+                    <option key={modelId} value={modelId} />
+                  ))}
+                </datalist>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-2">
@@ -628,7 +639,10 @@ function ModelCatalogEditor({
                     { label: "64k", val: "64000" },
                     { label: "128k", val: "128000" },
                     { label: "200k", val: "200000" },
+                    { label: "256k", val: "256000" },
+                    { label: "512k", val: "512000" },
                     { label: "1M", val: "1000000" },
+                    { label: "2M", val: "2000000" },
                   ].map((p) => (
                     <button
                       key={p.label}
@@ -649,7 +663,7 @@ function ModelCatalogEditor({
                   id="model-input-max-tokens"
                   type="number"
                   min="1024"
-                  max="65536"
+                  max="1000000"
                   step="1024"
                   value={modelInputMaxTokens}
                   onChange={(e) => setModelInputMaxTokens(e.target.value)}
@@ -664,6 +678,8 @@ function ModelCatalogEditor({
                     { label: "16k", val: "16384" },
                     { label: "32k", val: "32768" },
                     { label: "64k", val: "65536" },
+                    { label: "128k", val: "131072" },
+                    { label: "256k", val: "262144" },
                   ].map((p) => (
                     <button
                       key={p.label}
@@ -745,7 +761,8 @@ function ModelCatalogEditor({
             </div>
           </div>
 
-          <div className="flex justify-end gap-2 pt-1">
+          {/* 操作行吸附在滚动视口底部：模型参数面板较高时「保存参数」不被弹窗/滚动裁掉 */}
+          <div className="sticky bottom-0 z-10 -mx-3 -mb-3 px-3 pb-3 pt-2 rounded-b-xl bg-surface-sunken border-t border-border-subtle flex justify-end gap-2">
             <button
               type="button"
               onClick={handleCancelEdit}
@@ -870,7 +887,9 @@ export function SettingsModal({
     setFormId(p.id);
     setFormName(p.name);
     setFormType(p.type);
-    setFormPresetId(p.presetId || "");
+    // 存量 builtin provider 可能未持久化 presetId：按 id 回退预设身份，模型建议与
+    // 「获取可用模型」的 preset 推断才能生效
+    setFormPresetId(p.presetId || (p.type === "builtin" ? p.id : ""));
     setFormApiKey(p.apiKey);
     setFormBaseURL(p.baseURL);
     setFormHeaders(p.headers ?? []);
@@ -941,9 +960,9 @@ export function SettingsModal({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         showCloseButton={false}
-        className="max-w-[calc(100%-2rem)] sm:max-w-2xl lg:max-w-3xl rounded-2xl bg-card border border-border p-6 gap-4 text-xs"
+        className="max-w-[calc(100%-2rem)] sm:max-w-2xl lg:max-w-3xl max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden rounded-2xl bg-card border border-border p-6 gap-4 text-xs"
       >
-        <div className="flex items-center justify-between border-b border-border-subtle pb-3">
+        <div className="flex items-center justify-between border-b border-border-subtle pb-3 shrink-0">
           <div className="flex items-center gap-2">
             <Sliders className="w-5 h-5 text-brand-fg" />
             <DialogTitle className="font-bold text-sm">{t("settings.title")}</DialogTitle>
@@ -1030,9 +1049,9 @@ export function SettingsModal({
         <Tabs
           value={activeTab}
           onValueChange={setActiveTab}
-          className="gap-4"
+          className="gap-4 min-h-0 flex-1"
         >
-          <TabsList className="w-full h-auto p-1 text-xs font-medium bg-muted flex overflow-x-auto no-scrollbar">
+          <TabsList className="w-full h-auto p-1 text-xs font-medium bg-muted flex overflow-x-auto no-scrollbar shrink-0">
             {[
               // 平台 tab 的 label 由词条表解析；应用分区 tab 的 label 属应用领域（L3 自持）
               ...SETTINGS_TABS.map((tab) => ({
@@ -1053,9 +1072,15 @@ export function SettingsModal({
             ))}
           </TabsList>
 
-          <TabsContent value="model" className="space-y-4 text-xs mt-0">
-            {/* 多 Provider 管理视图（参考 dsh 设计） */}
-            {providers && providers.length > 0 ? (
+          <TabsContent
+            value="model"
+            className="space-y-4 text-xs mt-0 min-h-0 overflow-y-auto pr-0.5"
+          >
+            {/* 多 Provider 管理视图（参考 dsh 设计）。注意按「props 是否存在」分流：
+                providers=[]（首次运行无配置）也必须进本视图展示空态与「添加模型提供商」
+                入口——按 length>0 分流会让新用户落入 legacy 单 Provider 表单（模型只能
+                手输、预设模型清单全部失效） */}
+            {providers ? (
               <div className="space-y-3">
                 {isAddingNew || editingProvider ? (
                   /* 新增 / 编辑 Provider 表单视图 */
@@ -1677,7 +1702,7 @@ export function SettingsModal({
 
           <TabsContent
             value="datasources"
-            className="max-h-[60vh] overflow-y-auto pr-0.5 mt-0"
+            className="min-h-0 overflow-y-auto pr-0.5 mt-0"
           >
             <DatasourceSettings
               currentAppHasDataTools={currentAppHasDataTools}
@@ -1687,14 +1712,14 @@ export function SettingsModal({
 
           <TabsContent
             value="mcp"
-            className="max-h-[60vh] overflow-y-auto pr-0.5 mt-0"
+            className="min-h-0 overflow-y-auto pr-0.5 mt-0"
           >
             <McpSettings />
           </TabsContent>
 
           <TabsContent
             value="apps"
-            className="max-h-[60vh] overflow-y-auto pr-0.5 mt-0 space-y-4"
+            className="min-h-0 overflow-y-auto pr-0.5 mt-0 space-y-4"
           >
             <div className="p-4 rounded-xl border border-border bg-surface-sunken space-y-3">
               <div className="flex items-center justify-between">
@@ -1728,7 +1753,7 @@ export function SettingsModal({
 
           <TabsContent
             value="engine"
-            className="max-h-[60vh] overflow-y-auto pr-0.5 mt-0"
+            className="min-h-0 overflow-y-auto pr-0.5 mt-0"
           >
             <EngineSettings
               maxSteps={maxSteps}
@@ -1740,7 +1765,7 @@ export function SettingsModal({
 
           <TabsContent
             value="governance"
-            className="max-h-[60vh] overflow-y-auto pr-0.5 mt-0"
+            className="min-h-0 overflow-y-auto pr-0.5 mt-0"
           >
             <GovernanceSettings
               accessToken={accessToken}
@@ -1754,7 +1779,7 @@ export function SettingsModal({
             <TabsContent
               key={id}
               value={id}
-              className="max-h-[60vh] overflow-y-auto pr-0.5 mt-0"
+              className="min-h-0 overflow-y-auto pr-0.5 mt-0"
             >
               <section.Component
                 appId={appId ?? DEFAULT_APP_ID}
@@ -1764,7 +1789,7 @@ export function SettingsModal({
           ))}
         </Tabs>
 
-        <div className="flex justify-end gap-2 pt-2 border-t border-border-subtle">
+        <div className="flex justify-end gap-2 pt-2 border-t border-border-subtle shrink-0">
           <button
             onClick={onClose}
             className="px-3 py-1.5 rounded-lg border border-border text-xs hover:bg-muted cursor-pointer"

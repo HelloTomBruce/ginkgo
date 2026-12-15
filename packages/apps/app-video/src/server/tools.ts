@@ -1,5 +1,5 @@
 import path from "node:path";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { z } from "zod";
 import { zodTool } from "@ginkgolab/harness-core";
 import {
@@ -24,6 +24,7 @@ import {
   releasePreviewResources,
 } from "./previewSession";
 import { registerProject, RegistryError } from "./projectRegistry";
+import { listCacheSnapshotPngs, syncSnapshotFiles } from "./snapshotSync";
 
 /**
  * 视频创作工坊的工具装配（运行时实现，仅服务端经 `@ginkgolab/app-video/server`
@@ -230,12 +231,38 @@ export function sampleKeyframeTimes(
   return picked;
 }
 
+/** 从 timeline JSON 读取总时长（root timeline 项目 tracks 可能为空，仍可用总时长兜底采样） */
+export function extractTimelineDuration(output: string): number | undefined {
+  try {
+    const data = JSON.parse(output) as { timeline?: { duration?: unknown } };
+    const duration = Number(data?.timeline?.duration);
+    return Number.isFinite(duration) && duration > 0 ? duration : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** 无 clip 窗口时的确定性兜底采样：在 (0, duration) 内均匀取点（保首尾、间距稳定） */
+export function sampleEvenTimes(duration: number, max = 12): number[] {
+  if (!Number.isFinite(duration) || duration <= 0) return [];
+  const count = Math.min(Math.max(Math.round(max), 3), 20);
+  const end = Math.max(duration - 0.5, duration / 2);
+  const start = Math.min(0.25, end / 2);
+  const times: number[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const t = count === 1 ? (start + end) / 2 : start + ((end - start) * i) / (count - 1);
+    const rounded = Math.round(t * 100) / 100;
+    if (!times.includes(rounded)) times.push(rounded);
+  }
+  return times;
+}
+
 /** video_snapshot：出静帧/关键帧 PNG（L1b 风格帧与 L3 故事板的像素通道） */
 function buildVideoSnapshotTool(sandboxDir: string) {
   return zodTool({
     description:
-      "对工程出 snapshot 静帧 PNG（秒级，零整片渲染）。风格帧阶段：对 still 帧（data-no-timeline）出图定 look；" +
-      "故事板阶段：对关键节拍批量出帧（--at 多次调用）作为二次确认附图。返回产物路径，供插入回复给用户确认。",
+      "对工程出 snapshot 静帧 PNG（秒级，零整片渲染），产物自动同步到工程 project/snapshots/ 并在工作台「故事板」Tab 展示。" +
+      "风格帧阶段：对 still 帧（data-no-timeline）出图定 look；关键帧故事板请用 video_snapshot_strip（落到 storyboard/ 并驱动渲染门禁）。返回产物路径，供插入回复给用户确认。",
     inputSchema: z.object({
       at: z.number().optional().describe("采样时刻（秒），缺省 0"),
       composition: z.string().optional().describe("限定子合成 id"),
@@ -252,11 +279,23 @@ function buildVideoSnapshotTool(sandboxDir: string) {
         if (at != null) args.push("--at", String(at));
         if (composition) args.push("--composition", composition);
         if (range) args.push("--range", range);
+        const before = new Set(listCacheSnapshotPngs(cwd));
         const r = await runHyperframes(args, {
           cwd,
           timeoutMs: 180_000,
         });
-        return { ok: true, cwd, output: r.stdout };
+        // hyperframes 只写 .hyperframes/artifacts/snapshots/<run>/；同步到工作台
+        // Storyboard Tab 消费的 project/snapshots/（不污染 L3 storyboard 门禁）。
+        const fresh = listCacheSnapshotPngs(cwd).filter((file) => !before.has(file));
+        const snapshots = syncSnapshotFiles(cwd, "snapshots", fresh);
+        return {
+          ok: true,
+          cwd,
+          output: r.stdout,
+          ...(snapshots.length > 0
+            ? { copiedTo: "snapshots/", snapshots }
+            : { warning: "快照已生成，但未在 .hyperframes 缓存中发现本次新增 PNG（无法同步到工作台）" }),
+        };
       } catch (err: unknown) {
         if (err instanceof Error && err.name === "AbortError") throw err;
         return toolFailure(
@@ -575,40 +614,38 @@ function buildVideoSnapshotStripTool(sandboxDir: string) {
     execute: async ({ maxFrames, project }) => {
       try {
         const cwd = safeProjectDir(sandboxDir, project);
+        const maxCount = Math.min(Math.max(maxFrames ?? 12, 3), 20);
         const tl = await runHyperframes(["timeline", "--json"], { cwd, timeoutMs: 120_000 });
         const windows = extractWindows(tl.stdout);
-        const times = sampleKeyframeTimes(windows, Math.min(Math.max(maxFrames ?? 12, 3), 20));
+        let times = sampleKeyframeTimes(windows, maxCount);
+        // 兼容单文件 root timeline 工程：timeline.tracks 可能为空，但总时长仍可用
+        // ——按总时长确定性均匀采样，避免故事板工具直接报「没有可采样 clip」。
+        if (times.length === 0) {
+          const duration = extractTimelineDuration(tl.stdout);
+          if (duration != null) times = sampleEvenTimes(duration, maxCount);
+        }
         if (times.length === 0) {
           return toolFailure(
             "video_snapshot_strip",
-            "timeline 中没有可采样的 clip——先搭建场景（compositions/）并确认 data-duration 覆盖"
+            "timeline 中既没有 clip 窗口也没有总时长——先搭建场景或补全根元素 data-duration"
           );
         }
-        const startedAt = Date.now();
+        const before = new Set(listCacheSnapshotPngs(cwd));
         const r = await runHyperframes(["snapshot", "--at", times.join(",")], {
           cwd,
           timeoutMs: 300_000,
         });
-        // 产物落 storyboard/：把本次运行新产出的快照 PNG 从 .hyperframes 缓存拷入
-        const cacheDir = path.join(cwd, ".hyperframes", "artifacts", "snapshots");
-        const storyboard = path.join(cwd, "storyboard");
-        mkdirSync(storyboard, { recursive: true });
-        let copied = 0;
-        try {
-          for (const f of readdirSync(cacheDir, { withFileTypes: true })) {
-            if (!f.isFile() || !f.name.endsWith(".png")) continue;
-            const src = path.join(cacheDir, f.name);
-            if (statSync(src).mtimeMs < startedAt) continue; // 只拷本次新产出
-            cpSync(src, path.join(storyboard, f.name));
-            copied += 1;
-          }
-        } catch {
-          // 缓存目录缺失时跳过拷贝（快照可能直接落在别处，stdout 仍是真相）
-        }
+        const fresh = listCacheSnapshotPngs(cwd).filter((file) => !before.has(file));
+        // 完整故事板：清旧替换到 project/storyboard/（工作台与渲染门禁的数据源）
+        const copied = syncSnapshotFiles(cwd, "storyboard", fresh, {
+          clear: fresh.length > 0,
+        });
         return {
           ok: true,
           times,
-          copiedTo: copied > 0 ? "storyboard/" : undefined,
+          ...(copied.length > 0
+            ? { copiedTo: "storyboard/", snapshots: copied }
+            : { warning: "快照已生成，但未在 .hyperframes 缓存中发现本次新增 PNG（无法同步故事板）" }),
           output: r.stdout,
         };
       } catch (err: unknown) {
@@ -626,7 +663,7 @@ function buildVideoSnapshotStripTool(sandboxDir: string) {
 function buildVideoPreviewLinkTool(sessionId: string, sandboxDir: string) {
   return zodTool({
     description:
-      "启动 HyperFrames 后台预览服务并返回可交互预览链接（L4 活预览）：用户在工作台点击链接于独立窗口打开 Studio（跨源嵌入受其安全策略限制，不走 iframe），实时拖动播放、直接编辑工程。" +
+      "启动 HyperFrames 后台预览服务并返回可交互预览链接（L4 活预览；以 --no-open 启动，不会自动弹出浏览器）：用户在工作台点击链接于独立窗口打开 Studio（跨源嵌入受其安全策略限制，不走 iframe），实时拖动播放、直接编辑工程。" +
       "方案确认后、正式渲染前使用——比关键帧故事板更直观。预览服务会话内持续存活，重复调用返回同一链接。",
     inputSchema: z.object({
       project: z

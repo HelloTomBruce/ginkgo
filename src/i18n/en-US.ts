@@ -254,6 +254,8 @@ export const en: Messages = {
 
   // ===== App switcher (P0 batch 2) =====
   "appSwitcher.menuTitle": "Switch workspace app",
+  "appSwitcher.streamingBadge": "Streaming",
+  "appSwitcher.streamingAria": "{name} has a streaming session",
   "appSwitcher.openStore": "Explore & manage the app store",
 
   // ===== Workspace (P0 batch 2: create/mount dialog, picker fallback, error boundary) =====
@@ -295,6 +297,10 @@ export const en: Messages = {
   "modelSwitcher.custom": "Custom",
   "modelSwitcher.modelCount": "{count} models",
   "modelSwitcher.noModels": "No models configured",
+  "modelSwitcher.unconfigured": "No model configured",
+  "modelSwitcher.ariaUnconfigured": "Switch model: no model configured",
+  "modelSwitcher.emptyProviders": "No model providers configured",
+  "modelSwitcher.emptyProvidersHint": "Add a model provider and API key to select a model",
   "modelSwitcher.manageProviders": "Add or manage model providers...",
 
   // ===== Reasoning effort switcher (P0 batch 2) =====
@@ -377,6 +383,11 @@ export const en: Messages = {
   "chat.truncatedResumePrompt": "The ```ginkgo dashboard code above was truncated at the length limit and left unclosed. Please continue the unfinished dashboard code, make sure it is fully closed, and render it.",
   "chat.resumeDashboard": "Continue generating the full dashboard",
   "chat.completionHint": "No visual dashboard code detected. Generate it in one click:",
+  "chat.working": "Model is still working...",
+  "chat.taskTruncatedTitle": "Output truncated at the limit",
+  "chat.taskTruncatedDesc": "The model reached the single-response output limit before finishing this turn. Click below to continue with the remaining work.",
+  "chat.taskTruncatedResumePrompt": "The previous reply was truncated at the single-response output limit. Continue from where it stopped to finish the remaining analysis and deliverables without repeating what was already output.",
+  "chat.taskTruncatedResume": "Continue generating",
   "chat.toolSettledHint": "Tools finished. Composing the reply...",
   "chat.fallback.from": "The original model",
   "chat.fallback.reason": "failed ({reason}), so we seamlessly fell back to",

@@ -19,6 +19,8 @@ interface AppSwitcherProps {
   onSwitchApp: (appId: string) => void;
   apps?: AppDefinition[];
   onOpenAppStore?: () => void;
+  /** 有会话正在输出的应用 ID 集合：菜单行与当前应用按钮显示「输出中」 */
+  streamingAppIds?: ReadonlySet<string>;
 }
 
 function renderAppIcon(iconName: string, className = "w-4 h-4") {
@@ -41,6 +43,7 @@ export function AppSwitcher({
   onSwitchApp,
   apps = listApps(),
   onOpenAppStore,
+  streamingAppIds,
 }: AppSwitcherProps) {
   const { t } = useLocale();
   const [isOpen, setIsOpen] = useState(false);
@@ -89,6 +92,17 @@ export function AppSwitcher({
               {currentApp.manifest.category && (
                 <span className="text-2xs px-1.5 py-0.5 bg-brand-soft text-brand-fg rounded font-normal shrink-0">
                   {currentApp.manifest.category}
+                </span>
+              )}
+              {streamingAppIds?.has(currentApp.manifest.id) && (
+                <span
+                  data-testid="app-switcher-current-streaming"
+                  title={t("appSwitcher.streamingAria", { name: currentApp.manifest.name })}
+                  aria-label={t("appSwitcher.streamingAria", { name: currentApp.manifest.name })}
+                  className="inline-flex items-center gap-1 text-2xs text-brand-fg shrink-0"
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-brand-solid animate-pulse" />
+                  <span>{t("appSwitcher.streamingBadge")}</span>
                 </span>
               )}
             </div>
@@ -147,9 +161,22 @@ export function AppSwitcher({
                       </div>
                     </div>
                   </div>
-                  {isSelected && (
-                    <Check className="w-4 h-4 text-brand-fg shrink-0" />
-                  )}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {streamingAppIds?.has(app.manifest.id) && (
+                      <span
+                        data-testid={`app-switcher-streaming-${app.manifest.id}`}
+                        title={t("appSwitcher.streamingAria", { name: app.manifest.name })}
+                        aria-label={t("appSwitcher.streamingAria", { name: app.manifest.name })}
+                        className="inline-flex items-center gap-1 text-2xs text-brand-fg"
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full bg-brand-solid animate-pulse" />
+                        <span>{t("appSwitcher.streamingBadge")}</span>
+                      </span>
+                    )}
+                    {isSelected && (
+                      <Check className="w-4 h-4 text-brand-fg shrink-0" />
+                    )}
+                  </div>
                 </button>
               );
             })}

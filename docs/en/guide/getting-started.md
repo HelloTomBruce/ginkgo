@@ -25,15 +25,17 @@ You can also pre-provision credentials via environment variables (see [Environme
 
 ## Built-in Apps
 
-The platform ships with three standard apps, switchable at the top of the sidebar:
+In repository development mode (`config/apps.json`), five apps are listed by default and switchable at the top of the sidebar. The CLI preinstalls the `analytics` / `general` seeds on first launch; `design` / `ppt` / `video` can be installed from the App Center:
 
 | App | Capabilities |
 | --- | --- |
 | **Data Analyst (analytics)** | Ask in natural language; the LLM orchestrates multiple data sources and streams interactive dashboards (KPI cards, funnels, heatmaps, radars, budget simulators — 24 components) |
-| **Design Studio (design)** | Responsive visual boards for multiple viewports, a Design System Token overview, and style compliance audits |
 | **General Assistant (general)** | Sandbox atomic tools (read/edit/write/bash) + the ArtifactViewer workbench |
+| **Design Studio (design)** | Responsive visual boards for multiple viewports, a Design System Token overview, and style compliance audits |
+| **Presentation Studio (ppt)** | Presentation project creation, layout, and export |
+| **Video Studio (video)** | HyperFrames video projects, keyframe storyboards, and video rendering |
 
-New apps plug in with zero host changes — see the [Integration Guide](/en/app-integration-guide).
+New apps are delivered as npm packages; in the dev source channel register the package mappings — see the [Integration Guide](/en/app-integration-guide).
 
 ## Data Source Configuration
 

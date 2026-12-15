@@ -6,7 +6,8 @@
   "main": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./secrets": "./src/secrets.ts"
+    "./secrets": "./src/secrets.ts",
+    "./package-resolution": "./src/packageResolution.ts"
   },
   "publishConfig": {
     "access": "public",
@@ -20,6 +21,10 @@
       "./secrets": {
         "types": "./dist/secrets.d.ts",
         "import": "./dist/secrets.js"
+      },
+      "./package-resolution": {
+        "types": "./dist/packageResolution.d.ts",
+        "import": "./dist/packageResolution.js"
       }
     }
   },
@@ -28,7 +33,7 @@
     "README.md"
   ],
   "scripts": {
-    "build": "tsup src/index.ts src/secrets.ts --format esm --dts --clean",
+    "build": "tsup src/index.ts src/secrets.ts src/packageResolution.ts --format esm --dts --clean",
     "prepublishOnly": "pnpm build",
     "test": "vitest run"
   },

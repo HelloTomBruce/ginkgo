@@ -2,8 +2,8 @@
  * @ginkgolab/diagram - 跨环境资产路径定位
  *
  * 包运行时需要读取 `references/`、`assets/`、`scripts/`。三级定位（与实施方案 §6.1 一致）：
- *   1. `createRequire(import.meta.url).resolve("@ginkgolab/diagram/package.json")` ——
- *      npm 安装态与 Next standalone（配合宿主 `serverExternalPackages`）的可靠路径；
+ *   1. 经 L0 `@ginkgolab/app-sdk/package-resolution` 定位 `@ginkgolab/diagram` 包根
+ *      （npm 安装态 / Next dev 打包 / standalone 统一处理）；
  *   2. 从 `import.meta.url` 向上找「同时含 references/ 与 scripts/」的最近目录 ——
  *      源码态（src/）与 tsup dist 态都能命中包根；同时探测
  *      `<ancestor>/packages/ginkgo-diagram` —— Next standalone / CLI runtime
@@ -15,7 +15,7 @@
  * 结果按进程缓存；定位失败抛出带修复建议的明确错误。
  */
 
-import { createRequire } from "node:module";
+import { resolvePackageRoot } from "@ginkgolab/app-sdk/package-resolution";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -54,16 +54,10 @@ export function resolveDiagramAssetRoot(): DiagramAssetRoot {
     );
   }
 
-  try {
-    const require = createRequire(import.meta.url);
-    const packageJson = require.resolve("@ginkgolab/diagram/package.json");
-    const root = path.dirname(packageJson);
-    if (looksLikePackageRoot(root)) {
-      cached = { root, strategy: "package-json" };
-      return cached;
-    }
-  } catch {
-    // 包未以 node_modules 形态可见（workspace 源码态 / 打包内联态），走下一级
+  const resolved = resolvePackageRoot("@ginkgolab/diagram");
+  if (resolved && looksLikePackageRoot(resolved.root)) {
+    cached = { root: resolved.root, strategy: "package-json" };
+    return cached;
   }
 
   let dir = path.dirname(fileURLToPath(import.meta.url));

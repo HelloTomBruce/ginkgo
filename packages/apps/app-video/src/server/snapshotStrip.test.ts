@@ -71,3 +71,25 @@ describe("sampleKeyframeTimes（中点 + 黄金点，去重截断）", () => {
     expect(times).toEqual([...times].sort((a, b) => a - b));
   });
 });
+
+import { extractTimelineDuration, sampleEvenTimes } from "./tools";
+
+describe("root timeline 兜底采样", () => {
+  it("从 timeline.duration 读取总时长（tracks 为空也可用）", () => {
+    expect(
+      extractTimelineDuration(JSON.stringify({ timeline: { duration: 30, tracks: [] } }))
+    ).toBe(30);
+    expect(extractTimelineDuration("not json")).toBeUndefined();
+    expect(extractTimelineDuration(JSON.stringify({ timeline: { duration: 0 } }))).toBeUndefined();
+  });
+
+  it("无 clip 窗口时按总时长确定性均匀采样", () => {
+    const times = sampleEvenTimes(30, 6);
+    expect(times).toHaveLength(6);
+    expect(times[0]).toBeGreaterThanOrEqual(0);
+    expect(times[times.length - 1]).toBeLessThanOrEqual(30);
+    expect(times).toEqual([...times].sort((a, b) => a - b));
+    expect(sampleEvenTimes(30, 6)).toEqual(times);
+    expect(sampleEvenTimes(0, 6)).toEqual([]);
+  });
+});

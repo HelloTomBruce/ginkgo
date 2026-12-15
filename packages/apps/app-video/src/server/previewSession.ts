@@ -6,6 +6,19 @@
 import type { ChildProcess } from "node:child_process";
 import { killProcessTree, runHyperframes, spawnCliProcess } from "../cliBridge";
 
+/**
+ * 启动 L4 活预览服务的 CLI 参数。
+ *
+ * `--no-open` 必须保留：hyperframes preview 默认会在系统浏览器自动打开
+ * Studio（--background 首次启动该工程时也会），平台要求由用户点击工作台
+ * 链接才打开新窗口，不能让后台进程主动弹窗。
+ */
+export const HYPERFRAMES_PREVIEW_ARGS = [
+  "preview",
+  "--background",
+  "--no-open",
+] as const;
+
 /** 预览会话输出尾带（诊断用：启动失败时动作网关据此回传原因） */
 export function previewSessionOutputTail(sessionId: string): string {
   const s = previewSessions.get(sessionId);
@@ -121,7 +134,7 @@ async function ensurePreviewLinkInner(
     //（hyperframesChildEnv(sessionId)）保证各会话的预览记录互相隔离——
     // 本会话首启即新实例，二次调用 wrapper attach 本会话自己的服务，
     // fragment 即正确工程，无跨项目串台面。
-    const child = await spawnCliProcess(["preview", "--background"], sandboxDir, sessionId);
+    const child = await spawnCliProcess(HYPERFRAMES_PREVIEW_ARGS, sandboxDir, sessionId);
     session.child = child;
     child.stdout?.on("data", (d) => handlePreviewOutput(session, d));
     child.stderr?.on("data", (d) => handlePreviewOutput(session, d));

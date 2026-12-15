@@ -254,7 +254,7 @@ export interface AnalyzeRequestBody {
    * 输出 token 上限（每个生成步）：
    * - Anthropic 协议端点强制要求 max_tokens，provider 缺省仅 4096，推理型模型思考阶段即烧尽，
    *   造成 finishReason=length 的静默截断（无文本、无后续工具调用）
-   * - 可选，钳制 1024–65536；缺省 16384（可由环境变量 LLM_MAX_OUTPUT_TOKENS 覆盖默认值）
+   * - 可选，钳制 1024–1000000；缺省 16384（可由环境变量 LLM_MAX_OUTPUT_TOKENS 覆盖默认值）
    */
   maxTokens?: number | string;
   sources?: string[];
