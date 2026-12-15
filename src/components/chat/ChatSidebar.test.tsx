@@ -3,7 +3,7 @@ import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/re
 import { ChatSidebar } from "./ChatSidebar";
 import { getApp } from "@/lib/apps/registry";
 import type { AppDefinition } from "@/types/app";
-import type { DashboardSummary } from "@ginkgolab/app-analytics/server";
+import type { DashboardSummary } from "@ginkgolab/components/dashboard";
 
 // Phase 4：dev 客户端通道注册种子应用的 index 定义（环境单例不再预置内置字典）
 import { registerWorkspaceAppsForClient } from "@/lib/apps/workspaceAppsClientDev";

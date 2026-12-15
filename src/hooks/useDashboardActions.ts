@@ -4,11 +4,11 @@ import { useCallback, useMemo, useState } from "react";
 import { useDashboards, type FavoriteDashboardInput } from "./useDashboards";
 import { toast } from "@/lib/toast";
 import type { SessionSummary } from "@/lib/sessionStore";
-import type { DashboardRecord } from "@ginkgolab/app-analytics/server";
+import type { DashboardRecord } from "@ginkgolab/components/dashboard";
 import {
   downloadDashboardSnapshot,
   parseDashboardSnapshot,
-} from "@ginkgolab/app-analytics/isomorphic";
+} from "@ginkgolab/components/dashboard";
 import type { AppCanvasData, RendererAction } from "@ginkgolab/app-sdk";
 
 type ViewMode = "chat-only" | "split" | "canvas-only";

@@ -1,15 +1,9 @@
 /**
- * analytics 应用包的 isomorphic 层（client-safe：零 node 依赖、零 React 依赖）。
- * 看板 DSL 的确定性变换/时间宏/快照导入导出/记录类型——宿主收藏链路与
- * analytics 服务端（物化/重放）共用同一实现。
+ * analytics isomorphic 层薄壳（域下沉后唯一事实来源在
+ * @ginkgolab/components/dashboard）——包内消费面（dashboardStore/物化/重放/
+ * httpRoutes 经 `@ginkgolab/app-analytics/isomorphic` 自名引用）保持不变。
  *
- * 注意：dashboardCapture（活看板捕获）依赖 react-lang 解析器与组件库定义，
- * 单独经 "./isomorphic/dashboardCapture" 子入口导出——不得并入本入口，
- * 否则 server 路由链（/api/dashboards → dashboardStore → 本入口）会把
- * React 客户端组件拉进服务端 bundle。
+ * 注意：dashboardCapture 经 "./dashboardCapture" 子出口薄壳再导出
+ * （@ginkgolab/components/dashboard-capture），独立子出口约束不变。
  */
-export * from "./transforms";
-export * from "./timeMacros";
-export * from "./queryRows";
-export * from "./dashboardSnapshot";
-export * from "./dashboardTypes";
+export * from "@ginkgolab/components/dashboard";

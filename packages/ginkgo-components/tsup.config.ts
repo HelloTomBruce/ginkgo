@@ -57,6 +57,15 @@ export default defineConfig([
     banner: { js: '"use client";' },
   },
   {
+    // 看板 isomorphic 域：零 node/零 React（dashboard）与依赖 react-lang 解析器
+    // 的 capture 独立子出口——server 链安全引用，不加 "use client" banner
+    ...shared,
+    entry: {
+      "dashboard": "./src/dashboard/index.ts",
+      "dashboard-capture": "./src/dashboard/dashboardCapture.ts",
+    },
+  },
+  {
     ...shared,
     entry: {"server": "./src/server.ts"},
   },

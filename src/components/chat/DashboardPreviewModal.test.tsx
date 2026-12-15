@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, act } from "@testing-library/react";
 import { DashboardPreviewModal, type PreviewRefreshResult } from "./DashboardPreviewModal";
-import type { DashboardRecord } from "@ginkgolab/app-analytics/server";
+import type { DashboardRecord } from "@ginkgolab/components/dashboard";
 
 // UiSpecRenderer 已是包根出口，mock 根模块本身：importOriginal 展开保留其余
 // 真实导出（依赖图可能经 app-analytics 等间接消费根模块），仅替换渲染器。
@@ -25,7 +25,8 @@ vi.mock("@ginkgolab/components", async (importOriginal) => ({
 
 vi.mock("@/lib/toast", () => ({ toast: vi.fn() }));
 
-vi.mock("@ginkgolab/app-analytics/isomorphic", () => ({
+vi.mock("@ginkgolab/components/dashboard", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@ginkgolab/components/dashboard")>()),
   downloadDashboardSnapshot: vi.fn(),
 }));
 
@@ -128,7 +129,7 @@ describe("DashboardPreviewModal 只读预览", () => {
   });
 
   it("导出快照：调用下载工具并成功 toast", async () => {
-    const { downloadDashboardSnapshot } = await import("@ginkgolab/app-analytics/isomorphic");
+    const { downloadDashboardSnapshot } = await import("@ginkgolab/components/dashboard");
     vi.mocked(downloadDashboardSnapshot).mockResolvedValueOnce(undefined);
     renderModal();
 

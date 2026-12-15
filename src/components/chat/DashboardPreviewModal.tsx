@@ -6,10 +6,10 @@ import { UiSpecRenderer } from "@ginkgolab/components";
 import { Dialog, DialogContent, DialogTitle } from "@ginkgolab/components/ui/dialog";
 import { Hint } from "@ginkgolab/components/ui/hint";
 // 仅取类型（编译期擦除）
-import type { DashboardRecord } from "@ginkgolab/app-analytics/server";
+import type { DashboardRecord } from "@ginkgolab/components/dashboard";
 import type { RendererAction } from "@ginkgolab/app-sdk";
 import { toast } from "@/lib/toast";
-import { downloadDashboardSnapshot } from "@ginkgolab/app-analytics/isomorphic";
+import { downloadDashboardSnapshot } from "@ginkgolab/components/dashboard";
 import { formatSessionTime } from "./SessionListItem";
 import { useLocale } from "@/i18n";
 

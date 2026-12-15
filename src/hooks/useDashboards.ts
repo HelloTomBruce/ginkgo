@@ -9,7 +9,7 @@ import type {
   DashboardQuery,
   DashboardRecord,
   DashboardSummary,
-} from "@ginkgolab/app-analytics/server";
+} from "@ginkgolab/components/dashboard";
 
 /**
  * 看板收藏库客户端状态：列表 / 收藏 / 重命名 / 删除。
@@ -29,7 +29,7 @@ export interface FavoriteDashboardInput {
   queries?: DashboardQuery[];
   bindings?: Record<string, string>;
   /** 派生变换绑定（transform 推测 + 一致性验证通过）；键必 ⊆ bindings 键 */
-  transforms?: Record<string, import("@ginkgolab/app-analytics/isomorphic").TransformSpec>;
+  transforms?: Record<string, import("@ginkgolab/components/dashboard").TransformSpec>;
 }
 
 export type FavoriteResult = { ok: true } | { ok: false; error: string };

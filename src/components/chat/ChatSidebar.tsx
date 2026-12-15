@@ -47,7 +47,7 @@ import { comparePinnedRecords, sortPinnedFirst } from "@/lib/pinnedOrder";
 import { authHeaders } from "@/lib/auth";
 import { toast } from "@/lib/toast";
 // 仅取类型（编译期擦除）
-import type { DashboardSummary } from "@ginkgolab/app-analytics/server";
+import type { DashboardSummary } from "@ginkgolab/components/dashboard";
 import { SessionListItem, formatSessionTime } from "./SessionListItem";
 import { AppSwitcher } from "./AppSwitcher";
 import { WorkspaceCreateDialog } from "./WorkspaceCreateDialog";

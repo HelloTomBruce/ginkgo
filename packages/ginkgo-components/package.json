@@ -34,7 +34,9 @@
     "./ui/tabs": "./src/ui/tabs.tsx",
     "./ui/tabs-radix": "./src/ui/tabs-radix.tsx",
     "./ui/tooltip": "./src/ui/tooltip.tsx",
-    "./ui/dialog-plain": "./src/ui/dialog-plain.tsx"
+    "./ui/dialog-plain": "./src/ui/dialog-plain.tsx",
+    "./dashboard": "./src/dashboard/index.ts",
+    "./dashboard-capture": "./src/dashboard/dashboardCapture.ts"
   },
   "scripts": {
     "test": "vitest run",
@@ -174,6 +176,14 @@
       "./ui/dialog-plain": {
         "types": "./dist/ui/dialog-plain.d.ts",
         "import": "./dist/ui/dialog-plain.js"
+      },
+      "./dashboard": {
+        "types": "./dist/dashboard/index.d.ts",
+        "import": "./dist/dashboard/index.js"
+      },
+      "./dashboard-capture": {
+        "types": "./dist/dashboard-capture.d.ts",
+        "import": "./dist/dashboard-capture.js"
       }
     }
   },

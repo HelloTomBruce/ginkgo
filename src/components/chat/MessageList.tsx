@@ -27,7 +27,7 @@ import { Skeleton } from "@ginkgolab/components/ui/skeleton";
 import { MarkdownContent } from "./MarkdownContent";
 import { extractUiSpec } from "@/lib/extractUiSpec";
 import { useLocale } from "@/i18n";
-import { captureDashboardQueries } from "@ginkgolab/app-analytics/isomorphic/dashboardCapture";
+import { captureDashboardQueries } from "@ginkgolab/components/dashboard-capture";
 import { toast } from "@/lib/toast";
 import type { FavoriteDashboardInput, FavoriteResult } from "@/hooks/useDashboards";
 
