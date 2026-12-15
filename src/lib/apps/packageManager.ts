@@ -232,6 +232,34 @@ export class AppPackageManager {
     packageName: string
   ): Promise<boolean> {
     if (!packageName || packageName.startsWith("file:")) return false;
+    const pluginsDir = await this.ensurePluginsDir();
+
+    // 快照存在性判据（v0.4.0 CI 实测新增）：插件树 package.json 必须声明过
+    // 该依赖才算「安装过」。config/apps.json 的目录条目（seeded:false）只是
+    // 元数据不是安装快照——自愈从 registry 拉"同 npm 版本"会把迁出后滞后于
+    // 契约的旧版官方应用装进用户环境（CI 实测：三次 npm 重装直接挂起门禁）。
+    try {
+      const pluginsPkg = JSON.parse(
+        await fs.readFile(path.join(pluginsDir, "package.json"), "utf8")
+      ) as {
+        dependencies?: Record<string, string>;
+        optionalDependencies?: Record<string, string>;
+      };
+      const declared =
+        pluginsPkg.dependencies?.[packageName] ??
+        pluginsPkg.optionalDependencies?.[packageName];
+      if (!declared) {
+        console.warn(
+          `[apps] ${packageName} 无安装快照（插件树未声明该依赖，config 条目 ≠ 安装）——跳过 npm 自愈`
+        );
+        return false;
+      }
+    } catch {
+      // 无 plugins/package.json = 空插件树：无快照可修
+      console.warn(`[apps] ${packageName} 无安装快照（空插件树）——跳过 npm 自愈`);
+      return false;
+    }
+
     // 种子应用不走 npm 自愈：registry 上的版本可能落后于种子（官方应用已迁出
     // 平台仓，npm 形态滞后于契约）——种子漂移的修复路径是幂等种子预装
     // （instrumentation 每次启动先于 bootstrap 执行）。
@@ -247,7 +275,6 @@ export class AppPackageManager {
     } catch {
       // 配置不可读时按非种子处理（保持原自愈语义）
     }
-    const pluginsDir = await this.ensurePluginsDir();
     console.warn(
       `[apps] 自愈：插件快照载入失败，尝试重装 ${packageName}（按 manifest 重建依赖树）…`
     );

@@ -1,9 +1,34 @@
 // @vitest-environment node
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll } from "vitest";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { POST, GET, collectRunningIds } from "./route";
 import { bootstrapApps } from "@/lib/apps/bootstrap";
 
 /** 薄壳冒烟：接线正确性（包 handler + 应用数据源单例）经真实路由导出验证 */
+
+// 存储根隔离（CI 挂起修复）：两个路由薄壳测试此前落在仓库真实存储根——
+// vitest 并行 worker 的多个 bootstrap 争用同一 plugins 目录锁（跨进程互斥），
+// CI 冷 FS 上锁等待超过用例超时即挂起。隔离 GINKGO_HOME 到每文件独立 tmp，
+// bootstrap/安装解析不再跨 worker 争用；断言基于 DEFAULT_APPS_CONFIG，
+// 行为与仓库存储根形态一致。
+let routeTestHome: string;
+
+beforeAll(async () => {
+  routeTestHome = await fs.mkdtemp(path.join(os.tmpdir(), "ginkgo-route-test-"));
+  process.env.GINKGO_HOME = routeTestHome;
+  const { resetStorageRootCacheForTesting } = await import("@/lib/storagePaths");
+  resetStorageRootCacheForTesting();
+});
+
+afterAll(async () => {
+  delete process.env.GINKGO_HOME;
+  const { resetStorageRootCacheForTesting } = await import("@/lib/storagePaths");
+  resetStorageRootCacheForTesting();
+  await fs.rm(routeTestHome, { recursive: true, force: true }).catch(() => {});
+});
+
 describe("POST /api/analyze 薄壳", () => {
   const savedEnv: Record<string, string | undefined> = {};
 

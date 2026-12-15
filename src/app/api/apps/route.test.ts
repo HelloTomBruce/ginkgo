@@ -1,5 +1,8 @@
 // @vitest-environment node
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeAll, afterAll } from "vitest";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 // GET 路由内的 connection()（动态渲染守卫）依赖 Next 请求作用域——单测直调
 // handler 时不存在该作用域，mock 为空实现（生产环境由 Next 运行时提供）。
 vi.mock("next/server", async (importOriginal) => ({
@@ -11,6 +14,28 @@ import { POST as installPost } from "./install/route";
 import { POST as togglePost } from "./[appId]/toggle/route";
 import { DELETE as uninstallDelete } from "./[appId]/route";
 import { AppPackageManager } from "@/lib/apps/packageManager";
+
+
+// 存储根隔离（CI 挂起修复）：两个路由薄壳测试此前落在仓库真实存储根——
+// vitest 并行 worker 的多个 bootstrap 争用同一 plugins 目录锁（跨进程互斥），
+// CI 冷 FS 上锁等待超过用例超时即挂起。隔离 GINKGO_HOME 到每文件独立 tmp，
+// bootstrap/安装解析不再跨 worker 争用；断言基于 DEFAULT_APPS_CONFIG，
+// 行为与仓库存储根形态一致。
+let routeTestHome: string;
+
+beforeAll(async () => {
+  routeTestHome = await fs.mkdtemp(path.join(os.tmpdir(), "ginkgo-route-test-"));
+  process.env.GINKGO_HOME = routeTestHome;
+  const { resetStorageRootCacheForTesting } = await import("@/lib/storagePaths");
+  resetStorageRootCacheForTesting();
+});
+
+afterAll(async () => {
+  delete process.env.GINKGO_HOME;
+  const { resetStorageRootCacheForTesting } = await import("@/lib/storagePaths");
+  resetStorageRootCacheForTesting();
+  await fs.rm(routeTestHome, { recursive: true, force: true }).catch(() => {});
+});
 
 describe("/api/apps 应用管理 API 薄壳路由", () => {
   // CI 冷启动 bootstrap（工作区包编译 + 安装解析失败快路径）可能超出 vitest
