@@ -20,6 +20,11 @@ import { normalizeCustomHeaders } from "./customHeaders";
 import { normalizeTurn, type NormalizedTurn } from "./turnMode";
 import { inlineChatAttachments } from "./attachments";
 
+/** 无 API Key 降级流的中立缺省文案（应用未声明 noApiKeyMessage 时回落） */
+const DEFAULT_NO_API_KEY_MESSAGE =
+  "⚠️ 请先在右上角「设置」中配置您的 API Key 后再开始对话。";
+
+
 /** 协议级 providerOptions 形状（与 streamText 的 providerOptions 兼容） */
 export type ProviderOptionsMap = Record<string, Record<string, LlmJsonValue>>;
 
@@ -52,9 +57,11 @@ export interface ResolveTurnParamsDeps {
   /** 已净化的消息（附件内联前） */
   sanitizedMessages: unknown[];
   clientAppId: string;
+  /** 请求未携带 appId 时的归一目标（noApiKeyMessage 解析回退锚点） */
+  defaultAppId: string;
   clientSessionId?: string;
   sessionIdForEvents?: string;
-  noApiKeyMessage: string;
+  noApiKeyMessage?: string | ((appId: string) => string | undefined);
   resolveWorkspaceAttachment?: AnalyzeHandlerOptions["resolveWorkspaceAttachment"];
   telemetry: TelemetrySink;
   runId: RunId;
@@ -70,6 +77,7 @@ export async function resolveTurnParams(deps: ResolveTurnParamsDeps): Promise<Tu
     auth,
     sanitizedMessages,
     clientAppId,
+    defaultAppId,
     clientSessionId,
     sessionIdForEvents,
     noApiKeyMessage,
@@ -265,7 +273,12 @@ export async function resolveTurnParams(deps: ResolveTurnParamsDeps): Promise<Tu
       code: "NO_API_KEY",
       detail: "请求缺apiKey且服务端无环境凭证，返回设置引导降级流",
     });
-    const msg = noApiKeyMessage;
+    // 按请求的活跃应用解析领域降级文案（静态串直用；解析函数 undefined 回落中立缺省）
+    const msg =
+      typeof noApiKeyMessage === "function"
+        ? (noApiKeyMessage(clientAppId || defaultAppId) ??
+          DEFAULT_NO_API_KEY_MESSAGE)
+        : (noApiKeyMessage ?? DEFAULT_NO_API_KEY_MESSAGE);
     // ai@5：UI message stream（SSE 包裹 NDJSON chunk），v4 的 "0:"/"d:" 手拼已废弃；
     // 最小完整序列 start → text 三段 → finish → [DONE]，客户端 useChat v2 可直接消费
     const sseChunk = (obj: Record<string, unknown>) => `data: ${JSON.stringify(obj)}\n\n`;

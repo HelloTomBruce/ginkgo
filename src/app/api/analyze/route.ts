@@ -1,5 +1,5 @@
 import fs from "node:fs/promises";
-import { createAnalyzeHandler } from "@ginkgolab/llm";
+import { buildGenericSummaryPrompt, createAnalyzeHandler } from "@ginkgolab/llm";
 import {
   compositeSink,
   createConsoleSink,
@@ -10,10 +10,6 @@ import { getMcpManager, loadMcpServers } from "@/lib/mcpStore";
 import { sessionStore } from "@/lib/sessionStore";
 import { appRegistry, DEFAULT_APP_ID } from "@/lib/apps/registry";
 import { gateAppTools } from "@/lib/apps/permissionGate";
-import {
-  analyticsNoApiKeyMessage,
-  buildAnalyticsSummaryPrompt,
-} from "@ginkgolab/app-analytics/server";
 import { resolveRuntimeServer } from "@/lib/apps/runtimeServers";
 import {
   resolveWorkspaceForSession,
@@ -44,7 +40,7 @@ export const metrics = createMetricsSink();
  * resolveAppPrompt / resolveAppTools 接缝注入（无 appId 特判：general 的沙箱
  * 工具在应用包内消费 ginkgo-sandbox 能力包装配，宿主只按 needsWorkspace 声明
  * 注入会话沙箱）；analytics 的深度编排（schema 摘要、方法卡、认证口径、跨源
- * 工具）在 @ginkgolab/app-analytics 服务端自治。
+ * 工具）在应用包 server 契约内自治。
  * telemetry：NDJSON console（可 grep）+ 进程内指标聚合双写；接 OTel 时换
  * compositeSink(console, otelSink, metrics.sink)。
  */
@@ -97,8 +93,14 @@ export const POST = createAnalyzeHandler({
   // （AppServerContract.deliverable，如 app-ppt / analytics），未声明的应用回落
   // 编排层中立缺省文案（resolveAppDeliverable 内建）；宿主零应用静态导入。
   deliverable: (appId) => resolveRuntimeServer(appId)?.deliverable,
-  noApiKeyMessage: analyticsNoApiKeyMessage,
-  summaryPromptBuilder: buildAnalyticsSummaryPrompt,
+  // 降级文案/摘要构造器经应用 server 契约声明化供给（AppServerContract 可选字段）：
+  // noApiKeyMessage 按请求的活跃应用解析（各应用声明各自领域文案，未声明回落中立）；
+  // 摘要构造器取默认应用声明（会话压缩的领域要素锚点），未声明回落通用摘要——
+  // 宿主零应用静态导入，均惰性读取（bootstrap 完成后的注册表为事实来源）
+  noApiKeyMessage: (appId) => resolveRuntimeServer(appId)?.noApiKeyMessage,
+  summaryPromptBuilder: (opts) =>
+    resolveRuntimeServer(DEFAULT_APP_ID)?.summaryPromptBuilder?.(opts) ??
+    buildGenericSummaryPrompt(opts),
   resolveAppPrompt: async (appId, ctx) => {
     const server = resolveRuntimeServer(appId);
     if (!server?.buildSystemPrompt) {

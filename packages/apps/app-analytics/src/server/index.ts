@@ -13,7 +13,6 @@ import {
   renderMethodIndex,
   type MethodLibrary,
 } from "../methodology";
-import type { ModelMessage } from "ai";
 import type {
   AppDeliverableContract,
   AppServerContext,
@@ -72,11 +71,13 @@ export const analyticsNoApiKeyMessage = `⚠️ 请先在右上角「设置」�
 
 /** analytics 会话摘要提示词（注入 createAnalyzeHandler 的 summaryPromptBuilder 选项） */
 export function buildAnalyticsSummaryPrompt(opts: {
-  covered: ModelMessage[];
+  // 结构子集（AppServerContract.summaryPromptBuilder 契约）：只读 role/content，
+  // 与编排层消息类型结构兼容——包不依赖编排层类型即可声明
+  covered: ReadonlyArray<{ role: string; content: unknown }>;
   previousSummary?: string;
 }): string {
-  const textOf = (m: ModelMessage): string => {
-    const content = (m as { content?: unknown }).content;
+  const textOf = (m: { content?: unknown }): string => {
+    const content = m.content;
     if (typeof content === "string") return content;
     if (Array.isArray(content)) {
       return content
@@ -307,6 +308,11 @@ export function createAnalyticsServer(deps: AnalyticsServerDeps) {
 
   return {
     requiresDataTools: true as const,
+
+    /** 无 API Key 降级流文案（宿主 analyze 入口经默认应用 server 契约读取） */
+    noApiKeyMessage: analyticsNoApiKeyMessage,
+    /** 会话摘要提示词（保留指标/表名/已确认方案等分析要素） */
+    summaryPromptBuilder: buildAnalyticsSummaryPrompt,
 
     /**
      * 领域 REST 面（AppHttpHandler 接缝，Phase 5）：宿主 catch-all

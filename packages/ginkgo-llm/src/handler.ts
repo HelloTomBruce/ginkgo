@@ -257,9 +257,9 @@ export function createAnalyzeHandler(
   const pricingTable = opts.pricing ?? new ModelPricingTable();
   const modelCatalog = opts.modelCatalog ?? defaultModelCatalog;
 
-  const noApiKeyMessage =
-    opts.noApiKeyMessage ??
-    "⚠️ 请先在右上角「设置」中配置您的 API Key 后再开始对话。";
+  // noApiKeyMessage 透传原始形态（静态串 | 按应用解析函数），中性缺省在
+  // resolveTurnParams 决议——按请求的活跃应用取值（应用各自声明领域文案）
+  const noApiKeyMessage = opts.noApiKeyMessage;
   const buildSummaryPrompt = opts.summaryPromptBuilder ?? buildGenericSummaryPrompt;
 
   const POST = async function (req: Request) {
@@ -311,6 +311,7 @@ export function createAnalyzeHandler(
         auth,
         sanitizedMessages: sanitized,
         clientAppId,
+        defaultAppId: opts.defaultAppId ?? "app",
         clientSessionId,
         sessionIdForEvents,
         noApiKeyMessage,

@@ -205,8 +205,12 @@ export interface AnalyzeHandlerOptions {
   deliverable?:
     | AppDeliverableContract
     | ((appId: string) => AppDeliverableContract | undefined);
-  /** 无 API Key 降级流的消息文案（可选注入；缺省中立引导文案） */
-  noApiKeyMessage?: string;
+  /**
+   * 无 API Key 降级流的消息文案（可选注入；缺省中立引导文案）。
+   * 两种形态：静态字符串（全应用共用）或按请求的活跃应用解析的函数
+   * （应用经 server 契约声明各自的领域降级文案；解析 undefined 回落中立缺省）。
+   */
+  noApiKeyMessage?: string | ((appId: string) => string | undefined);
   /**
    * 会话摘要提示词构造器（可选注入；缺省 harness-core 通用摘要提示词）。
    * 领域应用可注入保留领域要素（如指标/表名/已确认方案）的摘要指导。

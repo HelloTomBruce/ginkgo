@@ -826,6 +826,22 @@ export interface AppServerContract {
   buildSystemPrompt?: (ctx: AppServerContext) => Promise<string> | string;
 
   /**
+   * 无 API Key 降级流文案（可选，应用领域语境；缺省由编排层供给中立引导文案）。
+   * 声明方惯例：默认应用供给（宿主 analyze 入口读默认应用 server 契约）。
+   */
+  noApiKeyMessage?: string;
+
+  /**
+   * 会话摘要提示词构造器（可选；缺省由编排层供给通用摘要提示词）。
+   * 领域应用可声明保留领域要素（如指标/表名/已确认方案）的摘要指导。
+   * 结构子集类型：零 ai 依赖，与编排层消息类型结构兼容。
+   */
+  summaryPromptBuilder?: (opts: {
+    covered: Array<{ role: string; content: unknown }>;
+    previousSummary?: string;
+  }) => string;
+
+  /**
    * 应用自治声明并装配的工具集（Tools）。
    * 属于应用的底层能力（如数据库探查 SQL、文件提取等）在此自理，不泄漏给宿主。
    */

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { POST, GET, collectRunningIds } from "./route";
+import { bootstrapApps } from "@/lib/apps/bootstrap";
 
 /** 薄壳冒烟：接线正确性（包 handler + 应用数据源单例）经真实路由导出验证 */
 describe("POST /api/analyze 薄壳", () => {
@@ -21,6 +22,9 @@ describe("POST /api/analyze 薄壳", () => {
   });
 
   it("无 key 请求返回合规降级流（引导「设置」）", async () => {
+    // 生产语义镜像：bootstrap（应用注册）先于首个请求——降级文案经默认应用
+    // server 契约声明化供给，注册表未引导时读不到
+    await bootstrapApps();
     const res = await POST(
       new Request("http://localhost:3006/api/analyze", {
         method: "POST",
