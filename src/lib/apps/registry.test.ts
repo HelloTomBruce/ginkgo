@@ -70,9 +70,9 @@ describe("AppRegistry 配置驱动注册表", () => {
     expect(list.map((a) => a.manifest.id)).toEqual(["analytics"]);
     expect(registry.isAppEnabled("general")).toBe(false);
 
-    // 禁用时 getOrDefault 会回退
+    // 禁用时 getOrDefault 会回退到 DEFAULT_APP_ID（general）
     const def = registry.getOrDefault("general");
-    expect(def.manifest.id).toBe("analytics");
+    expect(def.manifest.id).toBe("general");
   });
 
   it("支持 setEnabled 动态切换应用状态", () => {
@@ -238,8 +238,8 @@ describe("AppRegistry 配置驱动注册表", () => {
       expect(appRegistry.isAppEnabled(id), id).toBe(true);
     }
     expect(appRegistry.list().map((a) => a.manifest.id)).toEqual([
-      "analytics",
       "general",
+      "analytics",
     ]);
     // index 定义携带真实插槽组件（dev 工作台渲染能力）
     expect(appRegistry.get("general")?.client.WorkspaceComponent).toBeDefined();

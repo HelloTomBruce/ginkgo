@@ -7,9 +7,11 @@ import {
 import { DEFAULT_APPS_CONFIG } from "./defaultAppsConfig";
 
 /**
- * 默认主应用 ID（用于向后兼容未指定 appId 的旧会话）
+ * 默认主应用 ID（用于向后兼容未指定 appId 的旧会话）：
+ * general 是平台内置种子里的中性应用（零数据源/看板前提），作为回落锚点
+ * 对所有会话语义安全——analytics 等领域应用不缺席假设不成立（可被卸载）。
  */
-export const DEFAULT_APP_ID = "analytics";
+export const DEFAULT_APP_ID = "general";
 
 export interface AppConfigEntry {
   id: string;

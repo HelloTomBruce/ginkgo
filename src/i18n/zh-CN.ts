@@ -789,7 +789,7 @@ export const zh = {
   "appStore.filterAll": "全部",
   "appStore.filterEnabled": "已启用",
   "appStore.installLabel": "安装应用:",
-  "appStore.installPlaceholder": "输入 npm 包名或本地路径，如 @ginkgolab/app-ppt...",
+  "appStore.installPlaceholder": "输入 npm 包名或本地路径，如 @ginkgolab/app-video...",
   "appStore.installing": "正在拉取安装...",
   "appStore.installAction": "安装并激活",
   "appStore.permissionTitle": "应用 [{name}] 申请以下权限",

@@ -331,14 +331,14 @@ describe("validateSessionFields 校验边界", () => {
 });
 
 describe("appId 应用归属与隔离", () => {
-  it("缺省创建时自动打上 analytics 应用标记", async () => {
+  it("缺省创建时自动打上默认应用（general）标记", async () => {
     const res = await store.create({ title: "普通分析会话" });
     expect(res.ok).toBe(true);
     if (!res.ok) return;
-    expect(res.record.appId).toBe("analytics");
+    expect(res.record.appId).toBe("general");
 
     const read = await store.get(res.record.id);
-    expect(read?.appId).toBe("analytics");
+    expect(read?.appId).toBe("general");
   });
 
   it("支持指定 appId 创建并持久化", async () => {

@@ -106,9 +106,9 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     await waitFor(() =>
       expect(welcome).toHaveAttribute("data-welcome-state", "ready")
     );
-    // 应用身份来自应用声明（analytics），不是 registry 兜底定义
+    // 应用身份来自应用声明（默认应用 general），不是 registry 兜底定义
     expect(
-      screen.getByRole("heading", { name: "智能数据分析师" })
+      screen.getByRole("heading", { name: "通用智能助手" })
     ).toBeInTheDocument();
     expect(screen.queryByText(/应用注册表暂不可用/)).toBeNull();
 
@@ -159,7 +159,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     const body = JSON.parse(String((sessionPosts[0][1] as RequestInit).body));
     // 欢迎语是界面空态，不得落库
     expect(body.messages).toEqual([]);
-    expect(body.appId).toBe("analytics");
+    expect(body.appId).toBe("general");
   });
 
   it("用户消息的图片附件渲染为缩略图（引用 URL 直连）", async () => {
@@ -178,6 +178,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
         }) as never
     );
     const seeded = makeSessionRecord({
+      appId: "general", // 默认应用（DEFAULT_APP_ID 已切 general）的会话
       title: "带图片消息的会话",
       messages: [
         DEFAULT_WELCOME_MESSAGE,
@@ -198,6 +199,8 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
       ],
     });
     server.seed([seeded], seeded.id);
+    // 附件会话属 general（默认应用）：显式激活保证 bootstrap 恢复该会话
+    localStorage.setItem("ginkgo_active_app_id", "general");
     render(<ChatDashboard />);
 
     const thumb = await screen.findByAltText("shot.png");
@@ -216,6 +219,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
 
   it("sendMessage options.body 透传当前会话 enabledSources（v2 无静态 body：随每次提交显式下发）", async () => {
     const session = makeSessionRecord({
+      appId: "analytics", // 数据源选择是 analytics 领域流程
       title: "带数据源会话",
       enabledSources: ["postgres"],
       messages: [DEFAULT_WELCOME_MESSAGE],
@@ -226,6 +230,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     vi.mocked(useChat).mockImplementation(
       () => ({ ...defaultUseChatResult(), sendMessage }) as never
     );
+    localStorage.setItem("ginkgo_active_app_id", "analytics");
     render(<ChatDashboard />);
 
     // bootstrap 完成后 activeSession 就绪；触发一次提交，断言本轮请求体携带会话数据源
@@ -278,6 +283,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
         )
     );
     const seeded = makeSessionRecord({
+      appId: "analytics",
       title: "已有对话的会话",
       messages: [
         DEFAULT_WELCOME_MESSAGE,
@@ -285,6 +291,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
       ],
     });
     server.seed([seeded], seeded.id);
+    localStorage.setItem("ginkgo_active_app_id", "analytics");
     render(<ChatDashboard />);
     fireEvent.click(screen.getByRole("button", { name: /数据源/ }));
 
@@ -404,10 +411,12 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
 
   it("流式中切换会话：客户端脱钩落盘但不杀服务端任务（回切可续接）；迟到的 onFinish 不写入任何会话", async () => {
     const sessionA = makeSessionRecord({
+      appId: "analytics",
       title: "会话甲",
       messages: [DEFAULT_WELCOME_MESSAGE],
     });
     const sessionB = makeSessionRecord({
+      appId: "analytics",
       title: "会话乙",
       messages: [DEFAULT_WELCOME_MESSAGE],
     });
@@ -429,6 +438,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
         }) as never
     );
 
+    localStorage.setItem("ginkgo_active_app_id", "analytics");
     render(<ChatDashboard />);
     // 先模拟一次发起（建立流式会话标记——否则 stopActiveStream 拿不到
     // activeId，旧代码的 server-stop 分支走不到，断言会空转），再切到会话乙。
@@ -481,6 +491,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
 
   it("用户显式停止：客户端脱钩并通知服务端终止后台任务", async () => {
     const session = makeSessionRecord({
+      appId: "analytics",
       title: "当前会话",
       messages: [DEFAULT_WELCOME_MESSAGE],
     });
@@ -497,6 +508,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
         }) as never
     );
 
+    localStorage.setItem("ginkgo_active_app_id", "analytics");
     render(<ChatDashboard />);
     // 模拟一次发起（建立流式会话标记），随后点击停止
     // （isLoading 时发送按钮被停止按钮替换，表单本身仍在，直接从 DOM 取）
@@ -524,6 +536,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
 
   it("重连探测：hasTask（脱钩期间后台跑完）也触发重放收尾", async () => {
     const session = makeSessionRecord({
+      appId: "analytics",
       title: "会话甲",
       messages: [DEFAULT_WELCOME_MESSAGE],
     });
@@ -547,6 +560,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
       () => ({ ...defaultUseChatResult(), regenerate }) as never
     );
 
+    localStorage.setItem("ginkgo_active_app_id", "analytics");
     render(<ChatDashboard />);
 
     // running=false 但 hasTask=true：终态保留窗内重连重放，尾巴内容落盘不丢
@@ -565,6 +579,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     localStorage.setItem("ginkgo_llm_base_url", "https://api.example.com/v1");
     localStorage.setItem("ginkgo_llm_model", "review-model");
     const session = makeSessionRecord({
+      appId: "analytics",
       title: "重连凭证会话",
       messages: [DEFAULT_WELCOME_MESSAGE],
     });
@@ -586,6 +601,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     vi.mocked(useChat).mockImplementation(
       () => ({ ...defaultUseChatResult(), regenerate }) as never
     );
+    localStorage.setItem("ginkgo_active_app_id", "analytics");
     render(<ChatDashboard />);
     await waitFor(() => {
       expect(regenerate).toHaveBeenCalledWith(
@@ -632,11 +648,13 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
 
   it("上下文锚点准确性：onFinish 持久化消息时不得写入 token 锚点到 context（锚点仅服务端实测写入）", async () => {
     const session = makeSessionRecord({
+      appId: "analytics",
       title: "锚点会话",
       messages: [DEFAULT_WELCOME_MESSAGE],
     });
     server.seed([session], session.id);
 
+    localStorage.setItem("ginkgo_active_app_id", "analytics");
     render(<ChatDashboard />);
     const form = (
       await screen.findByRole("button", { name: /发送/ })
@@ -681,15 +699,18 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
 
   it("切换会话时清空流式平台载荷（context_usage 不跨会话串显）", async () => {
     const sessionA = makeSessionRecord({
+      appId: "analytics",
       title: "会话甲",
       messages: [DEFAULT_WELCOME_MESSAGE],
     });
     const sessionB = makeSessionRecord({
+      appId: "analytics",
       title: "会话乙",
       messages: [DEFAULT_WELCOME_MESSAGE],
     });
     server.seed([sessionA, sessionB], sessionA.id);
 
+    localStorage.setItem("ginkgo_active_app_id", "analytics");
     render(<ChatDashboard />);
 
     // v2：StreamData 数组（setData）改为 controller 平台数据 state（onData 收集）。
@@ -713,10 +734,12 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
 
   it("重新分析切会话后：重连探测不得对已在途提交发起重连（防重复消费同一流）", async () => {
     const origin = makeSessionRecord({
+      appId: "analytics",
       title: "原会话",
       messages: [DEFAULT_WELCOME_MESSAGE],
     });
     const current = makeSessionRecord({
+      appId: "analytics",
       title: "当前会话",
       messages: [DEFAULT_WELCOME_MESSAGE],
     });
@@ -730,6 +753,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
       () => ({ ...defaultUseChatResult(), sendMessage, regenerate }) as never
     );
 
+    localStorage.setItem("ginkgo_active_app_id", "analytics");
     render(<ChatDashboard />);
     const reanalyzeBtn = await openDashboardPreview();
     fireEvent.click(reanalyzeBtn);
@@ -752,12 +776,14 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
 
   it("删除当前会话：需二次确认，确认后清空流式平台载荷且不影响其他会话（同族串显防御）", async () => {
     const sessionA = makeSessionRecord({
+      appId: "analytics",
       title: "会话甲",
       messages: [DEFAULT_WELCOME_MESSAGE],
       createdAt: 2000,
       updatedAt: 2000,
     });
     const sessionB = makeSessionRecord({
+      appId: "analytics",
       title: "会话乙",
       messages: [DEFAULT_WELCOME_MESSAGE],
       createdAt: 1000,
@@ -765,6 +791,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     });
     server.seed([sessionA, sessionB], sessionA.id);
 
+    localStorage.setItem("ginkgo_active_app_id", "analytics");
     render(<ChatDashboard />);
 
     // v2：setData 面已移除，载荷清空走 controller 平台数据 state——
@@ -795,12 +822,14 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
 
   it("正在输出的会话：顶部标题栏和侧栏均展示明显输出中状态，切走后后台会话仍保留输出中标识", async () => {
     const sessionA = makeSessionRecord({
+      appId: "analytics",
       title: "会话甲",
       messages: [DEFAULT_WELCOME_MESSAGE],
       createdAt: 2000,
       updatedAt: 2000,
     });
     const sessionB = makeSessionRecord({
+      appId: "analytics",
       title: "会话乙",
       messages: [DEFAULT_WELCOME_MESSAGE],
       createdAt: 1000,
@@ -817,6 +846,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
         }) as never
     );
 
+    localStorage.setItem("ginkgo_active_app_id", "analytics");
     render(<ChatDashboard />);
     await screen.findByText("会话乙");
 
@@ -933,6 +963,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
         }) as never
     );
 
+    localStorage.setItem("ginkgo_active_app_id", "analytics");
     render(<ChatDashboard />);
 
     // 打字答复规划（提交）→ 保持 Plan（修订意见不是确认；升级仅经确认按钮）
@@ -1015,6 +1046,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     // v2：append 返回面包装内部走 sendMessage（确认动作经 handleRendererAction → confirmAndSend）
     const sendMessage = vi.fn();
     const session = makeSessionRecord({
+      appId: "analytics",
       title: "确认链路会话",
       messages: [
         DEFAULT_WELCOME_MESSAGE,
@@ -1040,6 +1072,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
         }) as never
     );
 
+    localStorage.setItem("ginkgo_active_app_id", "analytics");
     render(<ChatDashboard />);
 
     const confirmBtn = await screen.findByRole("button", { name: "按此思路开始分析" });
@@ -1070,10 +1103,12 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
 
   it("在途切档后重连：复用发起时的 mode，不用实时档位重算（G2）", async () => {
     const sessionA = makeSessionRecord({
+      appId: "analytics",
       title: "会话甲",
       messages: [DEFAULT_WELCOME_MESSAGE],
     });
     const sessionB = makeSessionRecord({
+      appId: "analytics",
       title: "会话乙",
       messages: [DEFAULT_WELCOME_MESSAGE],
     });
@@ -1098,6 +1133,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     vi.mocked(useChat).mockImplementation(
       () => ({ ...defaultUseChatResult(), regenerate }) as never
     );
+    localStorage.setItem("ginkgo_active_app_id", "analytics");
     render(<ChatDashboard />);
     await screen.findByText("会话乙");
 
@@ -1161,6 +1197,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
       },
     ];
     const session = makeSessionRecord({
+      appId: "analytics",
       title: "提权会话",
       messages: messages as never,
     });
@@ -1174,6 +1211,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
         }) as never
     );
 
+    localStorage.setItem("ginkgo_active_app_id", "analytics");
     render(<ChatDashboard />);
 
     fireEvent.click(await screen.findByText("批准并开始构建"));
@@ -1232,6 +1270,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
       return json({ error: "not mocked" }, 404);
     });
 
+    localStorage.setItem("ginkgo_active_app_id", "analytics");
     render(<ChatDashboard />);
 
     // 侧栏切到看板库 → 打开预览弹窗
@@ -1311,6 +1350,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
 
   it("重新分析：原会话存在但不活跃时切回原会话并以其数据源发送", async () => {
     const origin = makeSessionRecord({
+      appId: "analytics",
       title: "原会话",
       enabledSources: ["psql"],
       messages: [
@@ -1319,6 +1359,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
       ],
     });
     const current = makeSessionRecord({
+      appId: "analytics",
       title: "当前会话",
       enabledSources: ["zentao"],
       messages: [DEFAULT_WELCOME_MESSAGE],
@@ -1333,6 +1374,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
       () => ({ ...defaultUseChatResult(), sendMessage }) as never
     );
 
+    localStorage.setItem("ginkgo_active_app_id", "analytics");
     render(<ChatDashboard />);
     const reanalyzeBtn = await openDashboardPreview();
     fireEvent.click(reanalyzeBtn);
@@ -1352,6 +1394,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
 
   it("重新分析：原会话已删除时提示无法重新分析，不发送也不新建会话", async () => {
     const current = makeSessionRecord({
+      appId: "analytics",
       title: "当前会话",
       enabledSources: ["zentao"],
       messages: [
@@ -1367,6 +1410,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
       () => ({ ...defaultUseChatResult(), sendMessage }) as never
     );
 
+    localStorage.setItem("ginkgo_active_app_id", "analytics");
     render(<ChatDashboard />);
     const reanalyzeBtn = await openDashboardPreview();
     fireEvent.click(reanalyzeBtn);
@@ -1398,12 +1442,12 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     // 模拟「此前切到非内置应用（video 已迁出 ginkgo-apps，客户端 registry
     // 不再内置）后刷新」：首屏乐观保留（不丢弃），服务端启用态（mock：
     // analytics/general/design 启用）就绪后判定 video 已不在集合内 →
-    // 切回 analytics 并修正陈旧持久化
+    // 切回 DEFAULT_APP_ID（general）并修正陈旧持久化
     localStorage.setItem("ginkgo_active_app_id", "video");
     render(<ChatDashboard />);
 
     await waitFor(() => {
-      expect(localStorage.getItem("ginkgo_active_app_id")).toBe("analytics");
+      expect(localStorage.getItem("ginkgo_active_app_id")).toBe("general");
     });
   });
 

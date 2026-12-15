@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { renderHook, act, cleanup } from "@testing-library/react";
 import { useDashboards } from "./useDashboards";
 import { ACCESS_TOKEN_STORAGE_KEY } from "@/lib/auth";
+import { appRegistry } from "@/lib/apps/registry";
 
 /** 路由式 fetch mock：按 method 分发到 /api/apps/analytics/dashboards 的各端点 */
 function jsonResponse(status: number, body: unknown) {
@@ -49,6 +50,23 @@ function installRouter(routes: {
 }
 
 beforeEach(() => {
+  // 镜像生产：看板产物宿主 = 声明 dashboardToolbar 的启用应用（analytics）；
+  // 单测注册表无 bootstrap 注册，显式注册宿主定义使 dashboardsBaseUrl 稳定
+  appRegistry.register({
+    manifest: {
+      id: "analytics",
+      name: "智能数据分析师",
+      description: "test",
+      icon: "Bot",
+      clientEntry: "dist/client-runtime.global.js",
+    },
+    client: {
+      welcomeMessage: "hi",
+      presetQueries: [],
+      dashboardToolbar: { title: "动态看板", pin: true, favorite: true, exportPdf: true },
+    },
+    server: {},
+  });
   vi.stubGlobal("fetch", fetchMock);
 });
 

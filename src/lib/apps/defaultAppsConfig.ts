@@ -25,16 +25,16 @@ import type { AppConfigFile } from "./registry";
 export const DEFAULT_APPS_CONFIG: AppConfigFile = {
   apps: [
     {
-      id: "analytics",
-      name: "智能数据分析",
-      package: "@ginkgolab/app-analytics",
+      id: "general",
+      name: "通用智能助手",
+      package: "@ginkgolab/app-general",
       enabled: true,
       seeded: true,
     },
     {
-      id: "general",
-      name: "通用智能助手",
-      package: "@ginkgolab/app-general",
+      id: "analytics",
+      name: "智能数据分析",
+      package: "@ginkgolab/app-analytics",
       enabled: true,
       seeded: true,
     },

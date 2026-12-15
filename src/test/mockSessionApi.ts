@@ -59,7 +59,7 @@ export function makeSessionRecord(
   const now = Date.now();
   return {
     id: nextSessionId(),
-    appId: overrides.appId ?? "analytics",
+    appId: overrides.appId ?? "general",
     title: "测试会话",
     createdAt: now,
     updatedAt: now,
@@ -157,7 +157,7 @@ export function installSessionServer(
           const now = Date.now();
           const record: SessionRecord = {
             id: nextSessionId(),
-            appId: body?.appId ?? "analytics",
+            appId: body?.appId ?? "general",
             title: body?.title ?? "新建分析会话",
             createdAt: body?.createdAt ?? now,
             updatedAt: body?.updatedAt ?? now,
