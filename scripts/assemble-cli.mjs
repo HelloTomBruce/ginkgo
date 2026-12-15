@@ -30,6 +30,14 @@ const execFileAsync = promisify(execFile);
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
+
+// 官方应用外仓目录（过渡态 vendor 模式）。注意：CI 上 ginkgo-apps checkout
+// 在平台仓 workspace 内嵌（<workspace>/ginkgo-apps），本地是兄弟目录——
+// 外仓判定一律用本目录前缀正向匹配，禁止用「不在 REPO_ROOT 内」反推
+//（v0.4.0 Publish 实测：嵌套布局下反推为假，误杀外仓种子应用）
+const EXTERNAL_APPS_DIR = process.env.GINKGO_EXTERNAL_APPS_DIR
+  ? path.resolve(process.env.GINKGO_EXTERNAL_APPS_DIR)
+  : path.resolve(REPO_ROOT, "..", "ginkgo-apps", "apps");
 const STANDALONE_DIR = path.join(REPO_ROOT, ".next", "standalone");
 const STATIC_DIR = path.join(REPO_ROOT, ".next", "static");
 const PUBLIC_DIR = path.join(REPO_ROOT, "public");
@@ -792,9 +800,7 @@ async function main() {
     // 官方应用单仓过渡态：迁出平台仓的种子应用（analytics）源码在
     // ginkgo-apps 单仓（vendor overrides 模式，同 tooling/pack-platform）——
     // 外仓目录扫描兜底；平台正式发版后此处换 npm 取物（版本钉 seeds/apps.json）
-    const externalAppsDir = process.env.GINKGO_EXTERNAL_APPS_DIR
-      ? path.resolve(process.env.GINKGO_EXTERNAL_APPS_DIR)
-      : path.join(REPO_ROOT, "..", "ginkgo-apps", "apps");
+    const externalAppsDir = EXTERNAL_APPS_DIR;
     if (fssync.existsSync(externalAppsDir)) {
       for (const entry of await fs.readdir(externalAppsDir, { withFileTypes: true })) {
         if (!entry.isDirectory()) continue;
@@ -921,7 +927,7 @@ async function main() {
       }
       // 外仓单仓（nodeLinker=hoisted）依赖平铺在单仓根——应用目录无
       // node_modules，闭包由 9.6b 按声明依赖物化，跳过店内 BFS
-      const isExternalApp = !appDir.startsWith(REPO_ROOT + path.sep);
+      const isExternalApp = appDir.startsWith(EXTERNAL_APPS_DIR + path.sep);
       const appNm = path.join(appDir, "node_modules");
       if (!isExternalApp) {
         if (!fssync.existsSync(appNm)) {
@@ -1063,9 +1069,7 @@ async function main() {
   // runtime（hoisted 风格实目录）：@ginkgolab/* 跳过（runtime 已镜像 L2，
   // 种子预装器对平台包按 runtime 供给），只物化三方依赖。
   {
-    const externalAppsDir = process.env.GINKGO_EXTERNAL_APPS_DIR
-      ? path.resolve(process.env.GINKGO_EXTERNAL_APPS_DIR)
-      : path.join(REPO_ROOT, "..", "ginkgo-apps", "apps");
+    const externalAppsDir = EXTERNAL_APPS_DIR;
     const externalRootNm = path.join(externalAppsDir, "..", "node_modules");
     if (fssync.existsSync(externalRootNm)) {
       let hoistedCopied = 0;
