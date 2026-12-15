@@ -1,7 +1,6 @@
 "use client";
 
 import type { AppPackageDefinition } from "@ginkgolab/app-sdk";
-import analyticsIndex from "@ginkgolab/app-analytics";
 import generalIndex from "@ginkgolab/app-general";
 import { appRegistry } from "./registry";
 import { DEFAULT_APPS_CONFIG } from "./defaultAppsConfig";
@@ -23,7 +22,6 @@ import { DEFAULT_APPS_CONFIG } from "./defaultAppsConfig";
  * server 模块的依赖图；install 导入在 workspaceAppsInstallDev.ts。
  */
 const WORKSPACE_DEV_APPS: Record<string, AppPackageDefinition> = {
-  "@ginkgolab/app-analytics": analyticsIndex,
   "@ginkgolab/app-general": generalIndex,
 };
 

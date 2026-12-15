@@ -1,6 +1,6 @@
 # analytics 迁出设计：平台解耦 + ginkgo-apps 迁入
 
-> 状态：设计评审中（2026-12）。前置：design/ppt/video 已迁出并通过双通道验收（见
+> 状态：✅ 已实施（2026-12，B1-B5 批次全量落地）。前置：design/ppt/video 已迁出并通过双通道验收（见
 > [cli-local-dev-plan.md](cli-local-dev-plan.md) §11 与 SessionHub 迁移方法论记忆）。
 > 本文是 analytics（最后一个、也是耦合最深的首带应用）迁出前的实施方案。
 > 开发文档，仅中文。

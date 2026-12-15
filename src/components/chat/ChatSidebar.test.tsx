@@ -9,9 +9,26 @@ import type { DashboardSummary } from "@ginkgolab/components/dashboard";
 import { registerWorkspaceAppsForClient } from "@/lib/apps/workspaceAppsClientDev";
 registerWorkspaceAppsForClient();
 
+// 看板 tab 是应用声明（sidebarTabs 契约，analytics 声明形态）——宿主渲染
+// 声明的任意 tab；测试用声明化 stub 而非具体应用定义（迁出后 registry 仅 general）
+const DASHBOARD_TAB_APP = {
+  ...getApp("general")!,
+  client: {
+    ...getApp("general")!.client,
+    sidebarTabs: [
+      { key: "dashboards", label: "看板", icon: "LayoutGrid" },
+      { key: "presets", label: "推荐", icon: "Compass" },
+    ],
+    // 快捷动作声明（Component 弹层交宿主管理——analytics 声明形态）
+    sidebarQuickActions: [
+      { key: "methodology", label: "分析方法论", icon: "BookOpen", Component: () => null },
+    ],
+  },
+};
+
 const baseProps = {
   // 当前应用由宿主组合根解析后传入（非内置应用不在客户端打包期 registry）
-  currentApp: getApp("analytics")!,
+  currentApp: DASHBOARD_TAB_APP,
   sessions: [],
   currentSessionId: "s1",
   editingSessionId: null,

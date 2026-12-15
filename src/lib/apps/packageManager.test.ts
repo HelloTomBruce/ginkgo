@@ -202,13 +202,13 @@ describe("AppPackageManager 运行时包管理器", () => {
   });
 
   it("toggleApp 落盘并区分不存在（404）", async () => {
-    await AppPackageManager.toggleApp("analytics", false);
-    expect(appRegistry.isAppEnabled("analytics")).toBe(false);
+    await AppPackageManager.toggleApp("general", false);
+    expect(appRegistry.isAppEnabled("general")).toBe(false);
     const config = await loadAppsConfig();
-    expect(config.apps.find((a) => a.id === "analytics")?.enabled).toBe(false);
+    expect(config.apps.find((a) => a.id === "general")?.enabled).toBe(false);
 
-    await AppPackageManager.toggleApp("analytics", true);
-    expect(appRegistry.isAppEnabled("analytics")).toBe(true);
+    await AppPackageManager.toggleApp("general", true);
+    expect(appRegistry.isAppEnabled("general")).toBe(true);
 
     const missing = await AppPackageManager.toggleApp("ghost", true);
     expect(missing.success).toBe(false);

@@ -182,7 +182,6 @@ describe("架构守卫", () => {
       "packages/ginkgo-chart-spec/src",
       "packages/ginkgo-components/src",
       "packages/ginkgo-models/src",
-      "packages/apps/app-analytics/src",
       "packages/apps/app-general/src",
     ];
 

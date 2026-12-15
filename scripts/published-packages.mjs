@@ -24,7 +24,6 @@ export const PUBLISH_LAYERS = [
     "packages/ginkgo-web",
   ],
   [
-    "packages/apps/app-analytics",
   ],
   ["packages/ginkgo-cli"],
 ];

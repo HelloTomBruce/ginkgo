@@ -169,9 +169,6 @@ importers:
       '@ai-sdk/react':
         specifier: 2.0.302
         version: 2.0.302(react@19.3.1)(zod@4.6.7)
-      '@ginkgolab/app-analytics':
-        specifier: workspace:*
-        version: link:packages/apps/app-analytics
       '@ginkgolab/app-general':
         specifier: workspace:*
         version: link:packages/apps/app-general
@@ -275,91 +272,6 @@ importers:
       vitepress:
         specifier: ^1.6.4
         version: 1.6.4(@algolia/client-search@5.65.0)(@types/node@22.20.5)(@types/react@19.3.0)(lightningcss@1.33.0)(postcss@8.5.33)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(search-insights@2.17.3)(typescript@5.9.3)
-      vitest:
-        specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.9.0)(@types/node@22.20.5)(@vitest/coverage-v8@5.1.0)(jsdom@30.1.3)(vite@8.3.4(@types/node@22.20.5)(esbuild@0.28.2)(jiti@2.7.0))
-
-  packages/apps/app-analytics:
-    dependencies:
-      '@clickhouse/client':
-        specifier: ^1.12.1
-        version: 1.24.1
-      '@duckdb/node-api':
-        specifier: 2.0.0-r.1
-        version: 2.0.0-r.1
-      '@ginkgolab/app-sdk':
-        specifier: workspace:*
-        version: link:../../ginkgo-app-sdk
-      '@ginkgolab/chart-spec':
-        specifier: workspace:*
-        version: link:../../ginkgo-chart-spec
-      '@ginkgolab/components':
-        specifier: workspace:*
-        version: link:../../ginkgo-components
-      '@ginkgolab/datasources':
-        specifier: workspace:*
-        version: link:../../ginkgo-datasources
-      '@openuidev/lang-core':
-        specifier: ^0.3.1
-        version: 0.3.1(@modelcontextprotocol/sdk@1.32.1(supports-color@7.2.0)(zod@4.6.7))(zod@4.6.7)
-      '@openuidev/react-lang':
-        specifier: ^0.3.1
-        version: 0.3.1(@modelcontextprotocol/sdk@1.32.1(supports-color@7.2.0)(zod@4.6.7))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)
-      ai:
-        specifier: 5.0.299
-        version: 5.0.299(zod@4.6.7)
-      exceljs:
-        specifier: ^4.4.0
-        version: 4.4.0
-      lucide-react:
-        specifier: ^1.73.0
-        version: 1.73.0(@types/react@19.3.0)(react@19.3.1)
-      mysql2:
-        specifier: ^3.24.5
-        version: 3.24.5(@types/node@22.20.5)
-      pg:
-        specifier: ^8.23.1
-        version: 8.23.1
-      react:
-        specifier: '>=18'
-        version: 19.3.1
-      react-dom:
-        specifier: '>=18'
-        version: 19.3.1(react@19.3.1)
-      recharts:
-        specifier: ^3.10.1
-        version: 3.10.1(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react-is@17.0.2)(react@19.3.1)(redux@5.0.1)
-    devDependencies:
-      '@ginkgolab/harness-core':
-        specifier: workspace:*
-        version: link:../../ginkgo-harness-core
-      '@ginkgolab/llm':
-        specifier: workspace:*
-        version: link:../../ginkgo-llm
-      '@testing-library/jest-dom':
-        specifier: ^7.0.1
-        version: 7.0.1(@testing-library/dom@10.4.2)(vitest@5.1.0)
-      '@testing-library/react':
-        specifier: ^16.3.3
-        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@types/react':
-        specifier: ^19
-        version: 19.3.0
-      '@types/react-dom':
-        specifier: ^19
-        version: 19.3.0(@types/react@19.3.0)
-      jsdom:
-        specifier: ^30.1.2
-        version: 30.1.3
-      tsup:
-        specifier: ^9.0.0
-        version: 9.0.0(jiti@2.7.0)(postcss@8.5.33)(typescript@5.9.3)
-      typescript:
-        specifier: ^5
-        version: 5.9.3
-      use-sync-external-store:
-        specifier: ^1.4.0
-        version: 1.7.0(react@19.3.1)
       vitest:
         specifier: ^5.1.0
         version: 5.1.0(@opentelemetry/api@1.9.0)(@types/node@22.20.5)(@vitest/coverage-v8@5.1.0)(jsdom@30.1.3)(vite@8.3.4(@types/node@22.20.5)(esbuild@0.28.2)(jiti@2.7.0))

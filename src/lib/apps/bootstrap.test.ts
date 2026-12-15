@@ -113,37 +113,40 @@ describe("应用启动引导 bootstrapApps", () => {
   });
 
   it("磁盘配置为唯一事实来源：引导后启用态与顺序与配置一致", async () => {
+    await installFakePackage("@demo/app");
     await writeConfig([
-      { id: "analytics", package: "@ginkgolab/app-analytics", enabled: true, builtin: true },
-      { id: "general", package: "@ginkgolab/app-general", enabled: false, builtin: true },
-      { id: "ppt", package: "@ginkgolab/app-ppt", enabled: true, builtin: true },
+      { id: "general", package: "@ginkgolab/app-general", enabled: true, builtin: true },
+      { id: "demo", package: "@demo/app", enabled: false, builtin: false },
+      { id: "ghost", package: "@ghost/missing", enabled: true, builtin: false },
     ]);
 
     await bootstrapApps();
 
     expect(appRegistry.list().map((a) => a.manifest.id)).toEqual([
-      "analytics",
+      "general",
     ]);
-    expect(appRegistry.isAppEnabled("general")).toBe(false);
-    // ppt 不在 dev 通道（已迁出）→ 未注册，启用态不影响
-    expect(appRegistry.isAppEnabled("ppt")).toBe(false);
+    // ghost 不在 dev/install 通道（包不存在）→ 未注册，启用态不影响
+    expect(appRegistry.isAppEnabled("ghost")).toBe(false);
+    // demo 已安装但停用 → 停用态仍在注册表（initFromConfig 语义），list() 不含
+    expect(appRegistry.get("demo")).toBeDefined();
+    expect(appRegistry.isAppEnabled("demo")).toBe(false);
     expect(getAppsBootstrapReport()?.storageRoot).toBe(tmpHome);
 
     // Phase 4 server 富化：bootstrap 后注册表内每个应用自带全量 server
     // （runtimeServers 透传的前提）；client 为纯数据投影（安装形态语义）——
     // dev 的组件侧由 workspaceAppsClientDev 在浏览器注册（registry.test 覆盖）
-    const analytics = appRegistry.get("analytics");
-    expect(analytics?.server.getTools).toBeTypeOf("function");
-    expect(analytics?.server.buildSystemPrompt).toBeTypeOf("function");
-    // general 被 disable → 停用态仍在注册表（initFromConfig 语义），但 list() 不含
-    expect(appRegistry.get("general")).toBeDefined();
-    expect(appRegistry.isAppEnabled("general")).toBe(false);
+    const general = appRegistry.get("general");
+    expect(general?.server.getTools).toBeTypeOf("function");
+    expect(general?.server.buildSystemPrompt).toBeTypeOf("function");
+    // demo 被 disable → 停用态仍在注册表（initFromConfig 语义），但 list() 不含
+    expect(appRegistry.get("demo")).toBeDefined();
+    expect(appRegistry.isAppEnabled("demo")).toBe(false);
   });
 
   it("已安装的第三方应用在重启后重新注册（安装不等于一次性有效）", async () => {
     await installFakePackage("@demo/app");
     await writeConfig([
-      { id: "analytics", package: "@ginkgolab/app-analytics", enabled: true, builtin: true },
+      { id: "general", package: "@ginkgolab/app-general", enabled: true, builtin: true },
       { id: "demo", package: "@demo/app", enabled: true, builtin: false },
     ]);
 
@@ -158,14 +161,14 @@ describe("应用启动引导 bootstrapApps", () => {
 
   it("单个应用载入失败不阻断引导，失败原因可查询", async () => {
     await writeConfig([
-      { id: "analytics", package: "@ginkgolab/app-analytics", enabled: true, builtin: true },
+      { id: "general", package: "@ginkgolab/app-general", enabled: true, builtin: true },
       { id: "ghost", package: "@ghost/missing", enabled: true, builtin: false },
     ]);
 
     const report = await bootstrapApps();
 
     // 引导本身成功、内置应用照常在位
-    expect(appRegistry.isAppEnabled("analytics")).toBe(true);
+    expect(appRegistry.isAppEnabled("general")).toBe(true);
     expect(report.registeredAppIds).not.toContain("ghost");
     expect(report.failures).toHaveLength(1);
     expect(report.failures[0].id).toBe("ghost");
@@ -175,7 +178,7 @@ describe("应用启动引导 bootstrapApps", () => {
   it("配置声明的 id 与包 manifest.id 不一致时拒绝注册（防冒名）", async () => {
     await installFakePackage("@demo/app");
     await writeConfig([
-      { id: "analytics", package: "@ginkgolab/app-analytics", enabled: true, builtin: true },
+      { id: "general", package: "@ginkgolab/app-general", enabled: true, builtin: true },
       // 配置写 demo2，但包内 manifest.id 是 demo
       { id: "demo2", package: "@demo/app", enabled: true, builtin: false },
     ]);
@@ -189,15 +192,15 @@ describe("应用启动引导 bootstrapApps", () => {
   it("第三方包不得占用种子 id（防覆盖平台能力）", async () => {
     await installFakePackage("@demo/app");
     await writeConfig([
-      { id: "analytics", package: "@ginkgolab/app-analytics", enabled: true, builtin: true },
-      // builtin:false 但 id 与种子 analytics 冲突（重复 id 条目）
-      { id: "analytics", package: "@demo/app", enabled: true, builtin: false },
+      { id: "general", package: "@ginkgolab/app-general", enabled: true, builtin: true },
+      // builtin:false 但 id 与种子 general 冲突（重复 id 条目）
+      { id: "general", package: "@demo/app", enabled: true, builtin: false },
     ]);
 
     const report = await bootstrapApps();
 
-    // 种子 analytics 仍是 workspace/install 实现
-    expect(appRegistry.get("analytics")?.manifest.name).not.toBe("演示插件");
+    // 种子 general 仍是 dev/install 实现
+    expect(appRegistry.get("general")?.manifest.name).not.toBe("演示插件");
     expect(report.failures.some((f) => f.message.includes("重复 id 条目"))).toBe(
       true
     );
@@ -206,7 +209,7 @@ describe("应用启动引导 bootstrapApps", () => {
   it("幂等单飞：重复调用复用同一 Promise，只解析一次包", async () => {
     await installFakePackage("@demo/app");
     await writeConfig([
-      { id: "analytics", package: "@ginkgolab/app-analytics", enabled: true, builtin: true },
+      { id: "general", package: "@ginkgolab/app-general", enabled: true, builtin: true },
       { id: "demo", package: "@demo/app", enabled: true, builtin: false },
     ]);
 
@@ -230,8 +233,8 @@ describe("应用启动引导 bootstrapApps", () => {
     const report = await bootstrapApps();
 
     expect(report.warning).toContain("损坏");
-    expect(report.registeredAppIds).toContain("analytics");
-    expect(appRegistry.isAppEnabled("analytics")).toBe(true);
+    expect(report.registeredAppIds).toContain("general");
+    expect(appRegistry.isAppEnabled("general")).toBe(true);
   });
 
   // ---------- dev-link 通道（GINKGO_DEV_APPS=1） ----------
@@ -300,7 +303,7 @@ describe("应用启动引导 bootstrapApps", () => {
   it("dev 开启：linked 覆盖同 id 已安装非种子应用，卸载配置不动", async () => {
     await installFakePackage("@demo/app");
     await writeConfig([
-      { id: "analytics", package: "@ginkgolab/app-analytics", enabled: true, builtin: true },
+      { id: "general", package: "@ginkgolab/app-general", enabled: true, builtin: true },
       { id: "demo", package: "@demo/app", enabled: true, builtin: false },
     ]);
     // fixture 的 linked manifest.id 必须与已安装 id 一致：直接写 demo id
@@ -334,7 +337,9 @@ describe("应用启动引导 bootstrapApps", () => {
     const record = listDevLinks().find((r) => r.appRoot === linkDir);
     expect(record?.status).toBe("ready");
     expect(record?.overrideSeeded).toBe(true);
-    expect(report.failures).toHaveLength(0);
+    // 失败集只含种子包载入失败（analytics 源码已迁出平台仓，install 通道解析
+    // 不到——fixture 噪音），dev-link 覆盖注册本身不受影响
+    expect(report.failures.map((f) => f.id)).toEqual(["analytics"]);
   });
 
   it("dev 开启：两个链接同 id 冲突 → 都不注册且可诊断", async () => {

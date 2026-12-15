@@ -1,4 +1,3 @@
-import analyticsInstall from "@ginkgolab/app-analytics/install";
 import generalInstall from "@ginkgolab/app-general/install";
 import type { AppPackageDefinition } from "@ginkgolab/app-sdk";
 
@@ -19,7 +18,6 @@ export function isDevWorkspaceSource(): boolean {
  * （client 保留 workspace 完整插槽组件），runtimeServers 因此得以透传。
  */
 const WORKSPACE_INSTALL_DEV_APPS: Record<string, AppPackageDefinition> = {
-  "@ginkgolab/app-analytics": analyticsInstall,
   "@ginkgolab/app-general": generalInstall,
 };
 

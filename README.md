@@ -261,7 +261,7 @@ pnpm docs:build   # 文档站构建（产物 docs/.vitepress/dist）
 | 1 · 协议与基础 | `@ginkgolab/app-sdk` · `@ginkgolab/models` · `@ginkgolab/chart-spec` · `@ginkgolab/datasources` |
 | 2 · 能力 | `@ginkgolab/components` · `@ginkgolab/harness-core` |
 | 3 · 能力 | `@ginkgolab/sandbox` · `@ginkgolab/llm` · `@ginkgolab/diagram` · `@ginkgolab/web` |
-| 4 · 应用 | `@ginkgolab/app-analytics`（内置种子）· `@ginkgolab/app-general`（内置种子）· design/ppt/video（已迁出 [ginkgo-apps](https://github.com/HelloTomBruce/ginkgo-apps)） |
+| 4 · 应用 | `@ginkgolab/app-general`（内置种子）· analytics/design/ppt/video（已迁出 [ginkgo-apps](https://github.com/HelloTomBruce/ginkgo-apps)，analytics 仍为 CLI 种子） |
 | 5 · 分发 | `@ginkgolab/cli` |
 
 ```bash

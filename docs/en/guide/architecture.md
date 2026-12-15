@@ -16,7 +16,7 @@ Ginkgo is an **agent-application platform** (not a single bespoke product). Laye
 │  app-analytics: three-mode prompts / data-source & cross-source│
 │                 tools / method cards / dashboard artifact domain│
 │                 (favorites · materialize · replay · templates) │
-│  app-ppt / app-video: migrated to the ginkgo-apps repo         │
+│  app-analytics/ppt/video: migrated to the ginkgo-apps repo     │
 │  app-general: sandbox + browser automation tools /             │
 │               ArtifactViewer multi-view workbench              │
 ├────────────────────────────────────────────────────────────────┤

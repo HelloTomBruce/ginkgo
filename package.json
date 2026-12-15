@@ -29,7 +29,6 @@
   "dependencies": {
     "@ai-sdk/react": "2.0.302",
     "ai": "5.0.299",
-    "@ginkgolab/app-analytics": "workspace:*",
     "@ginkgolab/app-general": "workspace:*",
     "@ginkgolab/app-sdk": "workspace:*",
     "@ginkgolab/chart-spec": "workspace:*",

@@ -232,6 +232,21 @@ export class AppPackageManager {
     packageName: string
   ): Promise<boolean> {
     if (!packageName || packageName.startsWith("file:")) return false;
+    // 种子应用不走 npm 自愈：registry 上的版本可能落后于种子（官方应用已迁出
+    // 平台仓，npm 形态滞后于契约）——种子漂移的修复路径是幂等种子预装
+    // （instrumentation 每次启动先于 bootstrap 执行）。
+    try {
+      const config = await loadAppsConfig();
+      const entry = config.apps.find((item) => item.package === packageName);
+      if (entry && isSeededEntry(entry)) {
+        console.warn(
+          `[apps] 种子应用 [${entry.id}] 快照漂移：由种子预装修复（重启即幂等重装），跳过 npm 自愈`
+        );
+        return false;
+      }
+    } catch {
+      // 配置不可读时按非种子处理（保持原自愈语义）
+    }
     const pluginsDir = await this.ensurePluginsDir();
     console.warn(
       `[apps] 自愈：插件快照载入失败，尝试重装 ${packageName}（按 manifest 重建依赖树）…`

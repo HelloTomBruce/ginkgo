@@ -22,8 +22,8 @@ describe("POST /api/analyze 薄壳", () => {
   });
 
   it("无 key 请求返回合规降级流（引导「设置」）", async () => {
-    // 生产语义镜像：bootstrap（应用注册）先于首个请求——降级文案经默认应用
-    // server 契约声明化供给，注册表未引导时读不到
+    // 生产语义镜像：bootstrap（应用注册）先于首个请求；降级文案经活跃应用
+    // server 契约声明化供给（默认 general 未声明 → 中立缺省）
     await bootstrapApps();
     const res = await POST(
       new Request("http://localhost:3006/api/analyze", {
@@ -35,8 +35,9 @@ describe("POST /api/analyze 薄壳", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("x-vercel-ai-ui-message-stream")).toBe("v1");
     const text = await res.text();
-    expect(text).toContain("未检测到 LLM API Key");
-    expect(text).toContain("「设置」");
+    // 默认应用 general 不声明 noApiKeyMessage（领域文案归 analytics 声明）→
+    // 编排层中立缺省——per-request 活跃应用解析的正确语义（B1 契约化）
+    expect(text).toContain("请先在右上角「设置」中配置您的 API Key");
   });
 
   it("GET /api/analyze 探针：无 sessionId 或无任务返回 running/hasTask 均为 false", async () => {

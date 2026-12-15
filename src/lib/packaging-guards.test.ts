@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import fs from "node:fs/promises";
 import fsSync from "node:fs";
 import path from "node:path";
+import { existsSync } from "node:fs";
 import vitestConfig from "../../vitest.config";
 
 /**
@@ -250,13 +251,21 @@ describe("打包/分发守卫", () => {
       return;
     }
     const offenders: string[] = [];
+    // 种子应用包目录两级查找（与 assemble-cli 同构）：workspace → 外仓单仓
+    // （官方应用迁出后 analytics 等源码在 ginkgo-apps，过渡态 vendor 模式）
+    const resolveSeedPkgJson = async (pkgName: string): Promise<string | null> => {
+      const candidates = [
+        path.join(REPO_ROOT, "packages/apps", pkgName.replace("@ginkgolab/", ""), "package.json"),
+        path.join(REPO_ROOT, "..", "ginkgo-apps", "apps", pkgName.replace("@ginkgolab/app-", ""), "package.json"),
+      ];
+      for (const candidate of candidates) {
+        if (existsSync(candidate)) return candidate;
+      }
+      return null;
+    };
     for (const entry of manifest?.apps ?? []) {
-      const pkgJsonPath = path.join(
-        REPO_ROOT,
-        "packages/apps",
-        entry.package.replace("@ginkgolab/", ""),
-        "package.json"
-      );
+      const pkgJsonPath = await resolveSeedPkgJson(entry.package);
+      if (!pkgJsonPath) continue; // 包目录不存在（未 assemble 外仓）时无法核验，跳过
       const pkgJson = JSON.parse(await fs.readFile(pkgJsonPath, "utf-8")) as {
         private?: boolean;
       };

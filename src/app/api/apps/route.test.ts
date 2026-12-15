@@ -20,16 +20,18 @@ describe("/api/apps 应用管理 API 薄壳路由", () => {
     expect(Array.isArray(json.apps)).toBe(true);
     expect(json.activeCount).toBeGreaterThan(0);
 
-    const analytics = json.apps.find((a: { id: string }) => a.id === "analytics");
-    expect(analytics).toBeDefined();
-    expect(analytics.health).toBeDefined();
+    // 内置种子 general 走 dev 通道（analytics 等已迁出 ginkgo-apps，本测试环境
+    // 不装种子 tarball，不参与断言——安装形态由 CLI 链路与外仓测试覆盖）
+    const general = json.apps.find((a: { id: string }) => a.id === "general");
+    expect(general).toBeDefined();
+    expect(general.health).toBeDefined();
 
     // 客户端目录投影：已注册应用携带 manifest + 纯数据 clientProjection
     // （浏览器侧补注册第三方应用的通道，见 clientProjection.ts）
-    expect(analytics.manifest?.id).toBe("analytics");
-    expect(typeof analytics.clientProjection?.welcomeMessage).toBe("string");
-    expect(analytics.clientProjection.WorkspaceComponent).toBeUndefined();
-    expect(analytics.clientProjection.resolvePresetQueries).toBeUndefined();
+    expect(general.manifest?.id).toBe("general");
+    expect(typeof general.clientProjection?.welcomeMessage).toBe("string");
+    expect(general.clientProjection.WorkspaceComponent).toBeUndefined();
+    expect(general.clientProjection.resolvePresetQueries).toBeUndefined();
   });
 
   describe("POST /api/apps/install 高危能力三道闸门", () => {

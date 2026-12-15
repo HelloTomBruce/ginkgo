@@ -13,7 +13,103 @@ import type {
   AppQuickActionModalProps,
   AppWorkspaceProps,
 } from "@ginkgolab/app-sdk";
+import type { AppInputAccessoryProps } from "@ginkgolab/app-sdk";
 import { normalizeLegacyMessage } from "@/lib/uiMessage";
+import { useState } from "react";
+
+/**
+ * 数据源选择器 stub（analytics 迁出后，InputAccessory 插槽的宿主侧最小镜像）：
+ * DOM 契约对齐真实 SourcePicker（「数据源」按钮 → 源 checkbox 列表 → 锁定提示），
+ * 供激活 analytics 的流程用例驱动「锁定/解锁」装配断言。真实组件在 ginkgo-apps
+ * 仓由应用测试覆盖。
+ */
+function StubSourcePicker({
+  sources = [],
+  selected,
+  onChange,
+  disabled,
+}: AppInputAccessoryProps & {
+  sources?: Array<{ id: string; name: string; enabled?: boolean }>;
+}) {
+  const [open, setOpen] = useState(false);
+  const sel = selected ?? [];
+  return (
+    <div>
+      <button type="button" onClick={() => setOpen((v) => !v)}>
+        数据源
+      </button>
+      {open && (
+        <div>
+          {sources.map((src) => (
+            <label key={src.id}>
+              <input
+                type="checkbox"
+                aria-label={src.name}
+                checked={sel.includes(src.id)}
+                disabled={disabled}
+                onChange={() => {
+                  if (disabled) return;
+                  onChange?.(
+                    sel.includes(src.id)
+                      ? sel.filter((x) => x !== src.id)
+                      : [...sel, src.id]
+                  );
+                }}
+              />
+              {src.name}
+            </label>
+          ))}
+          {disabled && <span>已锁定：会话开始后数据源不可更改</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// analytics 已迁出 ginkgo-apps（dev 通道注册表仅 general）——激活 analytics 的
+// 领域流程用例（数据源/规划卡/重新分析）需要一个可解析的客户端定义。此处按
+// 其 clientContract 声明形态挂 stub（模块级注册可幸存挂载期
+// registerWorkspaceAppsForClient 重入——initFromConfig 只重置顺序/启用态，
+// 不反注册既有定义）；默认流程用例走 general，不受影响。
+appRegistry.register(
+  {
+    manifest: {
+      id: "analytics",
+      name: "智能数据分析师",
+      description: "test stub",
+      icon: "Bot",
+      version: "0.3.0",
+    },
+    client: {
+      welcomeMessage: "欢迎使用智能数据分析师",
+      defaultSessionTitle: "营销获客与商业分析会话",
+      presetQueries: [
+        // 推荐项（预设场景用例点击项）：真实形态由 resolvePresetQueries 插槽
+        // 运行时解析（方法卡合并集），stub 用静态回落
+        { id: "explore-metrics", text: "分析核心指标近半年逐月走势如何", category: "探索分析" },
+      ],
+      hasWorkspace: true,
+      workspaceView: "canvas",
+      hasInputAccessory: true, // sources 透传门控（chatBodyWithSources）
+      defaultInteractionMode: "plan",
+      sidebarTabs: [
+        { key: "dashboards", label: "看板", icon: "LayoutGrid" },
+        { key: "presets", label: "推荐", icon: "Compass" },
+      ],
+      dashboardToolbar: { title: "动态看板", pin: true, favorite: true, exportPdf: true },
+      InputAccessoryComponent: StubSourcePicker,
+      messageExtensions: {
+        planConfirm: {
+          patterns: ["请确认以下分析方案", "澄清点说明", "分析思路确认"],
+          label: "按此思路开始分析",
+          actionPrompt: "请按上述已确认的分析思路开始执行。",
+        },
+      },
+    },
+    server: { requiresDataTools: true as const },
+  },
+  { enabled: true }
+);
 
 // useChat mock 构造器：vi.mock 工厂被提升到文件顶部，只能引用 vi.hoisted 产物与导入值（惰性求值）
 const buildUseChatResult = vi.hoisted(

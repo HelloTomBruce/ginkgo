@@ -789,6 +789,30 @@ async function main() {
         }
       }
     }
+    // 官方应用单仓过渡态：迁出平台仓的种子应用（analytics）源码在
+    // ginkgo-apps 单仓（vendor overrides 模式，同 tooling/pack-platform）——
+    // 外仓目录扫描兜底；平台正式发版后此处换 npm 取物（版本钉 seeds/apps.json）
+    const externalAppsDir = process.env.GINKGO_EXTERNAL_APPS_DIR
+      ? path.resolve(process.env.GINKGO_EXTERNAL_APPS_DIR)
+      : path.join(REPO_ROOT, "..", "ginkgo-apps", "apps");
+    if (fssync.existsSync(externalAppsDir)) {
+      for (const entry of await fs.readdir(externalAppsDir, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        const pkgFile = path.join(externalAppsDir, entry.name, "package.json");
+        if (!fssync.existsSync(pkgFile)) continue;
+        try {
+          const pkg = JSON.parse(await fs.readFile(pkgFile, "utf-8"));
+          if (pkg.name && !nameToDir.has(pkg.name)) {
+            nameToDir.set(pkg.name, path.join(externalAppsDir, entry.name));
+          }
+        } catch {
+          // 不可读的 package.json 不是应用包，跳过
+        }
+      }
+      console.log(
+        `   - 外仓应用目录（过渡态 vendor）：${externalAppsDir}`
+      );
+    }
 
     const seedsAppsDir = path.join(CLI_SEEDS_DIR, "apps");
     await fs.rm(seedsAppsDir, { recursive: true, force: true });
