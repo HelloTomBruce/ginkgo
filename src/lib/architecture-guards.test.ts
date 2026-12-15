@@ -184,9 +184,6 @@ describe("架构守卫", () => {
       "packages/ginkgo-models/src",
       "packages/apps/app-analytics/src",
       "packages/apps/app-general/src",
-      "packages/apps/app-design/src",
-      "packages/apps/app-ppt/src",
-      "packages/apps/app-video/src",
     ];
 
     const all: Offense[] = [];

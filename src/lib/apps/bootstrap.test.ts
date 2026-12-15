@@ -116,16 +116,17 @@ describe("应用启动引导 bootstrapApps", () => {
     await writeConfig([
       { id: "analytics", package: "@ginkgolab/app-analytics", enabled: true, builtin: true },
       { id: "general", package: "@ginkgolab/app-general", enabled: false, builtin: true },
-      { id: "design", package: "@ginkgolab/app-design", enabled: true, builtin: true },
+      { id: "ppt", package: "@ginkgolab/app-ppt", enabled: true, builtin: true },
     ]);
 
     await bootstrapApps();
 
     expect(appRegistry.list().map((a) => a.manifest.id)).toEqual([
       "analytics",
-      "design",
     ]);
     expect(appRegistry.isAppEnabled("general")).toBe(false);
+    // ppt 不在 dev 通道（已迁出）→ 未注册，启用态不影响
+    expect(appRegistry.isAppEnabled("ppt")).toBe(false);
     expect(getAppsBootstrapReport()?.storageRoot).toBe(tmpHome);
 
     // Phase 4 server 富化：bootstrap 后注册表内每个应用自带全量 server
@@ -134,11 +135,9 @@ describe("应用启动引导 bootstrapApps", () => {
     const analytics = appRegistry.get("analytics");
     expect(analytics?.server.getTools).toBeTypeOf("function");
     expect(analytics?.server.buildSystemPrompt).toBeTypeOf("function");
-    const design = appRegistry.get("design");
-    expect(design?.server.getTools).toBeTypeOf("function");
-    expect(design?.server.listArtifacts).toBeTypeOf("function");
-    expect(design?.client.WorkspaceComponent).toBeUndefined();
-    expect(design?.client.welcomeMessage).toBeTruthy();
+    // general 被 disable → 停用态仍在注册表（initFromConfig 语义），但 list() 不含
+    expect(appRegistry.get("general")).toBeDefined();
+    expect(appRegistry.isAppEnabled("general")).toBe(false);
   });
 
   it("已安装的第三方应用在重启后重新注册（安装不等于一次性有效）", async () => {

@@ -31,7 +31,7 @@ pnpm dev        # http://localhost:3006
 | --- | --- |
 | **数据分析（analytics）** | 自然语言提问，LLM 编排多路数据源取数，流式生成可交互看板（KPI 卡、漏斗、热力图、雷达图、预算模拟器等 24 种组件） |
 | **通用助手（general）** | 沙箱原子工具（read/edit/write/bash）+ ArtifactViewer 产物工作台 |
-| **体验设计（design）** | 多端响应式视觉画板、设计系统 Token 大盘与样式合规审计 |
+| **体验设计（design）** | 多端响应式视觉画板、设计系统 Token 大盘与样式合规审计（已迁出至 [ginkgo-apps](https://github.com/HelloTomBruce/ginkgo-apps) 仓库，应用中心安装或 `ginkgo dev` 外仓开发） |
 | **演示工坊（ppt）** | 演示文稿工程、排版与导出 |
 | **视频创作工坊（video）** | HyperFrames 视频工程、关键帧故事板与视频渲染 |
 

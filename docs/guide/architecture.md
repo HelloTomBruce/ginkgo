@@ -15,7 +15,7 @@ Ginkgo 是**智能体应用平台**（不是单一定制产品）。分层与依
 │ L3 应用包 packages/apps/*（协议：ginkgo-app-sdk）               │
 │  app-analytics：三模式 prompt / 数据源与跨源工具 / 方法卡 /      │
 │                 看板产物域（收藏·物化·重放·模板，全自持）        │
-│  app-design：体验设计工坊（画板 / 设计系统 Token 大盘）          │
+│  app-ppt / app-video：已迁出 ginkgo-apps 单仓                   │
 │  app-general：沙箱+浏览器自动化工具 / ArtifactViewer 多维工作台  │
 ├────────────────────────────────────────────────────────────────┤
 │ L2 能力包 packages/ginkgo-*                                     │
@@ -42,7 +42,7 @@ Ginkgo 是**智能体应用平台**（不是单一定制产品）。分层与依
 | --- | --- | --- |
 | `packages/ginkgo-app-sdk` | `defineApp` / `AppPackageDefinition` | **L0 协议层**：manifest、客户端插槽、服务端契约、产物协议、消息区扩展 |
 | `packages/apps/app-analytics` | `createAnalyticsServer` | 智能数据分析师应用（深度应用）：三模式 prompt、schema 摘要、方法卡、跨源映射、数据源工具、看板产物域全自持 |
-| `packages/apps/app-design` | `getDesignTools` | 体验设计工坊应用：多端响应式视觉画板 (iframe)、设计系统 Token 大盘与样式合规审计 |
+| [`ginkgo-apps/apps/design`](https://github.com/HelloTomBruce/ginkgo-apps) | `getDesignTools` | 体验设计工坊应用（已迁出平台仓库）：多端响应式视觉画板 (iframe)、设计系统 Token 大盘与样式合规审计 |
 | `packages/apps/app-general` | `getGeneralTools` | 通用智能助手应用：沙箱原子工具（ginkgo-sandbox）+ 浏览器自动化工具（ginkgo-browser）、ArtifactViewer 多维工作台（文件/Git/终端/浏览器 Tab） |
 | `packages/apps/app-ppt` | `pptAppPackage` | 演示工坊应用：演示文稿工程、排版与导出 |
 | `packages/apps/app-video` | `videoAppPackage` | 视频创作工坊应用：HyperFrames 工程、关键帧故事板与视频渲染 |

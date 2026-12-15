@@ -1,8 +1,5 @@
 import analyticsInstall from "@ginkgolab/app-analytics/install";
 import generalInstall from "@ginkgolab/app-general/install";
-import designInstall from "@ginkgolab/app-design/install";
-import pptInstall from "@ginkgolab/app-ppt/install";
-import videoInstall from "@ginkgolab/app-video/install";
 import type { AppPackageDefinition } from "@ginkgolab/app-sdk";
 
 /** dev 源码通道是否激活（生产安装态恒为 false；与 client 面同一判定） */
@@ -24,9 +21,6 @@ export function isDevWorkspaceSource(): boolean {
 const WORKSPACE_INSTALL_DEV_APPS: Record<string, AppPackageDefinition> = {
   "@ginkgolab/app-analytics": analyticsInstall,
   "@ginkgolab/app-general": generalInstall,
-  "@ginkgolab/app-design": designInstall,
-  "@ginkgolab/app-ppt": pptInstall,
-  "@ginkgolab/app-video": videoInstall,
 };
 
 /**

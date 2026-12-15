@@ -787,7 +787,7 @@ export const en: Messages = {
   "appStore.filterAll": "All",
   "appStore.filterEnabled": "Enabled",
   "appStore.installLabel": "Install app:",
-  "appStore.installPlaceholder": "Enter an npm package name or local path, e.g. @ginkgolab/app-design...",
+  "appStore.installPlaceholder": "Enter an npm package name or local path, e.g. @ginkgolab/app-ppt...",
   "appStore.installing": "Fetching and installing...",
   "appStore.installAction": "Install and activate",
   "appStore.permissionTitle": "App [{name}] requests the following permissions",

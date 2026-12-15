@@ -16,7 +16,7 @@ Ginkgo is an **agent-application platform** (not a single bespoke product). Laye
 │  app-analytics: three-mode prompts / data-source & cross-source│
 │                 tools / method cards / dashboard artifact domain│
 │                 (favorites · materialize · replay · templates) │
-│  app-design: Design Studio (boards / design-system token board)│
+│  app-ppt / app-video: migrated to the ginkgo-apps repo         │
 │  app-general: sandbox + browser automation tools /             │
 │               ArtifactViewer multi-view workbench              │
 ├────────────────────────────────────────────────────────────────┤
@@ -50,7 +50,7 @@ Ginkgo is an **agent-application platform** (not a single bespoke product). Laye
 | --- | --- | --- |
 | `packages/ginkgo-app-sdk` | `defineApp` / `AppPackageDefinition` | **L0 contract layer**: manifest, client slots, server contract, artifact protocol, message-area extensions |
 | `packages/apps/app-analytics` | `createAnalyticsServer` | Data Analyst app (deep app): three-mode prompts, schema summaries, method cards, cross-source mapping, data-source tools, fully self-owned dashboard artifact domain |
-| `packages/apps/app-design` | `getDesignTools` | Design Studio app: multi-viewport responsive visual boards (iframe), design-system token board, style compliance audits |
+| [`ginkgo-apps/apps/design`](https://github.com/HelloTomBruce/ginkgo-apps) | `getDesignTools` | Design Studio app (migrated out of the platform repo): multi-viewport responsive visual boards (iframe), design-system token board, style compliance audits |
 | `packages/apps/app-general` | `getGeneralTools` | General Assistant app: sandbox atomic tools (ginkgo-sandbox) + browser automation (ginkgo-browser), ArtifactViewer multi-view workbench (files / Git / terminal / browser tabs) |
 | `packages/apps/app-ppt` | `pptAppPackage` | Presentation Studio app: presentation projects, layout, and export |
 | `packages/apps/app-video` | `videoAppPackage` | Video Studio app: HyperFrames projects, keyframe storyboards, and video rendering |

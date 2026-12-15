@@ -40,7 +40,7 @@ describe("useWorkspaceContext 工作区上下文解析", () => {
 
     const { result } = renderHook(() =>
       useWorkspaceContext({
-        appId: "design",
+        appId: "general",
         sessionId: "s_99",
         workspaceId: "ws_123",
         enabled: true,
@@ -50,7 +50,7 @@ describe("useWorkspaceContext 工作区上下文解析", () => {
     await waitFor(() => expect(result.current).toEqual(mockWs));
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(String((fetchSpy.mock.calls[0] as unknown[])[0])).toContain(
-      "/api/workspace?appId=design&sessionId=s_99&action=context"
+      "/api/workspace?appId=general&sessionId=s_99&action=context"
     );
   });
 

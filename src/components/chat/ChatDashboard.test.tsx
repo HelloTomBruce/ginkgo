@@ -1387,18 +1387,19 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
   });
 
   it("页面挂载时优先从 localStorage 恢复 activeAppId 并拉取对应应用会话", async () => {
-    localStorage.setItem("ginkgo_active_app_id", "design");
+    localStorage.setItem("ginkgo_active_app_id", "general");
     render(<ChatDashboard />);
 
     // 侧栏 AppSwitcher / 标题栏 / 欢迎屏都会显示应用名（3 处同文案，允许重复）
-    expect((await screen.findAllByText("体验设计工坊")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("通用智能助手")).length).toBeGreaterThan(0);
   });
 
   it("乐观恢复的未注册应用（刷新前的非内置选择）在服务端启用态就绪后回落默认应用并修正持久化", async () => {
-    // 模拟「此前切到非内置应用（ppt，客户端 registry 尚未注册）后刷新」：
-    // 首屏乐观保留（不丢弃），服务端启用态（mock：仅 3 个内置应用启用）
-    // 就绪后判定 ppt 已不在集合内 → 切回 analytics 并修正陈旧持久化
-    localStorage.setItem("ginkgo_active_app_id", "ppt");
+    // 模拟「此前切到非内置应用（video 已迁出 ginkgo-apps，客户端 registry
+    // 不再内置）后刷新」：首屏乐观保留（不丢弃），服务端启用态（mock：
+    // analytics/general/design 启用）就绪后判定 video 已不在集合内 →
+    // 切回 analytics 并修正陈旧持久化
+    localStorage.setItem("ginkgo_active_app_id", "video");
     render(<ChatDashboard />);
 
     await waitFor(() => {

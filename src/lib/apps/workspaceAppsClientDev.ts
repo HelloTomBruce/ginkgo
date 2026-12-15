@@ -3,14 +3,14 @@
 import type { AppPackageDefinition } from "@ginkgolab/app-sdk";
 import analyticsIndex from "@ginkgolab/app-analytics";
 import generalIndex from "@ginkgolab/app-general";
-import designIndex from "@ginkgolab/app-design";
-import pptIndex from "@ginkgolab/app-ppt";
-import videoIndex from "@ginkgolab/app-video";
 import { appRegistry } from "./registry";
 import { DEFAULT_APPS_CONFIG } from "./defaultAppsConfig";
 
 /**
  * dev 源码通道（workspace 信任根）——**客户端面**。
+ *
+ * 应用迁出记录：design / ppt / video 已迁至独立仓库 ginkgo-apps（apps/design
+ * 等），不再进入本通道——dev 模式经 plugins 安装版加载，外仓开发用 ginkgo dev。
  *
  * **仅非生产环境生效**（`NODE_ENV !== "production"`；CLI 安装态的浏览器与
  * 本通道无关，应用经服务端投影 + clientEntry IIFE 供给）。本模块被客户端
@@ -25,9 +25,6 @@ import { DEFAULT_APPS_CONFIG } from "./defaultAppsConfig";
 const WORKSPACE_DEV_APPS: Record<string, AppPackageDefinition> = {
   "@ginkgolab/app-analytics": analyticsIndex,
   "@ginkgolab/app-general": generalIndex,
-  "@ginkgolab/app-design": designIndex,
-  "@ginkgolab/app-ppt": pptIndex,
-  "@ginkgolab/app-video": videoIndex,
 };
 
 let registered = false;

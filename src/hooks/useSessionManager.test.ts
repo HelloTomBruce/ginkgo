@@ -720,12 +720,12 @@ describe("会话切换与消息快照", () => {
       title: "商业数据分析",
       updatedAt: 1000,
     });
-    const designSession = makeSessionRecord({
-      appId: "design",
-      title: "画板视觉设计",
+    const generalSession = makeSessionRecord({
+      appId: "general",
+      title: "通用会话",
       updatedAt: 2000,
     });
-    server.seed([analyticsSession, designSession], designSession.id);
+    server.seed([analyticsSession, generalSession], generalSession.id);
 
     // 挂载 analytics 应用
     const { result } = renderHook(() =>

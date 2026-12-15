@@ -31,7 +31,7 @@ In repository development mode (`config/apps.json`), five apps are listed by def
 | --- | --- |
 | **Data Analyst (analytics)** | Ask in natural language; the LLM orchestrates multiple data sources and streams interactive dashboards (KPI cards, funnels, heatmaps, radars, budget simulators — 24 components) |
 | **General Assistant (general)** | Sandbox atomic tools (read/edit/write/bash) + the ArtifactViewer workbench |
-| **Design Studio (design)** | Responsive visual boards for multiple viewports, a Design System Token overview, and style compliance audits |
+| **Design Studio (design)** | Responsive visual boards for multiple viewports, a Design System Token overview, and style compliance audits (migrated to the separate [ginkgo-apps](https://github.com/HelloTomBruce/ginkgo-apps) repo; install from the App Center or develop via `ginkgo dev`) |
 | **Presentation Studio (ppt)** | Presentation project creation, layout, and export |
 | **Video Studio (video)** | HyperFrames video projects, keyframe storyboards, and video rendering |
 

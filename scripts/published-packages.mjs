@@ -25,9 +25,6 @@ export const PUBLISH_LAYERS = [
   ],
   [
     "packages/apps/app-analytics",
-    "packages/apps/app-design",
-    "packages/apps/app-ppt",
-    "packages/apps/app-video",
   ],
   ["packages/ginkgo-cli"],
 ];

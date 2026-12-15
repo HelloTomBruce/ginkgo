@@ -23,7 +23,7 @@ import { deriveRuntimeDependencies, detectDualSource } from "./lib/app-runtime-d
 /** 刻意不发布根入口的包（根入口内联客户端插槽组件，只能作客户端件）。
  *  全部五应用已切换 install 根出口（服务端安全的安装定义，npm 安装器 resolve
  *  裸包名的入口，不含客户端组件）：app-ppt / app-video 于 2026-12 Phase 0，
- *  app-design / app-general 于 Phase 1，app-analytics 于 Phase 2
+ *  app-general 于 Phase 1，app-analytics 于 Phase 2
  *  （单一应用模型迁移）。机制保留给未来的根入口=客户端件形态应用。 */
 const ROOTLESS = new Set([]);
 

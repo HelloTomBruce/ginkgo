@@ -154,12 +154,12 @@ describe("checkAppHealth 能力协商（宿主零领域语义）", () => {
     expect(healthCheck).toHaveBeenCalledTimes(2);
   });
 
-  it("内置应用 design 走组合根注入的 healthCheck（远端 CLI 缺失 → missing_deps）", async () => {
-    // 仅在注册表已按默认配置引导时有效；此处直接验证 registry 中的 design 存在
-    const design = appRegistry.get("design");
-    expect(design).toBeDefined();
+  it("内置应用 general 走注册表 healthCheck（结果形态锁定）", async () => {
+    // 仅在注册表已按默认配置引导时有效；此处直接验证 registry 中的 general 存在
+    const general = appRegistry.get("general");
+    expect(general).toBeDefined();
 
-    const result = await checkAppHealth(design!);
+    const result = await checkAppHealth(general!);
     // 结果取决于本机是否安装 claude-design —— 只断言形态，不断言具体值
     expect(["ready", "missing_deps", "degraded"]).toContain(result.status);
     if (result.status === "missing_deps") {

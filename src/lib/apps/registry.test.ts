@@ -14,12 +14,10 @@ import type { AppPackageDefinition } from "@ginkgolab/app-sdk";
  *   - 服务端 bootstrap：install 合并定义（bootstrap.test 覆盖富化断言）；
  *   - 客户端 dev 通道：workspaceAppsClientDev 的 index 定义（本文件覆盖）。
  */
+// dev 源码通道仅剩平台内置双应用（design/ppt/video 已迁出 ginkgo-apps）
 const PKG_BY_ID: Record<string, string> = {
   analytics: "@ginkgolab/app-analytics",
   general: "@ginkgolab/app-general",
-  design: "@ginkgolab/app-design",
-  ppt: "@ginkgolab/app-ppt",
-  video: "@ginkgolab/app-video",
 };
 
 function seededEntries(ids: string[], overrides: Record<string, unknown> = {}): AppConfigFile {
@@ -54,22 +52,22 @@ function registerChannelDefs(registry: AppRegistry, config: AppConfigFile): void
 
 describe("AppRegistry 配置驱动注册表", () => {
   it("初始化时按传入的配置正确加载应用与排序", () => {
-    const config = seededEntries(["design", "analytics"]);
+    const config = seededEntries(["general", "analytics"]);
     const registry = new AppRegistry(config);
     registerChannelDefs(registry, config);
 
     const list = registry.list();
-    expect(list.map((a) => a.manifest.id)).toEqual(["design", "analytics"]);
+    expect(list.map((a) => a.manifest.id)).toEqual(["general", "analytics"]);
   });
 
   it("当配置中 enabled 为 false 时，应用被屏蔽不出现在 list() 中", () => {
-    const config = seededEntries(["analytics", "general", "design"]);
+    const config = seededEntries(["analytics", "general"]);
     config.apps[1].enabled = false;
     const registry = new AppRegistry(config);
     registerChannelDefs(registry, config);
 
     const list = registry.list();
-    expect(list.map((a) => a.manifest.id)).toEqual(["analytics", "design"]);
+    expect(list.map((a) => a.manifest.id)).toEqual(["analytics"]);
     expect(registry.isAppEnabled("general")).toBe(false);
 
     // 禁用时 getOrDefault 会回退
@@ -195,7 +193,7 @@ describe("AppRegistry 配置驱动注册表", () => {
   });
 
   it("unregister 同时清除注册项、启用态与顺序位（卸载后不得再被分发）", () => {
-    const config = seededEntries(["analytics", "general", "design"]);
+    const config = seededEntries(["analytics", "general"]);
     const registry = new AppRegistry(config);
     registerChannelDefs(registry, config);
 
@@ -206,7 +204,6 @@ describe("AppRegistry 配置驱动注册表", () => {
     expect(registry.isAppEnabled("general")).toBe(false);
     expect(registry.list().map((a) => a.manifest.id)).toEqual([
       "analytics",
-      "design",
     ]);
 
     // 重复注销返回 false（幂等）
@@ -219,34 +216,30 @@ describe("AppRegistry 配置驱动注册表", () => {
     registerChannelDefs(registry, config);
     registry.setEnabled("analytics", false);
 
-    const next = seededEntries(["analytics", "design"]);
+    const next = seededEntries(["analytics"]);
     registry.initFromConfig(next);
     registerChannelDefs(registry, next);
 
     expect(registry.list().map((a) => a.manifest.id)).toEqual([
       "analytics",
-      "design",
     ]);
     expect(registry.isAppEnabled("analytics")).toBe(true);
   });
 
-  it("客户端 dev 通道注册五个种子应用的 index 定义（含真实插槽组件）", () => {
+  it("客户端 dev 通道注册内置双应用的 index 定义（含真实插槽组件）", () => {
     // useClientAppCatalog 挂载时会调用 registerWorkspaceAppsForClient——
     // dev 浏览器的目录与工作台渲染由 workspace index 定义驱动；服务端同名
     // 注册是 bootstrap 的 install 合并定义（见 bootstrap.test）。
     expect(appRegistry.has("analytics")).toBe(false);
     registerWorkspaceAppsForClient();
     expect(appRegistry.get(DEFAULT_APP_ID)).toBeDefined();
-    for (const id of ["analytics", "general", "design", "ppt", "video"]) {
+    for (const id of ["analytics", "general"]) {
       expect(appRegistry.has(id), id).toBe(true);
       expect(appRegistry.isAppEnabled(id), id).toBe(true);
     }
     expect(appRegistry.list().map((a) => a.manifest.id)).toEqual([
       "analytics",
       "general",
-      "design",
-      "ppt",
-      "video",
     ]);
     // index 定义携带真实插槽组件（dev 工作台渲染能力）
     expect(appRegistry.get("general")?.client.WorkspaceComponent).toBeDefined();
@@ -254,7 +247,7 @@ describe("AppRegistry 配置驱动注册表", () => {
     expect(appRegistry.get("general")?.server.getTools).toBeUndefined();
     // 幂等：重复调用不重复注册
     registerWorkspaceAppsForClient();
-    expect(appRegistry.list().map((a) => a.manifest.id)).toHaveLength(5);
+    expect(appRegistry.list().map((a) => a.manifest.id)).toHaveLength(2);
   });
 });
 

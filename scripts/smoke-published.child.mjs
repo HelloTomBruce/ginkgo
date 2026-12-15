@@ -35,7 +35,7 @@ for (const specifier of ENTRIES) {
 }
 
 // 出口面检查对象（/manifest /server /definition）
-const EXPORT_APPS = ["@ginkgolab/app-analytics", "@ginkgolab/app-design"];
+const EXPORT_APPS = ["@ginkgolab/app-analytics"];
 // 根入口封禁对象（ROOTLESS：根出口内联客户端组件，发布形态刻意不暴露 "."）。
 // 全部安装形态应用已切换 install 根出口（ppt/video Phase 0、design/general
 // Phase 1、analytics Phase 2）——本清单当前为空，机制保留给未来形态。
@@ -74,48 +74,6 @@ for (const app of EXPORT_APPS) {
   }
 }
 
-// app-ppt：npm 安装形态（第一个走通「resolve 裸包名 → 根出口 install 定义」闭环的应用）。
-// 与上面 ROOTLESS 应用相反——根入口**必须**可加载，且工具装配随定义自带
-// （第三方应用没有宿主 runtimeServers 分支）。
-await check("@ginkgolab/app-ppt 根入口（npm 安装定义）", async () => {
-  const mod = await import("@ginkgolab/app-ppt");
-  const def = mod.default ?? mod.pptInstallPackage;
-  if (def?.manifest?.id !== "ppt") throw new Error("install 定义 manifest.id != ppt");
-  if (typeof def.server?.getTools !== "function")
-    throw new Error("安装定义缺 server.getTools（第三方应用工具必须自带）");
-  if (typeof def.server?.dispatchAction !== "function")
-    throw new Error("安装定义缺 server.dispatchAction");
-  if (typeof def.server?.buildSystemPrompt !== "function")
-    throw new Error("安装定义缺 server.buildSystemPrompt");
-  if (!def.server?.deliverable?.evidenceMarkers?.length)
-    throw new Error("安装定义缺 server.deliverable 证据标记");
-  if (!def.client?.welcomeMessage) throw new Error("缺 client.welcomeMessage");
-  return "id=ppt，getTools/dispatchAction/deliverable 随定义自带";
-});
-
-await check("@ginkgolab/app-ppt/server", async () => `${Object.keys(await import("@ginkgolab/app-ppt/server")).length} 个导出`);
-
-// app-video：npm 安装形态第二样本（环境校验契约 checkEnvironment 的首个消费者）
-await check("@ginkgolab/app-video 根入口（npm 安装定义）", async () => {
-  const mod = await import("@ginkgolab/app-video");
-  const def = mod.default ?? mod.videoInstallPackage;
-  if (def?.manifest?.id !== "video") throw new Error("install 定义 manifest.id != video");
-  if (typeof def.server?.getTools !== "function")
-    throw new Error("安装定义缺 server.getTools（第三方应用工具必须自带）");
-  if (typeof def.server?.dispatchAction !== "function")
-    throw new Error("安装定义缺 server.dispatchAction");
-  if (typeof def.server?.healthCheck !== "function")
-    throw new Error("安装定义缺 server.healthCheck");
-  if (typeof def.server?.checkEnvironment !== "function")
-    throw new Error("安装定义缺 server.checkEnvironment（安装期环境校验契约）");
-  if (!def.server?.deliverable?.evidenceMarkers?.length)
-    throw new Error("安装定义缺 server.deliverable 证据标记");
-  if (!def.client?.welcomeMessage) throw new Error("缺 client.welcomeMessage");
-  return "id=video，工具装配与环境校验随定义自带";
-});
-
-await check("@ginkgolab/app-video/server", async () => `${Object.keys(await import("@ginkgolab/app-video/server")).length} 个导出`);
-
 // app-analytics：单一应用模型迁移 Phase 2（install 根出口 + datasources 管理器
 // 内移 + client-runtime IIFE 双通道）。
 await check("@ginkgolab/app-analytics 根入口（npm 安装定义）", async () => {
@@ -138,28 +96,6 @@ await check("@ginkgolab/app-analytics 根入口（npm 安装定义）", async ()
   if (def.client?.WorkspaceComponent)
     throw new Error("安装定义 client 应为纯数据（组件经 client-runtime IIFE 交付）");
   return "id=analytics，datasources 内移 + clientEntry IIFE 双通道就绪";
-});
-
-// app-design：单一应用模型迁移 Phase 1（install 根出口，ppt 同款）。
-// 与 ppt 的差异：listArtifacts 随定义自带（DesignService 内移，宿主补丁收回包内）。
-await check("@ginkgolab/app-design 根入口（npm 安装定义）", async () => {
-  const mod = await import("@ginkgolab/app-design");
-  const def = mod.default ?? mod.designInstallPackage;
-  if (def?.manifest?.id !== "design") throw new Error("install 定义 manifest.id != design");
-  if (typeof def.server?.getTools !== "function")
-    throw new Error("安装定义缺 server.getTools（工具必须随定义自带）");
-  if (typeof def.server?.dispatchAction !== "function")
-    throw new Error("安装定义缺 server.dispatchAction");
-  if (typeof def.server?.healthCheck !== "function")
-    throw new Error("安装定义缺 server.healthCheck");
-  if (typeof def.server?.listArtifacts !== "function")
-    throw new Error("安装定义缺 server.listArtifacts（DesignService 内移后必须随定义自带）");
-  if (!def.client?.welcomeMessage) throw new Error("缺 client.welcomeMessage");
-  // HITL 回归防线：安装形态的 client 是纯数据，函数式 condition 会被剥离——
-  // 规则必须以可序列化的 argsMatch 形态随定义交付，否则高危写入无审批。
-  if (!def.client?.approvalRules?.some((rule) => rule.argsMatch))
-    throw new Error("安装定义缺可序列化的 client.approvalRules（HITL 审批在安装形态静默失效）");
-  return "id=design，getTools/dispatchAction/healthCheck/listArtifacts + HITL 审批随定义自带";
 });
 
 // app-general：单一应用模型迁移 Phase 1（种子形态，private 不发布但 tarball
