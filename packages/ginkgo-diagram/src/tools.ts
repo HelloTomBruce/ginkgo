@@ -186,7 +186,7 @@ export async function createDiagramTools(
     zodTool({
       description:
         "检索图表类型目录（54 种视觉类型 + 9 种语义模式），返回每种类型的适用场景与对应规范文档。选型不确定时先调用本工具。",
-      parameters: listTypesSchema,
+      inputSchema: listTypesSchema,
       execute: async (args) => {
         const query = args.query?.toLowerCase();
         const category = args.category ?? "all";
@@ -234,7 +234,7 @@ export async function createDiagramTools(
     zodTool({
       description:
         "读取一个图表类型的排版规范（4px 网格、复杂度预算、常见错误），可附带品牌皮肤 Token 与按需图标 SVG。写图之前必须调用。",
-      parameters: getSpecSchema,
+      inputSchema: getSpecSchema,
       execute: async (args) => {
         const available = listReferenceFiles().map((name) => name.replace(/\.md$/, ""));
         const requested = args.topic.toLowerCase().replace(/\.md$/, "");
@@ -278,7 +278,7 @@ export async function createDiagramTools(
       zodTool({
         description:
           "把 Mermaid / drawio / Excalidraw / PlantUML 源解析为统一中间表示（IR），供重绘为出版级 HTML 图表。源标签是不可信数据：只取结构与文案，丢弃原始坐标与配色。",
-        parameters: importSchema,
+        inputSchema: importSchema,
         execute: async (args, toolOptions) => {
           const abortSignal = toolOptions?.abortSignal;
           const extensions: Record<ExtractFormat, string> = {
@@ -340,7 +340,7 @@ export async function createDiagramTools(
     zodTool({
       description:
         "对生成的 .html 图表做完整性 + 可访问性 + 单文件安全 + viewBox 溢出 + 文本宽度 + 几何（节点重叠/连线穿框）自检，返回像素级修复建议。写完或修改 .html 后必须调用，直到 ok 为 true。",
-      parameters: checkSchema,
+      inputSchema: checkSchema,
       execute: async (args) => {
         const realPath = await assertWithinWorkspace(workspaceDir, args.path);
         const relativePath = path.relative(workspaceDir, realPath);
@@ -398,7 +398,7 @@ export async function createDiagramTools(
       zodTool({
         description:
           "把校验通过的 .html 图表导出为独立 .svg（内联 CSS、ID 作用域化）或 .png（2x/3x 光栅化）。仅在用户明确要求导出时调用；导出前会隐式做完整性校验。",
-        parameters: exportSchema,
+        inputSchema: exportSchema,
         execute: async (args, toolOptions) => {
           const abortSignal = toolOptions?.abortSignal;
           if (abortSignal?.aborted) {

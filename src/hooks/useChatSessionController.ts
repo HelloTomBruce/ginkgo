@@ -1,10 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { GINKGO_DATA_PART_TYPE } from "@ginkgolab/app-sdk";
 import { useChat } from "@ai-sdk/react";
-import type { Message } from "@ai-sdk/react";
+import { DefaultChatTransport, type FileUIPart } from "ai";
+import {
+  messageText,
+  toViewModelMessage,
+  type PlatformChatMessage,
+  type PlatformStreamPayload,
+  type ViewModelMessage,
+} from "@/lib/uiMessage";
 
-/** ai v4 experimental_attachments 元素形态（宿主不直接依赖 ai 包，结构等价声明） */
+/** 上传聊天图片附件引用（上传换 URL 后经 FileUIPart 下发） */
 interface ChatAttachmentRef {
   name?: string;
   contentType?: string;
@@ -23,6 +31,9 @@ import { deriveContextUsage, lastContextUsageFromData } from "@/lib/contextUsage
 import { toast } from "@/lib/toast";
 import { useStreamingSessionTracking } from "./useStreamingSessionTracking";
 import type { SessionSummary } from "@/lib/sessionStore";
+
+/** v5 message → 视图模型的对象缓存（引用稳定，见 viewMessages 处注释） */
+const viewMessageCache = new WeakMap<PlatformChatMessage, ViewModelMessage>();
 
 /**
  * 上传聊天图片附件：multipart → POST /api/workspace → 沙箱 attachments/ 落盘
@@ -62,6 +73,28 @@ import { isConfirmAction, normalizeRendererAction, type RendererAction } from "@
 type SessionId = string | null;
 
 /**
+ * 构造 /api/analyze 的 UI message stream transport（模块级工厂）：
+ * headers/body 随每次 sendMessage/regenerate 显式下发（v2 无静态选项），
+ * fetch 经 stableFetch 注入（ref 解引用在 fetch 调用时，render 期零访问）。
+ * transport identity 必须恒定——重建会丢 useChat 的消息状态。
+ */
+function createAnalyzeTransport(fetchImpl: typeof fetch): DefaultChatTransport<PlatformChatMessage> {
+  return new DefaultChatTransport<PlatformChatMessage>({ api: "/api/analyze", fetch: fetchImpl });
+}
+
+/**
+ * 流诊断上下文（模块级单例）：v2 的 Chat 实例固化首 render 的 transport/fetch，
+ * 归因值（appId/model/currentSessionId）必须绕过固化读取最新值——useRef 派生链
+ * 会被 react-hooks/refs 拦（render 期传 ref 派生回调给工厂），改用模块变量：
+ * 组件每次 render 直接覆写（自然同步），customFetch 恒定回调请求时读取。
+ * 单用户本地应用 + 单 ChatDashboard 实例 + 多 tab 各自 JS 隔离 → 单例安全。
+ */
+let chatDiagContext: { appId: string; model: string; currentSessionId?: string } = {
+  appId: "",
+  model: "",
+};
+
+/**
  * 单轮请求体：会话档位 + 确认来源标记。
  * `confirm` 不是第三个模式——它表示"本轮由用户确认动作发起"，由应用自行解释。
  */
@@ -99,14 +132,14 @@ export function useChatSessionController(options: {
   currentSessionId: SessionId;
   activeSession: SessionSummary | null | undefined;
   sessionsLoaded: boolean;
-  getMessages: () => Message[];
+  getMessages: () => PlatformChatMessage[];
   saveCurrentSessionMessages: (
-    messages: Message[],
+    messages: PlatformChatMessage[],
     sessionId?: string,
     opts?: { silent?: boolean; keepalive?: boolean }
   ) => void;
-  registerSetMessages: (fn: (messages: Message[]) => void) => void;
-  syncMessages: (messages: Message[]) => void;
+  registerSetMessages: (fn: (messages: PlatformChatMessage[]) => void) => void;
+  syncMessages: (messages: PlatformChatMessage[]) => void;
   /** 欢迎态下确保会话存在（无则创建空会话）；返回 null 表示建会话失败 */
   ensureSessionId: () => Promise<string | null>;
   handleSelectSession: (sessionId: string) => Promise<void> | void;
@@ -199,76 +232,146 @@ export function useChatSessionController(options: {
     },
     [appId, currentSessionId, getMessages, model, saveCurrentSessionMessages]
   );
-  // 增强型流请求 Fetch：耗时记录 / HTTP 错误拦截 / 全链路排查元数据（实现见 chatStreamDiagnostics）
+  // useChat v2 只在首帧构造 Chat 实例（options 回调固化），onError 经 latest-ref
+  // 转发——否则切换会话/应用/模型后错误归因仍用首帧的旧值
+  const handleChatErrorRef = useRef(handleChatError);
+  useEffect(() => {
+    handleChatErrorRef.current = handleChatError;
+  }, [handleChatError]);
+  // 诊断上下文同步（effect 写模块变量：先于任何用户事件请求，归因值恒最新）
+  useEffect(() => {
+    chatDiagContext = { appId, model, currentSessionId: currentSessionId ?? undefined };
+  }, [appId, model, currentSessionId]);
+  // 增强型流请求 Fetch：耗时记录 / HTTP 错误拦截 / 全链路排查元数据（实现见 chatStreamDiagnostics）。
+  // identity 恒定（读模块变量，零 ref）：v2 Chat 固化首 render transport，回调必须跨 render 稳定
   const customFetch = useCallback(
     (input: RequestInfo | URL, init?: RequestInit) =>
       createChatStreamFetch({
         getContext: () => ({
-          sessionId: streamingSessionIdRef.current || currentSessionId || undefined,
-          appId,
-          model,
+          sessionId:
+            streamingSessionIdRef.current || chatDiagContext.currentSessionId || undefined,
+          appId: chatDiagContext.appId,
+          model: chatDiagContext.model,
         }),
         onMeta: (meta) => {
           chatRequestMetaRef.current = meta;
         },
       })(input, init),
-    [appId, currentSessionId, model]
+    []
   );
 
-  // 使用 Next.js 官方 Vercel AI SDK 的 useChat Hook
+  // 自持输入态（v2 useChat 不再内建 input/handleInputChange/handleSubmit）
+  const [input, setInput] = useState("");
+  const handleInputChange = useCallback(
+    (
+      e: React.ChangeEvent<HTMLInputElement> | React.ChangeEvent<HTMLTextAreaElement>
+    ) => {
+      setInput(e.target.value);
+    },
+    []
+  );
+  // 平台数据载荷收集（v2：服务端 data-ginkgo part 经 onData 下发；
+  // v1 的 StreamData 数组语义由该 state 承接，contextUsage 派生链不改）
+  const [platformData, setPlatformData] = useState<PlatformStreamPayload[]>([]);
+  // useChat v2 的 Chat 实例只在首帧构造、回调闭包固化——onFinish 不能直接读
+  // state（永远是首帧的空数组）。用 ref 承接最新载荷，供 onFinish 提取 context_usage；
+  // state 仅用于渲染层的用量派生
+  const platformDataRef = useRef<PlatformStreamPayload[]>([]);
+  const clearPlatformData = useCallback(() => {
+    platformDataRef.current = [];
+    setPlatformData([]);
+  }, []);
+  // 当前会话 id 的最新值（useChat 首帧闭包用 ref 取最新，避免切会话后写错归属）
+  const currentSessionIdRef = useRef(currentSessionId);
+  useEffect(() => {
+    currentSessionIdRef.current = currentSessionId;
+  }, [currentSessionId]);
+
+  // transport 恒定（customFetch identity 恒定）：v2 的 Chat 实例固化首 render
+  // transport——重建实例会丢消息状态，identity 必须稳定。
+  // headers/body 走每次 sendMessage/regenerate 的 ChatRequestOptions 显式下发
+  // customFetch（useCallback，体内读 streamingSessionIdRef 等）只被存进 transport
+  // 不在 render 期调用——fetch 网络调用时才执行；规则对「render 期把 ref 派生
+  // 回调传给工厂函数」的静态判定在此为误报
+  // eslint-disable-next-line react-hooks/refs
+  const transport = useMemo(() => createAnalyzeTransport(customFetch), [customFetch]);
+
   const {
     messages,
     setMessages,
-    input,
-    setInput,
-    handleInputChange,
-    handleSubmit,
     status,
-    append,
-    isLoading,
-    error,
-    reload,
+    sendMessage,
+    regenerate,
     stop,
-    data,
-    setData,
-  } = useChat({
-    api: "/api/analyze",
-    body,
-    headers: authHeaders(),
-    fetch: customFetch,
-    onError: handleChatError,
+    error,
+  } = useChat<PlatformChatMessage>({
+    transport,
+    onError: (err) => handleChatErrorRef.current(err),
     // 欢迎语不是会话数据：空态由宿主欢迎屏渲染（见 WelcomeScreen）。
     // 这里必须从空消息开始，否则「首屏无消息」的判定永远为假。
-    initialMessages: [],
+    messages: [],
     // 流式渲染合批：SSE 增量频率远超人眼可辨（推理模型思考流尤甚），
     // 每个 delta 全量重渲染 + 长文重排是页面卡死的根因。throttleit 为
     // leading+trailing 语义，末尾增量保证冲刷，最终内容不丢
     experimental_throttle: 100,
-    onFinish: (message, options) => {
+    onData: (dataPart) => {
+      // 平台载荷（data-ginkgo part）：keep_alive 是瞬态保活、无消费价值，过滤
+      const payload = (dataPart as { data?: PlatformStreamPayload }).data;
+      if (payload && typeof payload === "object" && payload.type !== "keep_alive") {
+        platformDataRef.current = [...platformDataRef.current, payload];
+        setPlatformData(platformDataRef.current);
+      }
+    },
+    onFinish: ({ message }) => {
       // 流式结束时保存：用 getMessages() 读取最新列表（含多步工具调用的中间消息），
       // upsert 防止与 AI SDK 已合入的最终消息重复；写回发起请求时的会话。
       // 仅在仍持有流式会话标记时落盘——标记被清空（切换/新建已停流）说明
       // 这条 finish 属于旧会话，静默丢弃，防止把 A 会话内容写进 B。
       const targetId = streamingSessionIdRef.current;
-      // 上下文用量：记录兜底值（优先消费 StreamData 中的真实单步实测值，避免 AI SDK options.usage 的多步累加值）
-      const streamedUsage = lastContextUsageFromData(data);
-      const promptTokens = streamedUsage ?? options?.usage?.promptTokens;
+      // 上下文用量：记录兜底值（优先消费平台 data part 中的真实单步实测值；
+      // v2 onFinish 回调不再携带 options.usage，多步累加值兜底随之移除）
+      const streamedUsage = lastContextUsageFromData(platformDataRef.current);
       const validTokens =
-        typeof promptTokens === "number" && Number.isFinite(promptTokens) && promptTokens > 0
-          ? promptTokens
+        typeof streamedUsage === "number" && Number.isFinite(streamedUsage) && streamedUsage > 0
+          ? streamedUsage
           : undefined;
       if (validTokens) {
-        setFallbackPromptTokens({ sessionId: targetId || currentSessionId || undefined, tokens: validTokens });
+        setFallbackPromptTokens({
+          sessionId: targetId || currentSessionIdRef.current || undefined,
+          tokens: validTokens,
+        });
       }
       if (targetId) {
         saveCurrentSessionMessages(
-          upsertMessage(getMessages(), message),
+          upsertMessage(getMessages(), message as PlatformChatMessage),
           targetId
         );
       }
       markStreamEnd();
     },
   });
+  // v1 isLoading → v2 status 派生（submitted|streaming = 在途）
+  const isLoading = status === "submitted" || status === "streaming";
+
+  // append/reload 的 v2 语义包装（调用方签名不变：append 发纯文本、reload 重发）。
+  // 二者同时供 probe 重连（必须合并 props.body 携带 apiKey/baseURL/model）与
+  // 对外返回面使用——声明顺序置于 useChat 之后、probe effect 之前。
+  const appendCompat = useCallback(
+    (message: { content: string }, options?: { body?: Record<string, unknown> }) =>
+      sendMessage(
+        { text: message.content },
+        {
+          headers: authHeaders(),
+          body: { ...body, ...options?.body },
+        }
+      ) as Promise<unknown>,
+    [sendMessage, authHeaders, body]
+  );
+  const reloadCompat = useCallback(
+    (options?: { body?: Record<string, unknown> }) =>
+      regenerate({ headers: authHeaders(), body: { ...body, ...options?.body } }) as Promise<unknown>,
+    [regenerate, authHeaders, body]
+  );
   // 流式会话跟踪（直连流 + 脱钩后台续跑集合 + 轮询撤下），封装见 hook 注释；
   // activeStreamSessionId 仅在 hook 内部参与 streamingSessionIds 派生，调用方不直接消费
   const {
@@ -290,34 +393,40 @@ export function useChatSessionController(options: {
       ? fallbackPromptTokens.tokens
       : null;
   const contextUsage = deriveContextUsage(
-    data,
+    platformData,
     effectiveFallbackTokens,
     model,
     contextWindow,
     activeSession?.context?.lastPromptTokens,
     messages
   );
-  // 会话多轮累计实际计费 Token 消耗与美元成本汇总（从 assistant 消息的 finops_cost 注解派生）
+  // 会话多轮累计实际计费 Token 消耗与美元成本汇总（从 assistant 消息的
+  // finops_cost 平台载荷派生——v5 下经 data-ginkgo part 下发，存量会话
+  // 经 normalize 也归一为同形态）
   const cumulativeStats = useMemo(() => {
     let totalTokens = 0;
     let totalCostUsd = 0;
     let hasCost = false;
     for (const m of messages) {
-      if (m.role === "assistant" && Array.isArray(m.annotations)) {
-        for (const a of m.annotations) {
-          if (
-            typeof a === "object" &&
-            a !== null &&
-            (a as { type?: unknown }).type === "finops_cost"
-          ) {
-            const costAnn = a as { totalTokens?: number; costUsd?: number };
-            if (typeof costAnn.totalTokens === "number" && Number.isFinite(costAnn.totalTokens)) {
-              totalTokens += costAnn.totalTokens;
-            }
-            if (typeof costAnn.costUsd === "number" && Number.isFinite(costAnn.costUsd)) {
-              totalCostUsd += costAnn.costUsd;
-              hasCost = true;
-            }
+      const parts = Array.isArray(m.parts) ? m.parts : [];
+      for (const part of parts) {
+        const payload =
+          (part as { type?: string; data?: unknown }).type === GINKGO_DATA_PART_TYPE
+            ? (part as { data: unknown }).data
+            : undefined;
+        if (
+          payload !== undefined &&
+          typeof payload === "object" &&
+          payload !== null &&
+          (payload as { type?: unknown }).type === "finops_cost"
+        ) {
+          const costAnn = payload as { totalTokens?: number; costUsd?: number };
+          if (typeof costAnn.totalTokens === "number" && Number.isFinite(costAnn.totalTokens)) {
+            totalTokens += costAnn.totalTokens;
+          }
+          if (typeof costAnn.costUsd === "number" && Number.isFinite(costAnn.costUsd)) {
+            totalCostUsd += costAnn.costUsd;
+            hasCost = true;
           }
         }
       }
@@ -418,16 +527,28 @@ export function useChatSessionController(options: {
   // 探测所需的最新回调快照：reload/turnBody/authHeaders 的 identity 在流式期间
   // 随 messages 高频变化，若直接放进下方 effect 的 deps，每次重渲染都会重跑探测
   // → GET /api/analyze 刷屏。探测只需在「会话装载完成」时执行一次，回调经 ref 取最新。
-  const probeDepsRef = useRef({ reload, turnBody, authHeaders, getMessages });
+  // probe 重连必须经 reloadCompat（合并 props.body 携带 apiKey/baseURL/model——
+  // v2 的 regenerate 是裸 SDK 方法，绕过包装会发出无凭证请求，服务端按
+  // NO_API_KEY 降级，伪装成「未配置 Key」的主错误）。
+  const probeDepsRef = useRef({
+    // 占位实现（effect 首帧即被 reloadCompat 覆盖）：仅用于锁定 ref 的类型宽度
+    reload: ((options?: { body?: Record<string, unknown> }) => {
+      void options;
+      return Promise.resolve();
+    }) as (options?: { body?: Record<string, unknown> }) => Promise<unknown>,
+    turnBody,
+    authHeaders,
+    getMessages,
+  });
   useEffect(() => {
-    probeDepsRef.current = { reload, turnBody, authHeaders, getMessages };
+    probeDepsRef.current = { reload: reloadCompat, turnBody, authHeaders, getMessages };
   });
   useEffect(() => {
     if (!sessionsLoaded || !currentSessionId) return;
     let cancelled = false;
     (async () => {
       try {
-        const { reload, turnBody, authHeaders, getMessages } = probeDepsRef.current;
+        const { reload: probeReload, turnBody, authHeaders, getMessages } = probeDepsRef.current;
         const res = await fetch(
           `/api/analyze?sessionId=${encodeURIComponent(currentSessionId)}`,
           { headers: { ...authHeaders() } }
@@ -446,7 +567,7 @@ export function useChatSessionController(options: {
         const currentMsgs = getMessages();
         const lastMsg = currentMsgs[currentMsgs.length - 1];
         const hasUser = currentMsgs.some((m) => m.role === "user");
-        if (!data.running && hasUser && lastMsg?.role === "assistant" && lastMsg.content) {
+        if (!data.running && hasUser && lastMsg?.role === "assistant" && messageText(lastMsg)) {
           clearBackground(currentSessionId);
           return;
         }
@@ -456,7 +577,7 @@ export function useChatSessionController(options: {
           streamTurnRef.current && streamTurnRef.current.sessionId === currentSessionId
             ? streamTurnRef.current.body
             : turnBody();
-        const reloadPromise = reload({ body: { ...frozen, reconnect: true } });
+        const reloadPromise = probeReload({ body: { ...frozen, reconnect: true } });
         if (reloadPromise && typeof (reloadPromise as Promise<unknown>).catch === "function") {
           (reloadPromise as Promise<unknown>).catch((err: unknown) => {
             if (process.env.NODE_ENV !== "test") {
@@ -479,6 +600,11 @@ export function useChatSessionController(options: {
       e?: React.FormEvent<HTMLFormElement>,
       attachments: Array<{ file: File; name: string }> = []
     ) => {
+      // v1 由 SDK handleSubmit 内部 preventDefault；v2 移除 SDK handleSubmit 后
+      // 必须自行阻止表单默认提交（否则发送按钮触发整页刷新，打断在途流）
+      e?.preventDefault();
+      // 空提交（无文本且无附件）直接返回，避免建出空会话并标成流式起点
+      if (!input.trim() && attachments.length === 0) return;
       // 欢迎态（无会话）：首条消息提交时才落库建会话——用户的输入即建会话意图。
       // 建会话失败直接中止本轮（不静默发到无归属的流上）。
       const sessionId = currentSessionId || (await ensureSessionId());
@@ -505,28 +631,39 @@ export function useChatSessionController(options: {
           setAttachmentsUploading(false);
         }
       }
-      // 无附件时不携带 experimental_attachments 键：保持与历史调用形态逐字节一致（守护测试锁定）
-      // 纯图片发送（无文字）：useChat 默认 !input 即吞掉提交，需显式 allowEmptySubmit 放行；
+      // 无附件时不携带 files 键：保持与历史调用形态一致（守护测试锁定）
+      // 纯图片发送（无文字）：v2 sendMessage 天然支持 text 空 + files 消息，
       // 仅当至少一张图片上传成功时放行，避免附件全部失败时发出空消息
-      const allowEmptySubmit = !input.trim() && !!experimentalAttachments?.length;
+      const hasAttachments = !!experimentalAttachments?.length;
+      if (!input.trim() && !hasAttachments) return;
       // 发送与冻结同源：重连时复用同一 body，避免在途切档导致语义漂移。
       // 会话 id 必须随本次请求显式下发：await 建会话后 React 尚未重渲染，
       // useChat 的 options.body 里 sessionId 仍是旧值（undefined）。
-      const body = turnBody();
-      rememberTurn(sessionId, body);
-      handleSubmit(
-        e,
-        experimentalAttachments
-          ? {
-              body: { ...body, sessionId },
-              experimental_attachments: experimentalAttachments,
-              ...(allowEmptySubmit ? { allowEmptySubmit: true } : {}),
-            }
-          : { body: { ...body, sessionId } }
+      const modeBody = turnBody();
+      rememberTurn(sessionId, modeBody);
+      // v2：引用 URL 附件转 FileUIPart（type:'file'，<img> 经 raw=true 读位图）
+      const files: FileUIPart[] | undefined = experimentalAttachments?.map((att) => ({
+        type: "file" as const,
+        url: att.url,
+        mediaType: att.contentType ?? "application/octet-stream",
+        ...(att.name ? { filename: att.name } : {}),
+      }));
+      void sendMessage(
+        { text: input, ...(files ? { files } : {}) },
+        {
+          headers: authHeaders(),
+          // v1 的 useChat({ body }) 静态下发语义在此显式合并：props.body 携带
+          // 数据源域组装（appId/sources/sessionId），档位与会话 id 以后发者为准
+          body: { ...body, ...modeBody, sessionId },
+        }
       );
+      setInput("");
     },
     [
-      handleSubmit,
+      sendMessage,
+      setInput,
+      authHeaders,
+      body,
       currentSessionId,
       ensureSessionId,
       turnBody,
@@ -557,15 +694,19 @@ export function useChatSessionController(options: {
   const confirmAndSend = useCallback(
     (action: RendererAction) => {
       applyMode("build");
-      const body: TurnBody = {
+      const turnBody: TurnBody = {
         mode: "build",
         confirm: true,
         ...(action.params ? { actionPayload: action.params } : {}),
       };
-      rememberTurn(currentSessionId, body);
-      append({ role: "user", content: action.prompt }, { body });
+      rememberTurn(currentSessionId, turnBody);
+      void sendMessage({ text: action.prompt }, {
+        headers: authHeaders(),
+        // props.body（数据源域）合并语义同 handleChatSubmit
+        body: { ...body, ...turnBody, sessionId: currentSessionId ?? undefined },
+      });
     },
-    [applyMode, append, currentSessionId, rememberTurn]
+    [applyMode, sendMessage, authHeaders, currentSessionId, rememberTurn, body]
   );
   const handleRendererAction = useCallback(
     (input: RendererAction | string) => {
@@ -586,11 +727,14 @@ export function useChatSessionController(options: {
       }
       // 普通交互动作：仅发送消息，不改变档位。结构化载荷只随"确认类动作"上行
       // （非确认动作的 DSL params 无服务端消费方，不上行可减小不可信载荷面）。
-      const body = turnBody();
-      rememberTurn(currentSessionId, body);
-      append({ role: "user", content: action.prompt }, { body });
+      const modeBody = turnBody();
+      rememberTurn(currentSessionId, modeBody);
+      void sendMessage({ text: action.prompt }, {
+        headers: authHeaders(),
+        body: { ...body, ...modeBody, sessionId: currentSessionId ?? undefined },
+      });
     },
-    [append, currentSessionId, turnBody, confirmAndSend, markStreamStart, rememberTurn, applyMode]
+    [sendMessage, authHeaders, currentSessionId, turnBody, confirmAndSend, markStreamStart, rememberTurn, applyMode, body]
   );
   // 在途流的两种处置：
   // - 脱钩（切换/新建会话，默认）：仅中止客户端订阅并落盘进度——服务端 StreamHub
@@ -634,18 +778,18 @@ export function useChatSessionController(options: {
       stopActiveStream({ silent: true });
       streamingSessionIdRef.current = null;
       markStreamEnd();
-      setData(undefined);
+      clearPlatformData();
       void handleSelectSession(sessionId);
     },
-    [stopActiveStream, handleSelectSession, setData, markStreamEnd]
+    [stopActiveStream, handleSelectSession, clearPlatformData, markStreamEnd]
   );
   const handleCreateNewChatSafe = useCallback((opts?: { workspaceId?: string }) => {
     stopActiveStream({ silent: true });
     streamingSessionIdRef.current = null;
     markStreamEnd();
-    setData(undefined);
+    clearPlatformData();
     void handleCreateNewChat(opts);
-  }, [stopActiveStream, handleCreateNewChat, setData, markStreamEnd]);
+  }, [stopActiveStream, handleCreateNewChat, clearPlatformData, markStreamEnd]);
   // 删除会话：删除【当前】会话时 hook 内部会切换到下一条会话（绕开 *Safe 包装），
   // 须同步清除 StreamData，与切换/新建保持同一「不跨会话串显」不变量；
   // 删除非当前会话时若该会话正在后台输出则一并中止
@@ -657,7 +801,7 @@ export function useChatSessionController(options: {
         }
         streamingSessionIdRef.current = null;
         markStreamEnd();
-        setData(undefined);
+        clearPlatformData();
       } else if (isBackgroundRunning(sessionId)) {
         clearBackground(sessionId);
         void fetch("/api/analyze", {
@@ -670,7 +814,7 @@ export function useChatSessionController(options: {
     },
     [
       handleDeleteSession,
-      setData,
+      clearPlatformData,
       currentSessionId,
       isLoading,
       stopActiveStream,
@@ -683,10 +827,10 @@ export function useChatSessionController(options: {
   // 分叉：从该消息复制前缀历史生成新会话（hook 内完成切换与落盘）
   const handleForkMessage = useCallback(
     (messageId: string) => {
-      setData(undefined);
+      clearPlatformData();
       void forkSession(messageId);
     },
-    [forkSession, setData]
+    [forkSession, clearPlatformData]
   );
   // 回滚重问：截断到该用户消息之前，消息内容回填输入框供修订后重发
   // （服务端同步清除 token 锚点，客户端 StreamData 中的旧峰值一并失效清除）
@@ -694,24 +838,39 @@ export function useChatSessionController(options: {
     (messageId: string) => {
       const content = rewindSession(messageId);
       if (content) {
-        setData(undefined);
+        clearPlatformData();
         setInput(content);
       }
     },
-    [rewindSession, setInput, setData]
+    [rewindSession, setInput, clearPlatformData]
   );
 
+  // 视图模型派生（v5 UIMessage → 宿主自绘 UI 消费形状，转换契约见 uiMessage.ts）；
+  // append/reload 以 v2 语义包装（调用方签名不变：append 发纯文本、reload 重发）
+  const viewMessages = useMemo(
+    () =>
+      messages.map((m) => {
+        // 未变换的历史消息对象引用稳定（AI SDK 只替换变化的消息），按对象缓存
+        // 视图模型，避免每次 100ms 节流刷新都重建全部 ViewModel 打穿 MessageList 的 memo
+        const cached = viewMessageCache.get(m);
+        if (cached) return cached;
+        const converted = toViewModelMessage(m);
+        viewMessageCache.set(m, converted);
+        return converted;
+      }),
+    [messages]
+  );
   return {
-    // useChat 状态（供消息区/输入区渲染）
-    messages,
+    // useChat 状态（供消息区/输入区渲染；messages 为宿主视图模型）
+    messages: viewMessages,
     input,
     setInput,
     handleInputChange,
     status,
     error,
     isLoading,
-    reload,
-    append,
+    reload: reloadCompat,
+    append: appendCompat,
     // 会话/流动作
     handleChatSubmit,
     attachmentsUploading,

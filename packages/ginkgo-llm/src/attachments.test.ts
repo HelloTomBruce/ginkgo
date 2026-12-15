@@ -140,3 +140,78 @@ describe("inlineChatAttachments 限制门禁", () => {
     expect(msg.content).toContain("1 张图片超出数量/大小限制");
   });
 });
+
+describe("inlineChatAttachments v5 file parts（v2 sendMessage files）", () => {
+  const v5User = (parts: unknown[], text = "看看这张图") => ({
+    id: "m5",
+    role: "user",
+    parts: [...(text ? [{ type: "text", text }] : []), ...parts],
+  });
+  const filePart = (name = "a.png", extra: Record<string, unknown> = {}) => ({
+    type: "file",
+    url: internalRef(name).url,
+    mediaType: "image/png",
+    ...extra,
+  });
+
+  it("视觉模型 + 接缝：内部引用 file part 内联为 dataUri（不修改原 part 对象）", async () => {
+    const resolve = vi.fn(async () => ({ dataUri: PNG_DATA_URI, bytes: 128 }));
+    const original = filePart("a.png");
+    const messages = [v5User([original])];
+    const out = await inlineChatAttachments(messages, {
+      resolveWorkspaceAttachment: resolve,
+      supportsVision: true,
+      sessionId: "s1",
+      appId: "general",
+    });
+    const outMsg = out[0] as { parts: Array<{ type: string; url?: string; mediaType?: string }> };
+    const file = outMsg.parts.find((p) => p.type === "file");
+    expect(file?.url).toBe(PNG_DATA_URI);
+    expect(file?.mediaType).toBe("image/png");
+    // clone-on-write：原 part 未被就地改写
+    expect(original.url).not.toBe(PNG_DATA_URI);
+  });
+
+  it("非视觉模型：剥除 file part 并追加注记（不修改原 text part）", async () => {
+    const originalText = { type: "text", text: "看看这张图" };
+    const messages = [v5User([filePart("a.png")], "")];
+    messages[0].parts = [originalText, filePart("a.png")];
+    const out = await inlineChatAttachments(messages, {
+      resolveWorkspaceAttachment: async () => ({ dataUri: PNG_DATA_URI, bytes: 128 }),
+      supportsVision: false,
+      sessionId: "s1",
+      appId: "general",
+    });
+    const outMsg = out[0] as { parts: Array<{ type: string; text?: string }> };
+    expect(outMsg.parts.some((p) => p.type === "file")).toBe(false);
+    const merged = outMsg.parts.find((p) => p.type === "text");
+    expect(merged?.text).toContain("当前模型不支持视觉输入");
+    expect(originalText.text).toBe("看看这张图");
+  });
+
+  it("超数量上限：剥除多余 file part 并注记", async () => {
+    const messages = [v5User([filePart("a.png"), filePart("b.png")])];
+    const out = await inlineChatAttachments(messages, {
+      resolveWorkspaceAttachment: async () => ({ dataUri: PNG_DATA_URI, bytes: 128 }),
+      supportsVision: true,
+      sessionId: "s1",
+      appId: "general",
+      maxPerMessage: 1,
+    });
+    const outMsg = out[0] as { parts: Array<{ type: string; text?: string }> };
+    expect(outMsg.parts.filter((p) => p.type === "file")).toHaveLength(1);
+    expect(outMsg.parts.some((p) => p.type === "text" && (p.text ?? "").includes("超出数量"))).toBe(true);
+  });
+
+  it("畸形 part（null）不抛错", async () => {
+    const messages = [{ id: "m6", role: "user", parts: [null, filePart("a.png")] }];
+    const out = await inlineChatAttachments(messages, {
+      resolveWorkspaceAttachment: async () => ({ dataUri: PNG_DATA_URI, bytes: 128 }),
+      supportsVision: true,
+      sessionId: "s1",
+      appId: "general",
+    });
+    const outMsg = out[0] as { parts: Array<{ type?: string }> };
+    expect(outMsg.parts.some((p) => p?.type === "file")).toBe(true);
+  });
+});

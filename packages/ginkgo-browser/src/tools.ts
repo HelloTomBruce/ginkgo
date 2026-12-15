@@ -97,7 +97,7 @@ export function createBrowserTools({
     }
 
     // 将 JSON Schema 参数转换为 AI SDK 的参数校验对象
-    const parameters = jsonSchema(
+    const inputSchema = jsonSchema(
       (def.parameters as unknown as Parameters<typeof jsonSchema>[0]) ?? {
         type: "object",
         properties: {},
@@ -106,7 +106,7 @@ export function createBrowserTools({
 
     tools[name] = tool({
       description: def.description,
-      parameters,
+      inputSchema,
       execute: async (args: unknown, { abortSignal }) => {
         const runCtx: ToolRunContext = {
           signal: abortSignal ?? new AbortController().signal,

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, vi } from "vitest";
-import type { LlmTool } from "./ai";
+import { jsonSchema, type LlmTool } from "./ai";
 import {
   MAX_IDENTICAL_FAILURES,
   createToolDeadlockState,
@@ -16,7 +16,7 @@ function failingTool(): { tool: LlmTool; spy: ReturnType<typeof vi.fn> } {
     spy,
     tool: {
       description: "test",
-      parameters: { type: "object", properties: {}, additionalProperties: true },
+      inputSchema: jsonSchema({ type: "object", properties: {}, additionalProperties: true }),
       execute: spy as never,
     },
   };
@@ -89,7 +89,7 @@ describe("withDeadlockGuard", () => {
     let calls = 0;
     const tool: LlmTool = {
       description: "test",
-      parameters: { type: "object", properties: {}, additionalProperties: true },
+      inputSchema: jsonSchema({ type: "object", properties: {}, additionalProperties: true }),
       execute: (async () => {
         calls += 1;
         return calls % 2 === 1
@@ -111,7 +111,7 @@ describe("withDeadlockGuard", () => {
     const abortErr = Object.assign(new Error("aborted"), { name: "AbortError" });
     const tool: LlmTool = {
       description: "test",
-      parameters: { type: "object", properties: {}, additionalProperties: true },
+      inputSchema: jsonSchema({ type: "object", properties: {}, additionalProperties: true }),
       execute: (async () => {
         throw abortErr;
       }) as never,

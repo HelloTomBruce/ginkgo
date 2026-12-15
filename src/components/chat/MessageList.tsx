@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Message } from "@ai-sdk/react";
+import type { ViewModelMessage } from "@/lib/uiMessage";
 import type {
   AppMessageExtensions,
   AppToolRendererSpec,
@@ -89,7 +89,7 @@ interface UIPart {
 }
 
 interface MessageItemProps {
-  msg: Message;
+  msg: ViewModelMessage;
   isStreaming: boolean;
   /** 当前会话启用源（工具调用归因展示）；memo 靠引用稳定，由父层 useMemo 供给 */
   activeSources?: { id: string; name: string }[];
@@ -827,7 +827,7 @@ const MessageItem = React.memo(function MessageItem({
 
 interface MessageListProps {
   sessionId?: string;
-  messages: Message[];
+  messages: ViewModelMessage[];
   /** useChat 状态：submitted | streaming | ready | error */
   status: string;
   error: Error | undefined;
@@ -1081,7 +1081,7 @@ export function MessageList({
         }
       }
 
-      // SAFETY: 同 MessageItem——AI SDK v4 Message 运行时附加 toolInvocations / parts，
+      // SAFETY: 同 MessageItem——ViewModelMessage 契约（v5 归一化后 parts 含 tool-invocation / text），
       // 仅做可选读取；若 toolInvocations 为空但存在 parts，从 parts 中归集工具调用；捕获引擎内部吞错，绝不阻塞收藏主流程
       const rawTargetMsg = messages[idx] as unknown as {
         toolInvocations?: ToolInvocationState[];

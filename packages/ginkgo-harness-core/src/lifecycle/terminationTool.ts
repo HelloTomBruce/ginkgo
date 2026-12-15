@@ -45,7 +45,7 @@ export function createTerminationTool(
 
   return zodTool({
     description: desc,
-    parameters: terminationSchema,
+    inputSchema: terminationSchema,
     execute: async (args) => {
       const summaryText = args.summary ?? args.deliverableSummary;
       const signal: TerminationSignal = {

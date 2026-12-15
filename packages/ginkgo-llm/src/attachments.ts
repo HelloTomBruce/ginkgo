@@ -51,6 +51,8 @@ interface UserMessageLike {
   role?: unknown;
   content?: unknown;
   experimental_attachments?: unknown;
+  /** v5 形状：附件在 file parts */
+  parts?: unknown;
 }
 
 /** 内部附件引用 URL 前缀（宿主 /api/workspace 只读投影） */
@@ -88,10 +90,130 @@ function appendNote(content: unknown, note: string): string | unknown {
 }
 
 /**
- * 就地转换 user 消息的 experimental_attachments：
- * 内部引用 → dataUri；不可内联的按门禁剥图并在消息尾部附注记。
- * 仅在发生实际变更时克隆消息（clone-on-write），未变更的引用原样保留。
+ * v5 形状内联：user 消息 parts 里的 file part（v2 sendMessage files），
+ * 内部引用 → dataUri 写回 part.url/mediaType；门禁语义与 v1 分支一致——
+ * 非视觉/无供文接缝 → 移除全部 file part + 文本注记；超限/读取失败 → 移除
+ * 对应 part + 注记。未发生任何变更时原引用返回（clone-on-write）。
  */
+async function inlineV5FileParts(
+  message: UserMessageLike & { parts?: unknown },
+  options: InlineAttachmentsOptions,
+  maxPerMessage: number,
+  maxBytesPerFile: number
+): Promise<unknown> {
+  const parts = Array.isArray(message.parts)
+    ? ([...(message.parts as Array<Record<string, unknown>>)] as Array<Record<string, unknown> | null>)
+    : [];
+  const filePositions: number[] = [];
+  parts.forEach((part, position) => {
+    if (
+      part !== null &&
+      typeof part === "object" &&
+      part.type === "file" &&
+      typeof part.url === "string" &&
+      part.url
+    ) {
+      filePositions.push(position);
+    }
+  });
+  if (filePositions.length === 0) return message;
+
+  /** clone-on-write 追加/合并注记到首个 text part（不修改调用方传入的原 part 对象） */
+  const appendNoteToParts = (
+    target: Array<Record<string, unknown> | null>,
+    note: string
+  ): Array<Record<string, unknown> | null> => {
+    const textIndex = target.findIndex(
+      (part) =>
+        part !== null &&
+        typeof part === "object" &&
+        part.type === "text" &&
+        typeof part.text === "string"
+    );
+    if (textIndex >= 0) {
+      const old = target[textIndex] as { text: string };
+      const next = [...target];
+      next[textIndex] = {
+        ...old,
+        text: old.text.trim() ? `${old.text}\n\n${note}` : note,
+      };
+      return next;
+    }
+    return [{ type: "text", text: note }, ...target];
+  };
+
+  // 门禁 1：非视觉模型或无供文接缝 → 全量剥图 + 注记（v5 file-only 消息允许，无需占位）
+  if (!options.supportsVision || !options.resolveWorkspaceAttachment) {
+    const note = options.supportsVision
+      ? `[用户随消息发送了 ${filePositions.length} 张图片，但当前会话未启用工作区，无法读取图片内容]`
+      : `[用户随消息发送了 ${filePositions.length} 张图片，当前模型不支持视觉输入，图片已被忽略]`;
+    const kept = parts.filter(
+      (part, position) => !filePositions.includes(position)
+    );
+    return { ...message, parts: appendNoteToParts(kept, note) };
+  }
+
+  // 门禁 2：逐张内联（clone-on-write parts），超限/读取失败的 part 剥除并计数
+  let dropped = 0;
+  const dropPositions = new Set<number>();
+  let partsChanged = false;
+  for (let i = 0; i < filePositions.length; i += 1) {
+    const position = filePositions[i];
+    const part = parts[position];
+    if (!part || typeof part !== "object") continue;
+    const url = part.url as string;
+    if (i >= maxPerMessage) {
+      dropped += 1;
+      dropPositions.add(position);
+      continue;
+    }
+    const filePath = extractWorkspaceFilePath(url);
+    if (filePath === null) continue; // 外部 URL 原样透传
+    let blob: WorkspaceAttachmentBlob | null = null;
+    try {
+      blob = await options.resolveWorkspaceAttachment({
+        appId: options.appId,
+        sessionId: options.sessionId,
+        filePath,
+      });
+    } catch {
+      blob = null;
+    }
+    if (blob === null || blob.bytes > maxBytesPerFile) {
+      dropped += 1;
+      dropPositions.add(position);
+      continue;
+    }
+    const mimeMatch = /^data:([^;,]+)/.exec(blob.dataUri);
+    parts[position] = {
+      ...part,
+      url: blob.dataUri,
+      mediaType: mimeMatch?.[1] || (part.mediaType as string) || "application/octet-stream",
+    };
+    partsChanged = true;
+  }
+
+  if (!partsChanged && dropped === 0) return message;
+
+  const finalParts =
+    dropPositions.size > 0
+      ? parts.filter(
+          (part, position) =>
+            !(
+              dropPositions.has(position) &&
+              part !== null &&
+              typeof part === "object" &&
+              part.type === "file"
+            )
+        )
+      : parts;
+  if (dropped > 0) {
+    const note = `[有 ${dropped} 张图片超出数量/大小限制或读取失败，已被忽略]`;
+    return { ...message, parts: appendNoteToParts(finalParts, note) };
+  }
+  return { ...message, parts: finalParts };
+}
+
 export async function inlineChatAttachments(
   messages: unknown[],
   options: InlineAttachmentsOptions
@@ -105,6 +227,22 @@ export async function inlineChatAttachments(
   for (let index = 0; index < out.length; index += 1) {
     const message = out[index] as UserMessageLike | null;
     if (typeof message !== "object" || message === null || message.role !== "user") continue;
+
+    // v5 形状：附件在 file parts（v2 sendMessage files）——独立分支处理后继续
+    if (Array.isArray(message.parts)) {
+      const inlined5 = await inlineV5FileParts(
+        message as UserMessageLike & { parts?: unknown },
+        options,
+        maxPerMessage,
+        maxBytesPerFile
+      );
+      if (inlined5 !== message) {
+        out[index] = inlined5;
+        changed = true;
+      }
+      continue;
+    }
+
     const attachments = asAttachments(message.experimental_attachments);
     if (attachments === null) continue;
 

@@ -101,12 +101,29 @@ export function diagnoseChatStreamError(
     `%c[ChatDashboard] 会话流异常: ${err.message || err.name} (耗时: ${elapsedStr})`,
     "color: #ef4444; font-weight: bold;"
   );
+  // cause 链深度展开：AI SDK 的错误包装（如 APICallError "Failed to process
+  // successful response"）把真正的根因挂在 cause 上（可能多层），顶层 message
+  // 只是包装文案——逐层打印直到无 cause，根因一眼可见
+  const causeChain: string[] = [];
+  let cursor: unknown = (err as { cause?: unknown }).cause;
+  while (cursor !== undefined && cursor !== null) {
+    const asError = cursor as { message?: string; name?: string; cause?: unknown };
+    causeChain.push(
+      `${asError.name ?? typeof cursor}: ${String(asError.message ?? cursor).slice(0, 500)}`
+    );
+    cursor = asError.cause;
+    if (causeChain.length >= 6) {
+      causeChain.push("…(超过 6 层，截断)");
+      break;
+    }
+  }
   console.error("【错误对象详情】", {
     name: err.name,
     message: err.message,
     status: streamErr.status,
     statusText: streamErr.statusText,
     cause: err.cause,
+    causeChain: causeChain.length > 0 ? causeChain : undefined,
     stack: err.stack,
     responseBody: streamErr.responseBody,
   });
@@ -182,11 +199,22 @@ export function createChatStreamFetch(options: {
     try {
       if (init?.body && typeof init.body === "string") {
         const parsed = JSON.parse(init.body) as {
-          messages?: Array<{ content?: unknown }>;
+          messages?: Array<{ content?: unknown; parts?: unknown }>;
         };
         const lastMsg = parsed.messages?.slice(-1)[0];
         if (lastMsg && typeof lastMsg.content === "string") {
           promptSnippet = lastMsg.content.slice(0, 80);
+        } else if (lastMsg && Array.isArray(lastMsg.parts)) {
+          // v5 UIMessage：文本在 parts 的 text part，无 content 字段
+          promptSnippet = lastMsg.parts
+            .filter(
+              (part): part is { type: string; text?: unknown } =>
+                part !== null && typeof part === "object" &&
+                (part as { type?: unknown }).type === "text"
+            )
+            .map((part) => (typeof part.text === "string" ? part.text : ""))
+            .join("")
+            .slice(0, 80);
         }
       }
     } catch {

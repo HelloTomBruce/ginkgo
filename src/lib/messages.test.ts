@@ -1,11 +1,12 @@
 import { describe, it, expect } from "vitest";
-import type { Message } from "@ai-sdk/react";
+import type { PlatformChatMessage } from "@/lib/uiMessage";
+import { messageText } from "./uiMessage";
 import { upsertMessage } from "./messages";
 
-const msg = (id: string, content: string): Message => ({
+const msg = (id: string, content: string): PlatformChatMessage => ({
   id,
   role: "assistant",
-  content,
+  parts: [{ type: "text", text: content }],
 });
 
 describe("upsertMessage", () => {
@@ -20,7 +21,7 @@ describe("upsertMessage", () => {
     const base = [msg("a", "旧内容"), msg("b", "中间消息")];
     const next = upsertMessage(base, msg("a", "新内容"));
     expect(next).toHaveLength(2);
-    expect(next[0].content).toBe("新内容");
+    expect(messageText(next[0])).toBe("新内容");
     expect(next[1].id).toBe("b");
   });
 

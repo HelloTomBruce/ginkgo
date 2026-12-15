@@ -15,7 +15,7 @@ import {
 
 /**
  * 会话服务端 API 客户端层（fetch 薄封装）：
- * - 所有请求经 authHeaders() 携带部署令牌（middleware 统一校验）
+ * - 所有请求经 authHeaders() 携带部署令牌（proxy 统一校验）
  * - 失败归一为 null / false，由调用方决定降级策略（不抛异常打断聊天主流程）
  * - 服务端是唯一数据源，本层不做任何本地缓存
  */

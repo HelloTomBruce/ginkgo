@@ -22,7 +22,7 @@ function toolResultMsg(
         type: "tool-result",
         toolCallId: id,
         toolName,
-        result: "x".repeat(resultLength),
+        output: { type: "text", value: "x".repeat(resultLength) },
       },
     ],
   } as unknown as LlmMessage;
@@ -141,18 +141,18 @@ describe("projectMessages 投影", () => {
       [2, "describe_table", "old2"],
     ] as const) {
       const prunedMsg = result.messages[idx] as unknown as {
-        content: { toolCallId: string; toolName: string; result: string }[];
+        content: { toolCallId: string; toolName: string; output: { value: string } }[];
       };
-      expect(prunedMsg.content[0].result).toBe(`[已裁剪: ${name}]`);
+      expect(prunedMsg.content[0].output.value).toBe(`[已裁剪: ${name}]`);
       expect(prunedMsg.content[0].toolCallId).toBe(id);
       expect(prunedMsg.content[0].toolName).toBe(name);
     }
 
     // 保留窗口内的 tool 结果逐字保留
     const keptMsg = result.messages[6] as unknown as {
-      content: { result: string }[];
+      content: { output: { value: string } }[];
     };
-    expect(keptMsg.content[0].result).toHaveLength(2000);
+    expect(keptMsg.content[0].output.value).toHaveLength(2000);
 
     // 用户消息不动
     expect((result.messages[0] as { content: string }).content).toBe(
@@ -160,8 +160,11 @@ describe("projectMessages 投影", () => {
     );
     // 入参原数组未被修改（投影式）
     expect(
-      (messages[1] as unknown as { content: { result: string }[] }).content[0]
-        .result
+      (
+        messages[1] as unknown as {
+          content: { output: { value: string } }[];
+        }
+      ).content[0].output.value
     ).toHaveLength(6000);
   });
 

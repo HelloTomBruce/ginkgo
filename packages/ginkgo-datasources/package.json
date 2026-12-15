@@ -35,10 +35,11 @@
     "@types/pg": "^8.23.1",
     "tsup": "^9.0.0",
     "typescript": "^5",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.0",
+    "ai": "5.0.299"
   },
   "peerDependencies": {
-    "ai": "*"
+    "ai": "^5.0.0"
   },
   "peerDependenciesMeta": {
     "ai": {

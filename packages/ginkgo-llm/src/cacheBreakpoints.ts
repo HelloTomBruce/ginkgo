@@ -27,11 +27,11 @@
  */
 import { wrapLanguageModel, type LlmLanguageModel, type LlmModelMiddleware } from "./ai";
 
-/** 结构化最小 prompt 消息形态（仅断点标记所需字段） */
+/** 结构化最小 prompt 消息形态（仅断点标记所需字段；v5 消息级元数据字段为 providerOptions） */
 interface CachePromptMessage {
   role: string;
   content: unknown;
-  providerMetadata?: Record<string, Record<string, unknown>>;
+  providerOptions?: Record<string, Record<string, unknown>>;
 }
 
 /** Anthropic 缓存断点的 providerMetadata 标记（ephemeral = 5 分钟滑动 TTL） */
@@ -53,9 +53,9 @@ export function applyAnthropicCacheBreakpoints<T extends CachePromptMessage>(
   const target = prompt[lastIndex];
   const marked = {
     ...target,
-    providerMetadata: {
+    providerOptions: {
       ...ANTHROPIC_CACHE_MARKER,
-      ...(target.providerMetadata ?? {}),
+      ...(target.providerOptions ?? {}),
     },
   };
   const out = prompt.slice();
@@ -66,7 +66,8 @@ export function applyAnthropicCacheBreakpoints<T extends CachePromptMessage>(
 /** 缓存断点中间件：每次模型调用（generate/stream）前改写最终 prompt */
 export function anthropicCacheBreakpointMiddleware(): LlmModelMiddleware {
   return {
-    middlewareVersion: "v1",
+    // ai@5 = LanguageModelV2Middleware：规范版本从 v1 升为 v2
+    middlewareVersion: "v2",
     transformParams: async ({ params }) => ({
       ...params,
       prompt: applyAnthropicCacheBreakpoints(params.prompt),
@@ -77,12 +78,17 @@ export function anthropicCacheBreakpointMiddleware(): LlmModelMiddleware {
 /**
  * 协议门控包装：anthropic 协议叠加缓存断点中间件，其余协议原样透传
  * （openai 走服务端自动前缀缓存，无需标记）。
+ * v5：LanguageModel 是「惰性 id 字符串 | 具体模型」联合，wrapLanguageModel 只收
+ * 具体模型——调用方传入的是 provider factory 装配出的具体实例，此处窄化安全。
  */
 export function withCacheBreakpointWrapper(
   spec: { protocol?: string },
   base: LlmLanguageModel
 ): LlmLanguageModel {
   return spec.protocol === "anthropic"
-    ? wrapLanguageModel({ model: base, middleware: anthropicCacheBreakpointMiddleware() })
+    ? wrapLanguageModel({
+        model: base as Parameters<typeof wrapLanguageModel>[0]["model"],
+        middleware: anthropicCacheBreakpointMiddleware(),
+      })
     : base;
 }

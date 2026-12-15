@@ -84,20 +84,52 @@ export function buildLanguageModel(
   const identityHeaders = buildIdentityHeaders(target, { sessionId: spec.sessionId });
   const requestHeaders = mergeIdentityHeaders(identityHeaders, spec.headers);
 
+  /**
+   * 平台头最终落笔（ai@5 兼容）：provider-utils v3 的 withUserAgentSuffix 会在
+   * fetch 前把 SDK 自身 UA（`ai/x.y.z ai-sdk/provider-utils/... runtime/...`）
+   * 追加并覆盖 headers 里的 user-agent——经 createOpenAI/createAnthropic 的
+   * headers 选项注入平台身份头/用户自定义头会被吞掉（v4 里 provider 直接透传
+   * headers，显式值即最终值）。改为在自家 fetch 包装层、SDK 组装完成后覆写：
+   * 显式配置的头即最终头，语义与 v4 对齐。
+   */
+  const withPlatformHeaders = (
+    inner: typeof guardedFetch,
+    headers: Record<string, string> | undefined
+  ): typeof globalThis.fetch => {
+    if (!headers || Object.keys(headers).length === 0) return inner;
+    const platformEntries = Object.entries(headers);
+    const platformKeys = new Set(platformEntries.map(([k]) => k.toLowerCase()));
+    return (input, init) => {
+      // HeadersInit 各种形态（plain object / Headers 实例 / 二元组数组 / Request.headers）
+      // 统一归一化后再剔除同名头——大小写不敏感，避免两键并存被合并成逗号串
+      const incoming =
+        init?.headers ??
+        (typeof Request !== "undefined" && input instanceof Request
+          ? input.headers
+          : undefined);
+      const merged = new Headers(incoming);
+      for (const key of platformKeys) merged.delete(key);
+      for (const [k, v] of platformEntries) merged.set(k, v);
+      return inner(input, { ...(init ?? {}), headers: merged });
+    };
+  };
+  const platformFetch = withPlatformHeaders(guardedFetch, requestHeaders);
+
   const baseModel =
     spec.protocol === "anthropic"
       ? createAnthropic({
           apiKey: spec.apiKey,
           baseURL: anthropicBase,
-          fetch: guardedFetch,
-          ...(requestHeaders ? { headers: requestHeaders } : {}),
+          fetch: platformFetch,
         })(spec.model)
       : createOpenAI({
           apiKey: spec.apiKey,
           baseURL: normalizedBase,
-          fetch: guardedFetch,
-          ...(requestHeaders ? { headers: requestHeaders } : {}),
-        })(spec.model);
+          fetch: platformFetch,
+          // ai@5 / @ai-sdk/openai v2：createOpenAI(...)(modelId) 缺省改走
+          // Responses API（v4 缺省 chat completions）。平台的 OpenAI 兼容端点
+          // （DeepSeek / 中转平台等）只实现 chat completions——显式钉 .chat
+        }).chat(spec.model);
 
   return baseModel && typeof baseModel === "object"
     ? wrapLanguageModel({

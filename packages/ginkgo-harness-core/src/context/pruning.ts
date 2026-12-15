@@ -121,11 +121,15 @@ export function projectMessagesWithPruning(
         (p as { type?: unknown }).type === "tool-result"
           ? {
               ...(p as Record<string, unknown>),
-              result: formatPlaceholder(
-                typeof (p as { toolName?: unknown }).toolName === "string"
-                  ? (p as { toolName: string }).toolName
-                  : "tool"
-              ),
+              // v5 协议：tool-result 载体是 output 判别联合（text 值形态）
+              output: {
+                type: "text",
+                value: formatPlaceholder(
+                  typeof (p as { toolName?: unknown }).toolName === "string"
+                    ? (p as { toolName: string }).toolName
+                    : "tool"
+                ),
+              },
             }
           : p
       ),

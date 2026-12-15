@@ -3,7 +3,7 @@ import { sessionStore } from "@/lib/sessionStore";
 /**
  * GET /api/sessions — 会话列表（摘要，不含 messages 全文；updatedAt 降序）
  * 附活跃会话指针 activeId（可能指向已删除会话，客户端负责回落到列表首条）。
- * 鉴权由 middleware 统一拦截 /api/*，本层不再重复校验。
+ * 鉴权由 proxy 统一拦截 /api/*，本层不再重复校验。
  */
 export async function GET(request?: Request) {
   try {

@@ -93,7 +93,7 @@ function buildVideoRenderStatusTool(sessionId: string) {
     description:
       "查询后台渲染作业状态（video_render 返回的 jobId）：running/done/failed、输出尾带与耗时。" +
       "渲染期间轮询本工具直至 done，完成后回报 renders/ 产物路径与时长。",
-    parameters: z.object({
+    inputSchema: z.object({
       jobId: z.string().describe("video_render 返回的作业 id"),
     }),
     execute: async ({ jobId }) => getRenderStatus(sessionId, jobId),
@@ -112,7 +112,7 @@ function buildVideoCheckTool(sandboxDir: string) {
       "对沙箱内的 HyperFrames 工程执行 lint（确定性校验，零渲染成本）。" +
       "返回 violations 清单与 Fix 行。**每次编辑后运行并修掉全部 error**——" +
       "check 全绿是 snapshot / render 的前置条件。",
-    parameters: z.object({
+    inputSchema: z.object({
       project: z
         .string()
         .optional()
@@ -146,7 +146,7 @@ function buildVideoTimelineTool(sandboxDir: string) {
     description:
       "输出工程时间线的结构化清单（clip 的 absStart/absEnd/lane/文件），零渲染成本。" +
       "继续编辑已有工程、排查时间重叠/越界、或需要向用户解释节奏结构前先调用本工具。",
-    parameters: z.object({
+    inputSchema: z.object({
       project: z
         .string()
         .optional()
@@ -236,7 +236,7 @@ function buildVideoSnapshotTool(sandboxDir: string) {
     description:
       "对工程出 snapshot 静帧 PNG（秒级，零整片渲染）。风格帧阶段：对 still 帧（data-no-timeline）出图定 look；" +
       "故事板阶段：对关键节拍批量出帧（--at 多次调用）作为二次确认附图。返回产物路径，供插入回复给用户确认。",
-    parameters: z.object({
+    inputSchema: z.object({
       at: z.number().optional().describe("采样时刻（秒），缺省 0"),
       composition: z.string().optional().describe("限定子合成 id"),
       range: z.string().optional().describe("采样区间，如 \"1.0-2.0\""),
@@ -380,7 +380,7 @@ function buildVideoStageTool(sandboxDir: string) {
     description:
       "从沙箱事实推导工程当前阶段与下一步建议（状态即产物，不依赖对话记忆）。" +
       "新会话续接、多轮调整后不确定进展、或规划下一步动作前调用。只读，不改任何文件。",
-    parameters: z.object({}),
+    inputSchema: z.object({}),
     execute: async () => deriveVideoStage(sandboxDir),
   });
 }
@@ -494,7 +494,7 @@ function buildVideoRenderTool(sessionId: string, sandboxDir: string) {
       "尚无关键帧先 video_snapshot_strip 出故事板；出帧后源文件有过修改则关键帧已过期，" +
       "重新 strip 刷新并请用户再次确认）。用户明确表示跳过关键帧确认时，" +
       "传 skipStoryboard=true 并在回复中说明。完成后回报 renders/ 下的产物路径与时长。",
-    parameters: z.object({
+    inputSchema: z.object({
       project: z
         .string()
         .optional()
@@ -565,7 +565,7 @@ function buildVideoSnapshotStripTool(sandboxDir: string) {
       "（同一工程永远得到同一组时刻），一次调用出全故事板 PNG 并落到 storyboard/ 目录" +
       "（工作台故事板 Tab 自动同步）。**必须 video_check 全绿后调用**——每场景至少一帧，" +
       "无需逐个指定 --at。maxFrames 缺省 12。",
-    parameters: z.object({
+    inputSchema: z.object({
       maxFrames: z
         .number()
         .optional()
@@ -628,7 +628,7 @@ function buildVideoPreviewLinkTool(sessionId: string, sandboxDir: string) {
     description:
       "启动 HyperFrames 后台预览服务并返回可交互预览链接（L4 活预览）：用户在工作台点击链接于独立窗口打开 Studio（跨源嵌入受其安全策略限制，不走 iframe），实时拖动播放、直接编辑工程。" +
       "方案确认后、正式渲染前使用——比关键帧故事板更直观。预览服务会话内持续存活，重复调用返回同一链接。",
-    parameters: z.object({
+    inputSchema: z.object({
       project: z
         .string()
         .optional()
@@ -697,7 +697,7 @@ function buildVideoRegisterProjectTool(sandboxDir: string) {
       "title=作品语义名（如「产品介绍片」，工作台显示用），note=一句话备注（可选）。" +
       "多视频工作区每个工程都要登记；重复登记同一路径即更新标题与备注。\n" +
       "登记时会自动把与 CLI 同版本的 GSAP 拷入工程 assets/gsap.min.js（已存在则不覆盖）——动画脚本直接 <script src=\"assets/gsap.min.js\"></script> 引用即可，禁止 CDN 引用或从其他目录搜罗 gsap 文件。",
-    parameters: z.object({
+    inputSchema: z.object({
       project: z.string().describe("工程在沙箱内的相对路径（含 index.html 的子目录）"),
       title: z.string().optional().describe("作品语义名（工作台显示；缺省目录名）"),
       note: z.string().optional().describe("一句话备注（可选）"),

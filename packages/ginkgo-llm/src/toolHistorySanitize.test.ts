@@ -79,6 +79,21 @@ describe("sanitizeUiMessages 工具调用历史净化", () => {
     expect((fixed.result as Record<string, unknown>).aborted).toBe(true);
   });
 
+  it("v5 reasoning part 缺 text（旧字段 reasoning）→ 补齐 text（防 v5 校验拒绝整条历史）", () => {
+    const messages = [
+      {
+        role: "assistant",
+        parts: [
+          { type: "reasoning", reasoning: "旧字段思考" },
+          { type: "text", text: "正文" },
+        ],
+      },
+    ];
+    const out = sanitizeUiMessages(messages) as Array<Record<string, unknown>>;
+    const parts = out[0].parts as Array<Record<string, unknown>>;
+    expect(parts[0].text).toBe("旧字段思考");
+  });
+
   it("幂等：净化两次与一次结果一致", () => {
     const messages = [{ role: "assistant", toolInvocations: [{ ...danglingCall }] }];
     const once = sanitizeUiMessages(messages);

@@ -580,16 +580,11 @@ async function rebuildNodeModulesHoisted(runtimeDir) {
  * 静默通过——本断言把这类违约从"静默"变成"显式豁免"：每条豁免必须写理由。
  *
  * 判定用**实装版本**（node_modules 里的 package.json），不是语义推断。
+ *
+ * 批次 F-2（ai@5.0.299）升级后：ai@5 的 peer 是 `zod ^3.25 || ^4`，平台 zod 4.6.7
+ * 天然满足——原 ai/zod 豁免条目已按约定删除（豁免清单回归零条）。
  */
-const PEER_EXEMPTIONS = [
-  {
-    // 0.3.x 已知豁免：ai@4 声明 peer zod@^3，平台运行时是 zod 4（工具调用/流式
-    // 路径已人工验证无 zod3 专属 API）。ai@5 升级（批次 F）后删除本条。
-    pkg: "ai",
-    peer: "zod",
-    reason: "ai@4 peer zod@^3 × 平台 zod4：llm/harness-core 已人工回归（批次 F 升 ai@5 后移除）",
-  },
-];
+const PEER_EXEMPTIONS = [];
 
 function assertPeerCompatibility(runtimeNm) {
   const nmDir = path.join(runtimeNm, "node_modules");

@@ -1,4 +1,6 @@
-import { streamText, generateText, createDataStreamResponse, type LlmMessage, type LlmTool, type LlmLanguageModel } from "./ai";
+import { streamText, generateText, createUIMessageStream, createUIMessageStreamResponse, stepCountIs, convertToModelMessages, type LlmMessage, type LlmTool, type LlmLanguageModel } from "./ai";
+import { uiStreamErrorResponse, writeTransientPayload } from "./streamWriter";
+import { isRecord } from "./toolHistorySanitize";
 import { computeBudget, estimateTextTokens, projectMessages, resolveContextWindow, trimAfterSummaryCut, buildGenericSummaryPrompt, SUMMARY_MAX_TOKENS } from "./context";
 import { withDeadlockGuard, createToolDeadlockState } from "./deadlockGuard";
 import { withCacheBreakpointWrapper } from "./cacheBreakpoints";
@@ -96,6 +98,110 @@ function anySignal(signals: AbortSignal[]): AbortSignal {
  * 路由的处理函数。应用领域逻辑（prompt/工具装配/交付物语义）全部经
  * resolveAppPrompt / resolveAppTools / deliverable / onTaskFinish 注入。
  */
+/**
+ * provider 边界的消息形状分流（v5 严格校验适配）：
+ * - UIMessage 形状（parts 数组）→ convertToModelMessages 逐条转换
+ *   （单条转换无跨消息依赖：assistant 工具 part 自包含展开为 assistant+tool 两条）；
+ * - ModelMessage 兼容形状（content 字符串/数组，内部构造历史与重放）→ 原样直传
+ *   （v5 streamText 接受；整体 convert 会因 tool role 无 parts 抛错）。
+ */
+/** v4 形态工具调用（顶层 toolInvocations / parts 内 tool-invocation 包裹）→ v5 扁平 tool part */
+function legacyToolInvocationToPart(inv: Record<string, unknown>): Record<string, unknown> {
+  const toolName = typeof inv.toolName === "string" ? inv.toolName : "tool";
+  const state = typeof inv.state === "string" ? inv.state : "";
+  const hasResult = "result" in inv || "output" in inv;
+  const v5State =
+    state === "partial-call"
+      ? "input-streaming"
+      : state === "call" || !hasResult
+        ? "input-available"
+        : "output-available";
+  const input = inv.args ?? inv.input;
+  const output = inv.output ?? inv.result;
+  return {
+    type: `tool-${toolName}`,
+    toolCallId: typeof inv.toolCallId === "string" ? inv.toolCallId : "",
+    toolName,
+    state: v5State,
+    ...(input !== undefined ? { input } : {}),
+    ...(v5State === "output-available" ? { output } : {}),
+  };
+}
+
+/** 服务端侧 legacy UI 消息（v4 形状）→ canonical v5 parts（convertToModelMessages 只认 v5 part） */
+function normalizeLegacyUiParts(m: Record<string, unknown>): Array<Record<string, unknown>> {
+  const out: Array<Record<string, unknown>> = [];
+  if (Array.isArray(m.parts)) {
+    for (const part of m.parts) {
+      if (!isRecord(part)) continue;
+      if (part.type === "tool-invocation" && isRecord(part.toolInvocation)) {
+        out.push(legacyToolInvocationToPart(part.toolInvocation));
+      } else if (
+        part.type === "reasoning" &&
+        typeof part.text !== "string" &&
+        typeof part.reasoning === "string"
+      ) {
+        const { reasoning: _legacy, ...rest } = part;
+        void _legacy;
+        out.push({ ...rest, type: "reasoning", text: part.reasoning });
+      } else {
+        out.push(part);
+      }
+    }
+  }
+  if (Array.isArray(m.toolInvocations)) {
+    for (const inv of m.toolInvocations) {
+      if (isRecord(inv)) out.push(legacyToolInvocationToPart(inv));
+    }
+  }
+  if (typeof m.content === "string" && m.content && !out.some((p) => p.type === "text")) {
+    out.unshift({ type: "text", text: m.content });
+  }
+  return out;
+}
+
+function toProviderMessages(
+  messages: unknown[],
+  onDowngrade?: (detail: string) => void
+): unknown[] {
+  return messages.flatMap((m) => {
+    if (!isRecord(m)) return [m];
+    // 无 parts / toolInvocations 的 ModelMessage 兼容形状原样直传
+    if (!Array.isArray(m.parts) && !Array.isArray(m.toolInvocations)) return [m];
+    const rawParts = Array.isArray(m.parts) ? (m.parts as unknown[]) : [];
+    const needsLegacyNormalize =
+      Array.isArray(m.toolInvocations) ||
+      rawParts.some(
+        (p) =>
+          !isRecord(p) ||
+          (p.type === "tool-invocation" && isRecord(p.toolInvocation)) ||
+          (p.type === "reasoning" && typeof p.text !== "string" && typeof p.reasoning === "string")
+      );
+    const parts = needsLegacyNormalize
+      ? normalizeLegacyUiParts(m)
+      : (rawParts as Array<Record<string, unknown>>);
+    if (!parts.length) return [];
+    try {
+      return convertToModelMessages([{ ...m, parts } as never], {
+        ignoreIncompleteToolCalls: true,
+      }) as unknown[];
+    } catch (err) {
+      // 单条不合规（畸形历史）不拖垮整轮：降级为纯文本 ModelMessage。
+      // 绝不能原样返回 UIMessage——那会让整条 prompt 被 v5 校验拒绝。
+      const role = m.role === "user" ? "user" : "assistant";
+      const textParts = parts
+        .filter((p): p is { type: string; text?: unknown } => isRecord(p) && p.type === "text")
+        .map((p) => (typeof p.text === "string" ? p.text : ""))
+        .join("");
+      onDowngrade?.(
+        `${String(m.role)} UIMessage 转换失败，降级为纯文本并丢弃非文本 part：${err instanceof Error ? err.message : String(err)}`
+      );
+      if (!textParts) return [];
+      return [{ role, content: textParts }];
+    }
+  });
+}
+
 export function createAnalyzeHandler(
   opts: AnalyzeHandlerOptions
   // 显式返回类型：避免 dts 推断穿透到 undici-types（@types/node 的 fetch 类型族），
@@ -350,7 +456,7 @@ export function createAnalyzeHandler(
             try {
               const generated = await generateText({
                 model: summaryModel,
-                maxTokens: SUMMARY_MAX_TOKENS,
+                maxOutputTokens: SUMMARY_MAX_TOKENS,
                 temperature: 0,
                 messages: [
                   {
@@ -411,7 +517,6 @@ export function createAnalyzeHandler(
       const system = primaryProjection.system;
       const projectedMessages = primaryProjection.messages;
 
-      // 使用现代 createDataStreamResponse 管理流生命周期，避免旧 StreamData 15秒悬挂超时警告与异常中止泄漏
       const runStartTs = Date.now();
       // 任务级中止控制器:abortTask(用户停止/看门狗超时)经 hub 触发后传导进
       // streamText 并以 error 语义终止订阅;预算熔断走独立 controller——只取消
@@ -425,13 +530,17 @@ export function createAnalyzeHandler(
       // 参数死锁熔断的签名失败计数（per-task 生命周期，跨模型链 fallback 重试存活）
       const deadlockState = createToolDeadlockState();
 
-      const rawResponse = createDataStreamResponse({
-        execute: async (dataStream) => {
-          // 平台通用流式心跳保活（Keep-Alive SSE）：每 15 秒向流中下发一条心跳分块，
-          // 确保模型长思考或工具长耗时执行期间 TCP 管道与 HTTP 代理始终活跃，彻底防御 Socket 空闲断开
+      // v5：createUIMessageStream（execute 回调式组装 writer）→ Response。
+      // onError 在流错误时返回客户端可见文案（缺省脱敏），语义与 v4 对齐
+      const rawResponse = createUIMessageStreamResponse({
+        stream: createUIMessageStream({
+        execute: async ({ writer: dataStream }) => {
+          // 平台通用流式心跳保活（Keep-Alive）：每 15 秒下发一条瞬态数据分块
+          // （transient：只给在途订阅、不落消息 parts），确保模型长思考或工具
+          // 长耗时执行期间 TCP 管道与 HTTP 代理始终活跃，防御 Socket 空闲断开
           const keepAliveTimer = setInterval(() => {
             try {
-              dataStream.writeData({ type: "keep_alive", ts: Date.now() });
+              writeTransientPayload(dataStream, { type: "keep_alive", ts: Date.now() });
             } catch {
               // 流若已关闭，忽略写入异常
             }
@@ -485,6 +594,15 @@ export function createAnalyzeHandler(
           let chainIndex = 0;
           let attemptSystem = system;
           let attemptMessages = projectedMessages;
+          const emitDowngrade = (detail: string) =>
+            telemetry.emit({
+              type: "warn",
+              runId,
+              sessionId: sessionIdForEvents,
+              code: "PROVIDER_MESSAGE_DOWNGRADE",
+              detail,
+            });
+          let attemptProviderMessages = toProviderMessages(attemptMessages, emitDowngrade);
 
           for (;;) {
             const spec = modelChain[chainIndex];
@@ -498,8 +616,11 @@ export function createAnalyzeHandler(
                     ? languageModel
                     : buildLanguageModel(spec),
                 system: attemptSystem,
-                // 投影后的消息（存储层历史不动；无治理需求时与入参一致）
-                messages: attemptMessages,
+                // 投影后的消息（存储层历史不动；无治理需求时与入参一致）。
+                // provider 边界形状分流：客户端 UIMessage（v5 无 content 只有 parts）
+                // 逐条转 ModelMessage（直传会被 v5 严格校验拒绝）；ModelMessage
+                // 兼容形状（内部构造历史/重放）原样直传
+                messages: attemptProviderMessages as LlmMessage[],
                 ...(temperature !== undefined ? { temperature } : {}),
                 // 推理参数按当前链路协议选用（fallback 可能切换协议，须随 spec 走）：
                 // - openai 兼容端点：reasoningEffort（o1/o3/R1 等的思考力度）
@@ -508,9 +629,9 @@ export function createAnalyzeHandler(
                   spec.protocol === "anthropic"
                     ? anthropicProviderOptions
                     : openaiProviderOptions,
-                // AI SDK v1 参数名为 maxTokens（透传 max_tokens；Anthropic 端点必填，
+                // v5 参数名 maxOutputTokens（透传 max_tokens；Anthropic 端点必填，
                 // 且开启 thinking 时必须严格大于 budget_tokens，anthropic 分支已按需抬升）
-                maxTokens: spec.protocol === "anthropic" ? anthropicMaxTokens : maxOutputTokens,
+                maxOutputTokens: spec.protocol === "anthropic" ? anthropicMaxTokens : maxOutputTokens,
                 // 任务中止信号:任一来源(硬停止/预算熔断)取消 provider 生成
                 abortSignal: anySignal([
                   taskAbortController.signal,
@@ -542,31 +663,34 @@ export function createAnalyzeHandler(
                 // 兜底工具对模型隐藏（activeTools 只过滤模型可见列表，repair
                 // 重定向后的执行走完整 tools 表不受影响）——防止模型主动调用
                 // 或模仿其命名
-                experimental_activeTools: [
+                activeTools: [
                   ...Object.keys(loadedTools),
                   "finish_task",
                   ...(mode !== "plan" ? ["request_human_input"] : []),
                 ],
-                maxSteps,
+                // v5：步数预算从 maxSteps 改为 stopWhen 停止条件（stepCountIs）
+                stopWhen: stepCountIs(maxSteps),
                 // 坏工具调用（参数校验失败/工具名不存在）不终结流：重定向到兜底
                 // 反馈工具，错误+目标工具 schema 以 tool result 反馈给模型自我纠正
+                // （v5：experimental_repairToolCall 名称保留，回调形状变更——
+                // inputSchema(toolName) 函数取代 parameterSchema，返回 input 取代 args）
                 experimental_repairToolCall: async (options) => {
                   const repaired = await repairToolCallToFeedback({
                     toolCall: options.toolCall,
                     error: options.error,
-                    parameterSchema: options.parameterSchema,
+                    inputSchema: options.inputSchema,
                   });
                   if (repaired) {
                     // 坏调用根因可诊断：模型原始输出与校验失败原因全量落遥测
                     let detail = "";
                     try {
-                      const parsed = JSON.parse(repaired.args) as {
+                      const parsed = JSON.parse(repaired.input) as {
                         reason?: string;
                         argsText?: string;
                       };
                       detail = `${parsed.reason ?? ""} | 原始args=${parsed.argsText ?? ""}`;
                     } catch {
-                      detail = repaired.args;
+                      detail = repaired.input;
                     }
                     telemetry.emit({
                       type: "warn",
@@ -578,17 +702,25 @@ export function createAnalyzeHandler(
                   }
                   return repaired;
                 },
-                // 韧性边界标记：text/reasoning/tool-call 任一分块落地即置位——
-                // 这些分块都会写进客户端流（客户端可见即视为已产出）；tool-call 不置位
-                // 的话，工具已执行后重发 streamText 会重复执行数据源查询（副作用）
+                // 韧性边界标记：text/reasoning/tool-input 任一分块落地即置位——
+                // 这些分块都会写进客户端流（客户端可见即视为已产出）；工具输出
+                // 不置位的话，工具已执行后重发 streamText 会重复执行数据源查询
+                // （副作用）。v5 part 名：reasoning→reasoning-start/delta、
+                // tool-call→tool-input-available、tool-call-delta→tool-input-delta
                 onChunk: ({ chunk }) => {
+                  const t = (chunk as { type?: string }).type ?? "";
                   if (
-                    chunk.type === "text-delta" ||
-                    chunk.type === "reasoning" ||
-                    chunk.type === "tool-call" ||
-                    chunk.type === "tool-call-streaming-start" ||
-                    chunk.type === "tool-call-delta" ||
-                    (chunk.type as string) === "tool-result"
+                    t === "text-delta" ||
+                    t === "text-start" ||
+                    t === "reasoning-start" ||
+                    t === "reasoning-delta" ||
+                    t === "tool-input-start" ||
+                    t === "tool-input-delta" ||
+                    t === "tool-call" ||
+                    t === "tool-result" ||
+                    // v5 fullStream 的工具失败分块：工具已执行（可能有副作用）后
+                    // 必须视为已产出，禁止 fallback 重跑同一调用
+                    t === "tool-error"
                   ) {
                     emittedContent = true;
                   }
@@ -634,6 +766,7 @@ export function createAnalyzeHandler(
               );
               attemptSystem = nextProjection.system;
               attemptMessages = nextProjection.messages;
+              attemptProviderMessages = toProviderMessages(attemptMessages, emitDowngrade);
             }
           }
           } finally {
@@ -662,6 +795,7 @@ export function createAnalyzeHandler(
           });
           return err instanceof Error ? err.message : String(err);
         },
+        }),
       });
 
       if (clientSessionId) {
@@ -681,16 +815,9 @@ export function createAnalyzeHandler(
         detail: err instanceof Error ? err.message : String(err),
       });
       const errorMessage = err instanceof Error ? err.message : "Unknown error";
-      return new Response(
-        `3:${JSON.stringify(errorMessage)}\n`,
-        {
-          status: 200,
-          headers: {
-            "Content-Type": "text/plain; charset=utf-8",
-            "x-vercel-ai-data-stream": "v1",
-          },
-        }
-      );
+      // v5 SSE 包裹的错误响应（裸 NDJSON 会被客户端 SSE 解析器静默忽略——见
+      // streamWriter.uiStreamErrorResponse 注释）；泄露面与 v4 对齐（err.message）
+      return uiStreamErrorResponse(errorMessage);
     } finally {
       releaseAdmission?.();
       releaseAdmission = undefined;

@@ -1,11 +1,11 @@
-import type { Message } from "@ai-sdk/react";
+import type { PlatformChatMessage } from "@/lib/uiMessage";
 
 export interface ChatSession {
   id: string;
   title: string;
   createdAt: number;
   updatedAt: number;
-  messages: Message[];
+  messages: PlatformChatMessage[];
   /** 会话启用的数据源 id；undefined = 全选（跟随全局启用项） */
   enabledSources?: string[];
 }
@@ -37,16 +37,16 @@ export function clearLegacySessions(): void {
  * welcomeMessage 是 defineApp 必填项，正常路径永远走应用自治欢迎语，
  * 本兜底只防御 registry 异常形态，不承载任何应用领域宣称。
  */
-export function buildWelcomeMessage(): Message {
+export function buildWelcomeMessage(): PlatformChatMessage {
   return {
     id: "welcome",
     role: "assistant",
-    content: "👋 你好！我是本平台的智能助手，有什么可以帮你的？",
+    parts: [{ type: "text", text: "👋 你好！我是本平台的智能助手，有什么可以帮你的？" }],
   };
 }
 
 /** 首屏初始占位（领域中立），进入会话后被应用欢迎语覆盖 */
-export const DEFAULT_WELCOME_MESSAGE: Message = buildWelcomeMessage();
+export const DEFAULT_WELCOME_MESSAGE: PlatformChatMessage = buildWelcomeMessage();
 
 /**
  * 读取所有历史会话

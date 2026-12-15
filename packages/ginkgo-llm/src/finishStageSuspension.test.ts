@@ -23,8 +23,8 @@ function makeStage() {
     runId: "run_susp" as never,
     sessionIdForEvents: "sess_1",
     dataStream: {
-      writeData: (chunk: Record<string, unknown>) => writes.push(chunk),
-      writeMessageAnnotation: () => {},
+      // v5 writer：write(UIMessageChunk)；平台载荷统一为 data-ginkgo part
+      write: (chunk: Record<string, unknown>) => writes.push(chunk),
     } as never,
     deliverable: {
       evidenceMarkers: [],
@@ -53,12 +53,17 @@ describe("FinishStage.markSuspended", () => {
     const { stage, writes, persistResumable } = makeStage();
     stage.markSuspended();
 
+    // v5：平台载荷统一为 data-ginkgo part，业务载荷在 .data
     expect(writes).toEqual([
       {
-        type: "task_finish",
-        termination: SUSPENSION_TERMINATION,
-        status: SUSPENSION_STATUS,
-        resumable: false,
+        type: "data-ginkgo",
+        id: "task_finish",
+        data: {
+          type: "task_finish",
+          termination: SUSPENSION_TERMINATION,
+          status: SUSPENSION_STATUS,
+          resumable: false,
+        },
       },
     ]);
     expect(persistResumable).toHaveBeenCalledWith(SUSPENSION_TERMINATION, SUSPENSION_STATUS);
@@ -80,15 +85,21 @@ describe("FinishStage.markSuspended", () => {
   it("挂起后到达的 onFinish 不再二次收尾（不覆盖终态）", () => {
     const { stage, writes, persistResumable } = makeStage();
     stage.markSuspended();
-    stage.onFinish({ usage: { promptTokens: 10, completionTokens: 5 } });
-    expect(writes.filter((chunk) => chunk.type === "task_finish")).toHaveLength(1);
+    stage.onFinish({ usage: { inputTokens: 10, outputTokens: 5 } });
+    expect(
+      writes.filter((chunk) => (chunk.data as { type?: string })?.type === "task_finish")
+    ).toHaveLength(1);
     expect(persistResumable).toHaveBeenCalledTimes(1);
   });
 
   it("未挂起时 onFinish 行为不变（自然终态照旧下发）", () => {
     const { stage, writes } = makeStage();
-    stage.onFinish({ usage: { promptTokens: 10, completionTokens: 5 } });
-    const finish = writes.find((chunk) => chunk.type === "task_finish");
+    stage.onFinish({ usage: { inputTokens: 10, outputTokens: 5 } });
+    const finish = (
+      writes.find((chunk) => (chunk.data as { type?: string })?.type === "task_finish") as {
+        data?: Record<string, unknown>;
+      }
+    )?.data;
     expect(finish).toMatchObject({ termination: "natural", status: "completed" });
   });
 });

@@ -20,35 +20,45 @@ describe("zodTool", () => {
   async function captureModelVisibleTools(): Promise<{
     tools?: Array<{ name: string; parameters: unknown }>;
   }> {
-    let mode: { tools?: Array<{ name: string; parameters: unknown }> } | undefined;
+    let captured: {
+      tools?: Array<{ name: string; inputSchema?: unknown }>;
+    } | undefined;
     const result = streamText({
+      // v2 规范 mock（ai@5 仅支持 v2）：doStream 产出 v2 流分块；
+      // 模型可见工具在 v2 位于 CallOptions.tools（字段 inputSchema，wire 序列化后才变 input_schema）
       model: {
-        specificationVersion: "v1" as const,
+        specificationVersion: "v2" as const,
         provider: "mock",
         modelId: "mock-model",
-        doStream: async (opts: { mode?: typeof mode }) => {
-          mode = opts.mode;
+        maxOutputTokens: undefined,
+        doStream: async (opts: {
+          tools?: Array<{ name: string; inputSchema?: unknown }>;
+        }) => {
+          captured = opts;
           return {
             stream: simulateReadableStream({
               chunks: [
-                { type: "response-metadata", id: "mock-id" },
-                { type: "text-delta", textDelta: "ok" },
+                { type: "stream-start", warnings: [] },
+                { type: "text-start", id: "t1" },
+                { type: "text-delta", id: "t1", delta: "ok" },
+                { type: "text-end", id: "t1" },
                 {
                   type: "finish",
                   finishReason: "stop",
-                  usage: { promptTokens: 1, completionTokens: 1 },
+                  usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+                  warnings: [],
                 },
               ],
             }),
             rawCall: { rawPrompt: null, rawSettings: {} },
-          };
+          } as never;
         },
       } as never,
       prompt: "hi",
       tools: {
         read_example: zodTool({
           description: "示例工具",
-          parameters: exampleSchema,
+          inputSchema: exampleSchema,
           execute: async () => ({ ok: true }),
         }),
       },
@@ -56,7 +66,13 @@ describe("zodTool", () => {
     for await (const _chunk of result.fullStream) {
       void _chunk; // 消费驱动管线
     }
-    return mode ?? {};
+    // v2 wire：模型可见工具经 inputSchema 下发（测试面仍以 parameters 语义断言）
+    return {
+      tools: captured?.tools?.map((t) => ({
+        name: t.name,
+        parameters: t.inputSchema,
+      })),
+    };
   }
 
   it("模型视角:收到完整参数定义(properties/required/description),不再丢失", async () => {
@@ -80,7 +96,7 @@ describe("zodTool", () => {
     let received: unknown;
     const t = zodTool({
       description: "示例工具",
-      parameters: exampleSchema,
+      inputSchema: exampleSchema,
       execute: async (args) => {
         received = args;
         return { ok: true };
@@ -97,7 +113,7 @@ describe("zodTool", () => {
   it("校验视角:参数校验失败返回结构化错误反馈(isError),不上抛", async () => {
     const t = zodTool({
       description: "示例工具",
-      parameters: exampleSchema,
+      inputSchema: exampleSchema,
       execute: async () => ({ ok: true }),
     });
     // path 缺失 + startLine 类型错

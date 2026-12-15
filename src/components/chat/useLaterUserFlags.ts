@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import type { Message } from "@ai-sdk/react";
+import type { ViewModelMessage } from "@/lib/uiMessage";
 
 /**
  * 「此消息之后是否存在用户轮次」的 O(n) 反向累积（HITL 卡生命周期判定）。
@@ -11,7 +11,7 @@ import type { Message } from "@ai-sdk/react";
  * 拷贝。本 hook 一次反向累积成型，调用点退化为 O(1) 索引读取，布尔 prop
  * 保持 memo 友好。
  */
-export function useLaterUserFlags(messages: Message[]): boolean[] {
+export function useLaterUserFlags(messages: ViewModelMessage[]): boolean[] {
   return useMemo(() => {
     const flags: boolean[] = new Array(messages.length);
     let seen = false;

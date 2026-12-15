@@ -12,7 +12,7 @@
 ┌─────────────────────────────────────────────────────────────────┐
 │ 宿主壳层 src/（应用无关）                                          │
 │ ChatDashboard · AppSwitcher · ChatSidebar · MessageList ·        │
-│ /api/analyze（统一入口）· middleware · sessionStore/dashboardStore │
+│ /api/analyze（统一入口）· proxy · sessionStore/dashboardStore   │
 ├─────────────────────────────────────────────────────────────────┤
 │ 应用插件层 packages/apps/*（协议：@ginkgolab/app-sdk）       │
 │   app-analytics：数据智能（深度应用，工厂装配）                      │
@@ -484,7 +484,7 @@ interface AppHttpHandler {
 ```
 
 - `AppHttpRequest = { raw: Request; params: Record<string, string> }`——原始请求与 `:param` 捕获（已 decode）；handler 返回标准 `Response`（状态码/响应体应用自治，厚路由编排实现零适配复用）。
-- 宿主门禁三重：应用已注册 / 已启用 / method+pattern 匹配；鉴权由 middleware 统一拦截 `/api/*`；plan 档收敛由 handler 自担。
+- 宿主门禁三重：应用已注册 / 已启用 / method+pattern 匹配；鉴权由 proxy 统一拦截 `/api/*`；plan 档收敛由 handler 自担。
 - 首个消费者：analytics 的看板/方法卡面（`dashboards` CRUD、`:id/refresh`、`save-as-template`、`preview-query`、`from-template`、`methodology`，见 `@ginkgolab/app-analytics/server/httpRoutes`）。编排实现与动作网关（dispatchAction）可复用同一份厚路由 handler。
 
 

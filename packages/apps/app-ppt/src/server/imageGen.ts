@@ -25,7 +25,7 @@ export function buildGenerateImageTool(sandboxDir: string) {
       "把 SVG 矢量描述渲染为 PNG 配图并保存到沙箱 assets/ 目录（供幻灯片 spec 配图页引用）。" +
       "适合绘制图示/插画/装饰图形：用 SVG 元素（rect/circle/path/text/gradient）描述构图，" +
       "根元素需声明 width/height。生成后引用该路径并重新编译。",
-    parameters: z.object({
+    inputSchema: z.object({
       name: z
         .string()
         .describe('图片文件名（不含扩展名），如 "arch-diagram"；重名会覆盖'),

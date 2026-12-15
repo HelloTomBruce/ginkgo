@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
+import { messageText } from "./uiMessage";
 import {
   generateSessionTitle,
   createNewSession,
@@ -77,8 +78,8 @@ describe("setSessionEnabledSources", () => {
 
 describe("欢迎语兜底", () => {
   it("领域中立占位：不承载任何应用领域宣称（应用欢迎语由 client.welcomeMessage 自治）", () => {
-    expect(DEFAULT_WELCOME_MESSAGE.content).toContain("智能助手");
-    expect(DEFAULT_WELCOME_MESSAGE.content).not.toContain("数据分析");
-    expect(DEFAULT_WELCOME_MESSAGE.content).not.toContain("数据源");
+    expect(messageText(DEFAULT_WELCOME_MESSAGE)).toContain("智能助手");
+    expect(messageText(DEFAULT_WELCOME_MESSAGE)).not.toContain("数据分析");
+    expect(messageText(DEFAULT_WELCOME_MESSAGE)).not.toContain("数据源");
   });
 });

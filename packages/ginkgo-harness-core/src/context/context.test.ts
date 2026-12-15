@@ -40,6 +40,33 @@ describe("harness-core: context", () => {
     expect(total).toBe(tokens1 + tokens2);
   });
 
+  it("v5 file part（dataUri base64）不计入大额 token 估算；data-* 平台 part 不计入", () => {
+    const bigUri = `data:image/png;base64,${"A".repeat(1_000_000)}`;
+    const imageMessage = {
+      role: "user",
+      parts: [
+        { type: "text", text: "看图" },
+        { type: "file", url: bigUri, mediaType: "image/png" },
+      ],
+    };
+    const imageTokens = estimateMessageTokens(imageMessage);
+    // 1MB base64 若被当文本估算会达数十万 token；固定成本估算应远小于 1000
+    expect(imageTokens).toBeLessThan(1000);
+
+    const withDataPart = {
+      role: "assistant",
+      parts: [
+        { type: "text", text: "ok" },
+        { type: "data-ginkgo", data: { type: "context_usage", promptTokens: 123 } },
+      ],
+    };
+    const withoutData = {
+      role: "assistant",
+      parts: [{ type: "text", text: "ok" }],
+    };
+    expect(estimateMessageTokens(withDataPart)).toBe(estimateMessageTokens(withoutData));
+  });
+
   it("projectMessagesWithPruning leaves within-budget messages untouched", () => {
     const messages: HcMessage[] = [
       { role: "user", content: "hi" },
@@ -65,7 +92,7 @@ describe("harness-core: context", () => {
       { role: "user", content: "query database" },
       {
         role: "assistant",
-        content: [{ type: "tool-call", toolCallId: "c1", toolName: "db_query", args: {} }],
+        content: [{ type: "tool-call", toolCallId: "c1", toolName: "db_query", input: {} }],
       } as unknown as HcMessage,
       {
         role: "tool",
@@ -74,7 +101,7 @@ describe("harness-core: context", () => {
             type: "tool-result",
             toolCallId: "c1",
             toolName: "db_query",
-            result: { huge: "x".repeat(500) },
+            output: { type: "json", value: { huge: "x".repeat(500) } },
           },
         ],
       } as unknown as HcMessage,
@@ -85,8 +112,10 @@ describe("harness-core: context", () => {
     expect(result.pruned).toBe(true);
     expect(result.prunedCount).toBe(1);
 
-    const toolMsg = result.messages[2] as { content: Array<{ result: string; toolCallId: string }> };
-    expect(toolMsg.content[0].result).toContain("[已裁剪: db_query]");
+    const toolMsg = result.messages[2] as {
+      content: Array<{ output: { type: string; value: string }; toolCallId: string }>;
+    };
+    expect(toolMsg.content[0].output.value).toContain("[已裁剪: db_query]");
     // Protocol intact: toolCallId and toolName preserved
     expect(toolMsg.content[0].toolCallId).toBe("c1");
   });
@@ -102,7 +131,7 @@ describe("harness-core: context", () => {
       { role: "user", content: "msg 1" },
       {
         role: "tool",
-        content: [{ type: "tool-result", toolCallId: "c1", toolName: "protected_tool", result: "secret" }],
+        content: [{ type: "tool-result", toolCallId: "c1", toolName: "protected_tool", output: { type: "text", value: "secret" } }],
       } as unknown as HcMessage,
       { role: "user", content: "msg 3" },
     ];
@@ -116,8 +145,10 @@ describe("harness-core: context", () => {
       },
     });
 
-    const toolMsg = result.messages[1] as { content: Array<{ result: string }> };
-    expect(toolMsg.content[0].result).toBe("secret");
+    const toolMsg = result.messages[1] as {
+      content: Array<{ output: { type: string; value: string } }>;
+    };
+    expect(toolMsg.content[0].output.value).toBe("secret");
   });
 
   it("trimOrphanToolMessages strips leading orphan tool messages and ensures user first", () => {

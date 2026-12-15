@@ -1,12 +1,17 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { uiStreamResult } from "./testing/uiStreamMock";
 import { createAnalyzeHandler } from "./handler";
 import { SessionStreamHub, type HarnessEvent } from "@ginkgolab/harness-core";
 import type { AuthContext } from "./handler";
 import { streamText } from "./ai";
 
 vi.mock("@ai-sdk/openai", () => ({
-  createOpenAI: vi.fn(() => vi.fn(() => ({}))),
+  createOpenAI: vi.fn(() => {
+    const provider = vi.fn(() => ({}));
+    (provider as unknown as { chat: unknown }).chat = vi.fn(() => ({}));
+    return provider;
+  }),
 }));
 
 vi.mock("@ai-sdk/anthropic", () => ({
@@ -23,20 +28,9 @@ vi.mock("ai", async (importOriginal) => {
 });
 
 /** 依赖注入接缝：真 manager 读临时配置文件，仅 tools（IO）覆写为 mock */
-/** 贴近真实 SDK 契约的 streamText mock：字节经 toDataStream 交付 */
+/** 贴近 v5 SDK 契约的 streamText mock：chunk 对象经 toUIMessageStream 交付 */
 function streamResult(chunks: string[]): ReturnType<typeof streamText> {
-  return {
-    toDataStream: () =>
-      new ReadableStream<Uint8Array>({
-        start(controller) {
-          const encoder = new TextEncoder();
-          for (const chunk of chunks) {
-            controller.enqueue(encoder.encode(chunk));
-          }
-          controller.close();
-        },
-      }),
-  } as unknown as ReturnType<typeof streamText>;
+  return uiStreamResult({ chunks });
 }
 
 function makeRequest(
@@ -207,14 +201,16 @@ describe("WS-10 跨租户重接防护（10.3）", () => {
   it("租户 B 带 A 的 sessionId reconnect/stop 均不命中 A 的任务", async () => {
     let finishStream: (() => void) | undefined;
     vi.mocked(streamText).mockReturnValue({
-      toDataStream: () =>
-        new ReadableStream<Uint8Array>({
+      toUIMessageStream: () =>
+        new ReadableStream({
           start(controller) {
-            controller.enqueue(new TextEncoder().encode('0:"chunk1"\n'));
+            controller.enqueue({ type: "text-start", id: "t" });
+            controller.enqueue({ type: "text-delta", id: "t", delta: "chunk1" });
             void new Promise<void>((resolve) => {
               finishStream = resolve;
             }).then(() => {
-              controller.enqueue(new TextEncoder().encode('0:"chunk2"\n'));
+              controller.enqueue({ type: "text-delta", id: "t", delta: "chunk2" });
+              controller.enqueue({ type: "text-end", id: "t" });
               controller.close();
             });
           },
@@ -307,7 +303,7 @@ describe("WS-10 env 凭证借用开关（10.4）", () => {
 
     const res = await POST(makeRequest({ messages: [] }));
     expect(res.status).toBe(200);
-    expect(res.headers.get("x-vercel-ai-data-stream")).toBe("v1");
+    expect(res.headers.get("x-vercel-ai-ui-message-stream")).toBe("v1");
     const text = await res.text();
     expect(text).toContain("API Key");
     // 平台 env 凭证未被借用

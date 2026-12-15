@@ -19,7 +19,7 @@ const ABORTED_RESULT = {
   error: "上一轮任务在工具执行期间被中止（超时/服务重启/手动停止），该调用未完成",
 };
 
-function isRecord(v: unknown): v is AnyRecord {
+export function isRecord(v: unknown): v is AnyRecord {
   return v !== null && typeof v === "object";
 }
 
@@ -34,7 +34,8 @@ function fixInvocation(t: AnyRecord): AnyRecord {
   };
 }
 
-/** parts 数组：修复 type:"tool-invocation" 分片内嵌的悬空调用 */
+/** parts 数组：修复悬空工具调用——v1 包裹形态（tool-invocation + toolInvocation）与
+ * v5 扁平形态（type:"tool-<name>"，state 非 output-*，input/output）双感知 */
 function fixParts(parts: unknown): unknown {
   if (!Array.isArray(parts)) return parts;
   let changed = false;
@@ -45,6 +46,32 @@ function fixParts(parts: unknown): unknown {
         changed = true;
         return { ...p, toolInvocation: fixed };
       }
+      return p;
+    }
+    // reasoning part 必须是 v5 形状（text 字段）：老数据只有 reasoning 字段时
+    // convertToModelMessages 产出无 text 的 reasoning part，整条历史被 v5 校验拒绝
+    if (isRecord(p) && p.type === "reasoning" && typeof p.text !== "string") {
+      const legacy = typeof p.reasoning === "string" ? p.reasoning : "";
+      changed = true;
+      return { ...p, text: legacy };
+    }
+    // v5 扁平工具 part：非终态（input-streaming / input-available）→ 合成已中止结果，
+    // 否则 convertToModelMessages 拒绝历史转换（provider 边界）
+    if (
+      isRecord(p) &&
+      typeof p.type === "string" &&
+      (p.type.startsWith("tool-") || p.type === "dynamic-tool") &&
+      p.type !== "tool-invocation" &&
+      p.state !== "output-available" &&
+      p.state !== "output-error"
+    ) {
+      changed = true;
+      return {
+        ...p,
+        state: "output-available",
+        ...(isRecord(p.input) ? {} : { input: {} }),
+        output: ABORTED_RESULT,
+      };
     }
     return p;
   });

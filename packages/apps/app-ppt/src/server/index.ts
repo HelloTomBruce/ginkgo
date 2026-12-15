@@ -66,7 +66,7 @@ function buildDeckStatusTool(sandboxDir: string, permission: "readonly" | "full"
     description:
       "查看演示工作流当前阶段与下一步建议。状态从沙箱事实推导（spec 内容 + 产物 freshness），" +
       "不依赖对话记忆——不确定下一步、续接旧任务、或需要确认进度时调用。返回 stage/进度/产物状态/issues 清单/nextAction。",
-    parameters: z.object({
+    inputSchema: z.object({
       specPath: z
         .string()
         .optional()
@@ -90,7 +90,7 @@ function buildValidateDeckTool(sandboxDir: string) {
       "校验沙箱内 slide-spec 的结构合法性（确定性校验，零产物成本）：布局/模板槽位/图表数据/notes 等清单式返回；" +
       "layouts 存在时返回刷新的 previewDsl（版式微调无需编译即可获得权威预览）。配图文件缺失不阻断（编译时才要求存在）。" +
       "**填充阶段的每次编辑后调用本工具自修——编译（compile_deck）只在交付时执行一次**。",
-    parameters: z.object({
+    inputSchema: z.object({
       specPath: z
         .string()
         .optional()
@@ -120,7 +120,7 @@ function buildCompileDeckTool(sandboxDir: string) {
       "填充过程中的编辑用 validate_deck 校验即可，无需反复编译；交付前若 spec 有改动，本工具必须重跑一次（否则产物过期）。" +
       "spec 含 layouts 版式库时，返回的 previewDsl 字段是版式预览的对话渲染代码——" +
       "原样粘贴到回复即可请用户确认版式（禁止手写或改动参数，否则预览与产物不一致）。",
-    parameters: z.object({
+    inputSchema: z.object({
       specPath: z
         .string()
         .optional()

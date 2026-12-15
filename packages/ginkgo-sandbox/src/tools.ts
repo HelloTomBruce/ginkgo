@@ -3,7 +3,7 @@ import path from "node:path";
 import { exec } from "node:child_process";
 import { promisify } from "node:util";
 import { z } from "zod";
-import type { CoreTool } from "ai";
+import type { Tool } from "ai";
 import { zodTool, type ToolModeCapability } from "@ginkgolab/harness-core";
 import type { SandboxPermission } from "./permission";
 import {
@@ -47,11 +47,11 @@ const DEFAULT_IGNORE_PATTERNS = new Set([
  * 无需为每类操作造一把专用工具。
  */
 
-/** CoreTool + 模式能力标记（类型定义在 harness-core，此处仅做交叉） */
-export type ModeScopedCoreTool = CoreTool & ToolModeCapability;
+/** Tool + 模式能力标记（类型定义在 harness-core，此处仅做交叉） */
+export type ModeScopedCoreTool = Tool & ToolModeCapability;
 
 /** 在原子工具上标注模式能力（结构化字段，plan 档守卫读取） */
-function withMutating(tool: CoreTool, mutating: boolean): CoreTool {
+function withMutating(tool: Tool, mutating: boolean): Tool {
   return { ...tool, mutating } as ModeScopedCoreTool;
 }
 
@@ -119,7 +119,7 @@ function buildReadFileTool({ workspaceDir }: SandboxToolDeps) {
   return zodTool({
     description:
       "读取工作区内文件的文本内容。支持通过 startLine 和 endLine 参数进行分页/行切片读取，防止大文件超出 Token 限制。仅需目录结构时请用 list_dir，不要用本工具逐个试探文件名。",
-    parameters: z.object({
+    inputSchema: z.object({
       path: z.string().describe("相对于工作区根目录的文件相对路径"),
       startLine: z.number().int().positive().optional().describe("起始行号（从 1 开始，包含）"),
       endLine: z.number().int().positive().optional().describe("结束行号（包含）"),
@@ -164,7 +164,7 @@ function buildWriteFileTool({ workspaceDir }: SandboxToolDeps) {
   return zodTool({
     description:
       "在工作区内创建或全量覆写文件。父级目录不存在时会自动递归创建。修改现有文件的小片段请优先用 edit_file（更省 Token 且避免误覆写）；Plan 只读模式下本工具不可用，需先经 request_build_permission 申请切换。",
-    parameters: z.object({
+    inputSchema: z.object({
       path: z.string().describe("相对于工作区根目录的文件相对路径"),
       content: z.string().describe("要写入文件的完整文本内容"),
     }),
@@ -199,7 +199,7 @@ function buildEditFileTool({ workspaceDir }: SandboxToolDeps) {
   return zodTool({
     description:
       "在工作区内的现有文件中查找特定文本块并做精准替换（比全量覆写更节省 Token 且更安全）。target 需唯一匹配且大段重写时改用 write_file 全量覆写；新建文件请用 write_file（本工具只能改已有文件）。",
-    parameters: z.object({
+    inputSchema: z.object({
       path: z.string().describe("相对于工作区根目录的文件相对路径"),
       target: z.string().describe("需要被替换的目标文本片段（需严格与原文件匹配）"),
       replacement: z.string().describe("替换后的新文本内容"),
@@ -247,7 +247,7 @@ function buildCheckpointTool({ workspaceDir }: SandboxToolDeps) {
       "文件变更检查点：write_file/edit_file 在落盘前自动快照（保留最近 10 次）。" +
       "action=\"list\" 列出全部（序号/操作/路径/时间）；action=\"restore\" 按序号恢复到变更前状态——撤销误写" +
       "（恢复「新建」类快照会删除该文件）。仅覆盖 write_file/edit_file 入口，shell 命令产生的文件改动不在快照范围。",
-    parameters: z.object({
+    inputSchema: z.object({
       action: z.enum(["list", "restore"]).describe("list=列出可用检查点；restore=按 seq 恢复"),
       seq: z
         .string()
@@ -282,7 +282,7 @@ function buildCheckpointTool({ workspaceDir }: SandboxToolDeps) {
 function buildRunCommandTool({ workspaceDir, extraEnv }: SandboxToolDeps) {  return zodTool({
     description:
       "在当前工作区目录下执行终端 Shell 命令（如构建、安装、代码检查、运行脚本等）。具有命令安全拦截与 30s 超时防护。读写文件内容请优先用 read_file/write_file/edit_file 工具，不要借 shell 命令绕行；高危破坏性命令会被安全策略拦截。",
-    parameters: z.object({
+    inputSchema: z.object({
       command: z.string().describe("要执行的 Shell 命令行"),
       timeoutMs: z.number().int().positive().optional().describe("超时毫秒数，默认 30,000ms"),
     }),
@@ -340,7 +340,7 @@ function buildListDirTool({ workspaceDir }: SandboxToolDeps) {
   return zodTool({
     description:
       "列出工作区内指定目录的文件和子目录树结构，自动过滤 node_modules、.git 等无关目录。已知确切文件路径时直接 read_file，不要用本工具层层探查。",
-    parameters: z.object({
+    inputSchema: z.object({
       path: z.string().optional().describe("相对工作区的目录路径，缺省为根目录"),
       depth: z.number().int().positive().optional().describe("最大遍历深度，缺省为 2"),
     }),
@@ -399,12 +399,12 @@ function buildListDirTool({ workspaceDir }: SandboxToolDeps) {
 }
 
 /** 模式提权审批工具（在 Plan 规划只读模式下向用户申请切入 Build 模式） */
-export function buildRequestBuildPermissionTool(): CoreTool {
+export function buildRequestBuildPermissionTool(): Tool {
   return zodTool({
     description:
       "当处于 Plan 规划模式（只读）且当前任务需要修改代码、创建文件、安装依赖或执行命令时，" +
       "调用此工具向用户申请切换至 Build 模式的执行权限，并向用户展示拟修改方案清单与风险评估。",
-    parameters: z.object({
+    inputSchema: z.object({
       summary: z.string().describe("技术方案摘要与本次申请提权的原因"),
       changes: z
         .array(
@@ -451,12 +451,12 @@ export function createSandboxTools(opts: {
   permission?: SandboxPermission;
   /** run_command 子进程的额外环境变量（白名单之上的显式放行，如 GITHUB_TOKEN） */
   env?: Record<string, string>;
-}): Record<string, CoreTool> {
+}): Record<string, Tool> {
   const deps: SandboxToolDeps = {
     workspaceDir: opts.sandboxDir,
     extraEnv: opts.env,
   };
-  const tools: Record<string, CoreTool> = {
+  const tools: Record<string, Tool> = {
     read_file: withMutating(buildReadFileTool(deps), false),
     // 只读目录浏览：无副作用，readonly 档同样装配（规划期看目录结构是刚需）
     list_dir: withMutating(buildListDirTool(deps), false),

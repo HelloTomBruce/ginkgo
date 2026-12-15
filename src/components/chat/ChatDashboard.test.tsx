@@ -13,35 +13,32 @@ import type {
   AppQuickActionModalProps,
   AppWorkspaceProps,
 } from "@ginkgolab/app-sdk";
+import { normalizeLegacyMessage } from "@/lib/uiMessage";
 
 // useChat mock 构造器：vi.mock 工厂被提升到文件顶部，只能引用 vi.hoisted 产物与导入值（惰性求值）
 const buildUseChatResult = vi.hoisted(
   () =>
-    // UIMessage 结构子集即可（测试消息含 role/content/id/annotations）
+    // v2 useChat 返回形状子集（messages 为宿主视图模型：role/content/id/annotations）
     (
-      messages: Array<{ role: string; content: string; id?: string; annotations?: unknown[] }>,
-      data: unknown[] = []
-    ) =>
-      ({
+      // mock 面放宽：视图子集与 UIMessage 字面量都接收（useChat mock 不做协议校验）
+      messages: readonly unknown[],
+      _data: unknown[] = []
+    ) => {
+      void _data; // 占位保留签名（v2 下 StreamData 走 onData，不再经工厂注入）
+      return {
         messages,
         setMessages: vi.fn(),
-        input: "",
-        setInput: vi.fn(),
-        handleInputChange: vi.fn(),
-        handleSubmit: vi.fn((e?: { preventDefault?: () => void }) =>
-          e?.preventDefault?.()
-        ),
-        status: "ready" as const,
-        append: vi.fn(),
-        isLoading: false,
-        error: undefined,
-        reload: vi.fn(),
+        sendMessage: vi.fn(),
+        regenerate: vi.fn(),
         stop: vi.fn(),
-        setData: vi.fn(),
-        id: "mock-chat",
+        resumeStream: vi.fn(),
+        clearError: vi.fn(),
         addToolResult: vi.fn(),
-        data: data as never,
-      })
+        status: "ready" as const,
+        error: undefined,
+        id: "mock-chat",
+      };
+    }
 );
 const defaultUseChatResult = () => buildUseChatResult([DEFAULT_WELCOME_MESSAGE]);
 
@@ -76,6 +73,21 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     vi.unstubAllGlobals();
     vi.mocked(useChat).mockImplementation(defaultUseChatResult as never);
   });
+
+  /**
+   * v2 提交面辅助：controller 自持输入态（空输入直接 return，不发消息），
+   * 程序化提交前必须先真实填入文本。等待 bootstrap 完成（textarea 解除禁用）再填。
+   * 用 textarea 标签定位：侧栏历史搜索框是页面上另一个 role=textbox。
+   */
+  async function fillChatInput(value: string) {
+    const textarea = document.querySelector(
+      "textarea"
+    ) as HTMLTextAreaElement | null;
+    expect(textarea).not.toBeNull();
+    await waitFor(() => expect(textarea).not.toBeDisabled());
+    fireEvent.change(textarea as HTMLTextAreaElement, { target: { value } });
+    return textarea as HTMLTextAreaElement;
+  }
 
   it("渲染欢迎消息文本", async () => {
     render(<ChatDashboard />);
@@ -112,22 +124,29 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
   });
 
   it("欢迎态提交首条消息：先落库建空会话（不写欢迎语），再把 sessionId 随本轮请求下发", async () => {
-    const handleSubmit = vi.fn((e?: { preventDefault?: () => void }) =>
-      e?.preventDefault?.()
-    );
+    // v2 交互面：controller 自持输入态，提交收敛到 sendMessage（不再经 mock handleSubmit）
+    const sendMessage = vi.fn();
     vi.mocked(useChat).mockImplementation(
-      () => ({ ...buildUseChatResult([]), handleSubmit }) as never
+      () => ({ ...buildUseChatResult([]), sendMessage }) as never
     );
     render(<ChatDashboard />);
     await screen.findByTestId("welcome-state");
 
+    await fillChatInput("你好");
     const form = document.querySelector("form") as HTMLFormElement;
     fireEvent.submit(form);
 
-    await waitFor(() => expect(handleSubmit).toHaveBeenCalled());
-    expect(handleSubmit).toHaveBeenLastCalledWith(expect.anything(), {
-      body: { mode: "plan", sessionId: expect.any(String) },
-    });
+    await waitFor(() => expect(sendMessage).toHaveBeenCalled());
+    // 第一参数为 {text} 消息对象；options 另含 headers，body 用 objectContaining 锁关键域
+    expect(sendMessage).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        body: expect.objectContaining({
+          mode: "plan",
+          sessionId: expect.any(String),
+        }),
+      })
+    );
 
     const sessionPosts = vi
       .mocked(fetch)
@@ -195,7 +214,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     ).toBeInTheDocument();
   });
 
-  it("useChat body 透传当前会话 enabledSources", async () => {
+  it("sendMessage options.body 透传当前会话 enabledSources（v2 无静态 body：随每次提交显式下发）", async () => {
     const session = makeSessionRecord({
       title: "带数据源会话",
       enabledSources: ["postgres"],
@@ -203,20 +222,26 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     });
     server.seed([session], session.id);
 
+    const sendMessage = vi.fn();
+    vi.mocked(useChat).mockImplementation(
+      () => ({ ...defaultUseChatResult(), sendMessage }) as never
+    );
     render(<ChatDashboard />);
 
-    // bootstrap 完成后 activeSession 就绪，useChat 随重渲染收到新 body
-    await waitFor(() => {
-      const config = vi.mocked(useChat).mock.calls.at(-1)?.[0] as {
-        body?: { sources?: string[] };
-      };
-      expect(config?.body?.sources).toEqual(["postgres"]);
-    });
-    const config = vi.mocked(useChat).mock.calls.at(-1)?.[0] as {
-      body?: { sources?: string[] };
+    // bootstrap 完成后 activeSession 就绪；触发一次提交，断言本轮请求体携带会话数据源
+    // （标题在侧栏列表与顶栏标题栏两处出现，用 findAllByText）
+    await screen.findAllByText("带数据源会话");
+    await fillChatInput("分析一下");
+    const form = document.querySelector("form") as HTMLFormElement;
+    fireEvent.submit(form);
+    await waitFor(() => expect(sendMessage).toHaveBeenCalled());
+
+    const options = sendMessage.mock.calls.at(-1)?.[1] as {
+      body?: Record<string, unknown>;
     };
-    expect(config?.body).not.toHaveProperty("gitlabUrl");
-    expect(config?.body).not.toHaveProperty("gitlabToken");
+    expect(options?.body?.sources).toEqual(["postgres"]);
+    expect(options?.body).not.toHaveProperty("gitlabUrl");
+    expect(options?.body).not.toHaveProperty("gitlabToken");
   });
 
   it("会话开始后（已有用户消息）数据源选择器锁定为只读", async () => {
@@ -281,21 +306,18 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     expect(screen.getByText("上下文")).toBeInTheDocument();
   });
 
-  it("上下文用量条：onFinish 实测 promptTokens 渲染百分比", async () => {
+  it("上下文用量条：onData 实测 promptTokens（context_usage 流载荷）渲染百分比", async () => {
     render(<ChatDashboard />);
     await screen.findByText(/我是本平台的智能助手/, { exact: false });
 
-    // 拿到 useChat 的 onFinish 回调，模拟一次带 usage 的流式结束
+    // v2：实测单步用量不再随 onFinish options.usage 下发，改经 data-ginkgo part（onData）
     const config = vi.mocked(useChat).mock.calls.at(-1)?.[0] as {
-      onFinish?: (
-        message: unknown,
-        options?: { usage?: { promptTokens: number } }
-      ) => void;
+      onData?: (dataPart: unknown) => void;
     };
-    config.onFinish?.(
-      { id: "a1", role: "assistant", content: "done" },
-      { usage: { promptTokens: 64_000 } }
-    );
+    config.onData?.({
+      type: "data-ginkgo",
+      data: { type: "context_usage", promptTokens: 64_000 },
+    });
 
     // 默认模型 gpt-4o-mini → 窗口 128k；64000/128000 = 50%
     await screen.findByText(/64\.0k \/ 128k（50%）/);
@@ -304,29 +326,30 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
 
   // TODO(user)：用量条展示 UI 已在重构中移除（deriveContextUsage 派生仍在），
   // 恢复展示后取消本 skip 并断言新 UI 文案
-  it("上下文用量条：优先消费 StreamData 中的 context_usage（真实单步峰值）", async () => {
-    vi.mocked(useChat).mockImplementation(
-      () =>
-        buildUseChatResult(
-          [DEFAULT_WELCOME_MESSAGE],
-          [{ type: "context_usage", promptTokens: 32_000 }]
-        ) as never
-    );
+  it("上下文用量条：优先消费 data-ginkgo 流载荷中的 context_usage（真实单步峰值）", async () => {
     render(<ChatDashboard />);
+    // v2：StreamData 数组改为 onData 回调逐条下发（dataPart 形状 {type:"data-ginkgo", data}）
+    const config = vi.mocked(useChat).mock.calls.at(-1)?.[0] as {
+      onData?: (dataPart: unknown) => void;
+    };
+    config.onData?.({
+      type: "data-ginkgo",
+      data: { type: "context_usage", promptTokens: 32_000 },
+    });
     await screen.findByText(/32\.0k \/ 128k（25%）/);
     expect(screen.getByText("上下文")).toBeInTheDocument();
   });
 
   it("上下文用量条：当用户配置了自定义 contextWindow（如 1024000）时，依自定义容量渲染分母", async () => {
     localStorage.setItem("ginkgo_llm_context_window", "1024000");
-    vi.mocked(useChat).mockImplementation(
-      () =>
-        buildUseChatResult(
-          [DEFAULT_WELCOME_MESSAGE],
-          [{ type: "context_usage", promptTokens: 64_000 }]
-        ) as never
-    );
     render(<ChatDashboard />);
+    const config = vi.mocked(useChat).mock.calls.at(-1)?.[0] as {
+      onData?: (dataPart: unknown) => void;
+    };
+    config.onData?.({
+      type: "data-ginkgo",
+      data: { type: "context_usage", promptTokens: 64_000 },
+    });
     // 64000 / 1024000 = 6%
     await screen.findByText(/64\.0k \/ 1024k（6%）/);
     expect(screen.getByText("上下文")).toBeInTheDocument();
@@ -366,7 +389,8 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
       () =>
         ({
           ...defaultUseChatResult(),
-          isLoading: true,
+          // v2：isLoading 由 status 派生（submitted|streaming 在途），mock 直接给 streaming
+          status: "streaming",
           stop: stopMock,
         }) as never
     );
@@ -400,7 +424,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
         ({
           ...defaultUseChatResult(),
           messages: streamingMsgs,
-          isLoading: true,
+          status: "streaming",
           stop: stopMock,
         }) as never
     );
@@ -438,10 +462,17 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     expect(serverStops).toHaveLength(0);
 
     // 迟到的 onFinish（属于已被停掉的旧流）不得写入任何会话
+    // （v2：onFinish 收单对象参数 {message}，消息为 UIMessage parts 形状）
     const config = vi.mocked(useChat).mock.calls.at(-1)?.[0] as {
-      onFinish?: (m: unknown, o?: unknown) => void;
+      onFinish?: (o: { message?: unknown }) => void;
     };
-    config?.onFinish?.({ role: "assistant", content: "迟到的旧流回答" }, undefined);
+    config?.onFinish?.({
+      message: {
+        id: "late",
+        role: "assistant",
+        parts: [{ type: "text", text: "迟到的旧流回答" }],
+      },
+    });
     const allSaved = [
       ...server.records.values(),
     ].flatMap((r) => r.messages as Array<{ content?: string }>);
@@ -460,7 +491,8 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
       () =>
         ({
           ...defaultUseChatResult(),
-          isLoading: true,
+          // v2：isLoading 由 status 派生（submitted|streaming 在途），mock 直接给 streaming
+          status: "streaming",
           stop: stopMock,
         }) as never
     );
@@ -510,22 +542,95 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     });
     server.seed([session], session.id);
 
-    const reload = vi.fn();
+    const regenerate = vi.fn();
     vi.mocked(useChat).mockImplementation(
-      () => ({ ...defaultUseChatResult(), reload }) as never
+      () => ({ ...defaultUseChatResult(), regenerate }) as never
     );
 
     render(<ChatDashboard />);
 
     // running=false 但 hasTask=true：终态保留窗内重连重放，尾巴内容落盘不丢
+    // （v2：reload 包装内部走 regenerate，options 另含 headers，body 用 objectContaining 锁关键域）
     await waitFor(() => {
-      expect(reload).toHaveBeenCalledWith({
-        body: { mode: "plan", reconnect: true },
-      });
+      expect(regenerate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.objectContaining({ mode: "plan", reconnect: true }),
+        })
+      );
     });
   });
 
-  it("上下文锚点准确性：onFinish 持久化消息时不得写入累计 usage 到 context（锚点仅服务端实测写入）", async () => {
+  it("重连探测请求体合并 props.body（apiKey/baseURL/model 不丢失）", async () => {
+    localStorage.setItem("ginkgo_llm_api_key", "sk-review-key");
+    localStorage.setItem("ginkgo_llm_base_url", "https://api.example.com/v1");
+    localStorage.setItem("ginkgo_llm_model", "review-model");
+    const session = makeSessionRecord({
+      title: "重连凭证会话",
+      messages: [DEFAULT_WELCOME_MESSAGE],
+    });
+    server = installSessionServer((url, init) => {
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.startsWith("/api/analyze") && method === "GET") {
+        return new Response(
+          JSON.stringify({ running: true, hasTask: false }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      return new Response(JSON.stringify({ error: "not mocked" }), {
+        status: 404,
+        headers: { "content-type": "application/json" },
+      });
+    });
+    server.seed([session], session.id);
+    const regenerate = vi.fn();
+    vi.mocked(useChat).mockImplementation(
+      () => ({ ...defaultUseChatResult(), regenerate }) as never
+    );
+    render(<ChatDashboard />);
+    await waitFor(() => {
+      expect(regenerate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.objectContaining({
+            apiKey: "sk-review-key",
+            baseURL: "https://api.example.com/v1",
+            model: "review-model",
+            reconnect: true,
+            mode: "plan",
+          }),
+        })
+      );
+    });
+  });
+
+  it("表单提交被 preventDefault（v2 无 SDK handleSubmit，防整页刷新打断流）", async () => {
+    const sendMessage = vi.fn();
+    vi.mocked(useChat).mockImplementation(
+      () => ({ ...buildUseChatResult([]), sendMessage }) as never
+    );
+    render(<ChatDashboard />);
+    await screen.findByTestId("welcome-state");
+    await fillChatInput("你好");
+    const form = document.querySelector("form") as HTMLFormElement;
+    const notPrevented = fireEvent.submit(form);
+    expect(notPrevented).toBe(false);
+  });
+
+  it("空提交不建会话（输入与附件都为空直接返回）", async () => {
+    vi.mocked(useChat).mockImplementation(() => buildUseChatResult([]) as never);
+    render(<ChatDashboard />);
+    await screen.findByTestId("welcome-state");
+    const form = document.querySelector("form") as HTMLFormElement;
+    fireEvent.submit(form);
+    await new Promise((r) => setTimeout(r, 20));
+    const posts = vi.mocked(fetch).mock.calls.filter(
+      ([url, init]) =>
+        String(url) === "/api/sessions" &&
+        (init?.method ?? "GET").toUpperCase() === "POST"
+    );
+    expect(posts).toHaveLength(0);
+  });
+
+  it("上下文锚点准确性：onFinish 持久化消息时不得写入 token 锚点到 context（锚点仅服务端实测写入）", async () => {
     const session = makeSessionRecord({
       title: "锚点会话",
       messages: [DEFAULT_WELCOME_MESSAGE],
@@ -536,21 +641,23 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     const form = (
       await screen.findByRole("button", { name: /发送/ })
     ).closest("form") as HTMLFormElement;
-    // 提交建立流式会话标记（streamingSessionIdRef），模拟真实发起
+    // 提交建立流式会话标记（streamingSessionIdRef），模拟真实发起（空输入直接被
+    // handleChatSubmit 守卫拦截，必须先填文本）
+    await fillChatInput("查一下上下文用量");
     fireEvent.submit(form);
 
     const config = vi.mocked(useChat).mock.calls.at(-1)?.[0] as {
-      onFinish?: (
-        message: unknown,
-        options?: { usage?: { promptTokens: number } }
-      ) => void;
+      onFinish?: (o: { message?: unknown }) => void;
     };
-    config.onFinish?.(
-      { id: "a1", role: "assistant", content: "分析完成" },
-      // AI SDK 多步工具调用场景下这是累计值（如 3 步 × 单步 21k），
-      // 绝不能作为 token 锚点持久化
-      { usage: { promptTokens: 64_000 } }
-    );
+    // v2：onFinish 收单对象参数，消息为 UIMessage（parts 形状），不再携带 usage——
+    // 「累计 usage 混入锚点」的风险面在 API 层已被移除，这里锁定持久化仍不写 context
+    config.onFinish?.({
+      message: {
+        id: "a1",
+        role: "assistant",
+        parts: [{ type: "text", text: "分析完成" }],
+      },
+    });
 
     await waitFor(() => {
       const puts = vi
@@ -572,7 +679,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     });
   });
 
-  it("切换会话时清空 StreamData（context_usage 不跨会话串显）", async () => {
+  it("切换会话时清空流式平台载荷（context_usage 不跨会话串显）", async () => {
     const sessionA = makeSessionRecord({
       title: "会话甲",
       messages: [DEFAULT_WELCOME_MESSAGE],
@@ -583,27 +690,28 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     });
     server.seed([sessionA, sessionB], sessionA.id);
 
-    const setData = vi.fn();
-    vi.mocked(useChat).mockImplementation(
-      () =>
-        ({
-          ...buildUseChatResult(
-            [DEFAULT_WELCOME_MESSAGE],
-            [{ type: "context_usage", promptTokens: 32_000 }]
-          ),
-          setData,
-        }) as never
-    );
-
     render(<ChatDashboard />);
+
+    // v2：StreamData 数组（setData）改为 controller 平台数据 state（onData 收集）。
+    // 行为锁定改走可观测面：注入流载荷后用量条读数，随切会话归零
+    const config = vi.mocked(useChat).mock.calls.at(-1)?.[0] as {
+      onData?: (dataPart: unknown) => void;
+    };
+    config.onData?.({
+      type: "data-ginkgo",
+      data: { type: "context_usage", promptTokens: 32_000 },
+    });
+    await screen.findByText(/32\.0k \/ 128k（25%）/);
+
     fireEvent.click(await screen.findByText("会话乙"));
 
-    // 回归：修复前 StreamData 跨会话存续（SDK 从不清空），
+    // 回归：修复前流式载荷跨会话存续（SDK 从不清空），
     // 用量条继续显示会话甲的 token 峰值
-    expect(setData).toHaveBeenCalledWith(undefined);
+    await screen.findByText(/0\.0k \/ 128k（0%）/);
+    expect(screen.queryByText(/32\.0k/)).toBeNull();
   });
 
-  it("重新分析切会话后：重连探测不得对已在途提交发起 reload（防重复消费同一流）", async () => {
+  it("重新分析切会话后：重连探测不得对已在途提交发起重连（防重复消费同一流）", async () => {
     const origin = makeSessionRecord({
       title: "原会话",
       messages: [DEFAULT_WELCOME_MESSAGE],
@@ -615,20 +723,21 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     installDashboardMock(origin.id);
     server.seed([origin, current], current.id);
 
-    const reload = vi.fn();
-    const append = vi.fn();
+    // v2：controller 的 append/reload 返回面包装均内部走 sendMessage/regenerate
+    const sendMessage = vi.fn();
+    const regenerate = vi.fn();
     vi.mocked(useChat).mockImplementation(
-      () => ({ ...defaultUseChatResult(), append, reload }) as never
+      () => ({ ...defaultUseChatResult(), sendMessage, regenerate }) as never
     );
 
     render(<ChatDashboard />);
     const reanalyzeBtn = await openDashboardPreview();
     fireEvent.click(reanalyzeBtn);
 
-    // append 已在途后，重连探测（running=true 由 installDashboardMock 的
+    // 重新分析的 append 已在途后，重连探测（running=true 由 installDashboardMock 的
     // /api/analyze fallback 提供）必须被「提交在途」守卫拦下
     await waitFor(() => {
-      expect(append).toHaveBeenCalledTimes(1);
+      expect(sendMessage).toHaveBeenCalledTimes(1);
     });
     await waitFor(() => {
       const probes = vi
@@ -638,10 +747,10 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
         );
       expect(probes.length).toBeGreaterThan(0);
     });
-    expect(reload).not.toHaveBeenCalled();
+    expect(regenerate).not.toHaveBeenCalled();
   });
 
-  it("删除当前会话：需二次确认，确认后清空 StreamData 且不影响其他会话（同族串显防御）", async () => {
+  it("删除当前会话：需二次确认，确认后清空流式平台载荷且不影响其他会话（同族串显防御）", async () => {
     const sessionA = makeSessionRecord({
       title: "会话甲",
       messages: [DEFAULT_WELCOME_MESSAGE],
@@ -656,23 +765,32 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     });
     server.seed([sessionA, sessionB], sessionA.id);
 
-    const setData = vi.fn();
-    vi.mocked(useChat).mockImplementation(
-      () => ({ ...defaultUseChatResult(), setData }) as never
-    );
-
     render(<ChatDashboard />);
+
+    // v2：setData 面已移除，载荷清空走 controller 平台数据 state——
+    // 行为锁定改走可观测面：确认弹窗单独不清载荷，确认删除后才清
+    const config = vi.mocked(useChat).mock.calls.at(-1)?.[0] as {
+      onData?: (dataPart: unknown) => void;
+    };
+    config.onData?.({
+      type: "data-ginkgo",
+      data: { type: "context_usage", promptTokens: 32_000 },
+    });
+    await screen.findByText(/32\.0k \/ 128k（25%）/);
+
     // 列表按 pinnedAt/updatedAt 降序，首位即当前会话甲；首次点击只弹出二次确认框，不直接删除
     const deleteBtns = await screen.findAllByRole("button", {
       name: "删除会话",
     });
     fireEvent.click(deleteBtns[0]);
     expect(screen.getByText("确认删除会话")).toBeInTheDocument();
-    expect(setData).not.toHaveBeenCalled();
+    // 仅弹出确认框不清空：用量读数保持不变
+    expect(screen.getByText(/32\.0k \/ 128k（25%）/)).toBeInTheDocument();
 
-    // 点击确认删除后触发真实删除与 StreamData 清空
+    // 点击确认删除后触发真实删除与载荷清空（自动切换到会话乙，读数归零）
     fireEvent.click(screen.getByRole("button", { name: "确认删除" }));
-    expect(setData).toHaveBeenCalledWith(undefined);
+    await screen.findByText(/0\.0k \/ 128k（0%）/);
+    expect(screen.queryByText(/32\.0k/)).toBeNull();
   });
 
   it("正在输出的会话：顶部标题栏和侧栏均展示明显输出中状态，切走后后台会话仍保留输出中标识", async () => {
@@ -694,7 +812,8 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
       () =>
         ({
           ...defaultUseChatResult(),
-          isLoading: true,
+          // v2：isLoading 由 status 派生（submitted|streaming 在途），mock 直接给 streaming
+          status: "streaming",
         }) as never
     );
 
@@ -738,14 +857,13 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
   });
 
   it("Plan-first 开关：默认开提交带 mode=plan；切到 Build 后提交带 mode=build", async () => {
-    const handleSubmit = vi.fn((e?: { preventDefault?: () => void }) =>
-      e?.preventDefault?.()
-    );
+    // v2 交互面：controller 自持输入态，提交收敛到 sendMessage（不再经 mock handleSubmit）
+    const sendMessage = vi.fn();
     vi.mocked(useChat).mockImplementation(
       () =>
         ({
           ...defaultUseChatResult(),
-          handleSubmit,
+          sendMessage,
         }) as never
     );
 
@@ -756,11 +874,18 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     ).closest("form") as HTMLFormElement;
 
     // 默认开：plan（欢迎态首条提交会先落库建会话，sessionId 随本轮请求下发）
+    await fillChatInput("你好");
     fireEvent.submit(form);
     await waitFor(() =>
-      expect(handleSubmit).toHaveBeenLastCalledWith(expect.anything(), {
-        body: { mode: "plan", sessionId: expect.any(String) },
-      })
+      expect(sendMessage).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          body: expect.objectContaining({
+            mode: "plan",
+            sessionId: expect.any(String),
+          }),
+        })
+      )
     );
 
     // 关闭「先出思路」（输入框内无边框开关按钮，aria-pressed 标识态）
@@ -768,20 +893,26 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     expect(planToggle).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(planToggle);
     expect(planToggle).toHaveAttribute("aria-pressed", "false");
+    // 首次提交后 controller 已清空输入态，重新填入再提交
+    await fillChatInput("你好");
     fireEvent.submit(form);
     await waitFor(() =>
-      expect(handleSubmit).toHaveBeenLastCalledWith(expect.anything(), {
-        body: { mode: "build", sessionId: expect.any(String) },
-      })
+      expect(sendMessage).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          body: expect.objectContaining({
+            mode: "build",
+            sessionId: expect.any(String),
+          }),
+        })
+      )
     );
   });
 
   it("规划待确认（最后 assistant 含 PlanReviewCard）：键入答复保持 Plan（修订意见不是确认，全应用统一）；预设场景始终直出", async () => {
-    const handleSubmit = vi.fn((e?: { preventDefault?: () => void }) =>
-      e?.preventDefault?.()
-    );
-    const append = vi.fn();
-    const setInput = vi.fn();
+    // v2 交互面：controller 自持输入态（mock 的 input/setInput 不再被消费），
+    // 提交收敛到 sendMessage；预设场景改断言真实输入框值
+    const sendMessage = vi.fn();
     const messages = [
       DEFAULT_WELCOME_MESSAGE,
       { id: "u1", role: "user" as const, content: "分析各渠道 CAC" },
@@ -795,10 +926,10 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     vi.mocked(useChat).mockImplementation(
       () =>
         ({
-          ...buildUseChatResult(messages),
-          handleSubmit,
-          append,
-          setInput,
+          // v2：controller 对消息做 UIMessage(parts) → 视图模型转换，content 形状
+          // 字面量须经 normalizeLegacyMessage 归一（等价真实 SDK 的消息协议面）
+          ...buildUseChatResult(messages.map(normalizeLegacyMessage) as never),
+          sendMessage,
         }) as never
     );
 
@@ -808,11 +939,18 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     const form = (
       await screen.findByRole("button", { name: /发送/ })
     ).closest("form") as HTMLFormElement;
+    await fillChatInput("先补充一个对比维度");
     fireEvent.submit(form);
     await waitFor(() =>
-      expect(handleSubmit).toHaveBeenLastCalledWith(expect.anything(), {
-        body: { mode: "plan", sessionId: expect.any(String) },
-      })
+      expect(sendMessage).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          body: expect.objectContaining({
+            mode: "plan",
+            sessionId: expect.any(String),
+          }),
+        })
+      )
     );
 
     // 预设场景：只填入输入框不直接发送（提交时与手输一致走常规判定）
@@ -821,17 +959,17 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     fireEvent.click(
       screen.getByText(/核心指标近半年逐月走势如何/, { exact: false })
     );
-    // 点击推荐：setInput 填入文本，不调用 append
-    expect(setInput).toHaveBeenCalledWith(
-      expect.stringContaining("核心指标近半年逐月走势如何")
+    // 点击推荐：真实输入态被填入文本，不触发发送
+    const textarea = screen.getByRole("textbox") as HTMLTextAreaElement;
+    await waitFor(() =>
+      expect(textarea.value).toContain("核心指标近半年逐月走势如何")
     );
-    expect(append).not.toHaveBeenCalled();
+    expect(sendMessage).toHaveBeenCalledTimes(1);
   });
 
   it("纯文本规划回复（模型漏出 PlanReviewCard 代码块）：键入答复同样保持 Plan（确认按钮是唯一升级路径，防止误升级提前写入）", async () => {
-    const handleSubmit = vi.fn((e?: { preventDefault?: () => void }) =>
-      e?.preventDefault?.()
-    );
+    // v2 交互面：controller 自持输入态，提交收敛到 sendMessage（不再经 mock handleSubmit）
+    const sendMessage = vi.fn();
     const messages = [
       DEFAULT_WELCOME_MESSAGE,
       { id: "u1", role: "user" as const, content: "gitlab 活跃项目" },
@@ -845,8 +983,9 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     vi.mocked(useChat).mockImplementation(
       () =>
         ({
-          ...buildUseChatResult(messages),
-          handleSubmit,
+          // v2：content 形状字面量经 normalizeLegacyMessage 归一（见上方用例注释）
+          ...buildUseChatResult(messages.map(normalizeLegacyMessage) as never),
+          sendMessage,
         }) as never
     );
 
@@ -855,18 +994,26 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     const form = (
       await screen.findByRole("button", { name: /发送/ })
     ).closest("form") as HTMLFormElement;
+    await fillChatInput("先只看活跃项目");
     fireEvent.submit(form);
     await waitFor(() =>
-      expect(handleSubmit).toHaveBeenLastCalledWith(expect.anything(), {
-        body: { mode: "plan", sessionId: expect.any(String) },
-      })
+      expect(sendMessage).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          body: expect.objectContaining({
+            mode: "plan",
+            sessionId: expect.any(String),
+          }),
+        })
+      )
     );
   });
 
   it("兜底确认按钮：切 Build + 以 confirm 语义发起本轮 + 会话落盘 planMode=false", async () => {
     // 回归锁：控制器消费"确认类动作"的整条链路（动作 → 切档 → 请求体 → 持久化）。
     // 卡内确认的组件出口由 PlanReviewCard.test 锁定，这里锁定宿主消费端。
-    const append = vi.fn();
+    // v2：append 返回面包装内部走 sendMessage（确认动作经 handleRendererAction → confirmAndSend）
+    const sendMessage = vi.fn();
     const session = makeSessionRecord({
       title: "确认链路会话",
       messages: [
@@ -884,8 +1031,12 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     vi.mocked(useChat).mockImplementation(
       () =>
         ({
-          ...buildUseChatResult(session.messages as never),
-          append,
+          // v2：会话存档消息（content 形状）经 normalizeLegacyMessage 归一后再进 mock，
+          // 等价真实链路「bootstrap 读档归一 → setMessages 注入 UIMessage」
+          ...buildUseChatResult(
+            (session.messages as unknown[]).map(normalizeLegacyMessage) as never
+          ),
+          sendMessage,
         }) as never
     );
 
@@ -895,9 +1046,11 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     fireEvent.click(confirmBtn);
 
     await waitFor(() => {
-      expect(append).toHaveBeenCalledWith(
-        expect.objectContaining({ role: "user" }),
-        { body: expect.objectContaining({ mode: "build", confirm: true }) }
+      expect(sendMessage).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          body: expect.objectContaining({ mode: "build", confirm: true }),
+        })
       );
     });
 
@@ -940,17 +1093,19 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     });
     server.seed([sessionA, sessionB], sessionA.id);
 
-    const reload = vi.fn();
+    // v2：reload 返回面包装内部走 regenerate（重连请求体经 options.body 显式下发）
+    const regenerate = vi.fn();
     vi.mocked(useChat).mockImplementation(
-      () => ({ ...defaultUseChatResult(), reload }) as never
+      () => ({ ...defaultUseChatResult(), regenerate }) as never
     );
     render(<ChatDashboard />);
     await screen.findByText("会话乙");
 
-    // 1) 会话甲上以 Plan 发起（冻结本轮语义 mode=plan）
+    // 1) 会话甲上以 Plan 发起（冻结本轮语义 mode=plan；空输入会被吞，先填文本）
     const form = (
       await screen.findByRole("button", { name: /发送/ })
     ).closest("form") as HTMLFormElement;
+    await fillChatInput("分析甲的问题");
     fireEvent.submit(form);
 
     // 2) 流在途时切到 Build（实时档位已变 build）
@@ -966,17 +1121,22 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     fireEvent.click(screen.getByText("会话甲"));
 
     await waitFor(() => {
-      expect(reload).toHaveBeenCalledWith({
-        body: { mode: "plan", reconnect: true },
-      });
+      expect(regenerate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.objectContaining({ mode: "plan", reconnect: true }),
+        })
+      );
     });
-    expect(reload).not.toHaveBeenCalledWith({
-      body: { mode: "build", reconnect: true },
-    });
+    expect(regenerate).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: expect.objectContaining({ mode: "build", reconnect: true }),
+      })
+    );
   });
 
   it("提权审批整链：批准 → 切 Build + confirm 语义发起 + planMode 落盘（G3）", async () => {
-    const append = vi.fn();
+    // v2：append 返回面包装内部走 sendMessage（审批动作经 handleRendererAction → confirmAndSend）
+    const sendMessage = vi.fn();
     const messages = [
       DEFAULT_WELCOME_MESSAGE,
       { id: "u1", role: "user", content: "帮我改这个项目" },
@@ -1008,8 +1168,9 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     vi.mocked(useChat).mockImplementation(
       () =>
         ({
-          ...buildUseChatResult(messages as never),
-          append,
+          // v2：content+toolInvocations 形状经 normalizeLegacyMessage 归一为 UIMessage
+          ...buildUseChatResult(messages.map(normalizeLegacyMessage) as never),
+          sendMessage,
         }) as never
     );
 
@@ -1018,9 +1179,11 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     fireEvent.click(await screen.findByText("批准并开始构建"));
 
     await waitFor(() => {
-      expect(append).toHaveBeenCalledWith(
-        expect.objectContaining({ role: "user" }),
-        { body: expect.objectContaining({ mode: "build", confirm: true }) }
+      expect(sendMessage).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          body: expect.objectContaining({ mode: "build", confirm: true }),
+        })
       );
     });
     await waitFor(() => {
@@ -1163,9 +1326,11 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     installDashboardMock(origin.id);
     server.seed([origin, current], current.id);
 
-    const append = vi.fn();
+    // v2：append 返回面包装内部走 sendMessage；第一参数为 {text} 消息对象，
+    // options 另含 headers，body 用 objectContaining 只锁定 sources/sessionId 域
+    const sendMessage = vi.fn();
     vi.mocked(useChat).mockImplementation(
-      () => ({ ...defaultUseChatResult(), append }) as never
+      () => ({ ...defaultUseChatResult(), sendMessage }) as never
     );
 
     render(<ChatDashboard />);
@@ -1173,9 +1338,14 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     fireEvent.click(reanalyzeBtn);
 
     await waitFor(() => {
-      expect(append).toHaveBeenCalledWith(
-        { role: "user", content: "原始提问：各渠道 CAC 如何" },
-        { body: { sources: ["psql"], sessionId: origin.id } }
+      expect(sendMessage).toHaveBeenCalledWith(
+        { text: "原始提问：各渠道 CAC 如何" },
+        expect.objectContaining({
+          body: expect.objectContaining({
+            sources: ["psql"],
+            sessionId: origin.id,
+          }),
+        })
       );
     });
   });
@@ -1192,20 +1362,20 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     installDashboardMock("sess_gone0000");
     server.seed([current], current.id);
 
-    const append = vi.fn();
+    const sendMessage = vi.fn();
     vi.mocked(useChat).mockImplementation(
-      () => ({ ...defaultUseChatResult(), append }) as never
+      () => ({ ...defaultUseChatResult(), sendMessage }) as never
     );
 
     render(<ChatDashboard />);
     const reanalyzeBtn = await openDashboardPreview();
     fireEvent.click(reanalyzeBtn);
 
-    // 明确报错终止：toast 提示、不 append、不新建会话
+    // 明确报错终止：toast 提示、不发送（v2 发送面是 sendMessage）、不新建会话
     expect(
       await screen.findByText("原会话已删除，无法重新分析")
     ).toBeInTheDocument();
-    expect(append).not.toHaveBeenCalled();
+    expect(sendMessage).not.toHaveBeenCalled();
     const posts = vi
       .mocked(fetch)
       .mock.calls.filter(
@@ -1236,13 +1406,18 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     });
   });
 
-  it("useChat 配置增强型 fetch 与 onError 会话流故障诊断", async () => {
+  it("useChat 配置增强型 transport fetch 与 onError 会话流故障诊断", async () => {
     render(<ChatDashboard />);
     const lastConfig = vi.mocked(useChat).mock.calls.at(-1)?.[0] as {
-      fetch?: unknown;
+      transport?: unknown;
       onError?: (err: Error) => void;
     };
-    expect(typeof lastConfig.fetch).toBe("function");
+    // v2：fetch 不再是 useChat 顶层选项，封装进 transport（DefaultChatTransport，api/fetch 为公开成员）
+    const transport = lastConfig.transport as
+      | { api?: string; fetch?: unknown }
+      | undefined;
+    expect(transport?.api).toBe("/api/analyze");
+    expect(typeof transport?.fetch).toBe("function");
     expect(typeof lastConfig.onError).toBe("function");
 
     // 触发普通 network error 不抛异常并调用 toast 提示
@@ -1300,15 +1475,9 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     const pluginId = "plugin_demo";
     localStorage.setItem("ginkgo_active_app_id", pluginId);
 
-    const setInputSpy = vi.fn();
+    // v2：controller 自持输入态（mock 的 input/setInput 不再被消费），
+    // 快捷弹层的追加合并改走真实输入框值断言
     vi.mocked(useChat).mockReturnValue(buildUseChatResult([], []) as never);
-    // 确保通过自定义 setInputSpy 观测快捷弹层的 onSelectPrompt 注入
-    const mockChatState = {
-      ...buildUseChatResult([], []),
-      input: "已有主题内容",
-      setInput: setInputSpy,
-    };
-    vi.mocked(useChat).mockReturnValue(mockChatState as never);
 
     const PluginWorkspace = ({ workspace }: AppWorkspaceProps) => (
       <div data-testid="plugin-workspace">
@@ -1444,6 +1613,9 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
       // 1. 输入栏辅助挂件注入渲染
       expect(await screen.findByTestId("plugin-input-accessory")).toBeInTheDocument();
 
+      // 预置真实输入态：模拟用户已键入主题文本（追加合并的语义前提）
+      const chatTextarea = await fillChatInput("已有主题内容");
+
       // 2. 侧栏快捷动作弹层注入渲染（验证 request 与 onSelectPrompt 追加注入）
       const quickBtn = await screen.findByRole("button", { name: "插件手册" });
       fireEvent.click(quickBtn);
@@ -1451,7 +1623,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
         "hasRequest"
       );
       fireEvent.click(screen.getByRole("button", { name: "带入片段" }));
-      expect(setInputSpy).toHaveBeenCalledWith("已有主题内容\n\n追加片段");
+      expect(chatTextarea).toHaveValue("已有主题内容\n\n追加片段");
 
       // 3. 设置中心应用分区注入渲染
       fireEvent.click(screen.getByRole("button", { name: "设置" }));

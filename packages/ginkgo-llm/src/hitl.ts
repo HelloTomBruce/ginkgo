@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { LlmDataStreamWriter } from "./ai";
+import { writeDataPayload } from "./streamWriter";
 import { zodTool, type RunId, type TelemetrySink } from "@ginkgolab/harness-core";
 import type { SessionContextStore } from "./contracts";
 
@@ -37,7 +38,7 @@ export function createHumanInputTool(deps: HumanInputToolDeps) {
       "请求以卡片形式呈现在时间线，用户在对话中直接回应即可继续。用户表示取消或无法提供时，" +
       "下一轮调用 finish_task(status: insufficient_data) 如实收尾，不要虚构缺失信息。" +
       "非必要不滥用——能自行推进的部分先推进完再问。",
-    parameters: z.object({
+    inputSchema: z.object({
       purpose: z
         .enum(["question", "credentials", "confirmation", "external_action"])
         .describe("请求类别：提问 / 凭证 / 二次确认 / 需用户线下操作"),
@@ -54,8 +55,8 @@ export function createHumanInputTool(deps: HumanInputToolDeps) {
       }
       const payload = { type: "human_input_requested", id, purpose, instruction, askedAt };
       try {
-        dataStream.writeData(payload);
-        dataStream.writeMessageAnnotation(payload);
+        // v5：writeData+writeMessageAnnotation 双通道并入单一持久 data part
+        writeDataPayload(dataStream, payload, payload.id);
       } catch {
         // 流已关闭：跳过时间线下发，持久化标记仍保证下一 run 消费
       }

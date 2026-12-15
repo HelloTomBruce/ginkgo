@@ -5,7 +5,22 @@ function roleOf(m: unknown): string {
 }
 
 function textOf(m: unknown): string {
-  const content = (m as { content?: unknown } | null)?.content;
+  const rest = (m ?? {}) as Record<string, unknown>;
+  // v5 形状：text 聚合在 parts 里（无 content 字符串）。只取 text part——
+  // reasoning part 的 text 是思维链，不该进摘要输入；空数组回退 content
+  if (Array.isArray(rest.parts) && rest.parts.length > 0) {
+    return rest.parts
+      .map((p) =>
+        p &&
+        typeof p === "object" &&
+        (p as { type?: unknown }).type === "text" &&
+        typeof (p as { text?: unknown }).text === "string"
+          ? (p as { text: string }).text
+          : ""
+      )
+      .join("");
+  }
+  const content = rest.content;
   if (typeof content === "string") return content;
   if (Array.isArray(content)) {
     return content

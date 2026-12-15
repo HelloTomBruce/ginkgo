@@ -7,6 +7,7 @@ import { defineConfig } from "tsup";
 const external = [
     "@ai-sdk/anthropic",
     "@ai-sdk/openai",
+    "@ginkgolab/app-sdk",
     "@ginkgolab/models",
     "@modelcontextprotocol/sdk",
     "ai",

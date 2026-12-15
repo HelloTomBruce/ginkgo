@@ -18,7 +18,7 @@ export function adaptMcpToolToCoreTool(
 
   const coreTool: HcTool = {
     description: tool.description ?? `MCP Tool: ${tool.name} (from ${serverId})`,
-    parameters: tool.inputSchema
+    inputSchema: tool.inputSchema
       ? jsonSchema<Record<string, unknown>>(
           tool.inputSchema as Record<string, unknown>
         )
@@ -81,7 +81,9 @@ export function adaptMcpToolToCoreTool(
         : undefined;
   return mutating === undefined
     ? coreTool
-    : ({ ...coreTool, mutating } as HcTool);
+    // v5 Tool 是判别联合且无索引签名，`mutating` 平台扩展位只能经 unknown 双跳
+    // 注入（运行时属性照常携带，编排层按 { mutating?: boolean } 读回）
+    : ({ ...coreTool, mutating } as unknown as HcTool);
 }
 
 /**

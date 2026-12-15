@@ -4,7 +4,7 @@ import { getDatasourcesHttp } from "@/lib/datasourcesHttp";
 /**
  * /api/cross-source 薄壳（Phase 3 坍缩）：跨源映射注册表已下沉 L2
  * （@ginkgolab/datasources/crossSource），设置分区的读写编排随本路由
- * 一并挂载到 L2 HTTP 工厂。鉴权由 middleware 统一拦截 /api/*。
+ * 一并挂载到 L2 HTTP 工厂。鉴权由 proxy 统一拦截 /api/*。
  */
 
 /**

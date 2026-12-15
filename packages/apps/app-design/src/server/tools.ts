@@ -32,7 +32,7 @@ export function createDesignTools(workspaceDir: string, isReadonly: boolean = fa
   // 2. 设计系统与画板专用工具
   const design_canvas_init = zodTool({
     description: "在工作区初始化画板项目结构，创建标准的 project/canvas.json 与首个 Main.dc.html 画板文件骨架",
-    parameters: z.object({
+    inputSchema: z.object({
       title: z.string().describe("画板项目标题，例如 '用户增长分析看板'、'移动端登录流'"),
       width: z.number().optional().default(880).describe("初始主画板宽度（默认 880px）"),
       height: z.number().optional().default(560).describe("初始主画板高度（默认 560px）"),
@@ -131,7 +131,7 @@ class Component extends DCLogic {
 
   const design_canvas_check = zodTool({
     description: "调用 claude-design check 对当前工作区的画板文件进行静态结构和语法合规性检查",
-    parameters: z.object({}),
+    inputSchema: z.object({}),
     execute: async () => {
       const result = await CliBridge.checkCanvas(workspaceDir);
       return result;
@@ -140,7 +140,7 @@ class Component extends DCLogic {
 
   const design_canvas_serve = zodTool({
     description: "启动或查询当前画板的本地实时预览服务 (claude-design open)，返回本地 URL 供右侧工作台呈现",
-    parameters: z.object({}),
+    inputSchema: z.object({}),
     execute: async () => {
       const result = await CliBridge.serveCanvas(workspaceDir);
       return result;
@@ -149,7 +149,7 @@ class Component extends DCLogic {
 
   const design_canvas_stop = zodTool({
     description: "停止当前工作区正在运行的画板本地预览服务",
-    parameters: z.object({}),
+    inputSchema: z.object({}),
     execute: async () => {
       const result = await CliBridge.stopCanvas(workspaceDir);
       return result;
@@ -158,7 +158,7 @@ class Component extends DCLogic {
 
   const design_system_serve = zodTool({
     description: "启动或查询当前设计系统 (Design System) 的本地交互式预览编辑器服务 (claude-design-system open)，返回本地 URL 供在右侧工作坊呈现规范、组件与 Tokens",
-    parameters: z.object({}),
+    inputSchema: z.object({}),
     execute: async () => {
       const result = await CliBridge.serveDesignSystem(workspaceDir);
       return result;
@@ -167,7 +167,7 @@ class Component extends DCLogic {
 
   const design_system_stop = zodTool({
     description: "停止当前工作区正在运行的设计系统本地预览服务",
-    parameters: z.object({}),
+    inputSchema: z.object({}),
     execute: async () => {
       const result = await CliBridge.stopDesignSystem(workspaceDir);
       return result;
@@ -176,7 +176,7 @@ class Component extends DCLogic {
 
   const design_system_audit = zodTool({
     description: "调用 claude-design-system audit 扫描指定目录的前端源码，检查是否硬编码颜色或违规使用样式 Token",
-    parameters: z.object({
+    inputSchema: z.object({
       targetDir: z.string().optional().describe("待审查的目标代码目录，缺省为当前工作区根目录"),
     }),
     execute: async ({ targetDir }) => {

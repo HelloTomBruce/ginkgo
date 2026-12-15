@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "@ginkgolab/harness-core": "workspace:*",
-    "ai": "4.3.19",
+    "ai": "5.0.299",
     "zod": "4.6.7"
   },
   "devDependencies": {

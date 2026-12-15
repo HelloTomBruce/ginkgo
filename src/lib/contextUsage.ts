@@ -1,3 +1,4 @@
+import { GINKGO_DATA_PART_TYPE } from "@ginkgolab/app-sdk";
 import { estimateMessagesTokens, resolveContextWindow } from "@ginkgolab/llm/context";
 
 /** 从服务端 StreamData 中倒序提取最后一条有效的单步实测 context_usage（无则返回 null） */
@@ -52,19 +53,36 @@ export function deriveContextUsage(
       const m = messages[i] as {
         role?: string;
         annotations?: Array<{ type?: unknown; promptTokens?: unknown }>;
+        parts?: unknown;
       } | null;
-      if (m && m.role === "assistant" && Array.isArray(m.annotations)) {
-        for (const a of m.annotations) {
+      if (!m || m.role !== "assistant") continue;
+      const candidates: Array<{ type?: unknown; promptTokens?: unknown }> = [];
+      if (Array.isArray(m.annotations)) candidates.push(...m.annotations);
+      // v5：平台载荷在 data-ginkgo part（视图模型才把 part 转回 annotations；
+      // 这里收到的是原始 useChat 消息），必须同时扫描 parts 否则兜底恒失效
+      if (Array.isArray(m.parts)) {
+        for (const part of m.parts) {
           if (
-            typeof a === "object" &&
-            a !== null &&
-            a.type === "finops_cost" &&
-            typeof a.promptTokens === "number" &&
-            Number.isFinite(a.promptTokens) &&
-            a.promptTokens > 0
+            part &&
+            typeof part === "object" &&
+            (part as { type?: unknown }).type === GINKGO_DATA_PART_TYPE
           ) {
-            return { promptTokens: a.promptTokens, window: windowSize };
+            const data = (part as { data?: unknown }).data;
+            if (data && typeof data === "object") {
+              candidates.push(data as { type?: unknown; promptTokens?: unknown });
+            }
           }
+        }
+      }
+      for (const a of candidates) {
+        if (
+          a &&
+          a.type === "finops_cost" &&
+          typeof a.promptTokens === "number" &&
+          Number.isFinite(a.promptTokens) &&
+          a.promptTokens > 0
+        ) {
+          return { promptTokens: a.promptTokens, window: windowSize };
         }
       }
     }

@@ -38,6 +38,7 @@ beforeAll(async () => {
             finish_reason: "stop",
           },
         ],
+        // Chat Completions wire 口径：prompt_tokens / completion_tokens / total_tokens
         usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
       })
     );

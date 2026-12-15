@@ -128,7 +128,7 @@ describe("@ginkgolab/browser 浏览器能力包", () => {
         expect(toolInstance.description).toBeDefined();
         expect(typeof toolInstance.description).toBe("string");
         expect(toolInstance.description?.length).toBeGreaterThan(0);
-        expect(toolInstance.parameters).toBeDefined();
+        expect((toolInstance as unknown as { inputSchema?: unknown }).inputSchema).toBeDefined();
         expect(typeof toolInstance.execute).toBe("function");
       }
     });

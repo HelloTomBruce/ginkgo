@@ -1,4 +1,4 @@
-import { tool, jsonSchema, type CoreTool } from "ai";
+import { tool, jsonSchema, type Tool } from "ai";
 import type { DatasourceToolBinding } from "../manager";
 import { toActionableError } from "../actionableError";
 
@@ -52,20 +52,20 @@ function envelopeOversizeResult(
 }
 
 /**
- * 可选适配器：把 SDK 无关的工具绑定包装为 Vercel AI SDK CoreTool。
+ * 可选适配器：把 SDK 无关的工具绑定包装为 Vercel AI SDK Tool。
  * 工具定义以 MCP Server 为唯一事实来源；注册名已带 `<id>_` 前缀（manager 侧完成）。
  * WS-5:结果超限时信封化截断(头尾保留 + 来源标注 + untrusted 标记)。
  */
 export function toAiTools(
   bindings: DatasourceToolBinding[],
   opts?: { sourceId?: string; maxOutputBytes?: number }
-): Record<string, CoreTool> {
-  const aiTools: Record<string, CoreTool> = {};
+): Record<string, Tool> {
+  const aiTools: Record<string, Tool> = {};
   const maxBytes = opts?.maxOutputBytes ?? resolveToolOutputMaxBytes();
   for (const binding of bindings) {
     const aiTool = tool({
       description: binding.description || binding.originalName,
-      parameters: jsonSchema<Record<string, unknown>>(
+      inputSchema: jsonSchema<Record<string, unknown>>(
         (binding.inputSchema as Record<string, unknown>) || {
           type: "object",
         }
@@ -91,7 +91,7 @@ export function toAiTools(
     aiTools[binding.name] = {
       ...aiTool,
       mutating: binding.mutating === true,
-    } as CoreTool & { mutating: boolean };
+    } as Tool & { mutating: boolean };
   }
   return aiTools;
 }

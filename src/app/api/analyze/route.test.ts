@@ -29,7 +29,7 @@ describe("POST /api/analyze 薄壳", () => {
       })
     );
     expect(res.status).toBe(200);
-    expect(res.headers.get("x-vercel-ai-data-stream")).toBe("v1");
+    expect(res.headers.get("x-vercel-ai-ui-message-stream")).toBe("v1");
     const text = await res.text();
     expect(text).toContain("未检测到 LLM API Key");
     expect(text).toContain("「设置」");

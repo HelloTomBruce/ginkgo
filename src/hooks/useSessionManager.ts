@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Message } from "@ai-sdk/react";
+import { messageText, normalizeLegacyMessage, type PlatformChatMessage } from "@/lib/uiMessage";
 import { DEFAULT_APP_ID } from "@/lib/apps/registry";
 import type {
   SessionRecord,
@@ -23,7 +23,7 @@ import {
 } from "@/lib/sessionStorage";
 import { toast } from "@/lib/toast";
 
-export type SetMessagesFn = (messages: Message[]) => void;
+export type SetMessagesFn = (messages: PlatformChatMessage[]) => void;
 
 export interface UseSessionManagerOptions {
   /**
@@ -149,13 +149,13 @@ export function useSessionManager(options?: UseSessionManagerOptions) {
     setMessagesRef.current = fn;
   }, []);
   const setMessages = useCallback(
-    (messages: Message[]) => setMessagesRef.current?.(messages),
+    (messages: PlatformChatMessage[]) => setMessagesRef.current?.(messages),
     []
   );
 
   // 最新消息快照：onFinish 保存与数据源锁定判定需要流式期间的最新 messages
-  const messagesRef = useRef<Message[]>([]);
-  const syncMessages = useCallback((messages: Message[]) => {
+  const messagesRef = useRef<PlatformChatMessage[]>([]);
+  const syncMessages = useCallback((messages: PlatformChatMessage[]) => {
     messagesRef.current = messages;
   }, []);
   const getMessages = useCallback(() => messagesRef.current, []);
@@ -235,7 +235,8 @@ export function useSessionManager(options?: UseSessionManagerOptions) {
         const record = await loadSessionRecord(targetId);
         if (cancelled) return;
         if (record) {
-          setMessages(record.messages as unknown as Message[]);
+          // 存量 v4 会话 JSON → v5 UIMessage 归一化（读旧写新，幂等）
+          setMessages((record.messages as unknown[]).map(normalizeLegacyMessage));
           if (record.context) {
             setSessions((prev) =>
               prev.map((s) => (s.id === targetId ? { ...s, context: record.context } : s))
@@ -283,7 +284,8 @@ export function useSessionManager(options?: UseSessionManagerOptions) {
           const record = await loadSessionRecord(targetId);
           if (cancelled) return;
           if (record) {
-            setMessages(record.messages as unknown as Message[]);
+            // 存量 v4 会话 JSON → v5 UIMessage 归一化（读旧写新，幂等）
+          setMessages((record.messages as unknown[]).map(normalizeLegacyMessage));
           }
         } else {
           // 目标应用尚无会话：同样进入欢迎空态（不落库）
@@ -311,7 +313,7 @@ export function useSessionManager(options?: UseSessionManagerOptions) {
    */
   const saveCurrentSessionMessages = useCallback(
     (
-      newMessages: Message[],
+      newMessages: PlatformChatMessage[],
       targetSessionId?: string,
       options?: { silent?: boolean; keepalive?: boolean }
     ) => {
@@ -323,7 +325,7 @@ export function useSessionManager(options?: UseSessionManagerOptions) {
       const firstUser = newMessages.find((m) => m.role === "user");
       const nextTitle =
         summary && isDefaultSessionTitle(summary.title) && firstUser
-          ? generateSessionTitle(firstUser.content)
+          ? generateSessionTitle(messageText(firstUser))
           : undefined;
 
       // 本地缓存与列表摘要乐观更新
@@ -410,7 +412,7 @@ export function useSessionManager(options?: UseSessionManagerOptions) {
     setCurrentSessionIdState(created.id);
     currentSessionIdRef.current = created.id;
     switchSeqRef.current++;
-    setMessages(created.messages as unknown as Message[]);
+    setMessages(created.messages as unknown as PlatformChatMessage[]);
     void setActiveSessionApi(created.id);
   }, [
     setMessages,
@@ -470,7 +472,7 @@ export function useSessionManager(options?: UseSessionManagerOptions) {
       const record = await loadSessionRecord(sessionId);
       if (seq !== switchSeqRef.current) return; // 已被更新的切换取代
       if (record) {
-        setMessages(record.messages as unknown as Message[]);
+        setMessages((record.messages as unknown[]).map(normalizeLegacyMessage));
         if (record.context) {
           setSessions((prev) =>
             prev.map((s) => (s.id === sessionId ? { ...s, context: record.context } : s))
@@ -521,7 +523,7 @@ export function useSessionManager(options?: UseSessionManagerOptions) {
         switchSeqRef.current++;
         void setActiveSessionApi(next.id);
         const record = await loadSessionRecord(next.id);
-        if (record) setMessages(record.messages as unknown as Message[]);
+        if (record) setMessages((record.messages as unknown[]).map(normalizeLegacyMessage));
       }
     },
     [loadSessionRecord, setMessages]
@@ -616,11 +618,17 @@ export function useSessionManager(options?: UseSessionManagerOptions) {
         toast("分叉失败", "error");
         return;
       }
-      messagesCacheRef.current.set(created.id, created.messages);
+      // 服务端 fork 原样复制存储消息（源会话可能是存量 v4 形状）——与其他
+      // 加载路径同口径归一化，否则分叉后首屏视图模型读 parts 为空而显示空白
+      const forkMessages = (created.messages as unknown[]).map(normalizeLegacyMessage);
+      messagesCacheRef.current.set(
+        created.id,
+        forkMessages as unknown as SessionRecord["messages"]
+      );
       setSessions((prev) => sortSummaries([toSummaryLocal(created), ...prev]));
       setCurrentSessionIdState(created.id);
       switchSeqRef.current++;
-      setMessages(created.messages as unknown as Message[]);
+      setMessages(forkMessages);
       void setActiveSessionApi(created.id);
       toast("已分叉为新会话", "success");
     },
@@ -662,7 +670,7 @@ export function useSessionManager(options?: UseSessionManagerOptions) {
       }).then((ok) => {
         if (!ok) toast("回滚保存失败，刷新后以服务端内容为准", "error");
       });
-      return rewound.content;
+      return messageText(rewound);
     },
     [setMessages]
   );

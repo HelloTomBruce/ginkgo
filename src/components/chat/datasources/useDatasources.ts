@@ -8,7 +8,7 @@ import { t } from "@/i18n";
 /**
  * 数据源列表与 CRUD 的客户端 hook。
  * GET 透传 localStorage 中的 GitLab 配置（与原 SettingsModal 探活行为一致）；
- * 所有写操作带 authHeaders()（middleware 部署鉴权）。
+ * 所有写操作带 authHeaders()（proxy 部署鉴权）。
  */
 
 function datasourceHeaders(): Record<string, string> {

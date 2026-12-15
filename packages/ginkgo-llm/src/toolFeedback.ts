@@ -1,4 +1,4 @@
-import { InvalidToolArgumentsError, NoSuchToolError } from "./ai";
+import { InvalidToolInputError, NoSuchToolError } from "./ai";
 import { z } from "zod";
 import { zodTool } from "@ginkgolab/harness-core";
 
@@ -12,7 +12,7 @@ const FEEDBACK_SCHEMA_MAX_CHARS = 2048;
 export const toolCallFeedbackTool = zodTool({
   description:
     "系统内部兜底工具：承载上一次失败工具调用的错误详情。请勿主动调用；收到本工具的结果时，请按错误提示修正参数或改用真实存在的工具后重试。",
-  parameters: z.object({
+  inputSchema: z.object({
     toolName: z.string(),
     argsText: z.string(),
     reason: z.string(),
@@ -26,27 +26,28 @@ export const toolCallFeedbackTool = zodTool({
 });
 
 /**
- * 坏工具调用兜底重定向：模型输出空参数/类型错误参数（InvalidToolArgumentsError）
+ * 坏工具调用兜底重定向：模型输出空参数/类型错误参数（v5 InvalidToolInputError）
  * 或幻觉工具名（NoSuchToolError）时，错误会作为流内 error 终结整个会话——单次
  * 手误不应杀死整条流。这里把坏调用重定向到兜底反馈工具，错误详情（参数校验
  * 失败时附目标工具 JSON Schema，帮模型一次纠正成功）以 tool result 形式反馈
  * 给模型，由其在后续 step 按提示自我纠正。
  * 其他错误返回 null，维持 SDK 原生抛错路径。独立导出以便单测
- * （streamText 被上层 mock 时 experimental_repairToolCall 分支不可达）。
+ * （streamText 被上层 mock 时 repairToolCall 分支不可达）。
  */
 export async function repairToolCallToFeedback(input: {
-  toolCall: { toolCallId: string; toolName: string; args?: unknown };
+  /** v5 LanguageModelV2ToolCall（toolName/toolCallId/input——input 为 JSON 文本） */
+  toolCall: { toolCallId: string; toolName: string; input?: unknown };
   error: unknown;
-  /** 目标工具 JSON Schema 提取（NoSuchTool 场景勿传：工具不存在，提取会崩） */
-  parameterSchema?: (input: { toolName: string }) => unknown;
+  /** 目标工具 JSON Schema 提取（NoSuchTool 场景勿传：工具不存在，提取会崩）；v5 回调字段名为 inputSchema */
+  inputSchema?: (input: { toolName: string }) => unknown;
 }): Promise<{
-  toolCallType: "function";
+  type: "tool-call";
   toolCallId: string;
   toolName: string;
-  args: string;
+  input: string;
 } | null> {
-  const { toolCall, error, parameterSchema } = input;
-  const isInvalidArgs = InvalidToolArgumentsError.isInstance(error);
+  const { toolCall, error, inputSchema: parameterSchema } = input;
+  const isInvalidArgs = InvalidToolInputError.isInstance(error);
   const isNoSuch = NoSuchToolError.isInstance(error);
   if (!isInvalidArgs && !isNoSuch) return null;
   let reason: string;
@@ -74,16 +75,16 @@ export async function repairToolCallToFeedback(input: {
       }
     }
   }
-  const argsRaw = toolCall.args;
+  const argsRaw = toolCall.input;
   const argsText =
     typeof argsRaw === "string" ? argsRaw : JSON.stringify(argsRaw ?? {});
-  // LanguageModelV1FunctionToolCall 契约：args 为 JSON 文本（doParseToolCall 会
-  // 重新按兜底工具 schema 校验），兜底工具必填字段在 JSON 内
+  // v5 LanguageModelV2ToolCall 契约：input 为 JSON 文本（SDK 会按兜底工具
+  // schema 重新校验），兜底工具必填字段在 JSON 内
   return {
-    toolCallType: "function",
+    type: "tool-call",
     toolCallId: toolCall.toolCallId,
     toolName: TOOL_CALL_FEEDBACK_NAME,
-    args: JSON.stringify({
+    input: JSON.stringify({
       toolName: toolCall.toolName,
       argsText,
       reason,

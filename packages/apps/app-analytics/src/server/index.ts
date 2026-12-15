@@ -1,4 +1,4 @@
-import { tool, jsonSchema, type CoreTool } from "ai";
+import { tool, jsonSchema, type Tool } from "ai";
 import {
   CertifiedQueryStore,
   matchCertifiedQueries,
@@ -13,7 +13,7 @@ import {
   renderMethodIndex,
   type MethodLibrary,
 } from "../methodology";
-import type { CoreMessage } from "ai";
+import type { ModelMessage } from "ai";
 import type {
   AppDeliverableContract,
   AppServerContext,
@@ -72,10 +72,10 @@ export const analyticsNoApiKeyMessage = `⚠️ 请先在右上角「设置」�
 
 /** analytics 会话摘要提示词（注入 createAnalyzeHandler 的 summaryPromptBuilder 选项） */
 export function buildAnalyticsSummaryPrompt(opts: {
-  covered: CoreMessage[];
+  covered: ModelMessage[];
   previousSummary?: string;
 }): string {
-  const textOf = (m: CoreMessage): string => {
+  const textOf = (m: ModelMessage): string => {
     const content = (m as { content?: unknown }).content;
     if (typeof content === "string") return content;
     if (Array.isArray(content)) {
@@ -243,11 +243,11 @@ export function createAnalyticsServer(deps: AnalyticsServerDeps) {
   async function loadDataTools(ctx: {
     enabledSources?: string[];
     warn?: (code: string, detail: string) => void;
-  }): Promise<{ tools: Record<string, CoreTool>; summaries: ActiveSourceSummary[] }> {
+  }): Promise<{ tools: Record<string, Tool>; summaries: ActiveSourceSummary[] }> {
     const enabled =
       Array.isArray(ctx.enabledSources) ? ctx.enabledSources : undefined;
     const activeSources = datasources.resolveActive(enabled);
-    const toolEntries: { id: string; tools: Promise<Record<string, CoreTool>> }[] = [];
+    const toolEntries: { id: string; tools: Promise<Record<string, Tool>> }[] = [];
     for (const s of activeSources) {
       const conf = datasources.get(s.id);
       if (!conf) continue;
@@ -257,7 +257,7 @@ export function createAnalyticsServer(deps: AnalyticsServerDeps) {
       });
     }
     const settled = await Promise.allSettled(toolEntries.map((e) => e.tools));
-    const loadedTools: Record<string, CoreTool> = {};
+    const loadedTools: Record<string, Tool> = {};
     settled.forEach((r, i) => {
       if (r.status === "rejected") {
         ctx.warn?.(
@@ -321,7 +321,7 @@ export function createAnalyticsServer(deps: AnalyticsServerDeps) {
     /** 应用自治工具装配：数据源直连工具 + 跨源映射工具（配对成立时） */
     async getTools(
       ctx: AppServerContext & { warn?: (code: string, detail: string) => void }
-    ): Promise<Record<string, CoreTool>> {
+    ): Promise<Record<string, Tool>> {
       const { tools, summaries } = await loadDataTools(ctx);
       const crossSourcePairs = crossSourceRegistry.resolveCrossSourcePairs(
         summaries.map((s) => s.id)
@@ -334,7 +334,7 @@ export function createAnalyticsServer(deps: AnalyticsServerDeps) {
         ...tools,
         cross_source_link: tool({
           description: `查询项目管理侧项目与代码仓库侧仓库的关联映射（当前配对：${pairDesc}），用于跨源联合分析（迭代进度 × 代码活跃度）。仅用于查映射关系本身；项目/仓库自身的业务数据请用各源自己的工具查询。映射缺失时返回 confidence=none，此时应提示用户在 config/cross-source-map.json 补充映射，不得编造关联结果。`,
-          parameters: jsonSchema<{ project_id: string }>({
+          inputSchema: jsonSchema<{ project_id: string }>({
             type: "object",
             properties: {
               project_id: {

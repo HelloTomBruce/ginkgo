@@ -18,7 +18,7 @@ export function zodTool<
   Args extends z.ZodObject<z.ZodRawShape>,
 >(def: {
   description: string;
-  parameters: Args;
+  inputSchema: Args;
   /** 第二参数可选：需要取消语义的工具经此拿到 AbortSignal（向后兼容扩展） */
   execute: (args: z.output<Args>, options?: { abortSignal?: AbortSignal }) => Promise<unknown>;
 }): HcTool {
@@ -26,7 +26,7 @@ export function zodTool<
   // 回退为宽松 object 定义（模型至少拿到工具名与描述，校验仍由 zod 兜底）
   let modelSchema: Record<string, unknown>;
   try {
-    modelSchema = z.toJSONSchema(def.parameters, {
+    modelSchema = z.toJSONSchema(def.inputSchema, {
       target: "draft-7",
       io: "input",
     }) as Record<string, unknown>;
@@ -38,9 +38,9 @@ export function zodTool<
     description: def.description,
     // jsonSchema() 不带 validate = 模型侧宽松入口：类型小错的参数直达 execute，
     // 由下方 zod 校验反馈（而非 parseToolCall 处抛 InvalidToolArgumentsError）
-    parameters: jsonSchema<Record<string, unknown>>(modelSchema),
+    inputSchema: jsonSchema<Record<string, unknown>>(modelSchema),
     execute: async (raw: unknown, options?: { abortSignal?: AbortSignal }) => {
-      const parsed = def.parameters.safeParse(raw);
+      const parsed = def.inputSchema.safeParse(raw);
       if (!parsed.success) {
         return {
           error: `参数校验失败: ${JSON.stringify(

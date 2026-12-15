@@ -6,6 +6,7 @@
  * 可共享的任务快照与分块全部经 TaskStore 存取，内存/文件/多副本后端可替换。
  */
 
+import { GINKGO_UI_STREAM_HEADERS } from "@ginkgolab/app-sdk";
 import { hostname } from "node:os";
 import {
   InMemoryTaskStore,
@@ -337,13 +338,13 @@ export class SessionStreamHub {
       },
     });
 
-    return new Response(stream, {
-      status: 200,
-      headers: {
-        "Content-Type": "text/plain; charset=utf-8",
-        "x-vercel-ai-data-stream": "v1",
-      },
-    });
+    // ai@5：对齐 SDK UI_MESSAGE_STREAM_HEADERS（v4 的 x-vercel-ai-data-stream 已废弃）。
+    // 重放通道透传记录的字节块（createUIMessageStreamResponse 的 SSE 产出），格式与
+    // 主通道一致；useChat v2 实际按 body 驱动解析，规范头主要用于反代缓冲行为
+    // （x-accel-buffering: no 防 nginx 缓冲）与协议自描述
+    // 响应头契约统一来自 L0（@ginkgolab/app-sdk），与主通道 streamWriter 共用一份
+    const headers: Record<string, string> = { ...GINKGO_UI_STREAM_HEADERS };
+    return new Response(stream, { status: 200, headers });
   }
 
   /**

@@ -27,7 +27,7 @@ Phase 5 之后，应用 REST 面的唯一入口是宿主单文件 catch-all：
 - `AppHttpHandler.scope?: "direct" | "plan" | "execute"` 已声明但**宿主不读**（[types.ts:944](../packages/ginkgo-app-sdk/src/types.ts#L944)），注释如实写着"宿主 v1 不做模式过滤"。
 - 平台权限模型已存在且只作用于**工具**：[permissions.ts:47](../packages/ginkgo-app-sdk/src/permissions.ts#L47) `filterToolsByPermission`——「未声明 `permissions` = 受信内置应用，不过滤；声明了 = default deny」。REST 面完全没有接这条。
 - 轮次档位（plan/build）在客户端已知（`interactionMode`，[useSessionManager.ts:542](../src/hooks/useSessionManager.ts#L542)），沙箱侧有唯一映射 `permissionForMode`（[permission.ts:20](../packages/ginkgo-sandbox/src/permission.ts#L20)）；但 REST 请求**不携带任何档位信息**。
-- 鉴权边界：`src/middleware.ts` 是**可选**的部署令牌（未配置 `GINKGO_API_AUTH_TOKEN` 时本地全放行）。所以 A 的定位是**应用能力声明**，不是多租户鉴权。
+- 鉴权边界：`src/proxy.ts`（Next.js 16 前称 middleware）是**可选**的部署令牌（未配置 `GINKGO_API_AUTH_TOKEN` 时本地全放行）。所以 A 的定位是**应用能力声明**，不是多租户鉴权。
 
 首带 handler 全貌（[httpRoutes.ts:80-192](../packages/apps/app-analytics/src/server/httpRoutes.ts#L80)）：GET ×3（list/detail/methodology）、POST ×6、PUT ×1、DELETE ×1 —— 其中 `POST dashboards/preview-query` 是**只读**的物化计算，若按方法一刀切会被误判为写。
 
@@ -44,7 +44,7 @@ Phase 5 之后，应用 REST 面的唯一入口是宿主单文件 catch-all：
 | 首带应用（未声明 permissions = 平台受信） | 全放行 | 行为不变（不引入回归） |
 | POST 但只读的端点（`preview-query`） | —— | 显式 `access: "read"`，plan 档可用 |
 
-**非目标**：不做用户级鉴权（那是 middleware/部署令牌的职责）、不做审计日志落库（只发遥测）、不做 CSRF token（同源 + 本地优先部署，记入风险）。
+**非目标**：不做用户级鉴权（那是 proxy/部署令牌的职责）、不做审计日志落库（只发遥测）、不做 CSRF token（同源 + 本地优先部署，记入风险）。
 
 ### 2.2 契约变更（app-sdk）
 
@@ -140,7 +140,7 @@ gate7  dispatch（现有逻辑）
 |---|---|
 | 只用 `scope`（mode）做闸门 | mode 由客户端断言，等于让被保护方自己决定是否受保护 |
 | 宿主维护「路径 → 是否只读」的静态表 | 宿主重新获得应用领域语义，违反底座原则 3 |
-| 每应用独立的 bearer/会话令牌 | 需要引入身份模型；与 middleware 的可选令牌语义冲突；记为后续（若做多用户） |
+| 每应用独立的 bearer/会话令牌 | 需要引入身份模型；与 proxy 的可选令牌语义冲突；记为后续（若做多用户） |
 | 由 handler 自己声明"我需不需要权限" | 那就是现在 `scope` 预留位的翻版，没有强制力 |
 
 ### 2.10 风险

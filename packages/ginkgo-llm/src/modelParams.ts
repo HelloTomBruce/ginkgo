@@ -10,6 +10,7 @@ import {
 } from "@ginkgolab/harness-core";
 import { readActionParams } from "@ginkgolab/app-sdk";
 import type { LlmJsonValue } from "./ai";
+import { UI_STREAM_HEADERS } from "./streamWriter";
 import type {
   AnalyzeHandlerOptions,
   AnalyzeRequestBody,
@@ -260,17 +261,26 @@ export async function resolveTurnParams(deps: ResolveTurnParamsDeps): Promise<Tu
       detail: "请求缺apiKey且服务端无环境凭证，返回设置引导降级流",
     });
     const msg = noApiKeyMessage;
-    const dataStreamChunk = `0:${JSON.stringify(msg)}\nd:{"finishReason":"stop","usage":{"promptTokens":0,"completionTokens":0}}\n`;
+    // ai@5：UI message stream（SSE 包裹 NDJSON chunk），v4 的 "0:"/"d:" 手拼已废弃；
+    // 最小完整序列 start → text 三段 → finish → [DONE]，客户端 useChat v2 可直接消费
+    const sseChunk = (obj: Record<string, unknown>) => `data: ${JSON.stringify(obj)}\n\n`;
+    // 不写死 messageId：v5 客户端把 start.messageId 当消息 id，固定值会让多条
+    // 无 Key 消息 id 冲突（upsert 误覆盖）；缺省时由 useChat 生成唯一 id
+    const streamBody = [
+      sseChunk({ type: "start" }),
+      sseChunk({ type: "text-start", id: "t" }),
+      sseChunk({ type: "text-delta", id: "t", delta: msg }),
+      sseChunk({ type: "text-end", id: "t" }),
+      sseChunk({ type: "finish", finishReason: "stop" }),
+      "data: [DONE]\n\n",
+    ].join("");
 
     return {
       kind: "response",
-      response: new Response(dataStreamChunk, {
-      status: 200,
-      headers: {
-        "Content-Type": "text/plain; charset=utf-8",
-        "x-vercel-ai-data-stream": "v1",
-      },
-    }),
+      response: new Response(streamBody, {
+        status: 200,
+        headers: UI_STREAM_HEADERS,
+      }),
     };
   }
 

@@ -16,7 +16,7 @@ describe("harness-core: tools interceptors", () => {
     const rawTools: Record<string, HcTool> = {
       test: {
         description: "demo",
-        parameters: dummyParameters,
+        inputSchema: dummyParameters,
         execute: async () => "ok",
       },
     };
@@ -44,7 +44,7 @@ describe("harness-core: tools interceptors", () => {
     const rawTools: Record<string, HcTool> = {
       compute: {
         description: "add",
-        parameters: dummyParameters,
+        inputSchema: dummyParameters,
         execute: async (args: unknown) => {
           callOrder.push("execute");
           return ((args as { val: number }).val) * 2;
@@ -72,11 +72,11 @@ describe("harness-core: tools interceptors", () => {
 
     const rawTools: Record<string, HcTool> = {
       successTool: {
-        parameters: dummyParameters,
+        inputSchema: dummyParameters,
         execute: async () => ({ hello: "world" }),
       },
       failureTool: {
-        parameters: dummyParameters,
+        inputSchema: dummyParameters,
         execute: async () => {
           throw new Error("tool failed");
         },
@@ -102,14 +102,14 @@ describe("harness-core: tools interceptors", () => {
 
     const rawTools: Record<string, HcTool> = {
       slowTool: {
-        parameters: dummyParameters,
+        inputSchema: dummyParameters,
         execute: async () => {
           await new Promise((r) => setTimeout(r, 100));
           return "slow";
         },
       },
       fastTool: {
-        parameters: dummyParameters,
+        inputSchema: dummyParameters,
         execute: async () => "fast",
       },
     };

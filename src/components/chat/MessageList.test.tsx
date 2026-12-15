@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, act } from "@testing-library/react";
-import type { Message } from "@ai-sdk/react";
+import type { ViewModelMessage } from "@/lib/uiMessage";
 import { extractUiSpec } from "@/lib/extractUiSpec";
 import { toast } from "@/lib/toast";
 import { MessageList } from "./MessageList";
@@ -34,11 +34,11 @@ vi.mock("@ginkgolab/components", async (importOriginal) => ({
   ),
 }));
 
-const userMsg: Message = { id: "u1", role: "user", content: "分析营收" };
-const aiMsg: Message = { id: "a1", role: "assistant", content: "结论如下" };
+const userMsg: ViewModelMessage = { id: "u1", role: "user", content: "分析营收" };
+const aiMsg: ViewModelMessage = { id: "a1", role: "assistant", content: "结论如下" };
 
 // AI SDK 运行时会在 data stream v1 上附加 toolInvocations（组件按可选字段读取）
-function withTools(tools: Array<{ toolName: string; args?: Record<string, unknown> }>): Message[] {
+function withTools(tools: Array<{ toolName: string; args?: Record<string, unknown> }>): ViewModelMessage[] {
   return [
     userMsg,
     {
@@ -50,7 +50,7 @@ function withTools(tools: Array<{ toolName: string; args?: Record<string, unknow
         state: "result",
         result: {},
       })),
-    } as unknown as Message,
+    } as unknown as ViewModelMessage,
   ];
 }
 
@@ -107,7 +107,7 @@ describe("MessageList 流式重渲染治理", () => {
 
   it("无消息时渲染 emptyState 插槽（宿主欢迎屏），有消息时不渲染", () => {
     const base = {
-      messages: [] as Message[],
+      messages: [] as ViewModelMessage[],
       status: "ready",
       error: undefined,
       dashboardLibrary: {},
@@ -153,7 +153,7 @@ describe("MessageList 流式重渲染治理", () => {
     const { rerender } = render(<MessageList {...base} />);
     expect(vi.mocked(extractUiSpec)).toHaveBeenCalledTimes(2);
 
-    const newMsg: Message = { id: "u2", role: "user", content: "再问一个" };
+    const newMsg: ViewModelMessage = { id: "u2", role: "user", content: "再问一个" };
     rerender(<MessageList {...base} messages={[userMsg, aiMsg, newMsg]} />);
     expect(vi.mocked(extractUiSpec)).toHaveBeenCalledTimes(3);
   });
@@ -254,7 +254,7 @@ describe("MessageList 快捷滚动操作", () => {
     const scrollIntoViewSpy = vi.fn();
     window.HTMLElement.prototype.scrollIntoView = scrollIntoViewSpy;
 
-    const multiMessages: Message[] = [
+    const multiMessages: ViewModelMessage[] = [
       { id: "u1", role: "user", content: "第一问：各渠道销售额" },
       { id: "a1", role: "assistant", content: "这是回答一" },
       { id: "u2", role: "user", content: "第二问：退款率对比分析" },
@@ -284,7 +284,7 @@ describe("MessageList 快捷滚动操作", () => {
 });
 
 describe("看板打印导出", () => {
-  const dashboardMsg: Message = {
+  const dashboardMsg: ViewModelMessage = {
     id: "d1",
     role: "assistant",
     content: '结论如下\n```ginkgo\n{"type":"Stack","children":[]}\n```',
@@ -404,7 +404,7 @@ describe("看板打印导出", () => {
           result: {},
         },
       ],
-    } as unknown as Message;
+    } as unknown as ViewModelMessage;
     render(<MessageList {...baseProps} messages={[msgWithTools]} />);
 
     // 执行步骤（工具调用指示器）与分析文字均排除在打印范围外
@@ -420,7 +420,7 @@ describe("看板打印导出", () => {
 });
 
 describe("看板收藏", () => {
-  const boardMsg: Message = {
+  const boardMsg: ViewModelMessage = {
     id: "b1",
     role: "assistant",
     content: "分析结论\n```ginkgo\nroot = Root([table])\n```",
@@ -488,7 +488,7 @@ describe("看板收藏", () => {
           },
         },
       ],
-    } as unknown as Message;
+    } as unknown as ViewModelMessage;
     const onFavorite = vi.fn<
       (input: import("@/hooks/useDashboards").FavoriteDashboardInput) => Promise<FavoriteResult>
     >(() => Promise.resolve({ ok: true }));
@@ -543,7 +543,7 @@ describe("看板收藏", () => {
           },
         },
       ],
-    } as unknown as Message;
+    } as unknown as ViewModelMessage;
     const onFavorite = vi.fn<
       (input: import("@/hooks/useDashboards").FavoriteDashboardInput) => Promise<FavoriteResult>
     >(() => Promise.resolve({ ok: true }));
@@ -749,7 +749,7 @@ describe("消息内容与工具执行按顺序交错渲染", () => {
           text: "第三步：生成看板\n```ginkgo\n{\"type\":\"Stack\"}\n```",
         },
       ],
-    } as unknown as Message;
+    } as unknown as ViewModelMessage;
 
     render(
       <MessageList
@@ -798,7 +798,7 @@ describe("消息内容与工具执行按顺序交错渲染", () => {
         },
         { type: "text", text: "查询完成" },
       ],
-    } as unknown as Message;
+    } as unknown as ViewModelMessage;
 
     render(
       <MessageList
@@ -830,7 +830,7 @@ describe("消息内容与工具执行按顺序交错渲染", () => {
           },
         },
       ],
-    } as unknown as Message;
+    } as unknown as ViewModelMessage;
 
     // 看板应用：analytics 语义文案
     const { rerender } = render(
@@ -865,7 +865,7 @@ describe("消息内容与工具执行按顺序交错渲染", () => {
         { type: "reasoning", reasoning: "先分析用户需求" },
         { type: "text", text: "结论" },
       ],
-    } as unknown as Message;
+    } as unknown as ViewModelMessage;
 
     render(
       <MessageList
@@ -887,7 +887,7 @@ describe("消息内容与工具执行按顺序交错渲染", () => {
       parts: [
         { type: "reasoning", reasoning: "正在规划数据探索方案..." },
       ],
-    } as unknown as Message;
+    } as unknown as ViewModelMessage;
 
     render(
       <MessageList
@@ -912,7 +912,7 @@ describe("消息内容与工具执行按顺序交错渲染", () => {
         role: "assistant",
         content: "",
         parts: [{ type: "reasoning", reasoning: longReasoning }],
-      }) as unknown as Message;
+      }) as unknown as ViewModelMessage;
 
     // 流式思考中：仅尾部窗口可见，开头被窗口截掉并有提示
     const { unmount } = render(
@@ -941,7 +941,7 @@ describe("消息内容与工具执行按顺序交错渲染", () => {
       role: "assistant",
       content:
         "## 🔍 分析思路\n1. 活跃度排名\n\n## ❓ 澄清点说明\n\n请确认以下分析方案（点击卡片中的选项后一键确认）：",
-    } as unknown as Message;
+    } as unknown as ViewModelMessage;
 
     // 未声明 messageExtensions：不渲染兜底按钮（general 行为）
     const { rerender } = render(
@@ -985,7 +985,7 @@ describe("消息内容与工具执行按顺序交错渲染", () => {
       id: "pin-1",
       role: "assistant",
       content: "分析报告\n```ginkgo\nroot = Root([MetricCard(\"销售\", 100)])\n```",
-    } as unknown as Message;
+    } as unknown as ViewModelMessage;
     render(
       <MessageList
         {...baseProps}
@@ -1022,7 +1022,7 @@ describe("消息内容与工具执行按顺序交错渲染", () => {
           },
         },
       ],
-    } as unknown as Message;
+    } as unknown as ViewModelMessage;
 
     render(
       <MessageList
@@ -1054,7 +1054,7 @@ describe("消息内容与工具执行按顺序交错渲染", () => {
       role: "assistant",
       content:
         "## 分析报告\n数据如下...\n```ginkgo\nroot = Root([dash])\ndash = FocusLayout(\"项目\", \"副标\", main, side, detail)\ndailyChart = AnalyticsChart(\"bar\", \"提交节奏\"",
-    } as unknown as Message;
+    } as unknown as ViewModelMessage;
 
     render(
       <MessageList
@@ -1103,7 +1103,7 @@ describe("消息内容与工具执行按顺序交错渲染", () => {
           text: "# 📈 经营复盘报告\n\n核心结论：业绩良好。\n\n```ginkgo\nroot = Root([MetricCard(\"MRR\", \"$100k\")])\n```\n交付闭环 ✅",
         },
       ],
-    } as unknown as Message;
+    } as unknown as ViewModelMessage;
 
     render(
       <MessageList
@@ -1135,7 +1135,7 @@ describe("消息内容与工具执行按顺序交错渲染", () => {
           durationMs: 1500,
         },
       ],
-    } as unknown as Message;
+    } as unknown as ViewModelMessage;
 
     render(
       <MessageList
@@ -1165,7 +1165,7 @@ describe("消息内容与工具执行按顺序交错渲染", () => {
           reason: "rate_limit",
         },
       ],
-    } as unknown as Message;
+    } as unknown as ViewModelMessage;
 
     render(
       <MessageList
@@ -1196,7 +1196,7 @@ describe("消息内容与工具执行按顺序交错渲染", () => {
           askedAt: "2026-12-06T10:00:00Z",
         },
       ],
-    } as unknown as Message;
+    } as unknown as ViewModelMessage;
 
     render(
       <MessageList
@@ -1229,12 +1229,12 @@ describe("消息内容与工具执行按顺序交错渲染", () => {
           askedAt: "2026-12-08T12:31:41Z",
         },
       ],
-    } as unknown as Message;
+    } as unknown as ViewModelMessage;
     const laterUser = {
       id: "u-1",
       role: "user",
       content: "我已经重新授权了，请继续",
-    } as unknown as Message;
+    } as unknown as ViewModelMessage;
 
     render(
       <MessageList
@@ -1309,7 +1309,7 @@ describe("控制面工具与应用能力注入", () => {
         args: { status: "completed", summary: "路由权限链路取数与分析完成" },
       },
     ],
-  } as unknown as Message;
+  } as unknown as ViewModelMessage;
 
   it("finish_task 是控制面工具：不渲染为用户可见的工具条", () => {
     render(<MessageList {...baseProps} messages={[userMsg, finishTaskMsg]} />);
@@ -1343,7 +1343,7 @@ describe("控制面工具与应用能力注入", () => {
   });
 
   describe("应用自持看板组件库契约 (dashboardLibrary)", () => {
-    const mixedMsg: Message = {
+    const mixedMsg: ViewModelMessage = {
       id: "a-mixed",
       role: "assistant",
       content: "代码如下：\n```\nM .env.production\nM package.json\n```\n还有看板：\n```ginkgo\nroot = Root([card])\n```",
@@ -1397,11 +1397,11 @@ describe("streamingHint 声明链（T0-1 回归锁）", () => {
   it("应用声明的流式文案经 MessageList → MessageItem → UiSpecRenderer.streamingLabel 全链透传", () => {
     // 此前链路两处断点（投影器缺字段分支 + MessageItem 调用点漏传）导致
     // 该契约端到端不生效、全部回落默认文案——本用例钉住调用点这一跳
-    const ginkgoMsg: Message = {
+    const ginkgoMsg: ViewModelMessage = {
       id: "a2",
       role: "assistant",
       content: '正在生成\n```ginkgo\n{"type":"Stack"}\n```',
-    } as unknown as Message;
+    } as unknown as ViewModelMessage;
     render(
       <MessageList
         messages={[userMsg, ginkgoMsg]}

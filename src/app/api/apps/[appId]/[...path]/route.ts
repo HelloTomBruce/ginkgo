@@ -14,7 +14,7 @@ import type { AppHttpHandler } from "@ginkgolab/app-sdk";
  *
  * 权限：应用 REST 面随包分发（安装即信任的种子/第三方应用）；plan 档只读
  * 收敛语义由 handler 自担（与工具装配的 permissionForMode 同一哲学，
- * AppHttpHandler.scope 为预留位）。鉴权由 middleware 统一拦截 /api/*。
+ * AppHttpHandler.scope 为预留位）。鉴权由 proxy 统一拦截 /api/*。
  *
  * cacheComponents：方法卡清单等同步读盘的运行时状态不做声明会被构建期
  * 预渲染固化，分发前先声明请求时 IO。

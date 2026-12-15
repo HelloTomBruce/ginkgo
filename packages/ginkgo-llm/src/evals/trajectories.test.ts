@@ -15,10 +15,14 @@ import {
 } from "../handler";
 import type { LlmTool } from "../ai";
 import type { HarnessEvent, TelemetrySink } from "@ginkgolab/harness-core";
-import { streamText, generateText } from "../ai";
+import { jsonSchema, streamText, generateText } from "../ai";
 
 vi.mock("@ai-sdk/openai", () => ({
-  createOpenAI: vi.fn(() => vi.fn(() => ({}))),
+  createOpenAI: vi.fn(() => {
+    const provider = vi.fn(() => ({}));
+    (provider as unknown as { chat: unknown }).chat = vi.fn(() => ({}));
+    return provider;
+  }),
 }));
 vi.mock("@ai-sdk/anthropic", () => ({
   createAnthropic: vi.fn(() => vi.fn(() => ({}))),
@@ -50,7 +54,7 @@ function stubAppTools(toolResult: unknown): Record<string, LlmTool> {
   return {
     src1_query: {
       description: "查询",
-      parameters: { type: "object", properties: {} },
+      inputSchema: jsonSchema({ type: "object", properties: {} }),
       execute: async () => toolResult,
     },
   };
@@ -60,7 +64,7 @@ interface StepScript {
   text?: string;
   toolCalls?: string[];
   finishReason: string;
-  usage?: { promptTokens?: number; completionTokens?: number };
+  usage?: { inputTokens?: number; outputTokens?: number };
 }
 
 interface TrajectoryResult {
@@ -79,7 +83,7 @@ async function runTrajectory(opts: {
   sessions?: SessionContextStore;
   steps: StepScript[];
   invokeTools?: boolean;
-  finishUsage?: { promptTokens?: number; completionTokens?: number };
+  finishUsage?: { inputTokens?: number; outputTokens?: number };
   callFinishTask?: { status: "completed" | "insufficient_data" | "blocked"; summary?: string };
 }): Promise<TrajectoryResult> {
   const { events, sink } = spyTelemetry();
@@ -93,12 +97,12 @@ async function runTrajectory(opts: {
     };
     captured = o as Record<string, unknown>;
     return {
-      // 必须同步:真实 SDK 的 merge() 把流错误吞成 error part(永不 reject),
-      // handler 改为消费 toDataStream 的读取迭代——mock 同步完成剧本回调后
+      // 必须同步:真实 SDK 把流错误吞成 error chunk(永不 reject),
+      // handler 消费 toUIMessageStream 的对象流——mock 同步完成剧本回调后
       // 立即关闭流,execute 才能在首个 await 前拿到全部事件。
       // 工具 execute 与 finish_task 的副作用均在首个 await 前完成,void 调用即可
-      toDataStream: () =>
-        new ReadableStream<Uint8Array>({
+      toUIMessageStream: () =>
+        new ReadableStream({
           start(controller) {
             for (const step of opts.steps) {
               if (opts.invokeTools) {
@@ -173,11 +177,11 @@ describe("Tier A 轨迹回归（零 LLM 成本）", () => {
     const dashboard = '看板如下\n```ginkgo\nroot = Root([insight])\ninsight = InsightBox("tip","结论","内容")\n```';
     const { text, args, events } = await runTrajectory({
       steps: [
-        { toolCalls: ["src1_query"], finishReason: "tool-calls", usage: { promptTokens: 1000, completionTokens: 100 } },
-        { text: dashboard, finishReason: "stop", usage: { promptTokens: 1200, completionTokens: 300 } },
+        { toolCalls: ["src1_query"], finishReason: "tool-calls", usage: { inputTokens: 1000, outputTokens: 100 } },
+        { text: dashboard, finishReason: "stop", usage: { inputTokens: 1200, outputTokens: 300 } },
       ],
       invokeTools: true,
-      finishUsage: { promptTokens: 2200, completionTokens: 400 },
+      finishUsage: { inputTokens: 2200, outputTokens: 400 },
       callFinishTask: { status: "completed", summary: "分析完成" },
     });
 
@@ -212,11 +216,11 @@ describe("Tier A 轨迹回归（零 LLM 成本）", () => {
     const { text, args, events } = await runTrajectory({
       body: { budgetTokens: 10_000 },
       steps: [
-        { toolCalls: ["src1_query"], finishReason: "tool-calls", usage: { promptTokens: 400_000, completionTokens: 200_000 } },
-        { text: "后续步骤(真实场景中不会发生)", finishReason: "stop", usage: { promptTokens: 400_000, completionTokens: 200_000 } },
+        { toolCalls: ["src1_query"], finishReason: "tool-calls", usage: { inputTokens: 400_000, outputTokens: 200_000 } },
+        { text: "后续步骤(真实场景中不会发生)", finishReason: "stop", usage: { inputTokens: 400_000, outputTokens: 200_000 } },
       ],
       invokeTools: true,
-      finishUsage: { promptTokens: 800_000, completionTokens: 400_000 },
+      finishUsage: { inputTokens: 800_000, outputTokens: 400_000 },
     });
 
     expect(text.split('"termination":"budget_exhausted"')).toHaveLength(2); // 恰 1 次
@@ -234,7 +238,10 @@ describe("Tier A 轨迹回归（零 LLM 成本）", () => {
         {
           type: "tool-result",
           toolName: "src1_query",
-          result: `历史查询结果#${i}:` + "x".repeat(2048),
+          output: {
+            type: "text",
+            value: `历史查询结果#${i}:` + "x".repeat(2048),
+          },
         },
       ],
     });
@@ -244,7 +251,7 @@ describe("Tier A 轨迹回归（零 LLM 成本）", () => {
     ];
     const { args, events } = await runTrajectory({
       body: { messages, contextWindow: 32_000, maxTokens: 1024 },
-      steps: [{ finishReason: "stop", usage: { promptTokens: 1000 } }],
+      steps: [{ finishReason: "stop", usage: { inputTokens: 1000 } }],
     });
 
     const projection = events.find((e) => e.type === "context_projection") as
@@ -270,7 +277,7 @@ describe("Tier A 轨迹回归（零 LLM 成本）", () => {
     }));
     const { args, events } = await runTrajectory({
       body: { messages, contextWindow: 32_000, maxTokens: 1024 },
-      steps: [{ finishReason: "stop", usage: { promptTokens: 1000 } }],
+      steps: [{ finishReason: "stop", usage: { inputTokens: 1000 } }],
     });
 
     const projection = events.find((e) => e.type === "context_projection") as
@@ -291,11 +298,11 @@ describe("Tier A 轨迹回归（零 LLM 成本）", () => {
     const { events } = await runTrajectory({
       appTools: stubAppTools(hugeResult),
       steps: [
-        { toolCalls: ["src1_query"], finishReason: "tool-calls", usage: { promptTokens: 1000 } },
+        { toolCalls: ["src1_query"], finishReason: "tool-calls", usage: { inputTokens: 1000 } },
       ],
       invokeTools: true,
       callFinishTask: { status: "completed", summary: "完成" },
-      finishUsage: { promptTokens: 1000 },
+      finishUsage: { inputTokens: 1000 },
     });
 
     // 不变量门:无看板/规划卡宣告 completed 被拒

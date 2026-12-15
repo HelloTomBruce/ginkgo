@@ -12,19 +12,31 @@
 //
 // 用法：node scripts/dev-install-apps.mjs [appId ...]   # 缺省 = config 里全部非内置应用
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repoRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
-const ginkgoHome = process.env.GINKGO_HOME?.trim();
+const ginkgoHome = process.env.GINKGO_HOME?.trim() || process.env.GINKGO_DATA_DIR?.trim();
+// 仓库内 dev 约定：无显式 GINKGO_HOME/GINKGO_DATA_DIR 时按仓库根（pnpm dev 后续经
+// with-local-storage 包装让宿主也落仓库根）；GINKGO_HOME 指向仓库外 = 安装形态演练
 const storageRoot = ginkgoHome ? path.resolve(ginkgoHome) : repoRoot;
 const pluginsDir = path.join(storageRoot, "plugins");
 const appsConfigFile = path.join(storageRoot, "config", "apps.json");
 const pnpmStore = path.join(repoRoot, "node_modules", ".pnpm");
 const log = (msg) => console.log(`[dev-apps] ${msg}`);
 const warn = (msg) => console.warn(`[dev-apps] ⚠ ${msg}`);
+const onlyArg = process.argv.slice(2);
+
+// ---------- 仓库根 dev 短路：应用全走 dev 源码通道，plugins 装配纯冗余 ----------
+// 仅非 production（isDevWorkspaceSource 与宿主同源判定）且未显式指定 appId 时短路。
+// 显式参数（app-video 的 dev:install）仍执行装配；NODE_ENV=production 仓库根仍需
+// 安装形态（dev 源码通道关闭），不能短路。
+if (storageRoot === repoRoot && onlyArg.length === 0 && process.env.NODE_ENV !== "production") {
+  log("仓库根 dev：应用走 dev 源码通道（workspaceAppsDev），跳过 plugins 装配");
+  process.exit(0);
+}
 
 // ---------- plugins 目录与 config（fail-soft：存储根不可写时降级跳过，不阻断 pnpm dev） ----------
 try {
@@ -43,23 +55,31 @@ try {
 
 // ---------- 目标应用：config 里非种子、package 指向 workspace 包 ----------
 // 种子应用（seeded / legacy builtin）在 dev 走 workspace 源码通道
-// （workspaceAppsDev），不需要 plugins 快照——本脚本保留用于「生产模拟 /
-// 预装演练」（GINKGO_HOME 指向非仓库根时的安装形态演练，§3.5）。
+// （workspaceAppsDev），不需要 plugins 快照。
 let config = { apps: [] };
 try {
   config = JSON.parse(readFileSync(appsConfigFile, "utf8"));
 } catch (err) {
-  warn(`config/apps.json 读取失败（${err.message}），跳过 dev 装配`);
+  if (err && err.code === "ENOENT") {
+    // 首次运行尚无 config（应用以代码内种子兜底，见 defaultAppsConfig）：不是错误
+    log(`尚无 ${path.relative(storageRoot, appsConfigFile)}（首次运行），跳过装配`);
+  } else {
+    warn(`config/apps.json 读取/解析失败（${err && err.message ? err.message : err}），跳过装配`);
+  }
   process.exit(0);
 }
-const onlyArg = process.argv.slice(2);
+if (!config || typeof config !== "object" || !Array.isArray(config.apps)) {
+  warn("config/apps.json 形态非法（缺少 apps 数组），跳过装配");
+  process.exit(0);
+}
 const isSeeded = (a) => a.seeded === true || a.builtin === true;
+const isSafeId = (id) => typeof id === "string" && /^[a-z0-9_-]{1,64}$/.test(id);
+const isSafePackage = (pkg) => typeof pkg === "string" && /^@ginkgolab\/[a-z0-9-]+$/.test(pkg);
 const targets = (config.apps ?? []).filter(
   (a) =>
-    a?.id &&
+    isSafeId(a?.id) &&
     !isSeeded(a) &&
-    typeof a.package === "string" &&
-    a.package.startsWith("@ginkgolab/") &&
+    isSafePackage(a.package) &&
     (onlyArg.length === 0 || onlyArg.includes(a.id))
 );
 if (targets.length === 0) {
@@ -164,9 +184,28 @@ for (const entry of targets) {
       warn(`${entry.id}: workspace 目录不存在（${appDir}），跳过`);
       continue;
     }
-    // dist 缺失时自动补构建（失败不阻断 dev 启动）
-    if (!existsSync(path.join(appDir, "dist", "install.js"))) {
-      log(`${entry.id}: 无 dist，先执行 pnpm build…`);
+    // dist 缺失或过期时自动补构建（失败不阻断 dev 启动）：过期判定 = 源码/package.json
+    // 比 dist 新，防演练打包出内联旧 ai 版本的陈旧产物
+    const latestMtime = (target) => {
+      if (!existsSync(target)) return 0;
+      const st = statSync(target);
+      if (!st.isDirectory()) return st.mtimeMs;
+      let newest = 0;
+      for (const name of readdirSync(target)) {
+        newest = Math.max(newest, latestMtime(path.join(target, name)));
+      }
+      return newest;
+    };
+    const distEntry = path.join(appDir, "dist", "install.js");
+    const distMtime = latestMtime(path.join(appDir, "dist"));
+    const sourceMtime = Math.max(
+      latestMtime(path.join(appDir, "src")),
+      existsSync(path.join(appDir, "package.json"))
+        ? statSync(path.join(appDir, "package.json")).mtimeMs
+        : 0
+    );
+    if (!existsSync(distEntry) || distMtime < sourceMtime) {
+      log(`${entry.id}: ${existsSync(distEntry) ? "dist 过期" : "无 dist"}，先执行 pnpm build…`);
       const build = sh("pnpm", ["--filter", entry.package, "build"], { cwd: repoRoot });
       if (build.status !== 0) {
         warn(`${entry.id}: 构建失败，跳过本应用（${build.stderr?.slice(-200) || build.stdout?.slice(-200)}）`);

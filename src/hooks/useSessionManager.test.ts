@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { renderHook, act, waitFor } from "@testing-library/react";
-import type { Message } from "@ai-sdk/react";
+import { normalizeLegacyMessage, type PlatformChatMessage } from "@/lib/uiMessage";
 import { useSessionManager, isDefaultSessionTitle } from "./useSessionManager";
 import {
   installSessionServer,
@@ -10,7 +10,8 @@ import {
 
 const fakeEvent = { stopPropagation: vi.fn() } as unknown as React.MouseEvent;
 
-const userMessage: Message = { id: "m1", role: "user", content: "分析一下上月营收" };
+// 会话存档 wire JSON（存量 v4 形状）——装载经 normalizeLegacyMessage 归一
+const userMessage = { id: "m1", role: "user", content: "分析一下上月营收" } as unknown as PlatformChatMessage;
 
 let server: SessionServer;
 
@@ -335,7 +336,7 @@ describe("消息保存", () => {
 
     act(() => {
       result.current.saveCurrentSessionMessages([
-        { id: "w", role: "assistant", content: "欢迎" },
+        { id: "w", role: "assistant", content: "欢迎" } as unknown as PlatformChatMessage,
         userMessage,
       ]);
     });
@@ -359,8 +360,8 @@ describe("消息保存", () => {
     act(() => {
       result.current.saveCurrentSessionMessages(
         [
-          { id: "w", role: "assistant", content: "你好" },
-          { id: "u1", role: "user", content: "设计一个高保真仪表盘" },
+          { id: "w", role: "assistant", content: "你好" } as unknown as PlatformChatMessage,
+          { id: "u1", role: "user", content: "设计一个高保真仪表盘" } as unknown as PlatformChatMessage,
         ],
         newId
       );
@@ -385,8 +386,8 @@ describe("消息保存", () => {
     act(() => {
       result.current.saveCurrentSessionMessages(
         [
-          { id: "w", role: "assistant", content: "欢迎" },
-          { id: "u2", role: "user", content: "查询最新转化率" },
+          { id: "w", role: "assistant", content: "欢迎" } as unknown as PlatformChatMessage,
+          { id: "u2", role: "user", content: "查询最新转化率" } as unknown as PlatformChatMessage,
         ],
         id
       );
@@ -498,9 +499,9 @@ describe("fork / rewind", () => {
       title: "CAC 分析",
       enabledSources: ["postgres"],
       messages: [
-        { id: "m1", role: "user", content: "分析 CAC" },
-        { id: "m2", role: "assistant", content: "思路" },
-        { id: "m3", role: "user", content: "确认" },
+        { id: "m1", role: "user", content: "分析 CAC" } as unknown as PlatformChatMessage,
+        { id: "m2", role: "assistant", content: "思路" } as unknown as PlatformChatMessage,
+        { id: "m3", role: "user", content: "确认" } as unknown as PlatformChatMessage,
       ],
     });
     server.seed([seeded], seeded.id);
@@ -520,6 +521,10 @@ describe("fork / rewind", () => {
     expect(forked?.enabledSources).toEqual(["postgres"]);
     expect(server.activeId).toBe(result.current.currentSessionId);
     expect(setMessages).toHaveBeenCalled();
+    // 分叉消息与其他加载路径同口径归一化为 v5（存量 v4 content 形状也不能直接塞给 useChat）
+    const forkArg = setMessages.mock.calls.at(-1)?.[0] as Array<{ parts?: Array<{ type?: string }> }>;
+    expect(Array.isArray(forkArg)).toBe(true);
+    expect(forkArg[0]?.parts?.[0]?.type).toBe("text");
     // 原会话不受影响
     expect(server.records.get(seeded.id)?.messages).toHaveLength(3);
   });
@@ -528,10 +533,10 @@ describe("fork / rewind", () => {
     const seeded = makeSessionRecord({
       title: "分析会话",
       messages: [
-        { id: "m1", role: "user", content: "第一个问题" },
-        { id: "m2", role: "assistant", content: "回答一" },
-        { id: "m3", role: "user", content: "第二个问题" },
-        { id: "m4", role: "assistant", content: "回答二" },
+        { id: "m1", role: "user", content: "第一个问题" } as unknown as PlatformChatMessage,
+        { id: "m2", role: "assistant", content: "回答一" } as unknown as PlatformChatMessage,
+        { id: "m3", role: "user", content: "第二个问题" } as unknown as PlatformChatMessage,
+        { id: "m4", role: "assistant", content: "回答二" } as unknown as PlatformChatMessage,
       ],
       context: { lastPromptTokens: 5000, summary: "旧摘要" },
     });
@@ -542,7 +547,7 @@ describe("fork / rewind", () => {
     // 模拟 useChat 同步：当前消息 = 服务端历史
     act(() =>
       result.current.syncMessages(
-        seeded.messages as unknown as Message[]
+        seeded.messages as unknown as PlatformChatMessage[]
       )
     );
 
@@ -577,14 +582,14 @@ describe("fork / rewind", () => {
   it("rewindSession：非用户消息返回 null 且不改动", async () => {
     const seeded = makeSessionRecord({
       messages: [
-        { id: "m1", role: "user", content: "问题" },
-        { id: "m2", role: "assistant", content: "回答" },
+        { id: "m1", role: "user", content: "问题" } as unknown as PlatformChatMessage,
+        { id: "m2", role: "assistant", content: "回答" } as unknown as PlatformChatMessage,
       ],
     });
     server.seed([seeded], seeded.id);
     const { result } = await renderLoaded();
     act(() =>
-      result.current.syncMessages(seeded.messages as unknown as Message[])
+      result.current.syncMessages(seeded.messages as unknown as PlatformChatMessage[])
     );
 
     let rewound: string | null = "x";
@@ -606,7 +611,7 @@ describe("会话切换与消息快照", () => {
     const b = makeSessionRecord({
       title: "B",
       updatedAt: 3000,
-      messages: [{ id: "mb", role: "assistant", content: "B 的历史" }],
+      messages: [{ id: "mb", role: "assistant", content: "B 的历史" } as unknown as PlatformChatMessage],
     });
     server.seed([a, b], b.id);
     const { result } = await renderLoaded();
@@ -620,11 +625,12 @@ describe("会话切换与消息快照", () => {
         String(args[0]).match(/\/api\/sessions\/sess_[0-9a-f]+$/)
       ).length;
 
-    // 切到 A：拉全文并同步消息流
+    // 切到 A：拉全文并同步消息流（装载经 normalizeLegacyMessage 归一 → v5 parts 形状）
+    const normalizedUserMessage = normalizeLegacyMessage(userMessage);
     await act(async () => {
       await result.current.handleSelectSession(a.id);
     });
-    expect(setMessages).toHaveBeenLastCalledWith([userMessage]);
+    expect(setMessages).toHaveBeenLastCalledWith([normalizedUserMessage]);
     expect(server.activeId).toBe(a.id);
     const detailAfterFirstSwitch = detailFetchCount();
     expect(detailAfterFirstSwitch).toBeGreaterThan(0);
@@ -637,13 +643,13 @@ describe("会话切换与消息快照", () => {
       await result.current.handleSelectSession(a.id);
     });
     expect(detailFetchCount()).toBe(detailAfterFirstSwitch);
-    expect(setMessages).toHaveBeenLastCalledWith([userMessage]);
+    expect(setMessages).toHaveBeenLastCalledWith([normalizedUserMessage]);
   });
 
   it("syncMessages/getMessages 读写最新消息快照（供锁定判定与 onFinish）", async () => {
     const { result } = await renderLoaded();
-    const msgs: Message[] = [
-      { id: "w", role: "assistant", content: "欢迎" },
+    const msgs: PlatformChatMessage[] = [
+      { id: "w", role: "assistant", content: "欢迎" } as unknown as PlatformChatMessage,
       userMessage,
     ];
     act(() => result.current.syncMessages(msgs));

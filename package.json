@@ -20,14 +20,15 @@
     "storage:migrate": "node scripts/storage-migrate.mjs",
     "cli:assemble": "node scripts/assemble-cli.mjs",
     "cli:smoke": "node scripts/smoke-cli.mjs",
-    "dev:clean": "node scripts/dev-install-apps.mjs && node -e \"require('node:fs').rmSync('.next',{recursive:true,force:true})\" && next dev -p 3006",
+    "dev:clean": "node scripts/dev-install-apps.mjs && node -e \"require('node:fs').rmSync('.next',{recursive:true,force:true})\" && node scripts/with-local-storage.mjs next dev -p 3006",
     "pkg:verify": "node scripts/verify-pack.mjs",
     "pkg:smoke": "node scripts/smoke-published.mjs --from-pack",
     "release:check": "node scripts/release-version.mjs",
     "pkg:bump": "node scripts/bump-version.mjs"
   },
   "dependencies": {
-    "@ai-sdk/react": "1.1.20",
+    "@ai-sdk/react": "2.0.302",
+    "ai": "5.0.299",
     "@ginkgolab/app-analytics": "workspace:*",
     "@ginkgolab/app-design": "workspace:*",
     "@ginkgolab/app-general": "workspace:*",

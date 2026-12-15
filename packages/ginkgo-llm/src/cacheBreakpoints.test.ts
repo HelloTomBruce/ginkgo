@@ -27,10 +27,10 @@ describe("applyAnthropicCacheBreakpoints 滑动断点标记", () => {
     expect(out[1]).toBe(prompt[1]);
     const marked = out[2] as {
       content: unknown;
-      providerMetadata?: Record<string, unknown>;
+      providerOptions?: Record<string, unknown>;
     };
     expect(marked).not.toBe(prompt[2]); // 目标消息被克隆
-    expect(marked.providerMetadata).toEqual({
+    expect(marked.providerOptions).toEqual({
       anthropic: { cacheControl: { type: "ephemeral" } },
     });
     // content 不被改动
@@ -43,7 +43,7 @@ describe("applyAnthropicCacheBreakpoints 滑动断点标记", () => {
     applyAnthropicCacheBreakpoints(prompt);
     expect(prompt).toEqual(snapshot);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    expect((prompt[1] as any).providerMetadata).toBeUndefined();
+    expect((prompt[1] as any).providerOptions).toBeUndefined();
   });
 
   it("system 消息场景：标记落最后一条（前缀 tools+system+首问整体入缓存）", () => {
@@ -53,23 +53,23 @@ describe("applyAnthropicCacheBreakpoints 滑动断点标记", () => {
       { role: "user", content: [{ type: "text", text: "问题" }] },
     ];
     const out = applyAnthropicCacheBreakpoints(prompt);
-    const marked = out[1] as { providerMetadata?: Record<string, unknown> };
-    expect(marked.providerMetadata?.anthropic).toEqual({
+    const marked = out[1] as { providerOptions?: Record<string, unknown> };
+    expect(marked.providerOptions?.anthropic).toEqual({
       cacheControl: { type: "ephemeral" },
     });
     expect(out[0]).toBe(prompt[0]);
   });
 
-  it("已有 providerMetadata 时合并保留其他 provider key", () => {
+  it("已有 providerOptions 时合并保留其他 provider key", () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const prompt: any[] = [
       { role: "user", content: [{ type: "text", text: "x" }] },
-      { role: "user", content: [{ type: "text", text: "y" }], providerMetadata: { openai: { foo: "bar" } } },
+      { role: "user", content: [{ type: "text", text: "y" }], providerOptions: { openai: { foo: "bar" } } },
     ];
     const out = applyAnthropicCacheBreakpoints(prompt);
-    const marked = out[1] as { providerMetadata?: Record<string, unknown> };
-    expect(marked.providerMetadata?.openai).toEqual({ foo: "bar" });
-    expect(marked.providerMetadata?.anthropic).toEqual({
+    const marked = out[1] as { providerOptions?: Record<string, unknown> };
+    expect(marked.providerOptions?.openai).toEqual({ foo: "bar" });
+    expect(marked.providerOptions?.anthropic).toEqual({
       cacheControl: { type: "ephemeral" },
     });
   });
@@ -83,10 +83,11 @@ describe("anthropicCacheBreakpointMiddleware", () => {
       type: "stream",
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       params: { prompt, temperature: 0.2 } as any,
+      model: {} as never,
     });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const markedLast = (out?.prompt as any).at(-1);
-    expect(markedLast.providerMetadata?.anthropic).toEqual({
+    expect(markedLast.providerOptions?.anthropic).toEqual({
       cacheControl: { type: "ephemeral" },
     });
   });
@@ -105,6 +106,6 @@ describe("withCacheBreakpointWrapper 协议门控", () => {
     const base = { modelId: "claude-sonnet-4-5" } as any as LlmLanguageModel;
     const out = withCacheBreakpointWrapper({ protocol: "anthropic" }, base);
     expect(out).not.toBe(base);
-    expect(out.modelId).toBe("claude-sonnet-4-5");
+    expect((out as unknown as { modelId: string }).modelId).toBe("claude-sonnet-4-5");
   });
 });

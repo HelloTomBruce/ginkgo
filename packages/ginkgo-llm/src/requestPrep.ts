@@ -107,6 +107,13 @@ export async function prepareTurn(deps: PrepareTurnDeps): Promise<PrepareTurnRes
   // 韧性净化（provider 边界）：悬空工具调用（上轮任务中止遗留的 state:"call"）
   // 合成已中止结果——否则 AI SDK 拒绝历史转换，整条会话被永久锁死
   const sanitized = sanitizeUiMessages(rawMessages);
+  // 剥离客户端注入的 system 角色消息（v5 允许 messages 里带 system 但仅告警）：
+  // 客户端消息不能覆盖/追加服务端系统提示词（prompt injection 面）
+  const clientSafeMessages = Array.isArray(sanitized)
+    ? (sanitized as unknown[]).filter(
+        (m) => !(typeof m === "object" && m !== null && (m as { role?: unknown }).role === "system")
+      )
+    : sanitized;
 
   const clientAppId =
     typeof rawBody.appId === "string" && rawBody.appId.trim()
@@ -194,7 +201,7 @@ export async function prepareTurn(deps: PrepareTurnDeps): Promise<PrepareTurnRes
       tenantId,
       clientAppId,
       deliverable,
-      messages: sanitized,
+      messages: clientSafeMessages,
       sessionIdForEvents,
       isReconnect,
       lease,

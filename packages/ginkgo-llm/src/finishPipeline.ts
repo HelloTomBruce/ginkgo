@@ -1,4 +1,5 @@
 import type { LlmDataStreamWriter } from "./ai";
+import { writeDataPayload } from "./streamWriter";
 import {
   computeCostUsd,
   createTerminationTool,
@@ -44,11 +45,21 @@ export interface FinishDeliverable {
   wrapUpPlainText: string;
 }
 
+/**
+ * v5 LanguageModelUsage 形状（仅本管道消费的字段）：
+ * inputTokens/outputTokens/totalTokens/cachedInputTokens——v4 的
+ * promptTokens/completionTokens 已更名；平台下发 payload（context_usage/
+ * finops_cost/costLedger）字段名保持自有契约不变。
+ */
 export interface StepFinishEvent {
   text?: string;
   toolCalls?: Array<{ toolName: string }>;
   finishReason?: string;
-  usage?: { promptTokens?: number; completionTokens?: number };
+  usage?: {
+    inputTokens?: number | null;
+    outputTokens?: number | null;
+    cachedInputTokens?: number | null;
+  };
   providerMetadata?: unknown;
 }
 
@@ -84,7 +95,9 @@ export interface FinishStageDeps {
 export interface FinishStage {
   finishTaskTool: ReturnType<typeof createTerminationTool>;
   onStepFinish: (event: StepFinishEvent) => void;
-  onFinish: (event: { usage?: { promptTokens?: number; completionTokens?: number } }) => void;
+  onFinish: (event: {
+    usage?: { inputTokens?: number | null; outputTokens?: number | null };
+  }) => void;
   /**
    * 标记本轮因 HITL 挂起而收尾：下发 `task_finish{awaiting_human_input, paused}`、
    * 清 resumable、发遥测；随后的 provider 中止不再产生错误终态（onFinish 被抑制）。
@@ -171,13 +184,13 @@ const finishTaskTool = createTerminationTool({
       status: sig.status,
       summary: sig.deliverableSummary,
     };
-    dataStream.writeData({
+    writeDataPayload(dataStream, {
       type: "task_finish",
       termination: "explicit",
       status: sig.status,
       summary: sig.deliverableSummary ?? "",
       resumable: false,
-    });
+    }, "task_finish");
   },
   resolveMessage: () => {
     return hasArtifactEvidence
@@ -203,9 +216,13 @@ const finishTaskTool = createTerminationTool({
       lastStepFinishReason = finishReason;
       const stepDurationMs = Date.now() - prevStepTs;
       prevStepTs = Date.now();
-      // 缓存用量提取（anthropic: cacheReadInputTokens / openai: cachedPromptTokens，
-      // 均经 providerMetadata 透传；字段可能为 null，按 number 防御）
-      const stepCachedPromptTokens = extractCachedPromptTokens(providerMetadata);
+      // 缓存用量提取：v5 优先 usage.cachedInputTokens（SDK 统一口径），
+      // providerMetadata（anthropic cacheReadInputTokens / openai cachedPromptTokens）
+      // 作兜底；字段可能为 null，按 number 防御
+      const stepCachedPromptTokens =
+        typeof usage?.cachedInputTokens === "number" && Number.isFinite(usage.cachedInputTokens)
+          ? usage.cachedInputTokens
+          : extractCachedPromptTokens(providerMetadata);
       if (stepCachedPromptTokens !== undefined) {
         totalCachedPromptTokens += stepCachedPromptTokens;
       }
@@ -217,41 +234,42 @@ const finishTaskTool = createTerminationTool({
         finishReason: finishReason ?? "unknown",
         toolCalls: (toolCalls ?? []).map((c) => c.toolName),
         promptTokens:
-          typeof usage?.promptTokens === "number" ? usage.promptTokens : undefined,
+          typeof usage?.inputTokens === "number" ? usage.inputTokens : undefined,
         cachedPromptTokens: stepCachedPromptTokens,
         durationMs: stepDurationMs,
       });
-      if (usage && typeof usage.promptTokens === "number" && Number.isFinite(usage.promptTokens)) {
-        lastStepPromptTokens = usage.promptTokens;
+      if (usage && typeof usage.inputTokens === "number" && Number.isFinite(usage.inputTokens)) {
+        lastStepPromptTokens = usage.inputTokens;
         // 单步完成后即时向下发送最新单步 token 用量（实时平滑刷新）
-        dataStream.writeData({
+        // 平台 payload 字段 promptTokens 保持自有契约（前端消费面不变）
+        writeDataPayload(dataStream, {
           type: "context_usage",
-          promptTokens: usage.promptTokens,
+          promptTokens: usage.inputTokens,
           ...(stepCachedPromptTokens !== undefined
             ? { cachedPromptTokens: stepCachedPromptTokens }
             : {}),
-        });
+        }, "context_usage");
       }
       // 累计预算熔断(仅在显式配置预算时启用):超限写终态并中止 provider
       // (客户端按既有 status=truncated 渲染)
       if (usage) {
         const p =
-          typeof usage.promptTokens === "number" && Number.isFinite(usage.promptTokens)
-            ? usage.promptTokens
+          typeof usage.inputTokens === "number" && Number.isFinite(usage.inputTokens)
+            ? usage.inputTokens
             : 0;
         const c =
-          typeof usage.completionTokens === "number" && Number.isFinite(usage.completionTokens)
-            ? usage.completionTokens
+          typeof usage.outputTokens === "number" && Number.isFinite(usage.outputTokens)
+            ? usage.outputTokens
             : 0;
         totalTokens += p + c;
         if (taskTokenBudget !== null && !budgetExceeded && totalTokens > taskTokenBudget) {
           budgetExceeded = true;
-          dataStream.writeData({
+          writeDataPayload(dataStream, {
             type: "task_finish",
             termination: "budget_exhausted",
             status: "truncated",
             resumable: true,
-          });
+          }, "task_finish");
           // 仅取消 provider(独立 controller),不触发 hub 的 error 语义——
           // 流随后自然关闭,订阅者正常收到已写入的终态分块
           budgetAbortController.abort();
@@ -268,18 +286,22 @@ const finishTaskTool = createTerminationTool({
     // 关键修复：必须使用最后一步实际发往 LLM 的单步 promptTokens，不能使用 AI SDK 多步工具调用的累加值
   };
 
-  const onFinish = ({ usage }: { usage?: { promptTokens?: number; completionTokens?: number } }): void => {
+  const onFinish = ({
+    usage,
+  }: {
+    usage?: { inputTokens?: number | null; outputTokens?: number | null };
+  }): void => {
     // 已按挂起收尾：中止后的 onFinish（若仍被调用）不得覆盖终态
     if (suspended) return;
-    const actualPromptTokens = lastStepPromptTokens ?? usage?.promptTokens;
+    const actualPromptTokens = lastStepPromptTokens ?? usage?.inputTokens;
     if (typeof actualPromptTokens === "number" && Number.isFinite(actualPromptTokens)) {
-      dataStream.writeData({
+      writeDataPayload(dataStream, {
         type: "context_usage",
         promptTokens: actualPromptTokens,
         ...(totalCachedPromptTokens > 0
           ? { cachedPromptTokens: totalCachedPromptTokens }
           : {}),
-      });
+      }, "context_usage");
     }
 
     // 双重终态判定：若未被显式 finish_task 捕获，则评估预算熔断/自然停止/截断兜底
@@ -313,12 +335,12 @@ const finishTaskTool = createTerminationTool({
         status = "completed";
       }
       if (!budgetExceeded) {
-        dataStream.writeData({
+        writeDataPayload(dataStream, {
           type: "task_finish",
           termination,
           status,
           resumable: RESUMABLE_TERMINATIONS.has(termination),
-        });
+        }, "task_finish");
       }
     } else {
       termination = "explicit";
@@ -333,18 +355,17 @@ const finishTaskTool = createTerminationTool({
       termination,
       status,
       totalPromptTokens:
-        typeof usage?.promptTokens === "number" ? usage.promptTokens : undefined,
+        typeof usage?.inputTokens === "number" ? usage.inputTokens : undefined,
       totalCompletionTokens:
-        typeof usage?.completionTokens === "number" ? usage.completionTokens : undefined,
+        typeof usage?.outputTokens === "number" ? usage.outputTokens : undefined,
       durationMs: runDurationMs,
     });
 
-    // WS-11 成本计算与显式化下发（AI SDK 消息注解 + 流式数据双写）：
-    // 客户端可在消息底部显示耗时、tokens 以及精确美元消耗
+    // WS-11 成本计算与显式化下发（持久 data part，客户端可在消息底部显示耗时/tokens/美元消耗）
     const recordedPrompt =
-      typeof usage?.promptTokens === "number" ? usage.promptTokens : 0;
+      typeof usage?.inputTokens === "number" ? usage.inputTokens : 0;
     const recordedCompletion =
-      typeof usage?.completionTokens === "number" ? usage.completionTokens : 0;
+      typeof usage?.outputTokens === "number" ? usage.outputTokens : 0;
     const totalRecordedTokens = recordedPrompt + recordedCompletion;
     const pricing = pricingTable?.priceFor(model);
     const costUsd = pricing
@@ -364,8 +385,8 @@ const finishTaskTool = createTerminationTool({
       durationMs: runDurationMs,
       ...(typeof costUsd === "number" ? { costUsd } : {}),
     };
-    dataStream.writeData(finopsPayload);
-    dataStream.writeMessageAnnotation(finopsPayload);
+    // v5：writeData+writeMessageAnnotation 双通道并入单一持久 data part
+    writeDataPayload(dataStream, finopsPayload, "finops_cost");
 
     // fire-and-forget，台账失败不阻塞主链路。
     if (costLedger) {
@@ -436,12 +457,12 @@ const finishTaskTool = createTerminationTool({
   const markSuspended = (): void => {
     if (suspended) return;
     suspended = true;
-    dataStream.writeData({
+    writeDataPayload(dataStream, {
       type: "task_finish",
       termination: SUSPENSION_TERMINATION,
       status: SUSPENSION_STATUS,
       resumable: false,
-    });
+    }, "task_finish");
     // 挂起属正常暂停：清掉此前可能存在的 resumable 标记（用户回复即恢复，不靠"继续"入口）
     persistResumable(SUSPENSION_TERMINATION, SUSPENSION_STATUS);
     telemetry.emit({

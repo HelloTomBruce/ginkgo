@@ -13,7 +13,7 @@
 ┌────────────────────────────────────────────────────────────────────────────────┐
 │ Host shell layer src/ (app-agnostic)                                           │
 │ ChatDashboard · AppSwitcher · ChatSidebar · MessageList ·                      │
-│ /api/analyze (unified entry) · middleware · sessionStore/dashboardStore        │
+│ /api/analyze (unified entry) · proxy · sessionStore/dashboardStore            │
 ├────────────────────────────────────────────────────────────────────────────────┤
 │ App plugin layer packages/apps/* (protocol: @ginkgolab/app-sdk)                │
 │   app-analytics: data intelligence (deep app, factory assembly)                │
@@ -609,7 +609,7 @@ interface AppHttpHandler {
   `:param` captures (decoded); the handler returns a standard `Response` (status codes/body are
   app-owned; thick-route orchestration implementations are reused with zero adaptation).
 - Host gating is triple: app registered / app enabled / method+pattern matched; authentication
-  is uniformly intercepted by middleware over `/api/*`; plan-mode convergence is owned by the
+  is uniformly intercepted by the proxy over `/api/*`; plan-mode convergence is owned by the
   handler.
 - First consumer: analytics' dashboard/methodology surface (`dashboards` CRUD,
   `:id/refresh`, `save-as-template`, `preview-query`, `from-template`, `methodology` — see
