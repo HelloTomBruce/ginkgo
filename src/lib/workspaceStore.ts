@@ -72,6 +72,8 @@ export class WorkspaceStore {
   });
   private cache: WorkspaceRecord[] | null = null;
   private migrated = false;
+  /** 并发 load 单飞：多实例各自从盘读会互相覆盖 cache（数组分裂 → 条目丢失） */
+  private loadPromise: Promise<WorkspaceRecord[]> | null = null;
 
   /** 旧单文件 → 每项一文件（幂等；旧文件改名 .bak-v1，只更名不删除） */
   private async migrateLegacyIfNeeded(): Promise<void> {
@@ -96,8 +98,20 @@ export class WorkspaceStore {
     }
   }
 
-  private async load(): Promise<WorkspaceRecord[]> {
-    if (this.cache) return this.cache;
+  private load(): Promise<WorkspaceRecord[]> {
+    // 缓存命中直接返回；未命中走单飞——并发 create 的多个 load 若各自从盘
+    // 读并赋值 this.cache，后完成者的数组会覆盖先完成者 persistItem push
+    // 进去的条目（并发 create 首次加载实测丢条目，CI 门禁连挂两跑）
+    if (this.cache) return Promise.resolve(this.cache);
+    if (!this.loadPromise) {
+      this.loadPromise = this.loadOnce().finally(() => {
+        this.loadPromise = null;
+      });
+    }
+    return this.loadPromise;
+  }
+
+  private async loadOnce(): Promise<WorkspaceRecord[]> {
     await this.migrateLegacyIfNeeded();
     let items = await this.store.list();
     if (items.length === 0) {
