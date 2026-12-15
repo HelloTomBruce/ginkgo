@@ -95,12 +95,13 @@ export const POST = createAnalyzeHandler({
   deliverable: (appId) => resolveRuntimeServer(appId)?.deliverable,
   // 降级文案/摘要构造器经应用 server 契约声明化供给（AppServerContract 可选字段）：
   // noApiKeyMessage 按请求的活跃应用解析（各应用声明各自领域文案，未声明回落中立）；
-  // 摘要构造器取默认应用声明（会话压缩的领域要素锚点），未声明回落通用摘要——
+  // 摘要构造器按请求活跃应用解析（会话压缩的领域要素锚点），未声明回落通用摘要——
   // 宿主零应用静态导入，均惰性读取（bootstrap 完成后的注册表为事实来源）
   noApiKeyMessage: (appId) => resolveRuntimeServer(appId)?.noApiKeyMessage,
   summaryPromptBuilder: (opts) =>
-    resolveRuntimeServer(DEFAULT_APP_ID)?.summaryPromptBuilder?.(opts) ??
-    buildGenericSummaryPrompt(opts),
+    resolveRuntimeServer(opts.appId ?? DEFAULT_APP_ID)?.summaryPromptBuilder?.(
+      opts
+    ) ?? buildGenericSummaryPrompt(opts),
   resolveAppPrompt: async (appId, ctx) => {
     const server = resolveRuntimeServer(appId);
     if (!server?.buildSystemPrompt) {

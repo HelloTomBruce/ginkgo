@@ -218,6 +218,8 @@ export interface AnalyzeHandlerOptions {
   summaryPromptBuilder?: (opts: {
     covered: LlmMessage[];
     previousSummary?: string;
+    /** 本轮会话归属应用 id（宿主按活跃应用解析领域摘要构造器） */
+    appId?: string;
   }) => string;
   /**
    * 任务收尾钩子（可选注入）：onFinish 后异步触发（fire-and-forget），

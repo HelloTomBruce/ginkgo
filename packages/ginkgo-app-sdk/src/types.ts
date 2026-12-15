@@ -839,6 +839,8 @@ export interface AppServerContract {
   summaryPromptBuilder?: (opts: {
     covered: Array<{ role: string; content: unknown }>;
     previousSummary?: string;
+    /** 本轮会话归属应用 id（宿主按活跃应用解析领域摘要构造器） */
+    appId?: string;
   }) => string;
 
   /**

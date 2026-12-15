@@ -499,6 +499,47 @@ describe("createAnalyzeHandler 上下文治理", () => {
     expect(sys).not.toContain("此前会话摘要");
   });
 
+  it("摘要构造器收到本轮会话的活跃应用 id（宿主按应用解析领域摘要的接缝）", async () => {
+    const messages = [
+      ...Array.from({ length: 6 }, (_, i) => ({
+        id: `u${i}`,
+        role: "user",
+        content: "u".repeat(7000) + i,
+      })),
+      { id: "latest", role: "user", content: "最新问题" },
+    ];
+    vi.mocked(generateText).mockResolvedValueOnce({ text: " 摘要 " } as never);
+
+    const seenAppIds: Array<string | undefined> = [];
+    const POST = createAnalyzeHandler({
+      defaultAppId: "general",
+      summaryPromptBuilder: (opts) => {
+        seenAppIds.push(opts.appId);
+        return "领域摘要提示词";
+      },
+    });
+
+    await POST(
+      makeRequest({
+        messages,
+        apiKey: "k",
+        sessionId: "sess_app1234",
+        appId: "analytics",
+        contextWindow: 12288,
+        maxTokens: 1024,
+      })
+    );
+
+    // 摘要提示词构造必须携带本轮请求的活跃应用——宿主组合根据此解析
+    // 各自的领域摘要（如 analytics 保留指标/表名/已确认方案）
+    expect(seenAppIds).toEqual(["analytics"]);
+    // 构造器返回值即摘要生成的输入提示词
+    const genInput = vi.mocked(generateText).mock.calls[0][0] as {
+      messages: Array<{ content: string }>;
+    };
+    expect(genInput.messages[0].content).toContain("领域摘要提示词");
+  });
+
   it("pruning 不足：触发 LLM 摘要并缓存；命中缓存不再生成", async () => {
     // 大量不可裁剪 user 消息：pruning 无效 → 摘要兜底
     const messages = [

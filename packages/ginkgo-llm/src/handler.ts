@@ -468,6 +468,7 @@ export function createAnalyzeHandler(
                     content: buildSummaryPrompt({
                       covered,
                       previousSummary: sessionCtx?.summary,
+                      appId: clientAppId,
                     }),
                   },
                 ],
