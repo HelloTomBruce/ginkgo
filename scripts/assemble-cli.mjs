@@ -919,14 +919,19 @@ async function main() {
       if (!appDir) {
         throw new Error(`组装校验失败：${entry.package} 的 workspace 目录未登记（种子打包步缺失）`);
       }
+      // 外仓单仓（nodeLinker=hoisted）依赖平铺在单仓根——应用目录无
+      // node_modules，闭包由 9.6b 按声明依赖物化，跳过店内 BFS
+      const isExternalApp = !appDir.startsWith(REPO_ROOT + path.sep);
       const appNm = path.join(appDir, "node_modules");
-      if (!fssync.existsSync(appNm)) {
-        throw new Error(
-          `组装校验失败：${entry.package} 的 node_modules 不存在（先 pnpm install）`
-        );
-      }
-      for (const dep of await fs.readdir(appNm, { withFileTypes: true })) {
-        await pushDep(appNm, dep.name, dep.isSymbolicLink(), dep.isDirectory());
+      if (!isExternalApp) {
+        if (!fssync.existsSync(appNm)) {
+          throw new Error(
+            `组装校验失败：${entry.package} 的 node_modules 不存在（先 pnpm install）`
+          );
+        }
+        for (const dep of await fs.readdir(appNm, { withFileTypes: true })) {
+          await pushDep(appNm, dep.name, dep.isSymbolicLink(), dep.isDirectory());
+        }
       }
     }
 
