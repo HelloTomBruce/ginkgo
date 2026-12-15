@@ -35,7 +35,8 @@ for (const specifier of ENTRIES) {
 }
 
 // 出口面检查对象（/manifest /server /definition）
-const EXPORT_APPS = ["@ginkgolab/app-analytics"];
+// analytics/ppt/video/design 已迁出 ginkgo-apps 单仓（包级 verify-pack 在外仓覆盖）
+const EXPORT_APPS = [];
 // 根入口封禁对象（ROOTLESS：根出口内联客户端组件，发布形态刻意不暴露 "."）。
 // 全部安装形态应用已切换 install 根出口（ppt/video Phase 0、design/general
 // Phase 1、analytics Phase 2）——本清单当前为空，机制保留给未来形态。
@@ -73,30 +74,6 @@ for (const app of EXPORT_APPS) {
     });
   }
 }
-
-// app-analytics：单一应用模型迁移 Phase 2（install 根出口 + datasources 管理器
-// 内移 + client-runtime IIFE 双通道）。
-await check("@ginkgolab/app-analytics 根入口（npm 安装定义）", async () => {
-  const mod = await import("@ginkgolab/app-analytics");
-  const def = mod.default ?? mod.analyticsInstallPackage;
-  if (def?.manifest?.id !== "analytics") throw new Error("install 定义 manifest.id != analytics");
-  if (def.manifest.package !== "@ginkgolab/app-analytics")
-    throw new Error("安装定义缺 manifest.package（宿主 plugins 定位依赖它）");
-  if (def.manifest.clientEntry !== "dist/client-runtime.global.js")
-    throw new Error("安装定义缺 manifest.clientEntry（客户端插槽 IIFE 双通道）");
-  if (typeof def.server?.getTools !== "function")
-    throw new Error("安装定义缺 server.getTools（datasources 管理器内移后工具必须随定义自带）");
-  if (typeof def.server?.dispatchAction !== "function")
-    throw new Error("安装定义缺 server.dispatchAction（动作网关通道）");
-  if (typeof def.server?.buildSystemPrompt !== "function")
-    throw new Error("安装定义缺 server.buildSystemPrompt");
-  if (!def.server?.deliverable?.evidenceMarkers?.length)
-    throw new Error("安装定义缺 server.deliverable 证据标记");
-  if (!def.client?.welcomeMessage) throw new Error("缺 client.welcomeMessage");
-  if (def.client?.WorkspaceComponent)
-    throw new Error("安装定义 client 应为纯数据（组件经 client-runtime IIFE 交付）");
-  return "id=analytics，datasources 内移 + clientEntry IIFE 双通道就绪";
-});
 
 // app-general：单一应用模型迁移 Phase 1（种子形态，private 不发布但 tarball
 // 质量同标准——CLI 种子预装 Phase 4 将物理分发本 tarball）。
