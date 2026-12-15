@@ -1052,6 +1052,107 @@ async function main() {
     }
   }
 
+  // 9.6b 外仓 hoisted 布局闭包物化（过渡态 vendor）：ginkgo-apps 单仓
+  // nodeLinker=hoisted——依赖平铺在单仓根 node_modules，应用目录内没有软链
+  // 条目（上方 .pnpm BFS 扫不到）。按应用声明的依赖闭包从单仓根逐包物化到
+  // runtime（hoisted 风格实目录）：@ginkgolab/* 跳过（runtime 已镜像 L2，
+  // 种子预装器对平台包按 runtime 供给），只物化三方依赖。
+  {
+    const externalAppsDir = process.env.GINKGO_EXTERNAL_APPS_DIR
+      ? path.resolve(process.env.GINKGO_EXTERNAL_APPS_DIR)
+      : path.join(REPO_ROOT, "..", "ginkgo-apps", "apps");
+    const externalRootNm = path.join(externalAppsDir, "..", "node_modules");
+    if (fssync.existsSync(externalRootNm)) {
+      let hoistedCopied = 0;
+      const hoistedSeen = new Set();
+      const hoistedQueue = [];
+      // seeds/apps.json 为 9.6 打包步落盘的投影（只含 seeded 条目）——本块自取，
+    // 不依赖上方块内的 const 作用域
+    const hoistedSeedsFile = path.join(CLI_SEEDS_DIR, "apps.json");
+    const hoistedSeeds = fssync.existsSync(hoistedSeedsFile)
+      ? await readJsonSafe(hoistedSeedsFile)
+      : null;
+    const hoistedEntries = (hoistedSeeds?.apps ?? []).filter(
+      (a) => a.seeded === true || a.builtin === true
+    );
+    for (const entry of hoistedEntries) {
+        // 外仓应用包目录 = 外仓 apps/<name>（package 名 @ginkgolab/app-<name>）
+        const appDir = path.join(externalAppsDir, entry.package.replace("@ginkgolab/app-", ""));
+        if (!fssync.existsSync(path.join(appDir, "package.json"))) continue;
+        try {
+          const appPkg = JSON.parse(
+            await fs.readFile(path.join(appDir, "package.json"), "utf8")
+          );
+          for (const dep of Object.keys(appPkg.dependencies ?? {})) {
+            hoistedQueue.push(dep);
+          }
+        } catch {
+          // 不可读的 package.json 跳过（上方打包步已校验过，防御性容错）
+        }
+      }
+      while (hoistedQueue.length > 0) {
+        const name = hoistedQueue.shift();
+        if (!name || hoistedSeen.has(name)) continue;
+        hoistedSeen.add(name);
+        // 平台包由 runtime L2 镜像供给（版本与宿主一致），不从外仓物化
+        if (name.startsWith("@ginkgolab/")) continue;
+        const from = path.join(externalRootNm, name);
+        if (!fssync.existsSync(path.join(from, "package.json"))) continue;
+        const runtimeTarget = path.join(CLI_RUNTIME_DIR, "node_modules", name);
+        let subDeps = {};
+        if (!fssync.existsSync(runtimeTarget)) {
+          await fs.cp(from, runtimeTarget, { recursive: true });
+          hoistedCopied++;
+        }
+        try {
+          const pkg = JSON.parse(
+            await fs.readFile(path.join(runtimeTarget, "package.json"), "utf8")
+          );
+          for (const dep of Object.keys(pkg.dependencies ?? {})) {
+            if (!hoistedSeen.has(dep)) hoistedQueue.push(dep);
+          }
+        } catch {
+          // 无 dependencies 字段的包即叶子，入队结束
+        }
+      }
+      if (hoistedCopied > 0) {
+        console.log(
+          `   - 外仓 hoisted 闭包物化到 runtime/node_modules：${hoistedCopied} 个包...`
+        );
+      }
+    }
+
+    // 9.6c bundleDependencies 枚举：npm pack 的默认忽略规则会剥掉嵌套
+    // node_modules（平台原生可选依赖因 optionalDependencies 豁免幸存，其余
+    // 闭包条目全部丢失——实测 exceljs/mysql2/process-nextick-args 被剪）。
+    // 把 runtime/node_modules 顶层条目全量登记进 bundleDependencies，npm
+    // pack 即按名打包（含各自完整目录）。由 assemble 生成，人工勿编辑。
+    {
+      const runtimeNm = path.join(CLI_RUNTIME_DIR, "node_modules");
+      const bundled = [];
+      for (const entry of await fs.readdir(runtimeNm, { withFileTypes: true })) {
+        if (entry.name.startsWith(".")) continue;
+        if (entry.name.startsWith("@")) {
+          for (const inner of await fs.readdir(path.join(runtimeNm, entry.name), { withFileTypes: true })) {
+            bundled.push(`${entry.name}/${inner.name}`);
+          }
+        } else {
+          bundled.push(entry.name);
+        }
+      }
+      bundled.sort();
+      const cliPkgPath = path.join(REPO_ROOT, "packages/ginkgo-cli/package.json");
+      const cliPkg = JSON.parse(await fs.readFile(cliPkgPath, "utf8"));
+      const prev = JSON.stringify(cliPkg.bundleDependencies ?? []);
+      if (prev !== JSON.stringify(bundled)) {
+        cliPkg.bundleDependencies = bundled;
+        await fs.writeFile(cliPkgPath, `${JSON.stringify(cliPkg, null, 2)}\n`);
+        console.log(`   - bundleDependencies 生成（${bundled.length} 个，随 runtime 闭包分发）...`);
+      }
+    }
+  }
+
+
 
   // 8. 禁止目录断言：runtime 里绝不允许出现本机数据/配置目录，
   // 这是发布前最后一道防数据泄露闸（发生在打包 tarball 之前）。

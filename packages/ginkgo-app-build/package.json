@@ -1,6 +1,6 @@
 {
   "name": "@ginkgolab/app-build",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Ginkgo 应用包构建工具链：插件 IIFE 运行时 shim、tsup 双入口预设与官方应用模板",
   "license": "MIT",
   "type": "module",
@@ -39,6 +39,8 @@
     "tsup": ">=8"
   },
   "peerDependenciesMeta": {
-    "tsup": { "optional": true }
+    "tsup": {
+      "optional": true
+    }
   }
 }

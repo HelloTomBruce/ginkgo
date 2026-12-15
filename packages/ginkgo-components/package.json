@@ -1,6 +1,6 @@
 {
   "name": "@ginkgolab/components",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
@@ -178,8 +178,8 @@
         "import": "./dist/ui/dialog-plain.js"
       },
       "./dashboard": {
-        "types": "./dist/dashboard/index.d.ts",
-        "import": "./dist/dashboard/index.js"
+        "types": "./dist/dashboard.d.ts",
+        "import": "./dist/dashboard.js"
       },
       "./dashboard-capture": {
         "types": "./dist/dashboard-capture.d.ts",
