@@ -342,10 +342,11 @@ describe("架构守卫", () => {
     ).toEqual([]);
   });
 
-  it("运行时 shim 只允许一份（共享目录），应用内不得再存副本", async () => {
+  it("运行时 shim 只允许一份（@ginkgolab/app-build），应用内不得再存副本", async () => {
     // shim 的符号面必须与宿主 clientRuntimeBridge 严格同源：复制一份就必然漂移
-    // （历史：ppt/video/analytics 三份 reactLang 已不同步）。
-    const shared = path.join(REPO_ROOT, "packages/apps/shims");
+    // （历史：ppt/video/analytics 三份 reactLang 已不同步）。唯一实现已收敛到
+    // @ginkgolab/app-build（随包分发，官方应用与外仓应用共用）。
+    const shared = path.join(REPO_ROOT, "packages/ginkgo-app-build/shims");
     for (const file of ["react.ts", "jsxRuntime.ts", "reactLang.ts"]) {
       await expect(
         fs.access(path.join(shared, file)).then(() => true)
@@ -363,7 +364,7 @@ describe("架构守卫", () => {
     }
     expect(
       offenders,
-      `运行时 shim 出现副本（应改用 packages/apps/shims）：\n${offenders.join("\n")}`
+      `运行时 shim 出现副本（应改用 @ginkgolab/app-build/shims）：\n${offenders.join("\n")}`
     ).toEqual([]);
   });
 

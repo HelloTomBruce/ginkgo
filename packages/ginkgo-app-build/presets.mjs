@@ -1,0 +1,105 @@
+/**
+ * Ginkgo 应用包的 tsup 双入口预设（@ginkgolab/app-build/presets）。
+ *
+ * 两个产物的契约（docs/app-integration-guide.md §4.10/§4.11）：
+ * - **serverInstallBuild**：安装根出口（manifest + 纯数据 client + 全量 server）。
+ *   `@ginkgolab/*` 与 zod 一律内联（noExternal）——不依赖消费方 plugins 快照
+ *   完整性，zod 内联防消费方 zod@3 漂移拒载；入口级 createRequire banner 解锁
+ *   被内联 CJS 传递链（cross-spawn 等）的 builtin/external require。
+ *   **banner 与 noExternal 必须成对存在**（拆掉 banner 触发
+ *   "Dynamic require of ... is not supported"，实测）。
+ * - **clientRuntimeBuild**：`manifest.clientEntry` 的 IIFE（globalName
+ *   `__GINKGO_PLUGIN__`），react 系走宿主运行时 shim（同 React 实例），
+ *   UI 运行时（@openuidev/react-lang / @ginkgolab/components）内联。
+ *
+ * 用法（应用 tsup.config.ts）：
+ * ```ts
+ * import { defineConfig } from "tsup";
+ * import { serverInstallBuild, clientRuntimeBuild } from "@ginkgolab/app-build/presets";
+ *
+ * export default defineConfig([
+ *   serverInstallBuild({ cwd: import.meta.dirname }),
+ *   clientRuntimeBuild({ cwd: import.meta.dirname }),
+ * ]);
+ * ```
+ */
+import { createRuntimeShimPlugin } from "./index.mjs";
+
+/** 服务端面防御性 external：不消费 react 系，显式列出防误打包 */
+export const DEFAULT_EXTERNAL = ["react", "react-dom", "lucide-react"];
+
+/** 内联 CJS 传递链的 builtin/external require 解锁 banner（与 noExternal 成对） */
+export const REQUIRE_BANNER =
+  "import { createRequire as __ginkgoCreateRequire } from 'node:module';\nconst require = __ginkgoCreateRequire(import.meta.url);";
+
+/** 安装形态默认服务端出口集（官方五应用同款） */
+export const DEFAULT_SERVER_ENTRIES = {
+  definition: "src/index.ts",
+  server: "src/server/index.ts",
+  manifestMeta: "src/manifestMeta.ts",
+  install: "src/install.ts",
+};
+
+/** 安装形态默认客户端出口（manifest.clientEntry 指向该产物） */
+export const DEFAULT_CLIENT_ENTRY = { "client-runtime": "src/clientRuntime.ts" };
+
+/**
+ * 服务端安装入口（tsup 配置对象；传给 defineConfig 数组的一项）。
+ *
+ * @param {object} [options]
+ * @param {Record<string, string>} [options.entry] 出口映射（默认官方五应用同款）
+ * @param {boolean} [options.dts=true] 是否产出类型声明
+ * @param {(string|RegExp)[]} [options.noExternal] 内联清单（默认 @ginkgolab/* + zod）
+ * @param {string[]} [options.external] 外置清单（默认 react 系）
+ * @param {object} [options.tsup] 其余 tsup 配置覆盖（outDir/clean 等）
+ */
+export function serverInstallBuild(options = {}) {
+  const {
+    entry = DEFAULT_SERVER_ENTRIES,
+    dts = true,
+    noExternal = [/^@ginkgolab\//, "zod"],
+    external = DEFAULT_EXTERNAL,
+    tsup: overrides = {},
+  } = options;
+  return {
+    // 安装根出口由宿主从 plugins 目录 resolve 裸包名加载；exports 条件须含
+    // "default"——安装器用 CJS require.resolve 解析。**不加** "use client"。
+    entry,
+    format: ["esm"],
+    dts,
+    splitting: false,
+    target: "es2022",
+    external,
+    noExternal,
+    banner: { js: REQUIRE_BANNER },
+    ...overrides,
+  };
+}
+
+/**
+ * 客户端 IIFE 入口（tsup 配置对象）。
+ *
+ * @param {object} [options]
+ * @param {Record<string, string>} [options.entry] 出口映射（默认 src/clientRuntime.ts）
+ * @param {boolean} [options.minify=true]
+ * @param {object} [options.tsup] 其余 tsup 配置覆盖
+ */
+export function clientRuntimeBuild(options = {}) {
+  const {
+    entry = DEFAULT_CLIENT_ENTRY,
+    minify = true,
+    tsup: overrides = {},
+  } = options;
+  return {
+    entry,
+    format: ["iife"],
+    globalName: "__GINKGO_PLUGIN__",
+    platform: "browser",
+    target: "es2022",
+    splitting: false,
+    dts: false,
+    minify,
+    esbuildPlugins: [createRuntimeShimPlugin()],
+    ...overrides,
+  };
+}

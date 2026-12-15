@@ -1,0 +1,44 @@
+{
+  "name": "@ginkgolab/app-build",
+  "version": "0.3.0",
+  "description": "Ginkgo 应用包构建工具链：插件 IIFE 运行时 shim、tsup 双入口预设与官方应用模板",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./index.mjs",
+    "./presets": "./presets.mjs"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./index.d.mts",
+        "import": "./index.mjs",
+        "default": "./index.mjs"
+      },
+      "./presets": {
+        "types": "./presets.d.mts",
+        "import": "./presets.mjs",
+        "default": "./presets.mjs"
+      }
+    }
+  },
+  "files": [
+    "index.mjs",
+    "index.d.mts",
+    "presets.mjs",
+    "presets.d.mts",
+    "shims",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "peerDependencies": {
+    "tsup": ">=8"
+  },
+  "peerDependenciesMeta": {
+    "tsup": { "optional": true }
+  }
+}

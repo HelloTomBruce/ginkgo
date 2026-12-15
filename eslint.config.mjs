@@ -25,7 +25,11 @@ const eslintConfig = defineConfig([
   // 见 docs/theme-tokens.md。豁免：icon.tsx（favicon 静态 artwork）。
   {
     files: ["src/**/*.{ts,tsx}", "packages/**/*.{ts,tsx}"],
-    ignores: ["src/app/icon.tsx"],
+    ignores: [
+      "src/app/icon.tsx",
+      // 独立工程模板：自带 tsconfig/依赖（外仓使用），不进仓库 lint/typecheck
+      "packages/ginkgo-app-build/template/**",
+    ],
     rules: {
       "no-restricted-syntax": [
         "error",

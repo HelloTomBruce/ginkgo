@@ -34,5 +34,9 @@
     ".next/dev/types/**/*.ts",
     "**/*.mts"
   ],
-  "exclude": ["node_modules", "packages/ginkgo-cli/runtime"]
+  "exclude": [
+    "node_modules",
+    "packages/ginkgo-cli/runtime",
+    "packages/ginkgo-app-build/template"
+  ]
 }

@@ -13,6 +13,7 @@ export default defineConfig({
     projects: [
       ".",
       "packages/ginkgo-app-sdk",
+      "packages/ginkgo-app-build",
       "packages/ginkgo-browser",
       "packages/ginkgo-chart-spec",
       "packages/ginkgo-components",
