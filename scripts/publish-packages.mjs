@@ -89,7 +89,13 @@ for (const [index, layer] of LAYERS.entries()) {
     }
 
     try {
-      const { stdout } = await execFileAsync("pnpm", args, {
+      // CLI 走 npm publish：runtime/node_modules 的种子闭包（analytics 的
+      // 重数据依赖，0.4.0 起随 bundleDependencies 分发）经 pnpm 的打包语义
+      // 膨胀超 npm 300MB 上限（413 PayloadTooLarge，实测）；npm pack 同目录
+      // 102.6MB。CLI 的 dependencies 为空、optionalDependencies 已固定版本，
+      // 无 workspace:* 改写需求，npm 与 pnpm 发布语义等价。
+      const pm = name === "@ginkgolab/cli" ? "npm" : "pnpm";
+      const { stdout } = await execFileAsync(pm, args, {
         cwd: dir,
         maxBuffer: 32 * 1024 * 1024,
       });
