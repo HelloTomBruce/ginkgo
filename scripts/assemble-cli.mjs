@@ -891,6 +891,45 @@ async function main() {
   }
 
 
+  // 9.5 全量重建守卫（v0.4.0 发布实测）：各 L2 包的 dist 若为增量构建，
+  // tsup 不清理旧 chunk——两代 zodTool 实现（def.parameters 旧 / def.inputSchema
+  // 新）会在 dist 内共存，runtime 镜像后工具调用随机命中旧实现
+  // （"safeParse of undefined"，v0.4.0 回归实测 list_dir/read_file 全灭）。
+  // 这里对参与 runtime 的 L2 包强制 clean build：dist 先删后建。
+  {
+    const L2_CLEAN_BUILD = [
+      "packages/ginkgo-app-sdk",
+      "packages/ginkgo-models",
+      "packages/ginkgo-chart-spec",
+      "packages/ginkgo-datasources",
+      "packages/ginkgo-components",
+      "packages/ginkgo-harness-core",
+      "packages/ginkgo-sandbox",
+      "packages/ginkgo-llm",
+      "packages/ginkgo-diagram",
+      "packages/ginkgo-web",
+    ];
+    let cleaned = 0;
+    for (const rel of L2_CLEAN_BUILD) {
+      const distDir = path.join(REPO_ROOT, rel, "dist");
+      if (fssync.existsSync(distDir)) {
+        await fs.rm(distDir, { recursive: true, force: true });
+        cleaned++;
+      }
+    }
+    if (cleaned > 0) {
+      console.log(
+        `   - L2 全量重建守卫：清理 ${cleaned} 个包的增量 dist（防止双代 chunk 共存随版分发）...`
+      );
+      await execFileAsync(
+        "pnpm",
+        ["-r", "--filter", "./packages/**", "run", "build"],
+        { cwd: REPO_ROOT, maxBuffer: 64 * 1024 * 1024 }
+      );
+      console.log("     ✓ L2 包已 clean rebuild");
+    }
+  }
+
   // 9.6 种子依赖闭包物化（Phase 4）：seeded 应用的三方依赖（pptxgenjs/exceljs/
   // dsh-browser-view…）不在宿主 trace 图里——把它们所在的 .pnpm 店内条目复制进
   // runtime/.pnpm，步骤 7 的 hoisted 重建即会自动平铺（含传递闭包与冲突嵌套）。
