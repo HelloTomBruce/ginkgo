@@ -1142,6 +1142,26 @@ async function main() {
         force: true,
       });
     }
+    // 9.6c' 体积审计（linux 闭包与本地 darwin 存在平台二进制差异——
+    // 本地 pack 尺寸不代表 CI，大头顶列表打进日志供精准剪裁）
+    {
+      const nmDir = path.join(CLI_RUNTIME_DIR, "node_modules");
+      const topDirs = (await fs.readdir(nmDir, { withFileTypes: true }))
+        .filter((e) => e.isDirectory())
+        .map((e) => path.join(nmDir, e.name));
+      const sizes = [];
+      for (const d of topDirs) {
+        const out = await execFileAsync("du", ["-sm", d], { maxBuffer: 1024 * 1024 }).catch(() => null);
+        if (out) sizes.push({ dir: path.basename(d), mb: parseInt(out.stdout, 10) });
+      }
+      sizes.sort((a, b) => b.mb - a.mb);
+      console.log(
+        "   - runtime 闭包体积 top15(MB)：\n" +
+          sizes.slice(0, 15).map((x) => `     ${String(x.mb).padStart(5)}  ${x.dir}`).join("\n")
+      );
+    }
+
+
 
     // 9.6c bundleDependencies 枚举：npm pack 的默认忽略规则会剥掉嵌套
     // node_modules（平台原生可选依赖因 optionalDependencies 豁免幸存，其余
@@ -1329,6 +1349,35 @@ async function main() {
     );
   }
 
+  // tarball 体积守卫（npm registry 上限 300MiB=314572800 bytes）：pnpm 的
+  // 打包语义与 npm 不同（本仓实测 darwin 229MB/linux 更大），413 只会在
+  // publish 期黑盒出现——这里在组装期实测一次，超限即失败并列出大头
+  {
+    const cliDir = path.join(REPO_ROOT, "packages/ginkgo-cli");
+    const packDir = await fs.mkdtemp(path.join(os.tmpdir(), "ginkgo-cli-size-"));
+    try {
+      await execFileAsync("pnpm", ["pack", "--pack-destination", packDir], {
+        cwd: cliDir, maxBuffer: 64 * 1024 * 1024,
+      });
+      const [tgz] = (await fs.readdir(packDir)).filter((f) => f.endsWith(".tgz"));
+      const { size } = await fs.stat(path.join(packDir, tgz));
+      const mb = Math.round(size / 1024 / 1024);
+      console.log(`   - CLI tarball 实测：${mb}MB（上限 300MB）`);
+      if (size > 314572800) {
+        const top = await execFileAsync(
+          "bash",
+          ["-c", `du -am "${cliDir}/runtime/node_modules" 2>/dev/null | sort -rn | head -20`],
+          { maxBuffer: 1024 * 1024 }
+        );
+        throw new Error(
+          `CLI tarball ${mb}MB 超 npm 300MB 上限——runtime 闭包需进一步裁剪。` +
+            `大头清单：\n${top.stdout}`
+        );
+      }
+    } finally {
+      await fs.rm(packDir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
   console.log(`✅ [assemble-cli] 组装完成！产物位于 packages/ginkgo-cli/`);
 }
 
