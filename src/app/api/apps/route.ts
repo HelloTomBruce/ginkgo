@@ -1,6 +1,8 @@
 import { NextResponse, connection } from "next/server";
 import { appRegistry } from "@/lib/apps/registry";
 import { loadAppsConfigWithFallback } from "@/lib/apps/appConfigServer";
+import type { AppConfigEntry } from "@/lib/apps/registry";
+import { isSeededEntry } from "@/lib/apps/registry";
 import {
   bootstrapApps,
   getAppLoadFailure,
@@ -77,7 +79,9 @@ export async function GET() {
         category: app?.manifest.category,
         package: source.package,
         enabled: isEnabled,
-        builtin: source.builtin ?? true,
+        // “内置”语义收敛：seeded 条目（出厂种子）才显示内置徽章——
+        // 0.3.x 的 builtin 字段已废弃，缺失即非内置（迁移见 appConfigServer）
+        builtin: isSeededEntry(source as AppConfigEntry),
         /** 安装来源（W3-L1c）：应用中心展示"来源标签"（registry/tarball/内置无） */
         installSource: source.installSource,
         /** 本地开发链接（GINKGO_DEV_APPS=1 时由 ginkgo dev/link 注入） */
