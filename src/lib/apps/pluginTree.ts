@@ -188,6 +188,12 @@ async function fetchPackageTarball(
     ({ stdout } = await execFileAsync("npm", buildPackArgs(spec, destination), {
       timeout: 180_000,
       maxBuffer: 32 * 1024 * 1024,
+      // cwd 必须固定到中性目录（destination）：npm pack <spec> 会加载 cwd
+      // 项目的依赖树做版本解析——服务进程若从某项目目录启动（其 lockfile
+      // 对 scoped 包钉了本地不存在/不匹配的版本），取物即假性 "version
+      // doesn't exist"（v0.4.0 回归实测：@puppeteer/browsers@3.3.3 在平台
+      // 仓根 spawn 失败、中性目录成功）
+      cwd: destination,
       env: { ...process.env, npm_config_audit: "false", npm_config_fund: "false" },
     }));
   } catch (err: unknown) {
