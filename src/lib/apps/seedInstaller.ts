@@ -125,8 +125,20 @@ async function isSeedCurrent(
     // 遍历取首个含 engines 的对象，避免依赖具体命名
     const manifest = Object.values(mod ?? {}).find(
       (x) => x && typeof x === "object" && "engines" in (x as object)
-    ) as { engines?: { platform?: string } } | undefined;
+    ) as {
+      engines?: { platform?: string };
+      clientEntry?: string;
+    } | undefined;
     if (!manifest?.engines?.platform) return false; // 旧形态 → 升级
+    // 客户端入口完整性：manifest 声明了 clientEntry 但文件缺失 → 旧形态
+    // （IIFE 通道接入前的构建，客户端插槽不可用）→ 升级
+    if (manifest.clientEntry) {
+      const entryFile = path.join(
+        target,
+        manifest.clientEntry.replace(/^\.\//, "")
+      );
+      if (!fssync.existsSync(entryFile)) return false;
+    }
   } catch {
     return false; // manifest 无法载入 → 升级兜底
   }
