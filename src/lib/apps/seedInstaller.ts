@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
+import { createRequire } from "node:module";
 import fssync from "node:fs";
 import path from "node:path";
 import { ensurePluginsDir } from "./appSpec";
@@ -96,7 +97,13 @@ export function getSeedAppsDir(): string | null {
   return dir ? path.resolve(dir) : null;
 }
 
-/** 是否需要（重）安装：plugins 里包目录在位 + apps.json 版本一致 = 幂等跳过 */
+/**
+ * 是否需要（重）安装：plugins 里包目录在位 + apps.json 版本一致 = 幂等跳过。
+ *
+ * 0.4.1 升级路径补充：已安装快照的 manifest **未声明 engines.platform** 时
+ * 视为旧形态（0.3.x 时代安装，manifest 无兼容字段）——0.4 收紧会拒绝装载，
+ * 幂等跳过会让种子应用永久消失 → 强制重装（新种子 tarball 自带声明）。
+ */
 async function isSeedCurrent(
   pluginsDir: string,
   seed: SeedAppManifestEntry,
@@ -105,7 +112,25 @@ async function isSeedCurrent(
   const target = path.join(pluginsDir, "node_modules", seed.package);
   if (!fssync.existsSync(target)) return false;
   const entry = entries.find((item) => item.id === seed.id);
-  return Boolean(entry && isSeededEntry(entry) && entry.seedVersion === seed.version);
+  if (!(entry && isSeededEntry(entry) && entry.seedVersion === seed.version)) {
+    return false;
+  }
+  // 兼容性形态检查：读已装包的 manifestMeta（纯 manifest 数据，零重依赖，
+  // 不触碰 install.js 的服务端闭包），缺 engines.platform → 旧形态（0.3.x
+  // 时代安装）→ 0.4 收紧会拒绝装载 → 必须升级重装（新种子自带声明）
+  try {
+    const require = createRequire(path.join(target, "package.json"));
+    const mod = require(path.join(target, "dist", "manifestMeta.js"));
+    // manifestMeta 的命名导出形态（如 analyticsManifest/generalManifest）——
+    // 遍历取首个含 engines 的对象，避免依赖具体命名
+    const manifest = Object.values(mod ?? {}).find(
+      (x) => x && typeof x === "object" && "engines" in (x as object)
+    ) as { engines?: { platform?: string } } | undefined;
+    if (!manifest?.engines?.platform) return false; // 旧形态 → 升级
+  } catch {
+    return false; // manifest 无法载入 → 升级兜底
+  }
+  return true;
 }
 
 async function sha256File(file: string): Promise<string> {
