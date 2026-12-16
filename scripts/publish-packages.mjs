@@ -49,14 +49,6 @@ for (const [index, layer] of LAYERS.entries()) {
     }
 
     const args = ["publish", "--access", "public", "--no-git-checks"];
-    // 大包（CLI ~100MB tarball）上传对网络抖动敏感：npm 已知存在大包上传
-    // 中途挂起问题（"Exit handler never called"，v0.4.0 实测 38s 中断）——
-    // 显式拉高重试/超时容忍
-    args.push(
-      "--fetch-retries=5",
-      "--fetch-retry-maxtimeout=120000",
-      "--fetch-timeout=600000"
-    );
     if (PROVENANCE) args.push("--provenance");
 
     if (DRY_RUN) {

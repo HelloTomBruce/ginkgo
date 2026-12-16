@@ -46,7 +46,11 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
+      # tag 路径跳过：tag 指向刚推的 main commit，ci.yml（push 触发）已在
+      # 同一 commit 上跑过 lint/test/build——此处重复一跑 9 分钟无增量拦截；
+      # workflow_dispatch 手动触发时可能未经 CI，保留门禁
       - name: Quality gates (lint / typecheck / test / next build)
+        if: github.event_name == 'workflow_dispatch'
         run: pnpm verify
 
       # 必须先于 assemble：种子应用 tarball 由 assemble 现场 pnpm pack 打包，
