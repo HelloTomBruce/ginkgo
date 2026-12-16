@@ -260,7 +260,40 @@ ginkgo dev \
 | DEV-0 × 4 + ANA/PPT/VID/DES + DEV-1~5 | ☐ 人工/半自动 | dev-link 四应用已部分实证（devLinked/client-entry/动作分发/种子覆盖），深度领域交互需浏览器 |
 | ANA-8/ANA-10（REST/领域降级） | ✓ | 本轮 dev 会话实证（dashboards 200 + 覆盖种子后 ready） |
 
-## 5. 已知边界（非缺陷，回归时勿误报）
+
+## 6. 已知边界（0.4.1 轮新增）
+
+- **插件 IIFE 导出形态**：clientRuntime 必须用具名导出（`export { X as WorkspaceComponent }`）——
+  声明 `const __GINKGO_PLUGIN__ = {...}` 再导出自身会被 tsup 包进 exports 命名空间，
+  宿主全局取到双层嵌套，WorkspaceComponent 落空（工作台退化文件树，design 实测）；
+- **插件私有 Tailwind 类不进宿主 CSS**：宿主扫描范围不含外仓源码，布局关键尺寸
+  （max-h-[..vh] / aspect-video / bottom-0.5 / 绝对定位贴合）一律内联样式或 scoped
+  style 兜底（ppt 风格模板弹窗 / analytics 组件弹窗 / video 时间线与灯箱实测）；
+- **外仓应用依赖通道**：0.4.1 起从 tooling vendor tarball 切换到 registry `^0.4.1`
+  （平台包 clean-build 守卫保证发布产物无双代 chunk）；dev-link 调试期若改平台 L2
+  源码，需重编译对应外仓应用使 bundle 重新内联；
+- **video dashboardToolbar 声明暂缺**：看板 REST 宿主由声明解析且声明者需自行实现
+  （httpHandlers 接缝），video 未实现前不得声明（解析到它即 404，实测）；
+- **快照/帧图展示 URL**：聊天渲染面按页面根解析相对路径——必须用工具结果 `urls`
+  字段（/api/workspace 只读投影），禁止拼工程相对路径。
+
+## 7. 0.4.1 轮修复清单（本手册回归过程中发现并修复）
+
+| # | 问题 | 根因 | 修复 |
+| --- | --- | --- | --- |
+| 1 | general 生产态工作台只有文件树 | IIFE 通道缺失（七层根因链，见 git log 339ad41/7f976b2） | clientRuntime + clientEntry + package 字段补齐 |
+| 2 | 存量 general 不升级 | seedVersion 不推进 + 幂等判定盲区 | 三层判定 + SEED_PACKAGES 纳入 bump |
+| 3 | client-entry 永远 404 | cacheComponents 预渲染冻结（第三处同族坑） | await connection() 动态守卫 |
+| 4 | provider 新增后发消息 401 | legacy 迁移条目占活跃位，新增不激活 | saveProvider 自动激活 |
+| 5 | list_dir/read_file safeParse 崩 | L2 dist 双代 zodTool chunk 共存 | assemble 9.5 clean-build 守卫 |
+| 6 | /api/apps/<id>/dashboards 404 噪音 | 无声明宿主回落 DEFAULT_APP_ID | 严格判空 + 全请求短路 + L2 下沉 |
+| 7 | 看板收藏"功能不可用" | 客户端 registry 异步补注册时序 | baseUrl 收敛解析 + 目录就绪补拉 |
+| 8 | 升级用户 provider 401 | 同 4 | 同 4 |
+| 9 | design/ppt/analytics/video 弹窗与色块样式 | 插件私有类未进宿主 CSS | scoped style / 内联兜底（逐处清单见各 app 提交） |
+| 10 | video dashboards 404 | 声明未兑现 REST | 移除声明（实现后恢复） |
+| 11 | 快照帧 404 | 相对路径按页面根解析 | 工具结果 urls 字段 + prompt 硬规则 |
+| 12 | design 工作台文件树 | IIFE 导出双层嵌套 | 标准命名导出形态 |
+
 
 1. **diagram 图标类工具**：外仓内联构建后其资产目录不经安装闭包供给——图标类工具运行时降级，核心编译链路不受影响（过渡态已知边界）；
 2. **sharp 平台二进制**：`--omit=optional` 安装场景下 general 健康 `degraded`（预期降级语义，接口不挂）；
