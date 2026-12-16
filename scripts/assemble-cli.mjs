@@ -1130,6 +1130,19 @@ async function main() {
       }
     }
 
+    // 9.6c 种子闭包 dev 工具链裁剪：闭包 BFS 沿 dependencies 传递，会把上游
+    // 包的"打包习惯依赖"连带着物化——@openuidev/react-lang 把 typescript 声明
+    // 进 dependencies（编译期工具），devtools 同族。它们不在预装器闭包校验
+    // 清单的必需集语义内，运行时也未消费（cli:smoke 种子 2/2 + 闭包探针
+    // 实证）。npm 300MB tarball 上限的体积守卫依赖本裁剪。
+    const SEED_CLOSURE_DEV_PRUNE = ["@openuidev/devtools", "typescript"];
+    for (const name of SEED_CLOSURE_DEV_PRUNE) {
+      await fs.rm(path.join(CLI_RUNTIME_DIR, "node_modules", name), {
+        recursive: true,
+        force: true,
+      });
+    }
+
     // 9.6c bundleDependencies 枚举：npm pack 的默认忽略规则会剥掉嵌套
     // node_modules（平台原生可选依赖因 optionalDependencies 豁免幸存，其余
     // 闭包条目全部丢失——实测 exceljs/mysql2/process-nextick-args 被剪）。
