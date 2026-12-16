@@ -244,13 +244,15 @@ describe("selectReachablePackages（只供给应用真正可达的闭包）", ()
 });
 
 describe("buildPackArgs", () => {
-  it("取物参数：json + 独立落地目录 + 离线优先（不 reify/不写 lock）", () => {
+  it("取物参数：json + 独立落地目录（不 reify/不写 lock；不用 prefer-offline）", () => {
     const args = buildPackArgs("@scope/app@^1.2.3", "/tmp/dest");
     expect(args.slice(0, 2)).toEqual(["pack", "@scope/app@^1.2.3"]);
     expect(args).toContain("--json");
     expect(args).toContain("--pack-destination");
     expect(args[args.indexOf("--pack-destination") + 1]).toBe("/tmp/dest");
-    expect(args).toContain("--prefer-offline");
+    // prefer-offline 会用陈旧 packument 对新发布版本假性 notarget（v0.4.0
+    // 回归实测）——在线解析才是动态取物的正确语义
+    expect(args).not.toContain("--prefer-offline");
     expect(args).not.toContain("install");
   });
 });

@@ -111,8 +111,12 @@ export function parsePackOutput(stdout: string): NpmPackEntry[] {
 /**
  * 纯函数：构造 `npm pack` 参数。
  *
- * `--pack-destination` 让 tarball 落到我们的临时目录（不碰 cwd 以外的任何树）；
- * `--prefer-offline` 优先用缓存（离线可装已缓存的包）。
+ * `--pack-destination` 让 tarball 落到我们的临时目录（不碰 cwd 以外的任何树）。
+ * 不用 `--prefer-offline`：它会优先用本地缓存的 packument——对新发布不久的
+ * 版本（缓存尚未更新）会假性 "version doesn't exist"（v0.4.0 回归实测：
+ * yargs-parser@22.0.1 / @puppeteer/browsers@3.3.3 双双中招）。离线场景由
+ * provisionDependencyClosure 的 runtime 闭包供给承担，npm 取物只处理真正
+ * 需要下载的包——在线解析才是正确语义。
  */
 export function buildPackArgs(spec: string, destination: string): string[] {
   return [
@@ -121,7 +125,6 @@ export function buildPackArgs(spec: string, destination: string): string[] {
     "--json",
     "--pack-destination",
     destination,
-    "--prefer-offline",
     "--no-audit",
     "--no-fund",
   ];

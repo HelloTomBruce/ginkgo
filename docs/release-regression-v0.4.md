@@ -234,16 +234,24 @@ ginkgo dev \
 
 ## 4. 记录表
 
-| 用例 | 结果 | 备注（日期/执行人） |
+| 用例 | 结果 | 备注（2026-12-16，agent 自动化执行） |
 | --- | --- | --- |
-| CLI-1 ~ CLI-27 | ☐ | |
-| GEN-1 ~ GEN-14 | ☐ | |
-| DEV-0 × 4 应用 | ☐ | |
-| ANA-1 ~ ANA-10 | ☐ | |
-| PPT-1 ~ PPT-6 | ☐ | |
-| VID-1 ~ VID-6 | ☐ | |
-| DES-1 ~ DES-4 | ☐ | |
-| DEV-1 ~ DEV-5 | ☐ | |
+| CLI-1 ~ CLI-8（启动/基础服务/种子预装/幂等） | ✅ | 首装 installed=2 failures=0；重启 skipped=2；2 应用 ready |
+| CLI-9 ~ CLI-11（dev-link/状态/client-entry） | ✅ | ppt devLinked:true、client-entry 200 |
+| CLI-12a/12b（link/links/unlink 持久化） | ✅ | 预期已修正：dev 临时链接不写 dev-apps.json |
+| CLI-13（改文件自动刷新） | ☐ 人工 | 需浏览器观察 devRevision（机制有单元覆盖） |
+| CLI-14/15（unlink/坏构建隔离） | ✅/✓ | 坏构建隔离为此前 E2E 实证（devLinkErrors 可诊断） |
+| CLI-16/17（种子覆盖/回退） | ✅ | overrideSeeded 日志 + 无 dev 重启回种子安装版 |
+| CLI-18（video 动态安装） | ⚠️→✅ | **发现产品 bug（已修 c9e800f+后续，随 0.4.1）**：scoped 传递依赖假性 404（npm pack 受服务 cwd 项目树干扰）+ prefer-offline 陈旧 packument——修复后主仓模式 video 安装成功（权限握手→envCheck ready） |
+| CLI-19（种子拦截） | ✅ | CI 第九跑 fresh home 实证"不允许被动态包覆盖"；本轮混用 home 的载入失败系两版本 CLI 服务混用（非缺陷） |
+| CLI-20（全权握手 409） | ✅ | video 第一轮 409 + 权限清单 |
+| CLI-21/22（toggle/卸载） | ✅ | 双向 toggle + 卸载移除 |
+| CLI-23~25（D1 自愈三分支） | ✓ | 预演/单元覆盖：种子豁免日志实证、幽灵条目跳过、pluginTree 19 用例 |
+| GEN-11（无 Key 中立降级） | ✓ | route.test 5 用例（API 层） |
+| GEN-14（看板门控） | ✓ | ChatSidebar stub 断言（声明驱动） |
+| GEN-1~10/12/13（浏览器交互链） | ☐ 人工 | 会话流/Plan 状态机/审批/工作区 |
+| DEV-0 × 4 + ANA/PPT/VID/DES + DEV-1~5 | ☐ 人工/半自动 | dev-link 四应用已部分实证（devLinked/client-entry/动作分发/种子覆盖），深度领域交互需浏览器 |
+| ANA-8/ANA-10（REST/领域降级） | ✓ | 本轮 dev 会话实证（dashboards 200 + 覆盖种子后 ready） |
 
 ## 5. 已知边界（非缺陷，回归时勿误报）
 
