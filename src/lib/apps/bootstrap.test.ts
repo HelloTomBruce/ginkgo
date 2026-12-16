@@ -329,23 +329,21 @@ describe("应用启动引导 bootstrapApps", () => {
 
   it("dev 开启：链接 id 命中种子应用 → 覆盖注册并打 overrideSeeded 标记（config 种子标记不动）", async () => {
     await writeConfig([
-      { id: "analytics", package: "@ginkgolab/app-analytics", enabled: true, seeded: true },
+      { id: "general", package: "@ginkgolab/app-general", enabled: true, seeded: true },
     ]);
-    const linkDir = await writeLinkedApp(path.join(tmpHome, "linked-analytics"), "analytics");
+    const linkDir = await writeLinkedApp(path.join(tmpHome, "linked-general"), "general");
     process.env.GINKGO_DEV_APPS = "1";
     process.env.GINKGO_DEV_APP_PATHS = JSON.stringify([linkDir]);
 
     const report = await bootstrapApps();
 
-    // dev-link 是显式开发者意图：迁出后的种子应用（analytics）开发工作流
-    // 即「dev-link 覆盖种子安装」——注册成功且可诊断
-    expect(appRegistry.getEnabled("analytics")?.manifest.name).toBe("Linked analytics");
+    // dev-link 是显式开发者意图：种子应用（general）的开发工作流即
+    // 「dev-link 覆盖种子安装」——注册成功且可诊断
+    expect(appRegistry.getEnabled("general")?.manifest.name).toBe("Linked general");
     const record = listDevLinks().find((r) => r.appRoot === linkDir);
     expect(record?.status).toBe("ready");
     expect(record?.overrideSeeded).toBe(true);
-    // 失败集只含种子包载入失败（analytics 源码已迁出平台仓，install 通道解析
-    // 不到——fixture 噪音），dev-link 覆盖注册本身不受影响
-    expect(report.failures.map((f) => f.id)).toEqual(["analytics"]);
+    expect(report.failures).toHaveLength(0);
   });
 
   it("dev 开启：两个链接同 id 冲突 → 都不注册且可诊断", async () => {

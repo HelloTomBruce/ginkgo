@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { getStoragePath, writeJsonAtomic } from "@/lib/storagePaths";
-import type { AppConfigFile } from "./registry";
+import type { AppConfigEntry, AppConfigFile } from "./registry";
 import { cloneDefaultAppsConfig } from "./defaultAppsConfig";
 
 /**
@@ -81,7 +81,38 @@ export async function loadAppsConfig(): Promise<AppConfigFile> {
     );
   }
 
-  return parsed;
+  return migrateLegacyAppsConfig(parsed);
+}
+
+/**
+ * 0.3.x → 0.4 旧格式迁移（读取时规范化，幂等）：
+ *
+ * 1. `builtin` 字段废弃（0.3.x 的"内置"标记，语义由 `seeded` 承接）；
+ * 2. **已迁出至 ginkgo-apps 单仓的官方应用**（analytics/ppt/video/design，
+ *    npm 上无 0.4 兼容版本）不再保留 config 条目——0.4 兼容收紧会拒绝
+ *    装载其旧版 npm 包，保留条目只会产生"内置误标 + missing_deps 红态"；
+ * 3. 其余条目保留（第三方自装应用不受影响）。
+ *
+ * 幂等：迁移后重读不再命中任何规则。
+ */
+export function migrateLegacyAppsConfig(config: AppConfigFile): AppConfigFile {
+  // 已迁出至 ginkgo-apps 单仓的官方应用：0.4 语义里不再是"内置/种子"
+  // （seeded:false，不随 CLI 预装；调试走 dev-link，安装走应用中心）
+  const MIGRATED_OUT_IDS = new Set(["analytics", "ppt", "video", "design"]);
+  const apps: AppConfigEntry[] = [];
+  for (const entry of config.apps) {
+    const { builtin: _builtin, ...rest } = entry as AppConfigEntry & {
+      builtin?: boolean;
+      seeded?: boolean;
+      seedVersion?: string;
+    };
+    if (MIGRATED_OUT_IDS.has(entry.id) && entry.package?.startsWith("@ginkgolab/")) {
+      rest.seeded = false; // 迁出应用降级为普通条目（不再内置/种子）
+      delete rest.seedVersion; // 升级语义失效（版本对齐由外仓发布管理）
+    }
+    apps.push(rest as AppConfigEntry);
+  }
+  return { ...config, apps };
 }
 
 /**
