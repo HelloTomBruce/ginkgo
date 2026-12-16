@@ -130,14 +130,17 @@ async function isSeedCurrent(
       clientEntry?: string;
     } | undefined;
     if (!manifest?.engines?.platform) return false; // 旧形态 → 升级
-    // 客户端入口完整性：manifest 声明了 clientEntry 但文件缺失 → 旧形态
-    // （IIFE 通道接入前的构建，客户端插槽不可用）→ 升级
+    // 客户端入口完整性（两层）：声明 clientEntry 的包，声明的文件必须存在
+    // 且 manifest 必须声明 clientEntry——缺任一 = IIFE 通道接入前的旧构建
+    // （客户端插槽不可用）→ 升级
     if (manifest.clientEntry) {
       const entryFile = path.join(
         target,
         manifest.clientEntry.replace(/^\.\//, "")
       );
       if (!fssync.existsSync(entryFile)) return false;
+    } else {
+      return false; // 无 clientEntry 声明 = IIFE 通道前构建 → 升级
     }
   } catch {
     return false; // manifest 无法载入 → 升级兜底
