@@ -254,8 +254,10 @@ export function useLlmSettings() {
         ...provider,
         models: dedupeModels(provider.models || []),
       };
+      let isNewProvider = false;
       setProviders((prev) => {
         const index = prev.findIndex((p) => p.id === sanitizedProvider.id);
+        isNewProvider = index < 0;
         let next: ConfiguredProvider[];
         if (index >= 0) {
           next = [...prev];
@@ -269,6 +271,32 @@ export function useLlmSettings() {
         return next;
       });
 
+      // 新增 provider 且当前活跃缺失或无有效 Key → 自动激活新 provider
+      // （用户直觉：刚配好的就是我要用的——此前活跃停在 legacy 迁移的旧
+      // 「自定义」上，新加的不用，请求仍带旧 Key → 令牌已过期（0.4 回归实测）
+      const activeEntry = providers.find((p) => p.id === activeProviderId);
+      const activeInvalid = !activeEntry || !activeEntry.apiKey?.trim();
+      if (isNewProvider && activeInvalid) {
+        const nextModel =
+          sanitizedProvider.defaultModel ||
+          (sanitizedProvider.models[0]
+            ? getModelId(sanitizedProvider.models[0])
+            : activeModel);
+        setActiveProviderId(sanitizedProvider.id);
+        setActiveModel(nextModel);
+        syncFromProvider(sanitizedProvider, nextModel);
+        if (typeof window !== "undefined") {
+          localStorage.setItem(ACTIVE_PROVIDER_STORAGE_KEY, sanitizedProvider.id);
+          localStorage.setItem(ACTIVE_MODEL_STORAGE_KEY, nextModel);
+          localStorage.setItem(STORAGE_KEYS.provider, sanitizedProvider.id);
+          localStorage.setItem(STORAGE_KEYS.apiKey, sanitizedProvider.apiKey);
+          localStorage.setItem(STORAGE_KEYS.baseURL, sanitizedProvider.baseURL);
+          localStorage.setItem(STORAGE_KEYS.model, nextModel);
+          localStorage.setItem(STORAGE_KEYS.protocol, sanitizedProvider.protocol);
+        }
+        return;
+      }
+
       // 如果更新的是当前正在使用的 Provider，同步活跃状态
       if (provider.id === activeProviderId) {
         syncFromProvider(sanitizedProvider, activeModel);
@@ -279,7 +307,7 @@ export function useLlmSettings() {
         }
       }
     },
-    [activeProviderId, activeModel, syncFromProvider]
+    [providers, activeProviderId, activeModel, syncFromProvider]
   );
 
   /**

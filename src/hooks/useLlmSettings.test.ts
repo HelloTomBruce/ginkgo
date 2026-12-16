@@ -159,4 +159,38 @@ describe("useLlmSettings", () => {
       ])
     );
   });
+
+  it("新增 provider 且当前活跃缺失/无 Key → 自动激活新 provider（v0.4.0 回归修复）", async () => {
+    // 预置 legacy 迁移产生的活跃「自定义」（无 Key）——升级用户典型状态
+    localStorage.setItem("ginkgo_llm_provider", "custom");
+    localStorage.setItem("ginkgo_llm_api_key", "");
+    localStorage.setItem("ginkgo_llm_base_url", "https://gateway.internal.example.com/v1");
+    localStorage.setItem("ginkgo_llm_model", "my-model");
+
+    const { result } = renderHook(() => useLlmSettings());
+    await act(async () => {});
+
+    // legacy 迁移：活跃 = custom（无 Key）
+    expect(result.current.activeProviderId).toBe("custom");
+    expect(result.current.activeProvider?.apiKey?.trim() || "").toBe("");
+
+    act(() => {
+      result.current.saveProvider({
+        id: "deepseek",
+        name: "DeepSeek",
+        type: "custom",
+        protocol: "openai",
+        baseURL: "https://api.deepseek.com",
+        apiKey: "sk-new-valid-key",
+        models: ["deepseek-chat"],
+        defaultModel: "deepseek-chat",
+        enabled: true,
+      });
+    });
+
+    // 新 provider 带有效 Key → 自动激活（修复前：活跃仍停在 legacy custom）
+    expect(result.current.activeProviderId).toBe("deepseek");
+    expect(result.current.activeProvider.apiKey).toBe("sk-new-valid-key");
+  });
+
 });
