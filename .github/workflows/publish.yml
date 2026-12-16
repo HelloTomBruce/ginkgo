@@ -57,8 +57,12 @@ jobs:
       # 而应用包的产物（dist/install.js）只在 tsup 构建后存在（prepublishOnly
       # 在 pack 时不触发）。顺序颠倒会让 assemble 在干净 checkout 上直接失败
       # （v0.2.0 之所以通过，是当时 assemble 还没有 dist/install.js 校验）。
-      - name: Build publishable packages
-        run: pnpm -r --filter "./packages/**" run build
+      - name: Build platform packages and standalone runtime
+        run: |
+          # next build 产出 .next/standalone（CLI runtime 主体）——原由
+          # Quality gates 的 verify 覆盖，门禁条件化后在此显式补齐
+          pnpm build
+          pnpm -r --filter "./packages/**" run build
 
       # 官方应用单仓过渡态：种子应用 analytics 的源码在 ginkgo-apps 单仓
       # （assemble-cli 经 GINKGO_EXTERNAL_APPS_DIR 扫描打包其种子 tarball）。
