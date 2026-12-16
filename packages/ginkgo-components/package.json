@@ -36,7 +36,8 @@
     "./ui/tooltip": "./src/ui/tooltip.tsx",
     "./ui/dialog-plain": "./src/ui/dialog-plain.tsx",
     "./dashboard": "./src/dashboard/index.ts",
-    "./dashboard-capture": "./src/dashboard/dashboardCapture.ts"
+    "./dashboard-capture": "./src/dashboard/dashboardCapture.ts",
+    "./dashboard-library": "./src/dashboard/useDashboardLibrary.ts"
   },
   "scripts": {
     "test": "vitest run",
@@ -184,6 +185,10 @@
       "./dashboard-capture": {
         "types": "./dist/dashboard-capture.d.ts",
         "import": "./dist/dashboard-capture.js"
+      },
+      "./dashboard-library": {
+        "types": "./dist/dashboard-library.d.ts",
+        "import": "./dist/dashboard-library.js"
       }
     }
   },

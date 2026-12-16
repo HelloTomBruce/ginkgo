@@ -63,6 +63,7 @@ export default defineConfig([
     entry: {
       "dashboard": "./src/dashboard/index.ts",
       "dashboard-capture": "./src/dashboard/dashboardCapture.ts",
+      "dashboard-library": "./src/dashboard/useDashboardLibrary.ts",
     },
   },
   {
