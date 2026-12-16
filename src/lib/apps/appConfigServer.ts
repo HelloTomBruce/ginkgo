@@ -96,9 +96,13 @@ export async function loadAppsConfig(): Promise<AppConfigFile> {
  * 幂等：迁移后重读不再命中任何规则。
  */
 export function migrateLegacyAppsConfig(config: AppConfigFile): AppConfigFile {
-  // 已迁出至 ginkgo-apps 单仓的官方应用：0.4 语义里不再是"内置/种子"
-  // （seeded:false，不随 CLI 预装；调试走 dev-link，安装走应用中心）
-  const MIGRATED_OUT_IDS = new Set(["analytics", "ppt", "video", "design"]);
+  // 已迁出至 ginkgo-apps 单仓的官方应用：以「出厂默认的差集」语义化表达——
+  // config 条目 id 不在 DEFAULT_APPS_CONFIG 且 package 为官方应用 scope
+  // （@ginkgolab/app-*）= 迁出应用（0.4 语义里不再是内置/种子）。未来应用
+  // 迁出时只需从 defaultAppsConfig 移除条目，存量用户配置自动降级，零代码。
+  const defaultIds = new Set(
+    cloneDefaultAppsConfig().apps.map((a) => a.id)
+  );
   const apps: AppConfigEntry[] = [];
   for (const entry of config.apps) {
     const { builtin: _builtin, ...rest } = entry as AppConfigEntry & {
@@ -106,7 +110,7 @@ export function migrateLegacyAppsConfig(config: AppConfigFile): AppConfigFile {
       seeded?: boolean;
       seedVersion?: string;
     };
-    if (MIGRATED_OUT_IDS.has(entry.id) && entry.package?.startsWith("@ginkgolab/")) {
+    if (!defaultIds.has(entry.id) && entry.package?.startsWith("@ginkgolab/app-")) {
       rest.seeded = false; // 迁出应用降级为普通条目（不再内置/种子）
       delete rest.seedVersion; // 升级语义失效（版本对齐由外仓发布管理）
     }

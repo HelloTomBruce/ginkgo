@@ -4,6 +4,10 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { GET, POST } from "./route";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
 import { resolveWorkspaceContext } from "@/lib/workspaceResolver";
 import { resetStorageRootCacheForTesting } from "@/lib/storagePaths";
 
@@ -119,6 +123,77 @@ describe("GET /api/workspace", () => {
     const data = await res.json();
     expect(typeof data.isGitRepo).toBe("boolean");
     expect(Array.isArray(data.changes)).toBe(true);
+  });
+
+
+  it("文件树扫描过滤点开头的目录与文件", async () => {
+    const ws = await resolveWorkspaceContext({
+      appId: "general",
+      sessionId: "test_tree_filter",
+    });
+    const sandbox = ws.sandboxDir;
+    await fs.mkdir(path.join(sandbox, ".hidden-dir"), { recursive: true });
+    await fs.writeFile(path.join(sandbox, ".hidden-dir", "x.txt"), "x");
+    await fs.writeFile(path.join(sandbox, ".env.local"), "SECRET=1");
+    await fs.writeFile(path.join(sandbox, ".esbuild"), "marker");
+    await fs.writeFile(path.join(sandbox, "visible.txt"), "ok");
+
+    const res = await GET(
+      new Request(
+        "http://localhost/api/workspace?appId=general&sessionId=test_tree_filter"
+      )
+    );
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    const names = (data.files ?? []).map((f: { name: string }) => f.name);
+    expect(names).toContain("visible.txt");
+    for (const n of names) {
+      expect(n.startsWith("."), `点开头条目不应出现: ${n}`).toBe(false);
+    }
+  });
+
+  it("git_status：压缩/二进制文件不读取内容（binary 标记，防大文件炸前端）", async () => {
+    const ws = await resolveWorkspaceContext({
+      appId: "general",
+      sessionId: "test_git_binary",
+    });
+    const sandbox = ws.sandboxDir;
+    const git = (args: string[]) =>
+      execFileAsync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], {
+        cwd: sandbox,
+      });
+    await git(["init", "-q"]);
+    await fs.writeFile(path.join(sandbox, "a.txt"), "hello");
+    await git(["add", "."]);
+    await git(["commit", "-q", "-m", "init"]);
+
+    // 场景 1：新增 zip（扩展名黑名单）；场景 2：无扩展名 NUL 二进制（嗅探）
+    await fs.writeFile(path.join(sandbox, "a.txt"), "changed");
+    await fs.writeFile(
+      path.join(sandbox, "bundle.zip"),
+      Buffer.from("PK\x03\x04" + "x".repeat(2048))
+    );
+    await fs.writeFile(
+      path.join(sandbox, "blobdata"),
+      Buffer.concat([Buffer.alloc(1024, 0x41), Buffer.alloc(16)]) // 含 NUL 字节
+    );
+
+    const res = await GET(
+      new Request(
+        "http://localhost/api/workspace?appId=general&sessionId=test_git_binary&action=git_status"
+      )
+    );
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    const zip = data.changes.find((c: { path: string }) => c.path === "bundle.zip");
+    const blob = data.changes.find((c: { path: string }) => c.path === "blobdata");
+    expect(zip?.binary).toBe(true);
+    expect(zip?.diff).toBeUndefined();
+    expect(blob?.binary).toBe(true);
+    expect(blob?.diff).toBeUndefined();
+    // 文本文件的 diff 正常返回
+    const txt = data.changes.find((c: { path: string }) => c.path === "a.txt");
+    expect(txt?.diff).toContain("+changed");
   });
 
   it("POST /api/workspace 在沙箱执行轻量终端命令", async () => {

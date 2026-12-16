@@ -17,6 +17,21 @@ import type { AppWorkspaceContextInfo } from "@ginkgolab/app-sdk";
 
 const execAsync = promisify(exec);
 
+/** 压缩/二进制扩展名：git 差异与文件预览不读取内容（防大文件炸前端） */
+const BINARY_ARTIFACT_EXTENSIONS = new Set([
+  ".zip", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".7z", ".rar", ".zst",
+  ".node", ".wasm", ".bin", ".dylib", ".so", ".dll", ".exe",
+  ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".avif",
+  ".mp4", ".mov", ".webm", ".mp3", ".wav", ".flac",
+  ".pdf", ".duckdb", ".db", ".sqlite", ".sqlite3",
+  ".woff", ".woff2", ".ttf", ".otf", ".eot",
+  ".psd", ".ai", ".sketch", ".fig",
+]);
+
+function isBinaryArtifactPath(p: string): boolean {
+  return BINARY_ARTIFACT_EXTENSIONS.has(path.extname(p).toLowerCase());
+}
+
 async function detectIsGitRepo(sandboxDir: string): Promise<boolean> {
   try {
     await execAsync("git rev-parse --is-inside-work-tree", { cwd: sandboxDir });
@@ -267,26 +282,50 @@ export async function GET(req: Request) {
         else if (code.includes("A")) status = "added";
         else if (code.includes("D")) status = "deleted";
 
+        // 压缩/二进制文件不取 diff 内容：untracked 的全量 readFile 会把
+        // zip 等二进制塞进响应炸前端；tracked 的 git diff 对二进制仅输出
+        // "Binary files differ" 一行，无爆炸风险，保留
         let diff: string | undefined;
-        try {
-          if (status === "untracked") {
-            const abs = path.join(ws.sandboxDir, relPath);
-            const content = await fs.readFile(abs, "utf-8").catch(() => "");
-            diff = content
-              .split("\n")
-              .map((l) => `+${l}`)
-              .join("\n");
-          } else {
-            const { stdout: diffOut } = await execAsync(`git diff HEAD -- "${relPath}"`, {
-              cwd: ws.sandboxDir,
-            });
-            diff = diffOut || undefined;
+        let isBinary = false;
+        if (isBinaryArtifactPath(relPath)) {
+          isBinary = true;
+        } else {
+          try {
+            if (status === "untracked") {
+              const abs = path.join(ws.sandboxDir, relPath);
+              const stat = await fs.stat(abs).catch(() => null);
+              if (stat && stat.size > 512 * 1024) {
+                isBinary = true; // 大文件（>512KB）不预览内容
+              } else {
+                const buf = await fs.readFile(abs).catch(() => Buffer.alloc(0));
+                // NUL 字节嗅探：扩展名伪装的二进制同样拦截
+                if (buf.subarray(0, 8192).includes(0)) {
+                  isBinary = true;
+                } else {
+                  diff = buf
+                    .toString("utf-8")
+                    .split("\n")
+                    .map((l) => `+${l}`)
+                    .join("\n");
+                }
+              }
+            } else {
+              const { stdout: diffOut } = await execAsync(`git diff HEAD -- "${relPath}"`, {
+                cwd: ws.sandboxDir,
+              });
+              diff = diffOut || undefined;
+            }
+          } catch {
+            // 忽略单个文件的 diff 获取失败
           }
-        } catch {
-          // 忽略单个文件的 diff 获取失败
         }
 
-        changes.push({ path: relPath, status, diff });
+        changes.push({
+          path: relPath,
+          status,
+          ...(isBinary ? { binary: true } : {}),
+          ...(diff !== undefined ? { diff } : {}),
+        });
       }
 
       return NextResponse.json({
@@ -444,6 +483,9 @@ export async function GET(req: Request) {
       for (const entry of dirEntries) {
         if (totalItems >= MAX_SCAN_ITEMS) break;
         if (DEFAULT_WORKSPACE_IGNORE_PATTERNS.has(entry.name)) continue;
+        // 以 "." 开头的目录/文件一律过滤（.git/.next 之外的隐藏产物同样
+        // 会淹没文件树——如 .esbuild/.cache 变体、.env 系列、点开头的工具缓存）
+        if (entry.name.startsWith(".")) continue;
         const full = path.join(currentDir, entry.name);
         const rel = path.relative(ws.sandboxDir, full);
 

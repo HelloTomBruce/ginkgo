@@ -33,27 +33,6 @@ export const DEFAULT_APPS_CONFIG: AppConfigFile = {
       enabled: true,
       seeded: true,
     },
-    {
-      id: "design",
-      name: "体验设计工坊",
-      package: "@ginkgolab/app-design",
-      enabled: true,
-      seeded: false,
-    },
-    {
-      id: "ppt",
-      name: "演示工坊",
-      package: "@ginkgolab/app-ppt",
-      enabled: true,
-      seeded: false,
-    },
-    {
-      id: "video",
-      name: "视频创作工坊",
-      package: "@ginkgolab/app-video",
-      enabled: true,
-      seeded: false,
-    },
   ],
 };
 
