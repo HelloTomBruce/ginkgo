@@ -48,36 +48,6 @@ for (const [index, layer] of LAYERS.entries()) {
       continue;
     }
 
-    // CLI 大包专用通道：npm pack 产物（~95MB，bundleDependencies 全量在内，
-    // 本地实测）直接 publish 文件——npm/pnpm 的"目录 publish"打包语义对
-    // runtime/node_modules 的处理各有偏差（npm 挂起 Exit handler never
-    // called；pnpm 打进 standalone 内嵌 package.json 产物超 300MB 上限）
-    if (name === "@ginkgolab/cli") {
-      const { stdout: packOut } = await execFileAsync(
-        "npm",
-        ["pack", "--access", "public"],
-        { cwd: dir, maxBuffer: 32 * 1024 * 1024 }
-      );
-      const cliTarball = packOut.trim().split("\n").pop();
-      if (DRY_RUN) {
-        console.log(`  ▶  ${name}@${version}（dry-run：跳过实际上传）`);
-        continue;
-      }
-      console.log(`  ⬆  ${name}@${version}（tarball：${cliTarball}）`);
-      await execFileAsync(
-        "npm",
-        [
-          "publish",
-          cliTarball,
-          "--access",
-          "public",
-          ...(PROVENANCE ? ["--provenance"] : []),
-        ],
-        { cwd: dir, maxBuffer: 32 * 1024 * 1024 }
-      );
-      published.push(`${name}@${version}`);
-      continue;
-    }
     const args = ["publish", "--access", "public", "--no-git-checks"];
     if (PROVENANCE) args.push("--provenance");
 
