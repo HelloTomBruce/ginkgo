@@ -25,7 +25,13 @@ import {
  *   IIFE 通道接入后升级为组件工作台。
  */
 export const generalInstallPackage: AppPackageDefinition = defineApp({
-  manifest: generalManifest,
+  manifest: {
+    ...generalManifest,
+    /** npm 包名（宿主据此在 plugins 目录定位包与客户端入口——client-entry
+     * 路由要求 clientEntry + package 双字段齐备，缺 package 即 404；
+     * analytics/ppt/video 同款声明） */
+    package: "@ginkgolab/app-general",
+  },
   client: generalClientData,
   server: {
     buildSystemPrompt: buildGeneralSystemPrompt,
