@@ -1143,6 +1143,18 @@ async function main() {
       });
     }
 
+    // 9.6c'' 类型声明剪裁（*.d.ts/.d.mts/.d.cts）：CLI runtime 是纯 JS
+    // 运行时（require/Node 解析忽略 types 条件），类型声明零消费——
+    // 实测 59MB，为 tarball 体积守卫的最大单项
+    {
+      const nmDir = path.join(CLI_RUNTIME_DIR, "node_modules");
+      const F = { maxBuffer: 8 * 1024 * 1024 };
+      for (const pattern of ["*.d.ts", "*.d.mts", "*.d.cts"]) {
+        await execFileAsync("find", [nmDir, "-name", pattern, "-type", "f", "-delete"], F).catch(() => {});
+      }
+      console.log("   - 类型声明剪裁（*.d.ts 系列）完成");
+    }
+
     // 9.6c'' 运行时非必需文件剪裁（tarball 体积守卫配套）：sourcemap/
     // 文档/变更日志——运行时零消费（调试与文档资产随 npm 包分发即可，
     // CLI 分发的是离线运行时本体）。LICENSE 保留（再分发合规）。
