@@ -84,6 +84,10 @@ export default defineConfig([
     },
     format: ["iife"],
     globalName: "__GINKGO_PLUGIN__",
+    // browser 平台：esbuild 将 process.env.NODE_ENV 静态替换为 "production"
+    // （IIFE 在浏览器执行，无 Node process 全局——缺此项残留 96 处
+    // process.env 引用导致 ReferenceError（实测）；analytics/video/ppt 同款）
+    platform: "browser" as const,
     target: "es2022",
     splitting: false,
     dts: false,
