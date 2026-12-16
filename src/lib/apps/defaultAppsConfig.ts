@@ -16,7 +16,9 @@ import type { AppConfigFile } from "./registry";
  * ——随 CLI 分发种子 tarball，首启物理预装进 plugins（dev 源码通道在非生产
  * 环境按 workspace 包解析，见 workspaceAppsDev）。
  *
- * CLI 种子收敛（2026-12）：仅 `analytics` / `general` 保持 `seeded: true`
+ * CLI 种子收敛（2026-12，策略 B 定稿）：仅 `general` 保持 `seeded: true`
+ * （CLI 分发只带通用助手）；迁出应用（analytics/ppt/video/design）保留
+ * 目录条目供应用中心展示与安装登记，但不随 CLI 预装
  * （随 CLI 打包 tarball 预装）；design / ppt / video 已发布 npm，标记
  * `seeded: false`——不进 CLI 种子清单，用户经应用中心按包名安装。
  * 注意：非种子条目**不能**以 enabled 形态混进 CLI 首启配置，否则 D1 自愈
@@ -28,13 +30,6 @@ export const DEFAULT_APPS_CONFIG: AppConfigFile = {
       id: "general",
       name: "通用智能助手",
       package: "@ginkgolab/app-general",
-      enabled: true,
-      seeded: true,
-    },
-    {
-      id: "analytics",
-      name: "智能数据分析",
-      package: "@ginkgolab/app-analytics",
       enabled: true,
       seeded: true,
     },

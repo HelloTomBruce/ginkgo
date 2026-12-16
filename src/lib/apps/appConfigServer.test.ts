@@ -41,7 +41,7 @@ describe("appConfigServer 服务端应用配置读写管理", () => {
     const config = await loadAppsConfig();
     expect(config.apps).toBeDefined();
     expect(config.apps.length).toBeGreaterThan(0);
-    expect(config.apps.map((a) => a.id)).toContain("analytics");
+    expect(config.apps.map((a) => a.id)).toContain("general");
   });
 
   it("saveAppsConfig 成功写入并在 loadAppsConfig 中被重新读取", async () => {
@@ -122,7 +122,7 @@ describe("appConfigServer 服务端应用配置读写管理", () => {
       await fs.writeFile(configPath, "not-json", "utf-8");
 
       const { config, warning } = await loadAppsConfigWithFallback();
-      expect(config.apps.map((a) => a.id)).toContain("analytics");
+      expect(config.apps.map((a) => a.id)).toContain("general");
       expect(warning).toContain("损坏");
     });
 

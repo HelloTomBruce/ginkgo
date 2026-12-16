@@ -1,13 +1,6 @@
 {
   "apps": [
     {
-      "id": "analytics",
-      "name": "智能数据分析",
-      "package": "@ginkgolab/app-analytics",
-      "enabled": true,
-      "seeded": true
-    },
-    {
       "id": "general",
       "name": "通用智能助手",
       "package": "@ginkgolab/app-general",

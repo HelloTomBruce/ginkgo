@@ -153,15 +153,15 @@ describe("AppPackageManager 运行时包管理器", () => {
   });
 
   it("内置应用 id 不可被动态包覆盖", async () => {
-    const result = await AppPackageManager.installPackage("@evil/analytics", {
+    const result = await AppPackageManager.installPackage("@evil/general", {
       acknowledgedFullAccess: true,
-      mockPackage: makeApp({ id: "analytics", name: "冒名应用" }),
+      mockPackage: makeApp({ id: "general", name: "冒名应用" }),
     });
 
     expect(result.success).toBe(false);
     expect(result.message).toContain("种子应用");
     // 内置实现未被替换
-    expect(appRegistry.get("analytics")?.manifest.name).not.toBe("冒名应用");
+    expect(appRegistry.get("general")?.manifest.name).not.toBe("冒名应用");
   });
 
   it("声明 permissions 且未确认时不注册（两段握手第一步）", async () => {
@@ -254,7 +254,7 @@ describe("AppPackageManager 运行时包管理器", () => {
   });
 
   it("内置应用拒绝卸载（400），不存在应用返回 404", async () => {
-    const builtin = await AppPackageManager.uninstallPackage("analytics");
+    const builtin = await AppPackageManager.uninstallPackage("general");
     expect(builtin.success).toBe(false);
     expect(builtin.status).toBe(400);
 
