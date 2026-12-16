@@ -156,6 +156,11 @@ mkdir -p "$REG_HOME"
 
 **统一前置**（四应用共用一个 dev 会话即可，端口 4020）：
 
+> 架构语义：dev 服务（主仓）的应用中心 = 通用助手（dev 通道）+ **已安装的应用**
+> （npm/本地 tarball）+ dev-link 记录——迁出应用不出现在清单（无安装快照 →
+> 载入失败进 failures，failures 不投影）。**调试迁出应用的唯一方式是
+> `ginkgo dev link`**（或 dev 命令行带路径启动）。
+
 ```bash
 ginkgo dev \
   ~/code/ginkgo-apps/apps/analytics \
