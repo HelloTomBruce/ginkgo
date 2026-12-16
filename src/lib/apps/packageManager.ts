@@ -372,9 +372,15 @@ export class AppPackageManager {
       } catch (err: unknown) {
         const reason = err instanceof Error ? err.message : String(err);
 
-        // D1 自愈：快照漂移（依赖缺失）导致的载入失败，定向重装后重试一次
+        // D1 自愈：快照漂移（依赖缺失）导致的载入失败，定向重装后重试一次。
+        // 兼容性拒绝（未声明 engines/clientAbi、平台不匹配）不触发自愈——
+        // 那不是快照损坏，重装只会把 registry 上的旧版反复拉回本地
+        // （v0.4.0 回归实测：迁出应用的幽灵条目每重启拉一次 npm 旧版）
         let retryReason: string | undefined;
-        const repaired = await this.repairInstalledSnapshot(packageName).catch(() => false);
+        const compatRejected = /未声明 engines|平台不兼容|clientAbi/.test(reason);
+        const repaired = compatRejected
+          ? false
+          : await this.repairInstalledSnapshot(packageName).catch(() => false);
         if (repaired) {
           try {
             await loadAndRegister();
