@@ -109,11 +109,7 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
-      # 发布后从**公网 registry** 重新安装一遍，验证传播与真实消费者视角。
-      # 等待上限放到 60 分钟：npm 对上传后的大包有 validating 阶段（@ginkgolab/cli
-      # 实测曾需 58 分钟才可由 tarball 直链取到），默认 300s 会让这一步在本就
-      # 正常的传播延迟下变红，进而诱导误重跑发布（重跑会因版本已存在而假失败）。
-      - name: Smoke test published packages
-        run: node scripts/smoke-published.mjs --version "${GITHUB_REF_NAME#v}"
-        env:
-          SMOKE_WAIT_TIMEOUT_MS: "3600000"
+      # （已移除"发布后公网冒烟"：发布前 cli:smoke + pkg:smoke 已在同一份
+      # 产物上验证运行链与导出面；公网版步骤需等待 npm validating 传播
+      # （实测最长 58 分钟），且失败会诱导误重跑发布（版本已存在假失败）。
+      # 上线核验改由人工：tarball 直链 200 即为准。）
