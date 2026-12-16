@@ -1142,6 +1142,23 @@ async function main() {
         force: true,
       });
     }
+
+    // 9.6c'' 运行时非必需文件剪裁（tarball 体积守卫配套）：sourcemap/
+    // 文档/变更日志——运行时零消费（调试与文档资产随 npm 包分发即可，
+    // CLI 分发的是离线运行时本体）。LICENSE 保留（再分发合规）。
+    {
+      const nmDir = path.join(CLI_RUNTIME_DIR, "node_modules");
+      const F = { maxBuffer: 8 * 1024 * 1024 };
+      await execFileAsync("find", [nmDir, "-name", "*.map", "-type", "f", "-delete"], F).catch(() => {});
+      await execFileAsync("find", [nmDir, "-name", "*.md", "-type", "f", "-delete"], F).catch(() => {});
+      await execFileAsync("find", [nmDir, "-name", "CHANGELOG*", "-delete"], F).catch(() => {});
+      await execFileAsync(
+        "bash",
+        ["-c", `find "${nmDir}" -type d -name docs -prune -exec rm -rf {} +`],
+        F
+      ).catch(() => {});
+      console.log("   - 运行时非必需文件剪裁（*.map/*.md/CHANGELOG/docs）完成");
+    }
     // 9.6c' 体积审计（linux 闭包与本地 darwin 存在平台二进制差异——
     // 本地 pack 尺寸不代表 CI，大头顶列表打进日志供精准剪裁）
     {
