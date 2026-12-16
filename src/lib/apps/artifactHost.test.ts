@@ -39,8 +39,10 @@ describe("resolveArtifactHostAppId", () => {
     expect(resolveArtifactHostAppId(apps)).toBe("first");
   });
 
-  it("无声明者 → 回落 DEFAULT_APP_ID（空/异常注册表下行为确定）", () => {
-    expect(resolveArtifactHostAppId([stubApp("general")])).toBe(DEFAULT_APP_ID);
-    expect(resolveArtifactHostAppId([])).toBe(DEFAULT_APP_ID);
+  it("无声明者 → 返回空串（看板能力整体不可用，不回落默认应用）", () => {
+    // v0.4.0 语义修正：默认应用与看板宿主是两个概念——回落 DEFAULT_APP_ID
+    // 会让无看板能力的应用（general）收到永久 404 请求（回归实测噪音源）。
+    expect(resolveArtifactHostAppId([stubApp("general")])).toBe("");
+    expect(resolveArtifactHostAppId([])).toBe("");
   });
 });

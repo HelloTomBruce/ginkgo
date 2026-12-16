@@ -23,6 +23,8 @@ type ViewMode = "chat-only" | "split" | "canvas-only";
  */
 export function useDashboardActions(options: {
   appId: string;
+  /** 看板能力门控：当前应用声明了看板能力才挂载收藏库状态与请求 */
+  enabled?: boolean;
   /** 当前活跃会话（收藏归档 origin / 重新分析的目标判定） */
   currentSessionId: string | null;
   activeSession: { enabledSources?: string[] } | null | undefined;
@@ -46,6 +48,7 @@ export function useDashboardActions(options: {
 }) {
   const {
     appId,
+    enabled,
     currentSessionId,
     activeSession,
     sessions,

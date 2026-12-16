@@ -1,8 +1,14 @@
 // @vitest-environment node
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
+// connection()（动态守卫）依赖 Next 请求作用域——单测直调 handler 时不存在，
+// mock 为空实现（与 apps/route.test 同款先例）
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/server")>()),
+  connection: async () => {},
+}));
 import { GET } from "./route";
 import { appRegistry } from "@/lib/apps/registry";
 import type { AppPackageDefinition } from "@ginkgolab/app-sdk";

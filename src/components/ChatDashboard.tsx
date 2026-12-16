@@ -345,6 +345,13 @@ export default function ChatDashboard() {
     [input, setInput]
   );
   // ===== 看板收藏库交互域（列表/预览/画布钉选/模板/重新分析/导入导出，封装见 hook）=====
+  // 能力门控（语义声明驱动）：仅声明了看板能力的应用挂载收藏库状态与请求
+  // （dashboardsBaseUrl 指向看板宿主应用）；未声明的应用（general 等）不产生
+  // 无效的 dashboards 请求（此前每次会话两个 404 噪音）
+  const appHasDashboardCapability = Boolean(
+    effectiveClient.dashboardToolbar ||
+      effectiveClient.sidebarTabs?.some((t) => t.key === "dashboards")
+  );
   const {
     dashboardSummaries,
     favoritedMessageIds,
@@ -365,6 +372,7 @@ export default function ChatDashboard() {
     handleImportDashboard,
     handlePreviewAction,
   } = useDashboardActions({
+    enabled: appHasDashboardCapability,
     appId: activeAppId,
     currentSessionId,
     activeSession,

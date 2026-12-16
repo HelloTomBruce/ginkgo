@@ -57,7 +57,9 @@ async function fetchDashboardSummaries(
 ): Promise<DashboardSummary[] | null> {
   try {
     const query = appId ? `?appId=${encodeURIComponent(appId)}` : "";
-    const res = await fetch(`${dashboardsBaseUrl()}${query}`, {
+    const moduleBase = dashboardsBaseUrl();
+    if (!moduleBase) return null;
+    const res = await fetch(`${moduleBase}${query}`, {
       headers: { ...authHeaders() },
       cache: "no-store",
     });
@@ -79,7 +81,9 @@ export function useDashboards(appId?: string) {
   // lib/apps/artifactHost）——宿主不再写死 appId；解析结果同时注入图表组件包，
   // 使筛选联动物化端点与列表/CRUD 共用同一个 base（历史 bug：组件内置了已删除
   // 的宿主路由）。
-  const baseUrl = useMemo(() => dashboardsBaseUrl(), []);
+  // 看板宿主解析：null = 当前无声明看板能力的启用应用（看板功能整体不可
+  // 用）——全部请求短路，不产生无效 404（v0.4.0 回归实测的噪音源）
+  const baseUrl = useMemo(() => dashboardsBaseUrl(), []); // string | null
   useEffect(() => {
     setPreviewQueryUrl(`${baseUrl}/preview-query`);
   }, [baseUrl]);
@@ -135,6 +139,7 @@ export function useDashboards(appId?: string) {
   const favorite = useCallback(
     async (input: FavoriteDashboardInput): Promise<FavoriteResult> => {
       try {
+        if (!baseUrl) return { ok: false, error: "看板功能不可用" };
         const res = await fetch(baseUrl, {
           method: "POST",
           headers: { "content-type": "application/json", ...authHeaders() },

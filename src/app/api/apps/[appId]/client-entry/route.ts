@@ -1,7 +1,7 @@
 import path from "node:path";
 import fs from "node:fs/promises";
 import { createHash } from "node:crypto";
-import { NextResponse } from "next/server";
+import { NextResponse, connection } from "next/server";
 import { appRegistry } from "@/lib/apps/registry";
 import { getPluginsDir } from "@/lib/storagePaths";
 import { isDevAppsEnabled, getDevLinkByAppId } from "@/lib/apps/devLinks";
@@ -26,6 +26,12 @@ export async function GET(
 ) {
   const { appId } = await context.params;
 
+  // 动态守卫：registry/客户端入口文件都是运行时事实，禁止构建期预渲染
+  // （cacheComponents 会把无请求访问的 GET 静态化——registry 构建期为空，
+  // 404 "no clientEntry" 被冻结，生产运行时一直命中——dev-status/metrics
+  // 同款坑第三处，v0.4.0 升级路径实测）
+  await connection();
+
   if (!appRegistry.has(appId)) {
     return NextResponse.json({ error: `App not found: ${appId}` }, { status: 404 });
   }
@@ -36,6 +42,12 @@ export async function GET(
   const app = appRegistry.get(appId);
   const clientEntry = app?.manifest.clientEntry;
   const packageName = app?.manifest.package;
+  console.warn(
+    `[dbg-ce] appId=${appId} has=${appRegistry.has(appId)} ` +
+      `keys=${JSON.stringify(Object.keys(app?.manifest ?? {}))} ` +
+      `clientEntry=${JSON.stringify(clientEntry)} ` +
+      `registryRef=${String(appRegistry === (globalThis as Record<string, unknown>).__ginkgo_app_registry__)}`
+  );
   if (!clientEntry || !packageName) {
     return NextResponse.json(
       { error: `App has no clientEntry: ${appId}` },

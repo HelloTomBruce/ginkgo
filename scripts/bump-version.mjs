@@ -14,7 +14,12 @@
  */
 import fs from "node:fs/promises";
 
-import { PUBLISHED_PACKAGES as PACKAGES } from "./published-packages.mjs";
+import { PUBLISHED_PACKAGES, SEED_PACKAGES } from "./published-packages.mjs";
+
+// 种子形态应用（private 不发布）纳入统一版本推进：CLI 种子 tarball 的
+// 内容随源码演进（如 general 的 client-runtime IIFE 通道补齐），版本不
+// 推进会让预装器的 seedVersion 幂等判定漏掉升级（v0.4.0 升级路径实测）。
+const PACKAGES = [...PUBLISHED_PACKAGES, ...SEED_PACKAGES];
 
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run");

@@ -1,4 +1,4 @@
-import { DEFAULT_APP_ID, listApps } from "./registry";
+import { listApps } from "./registry";
 import type { AppPackageDefinition } from "@ginkgolab/app-sdk";
 
 /**
@@ -12,7 +12,8 @@ import type { AppPackageDefinition } from "@ginkgolab/app-sdk";
  * 判定规则（应用声明的数据，非名称匹配）：**声明了消息内看板工具条
  * （`dashboardToolbar`）的应用即看板产物宿主**——工具条的存在本身就代表
  * "本应用拥有看板产物域"。多个声明时取注册顺序第一个启用者；无声明时回落
- * `DEFAULT_APP_ID`（保证宿主在空/异常注册表下仍有确定行为）。
+ * 迁移语义：无声明者返回空串（看板能力整体不可用），消费方短路请求
+ * （v0.4.0 起：默认应用与看板宿主分离，不再回落）。
  */
 export function resolveArtifactHostAppId(
   apps: AppPackageDefinition[] = listApps()
@@ -20,7 +21,9 @@ export function resolveArtifactHostAppId(
   const host = apps.find(
     (app) => appRegistryEnabled(app) && app.client.dashboardToolbar !== undefined
   );
-  return host?.manifest.id ?? DEFAULT_APP_ID;
+  // 无声明者 = 看板能力整体不可用（返回空串，上层 dashboardsBaseUrl 判空）；
+  // 不回落 DEFAULT_APP_ID——默认应用与看板宿主是两个概念（general 无看板能力）
+  return host?.manifest.id ?? "";
 }
 
 /** 应用启用态（注册表 list() 只返回启用项；显式判空避免自定义列表误用） */
@@ -34,6 +37,12 @@ function appRegistryEnabled(app: AppPackageDefinition): boolean {
  */
 export function dashboardsBaseUrl(
   apps?: AppPackageDefinition[]
-): string {
-  return `/api/apps/${resolveArtifactHostAppId(apps)}/dashboards`;
+): string | null {
+  // 看板宿主 = 声明 `dashboardToolbar` 的启用应用；**无声明 = 看板能力整体
+  // 不可用**（返回 null，消费方短路请求）——回落 DEFAULT_APP_ID 是历史包袱
+  // （analytics 时代看板宿主与默认应用重合；general 无看板能力，回落会产生
+  // 永久 404 噪音，v0.4.0 回归实测）。
+  const hostId = resolveArtifactHostAppId(apps);
+  if (!hostId) return null;
+  return `/api/apps/${hostId}/dashboards`;
 }

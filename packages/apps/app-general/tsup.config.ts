@@ -1,4 +1,5 @@
 import { defineConfig } from "tsup";
+import { createRuntimeShimPlugin } from "../../../scripts/tsup-shims.mjs";
 
 /**
  * 构建配置（2026-12 单一应用模型迁移 Phase 1，app-ppt 同款 serverEntry 模式）。
@@ -26,6 +27,8 @@ import { defineConfig } from "tsup";
  *   devDependencies 仅维系 workspace 源码形态的链接，pnpm pack 不打包它）。
  */
 const external = ["react", "react-dom", "lucide-react", "dsh-browser-view"];
+
+const runtimeShimPlugin = createRuntimeShimPlugin(import.meta.dirname);
 
 /**
  * 服务端/安装入口通用项（app-ppt 同款）：
@@ -72,5 +75,22 @@ export default defineConfig([
       install: "src/install.ts",
     },
     ...serverEntry,
+  },
+  {
+    // 客户端插槽组件入口（npm 安装形态）：IIFE + 约定全局名，react 走宿主
+    // 运行时 shim，其余依赖内联为单文件（app-ppt/analytics 同款）。
+    entry: {
+      "client-runtime": "src/clientRuntime.ts",
+    },
+    format: ["iife"],
+    globalName: "__GINKGO_PLUGIN__",
+    target: "es2022",
+    splitting: false,
+    dts: false,
+    minify: true,
+    // IIFE 必须全量内联 @ginkgolab/*（浏览器自包含 = clientAbi 契约）；
+    // 显式声明而非继承 base——base 的 noExternal 已按 Tier 收窄（服务端面）
+    noExternal: [/^@ginkgolab\//] as (string | RegExp)[],
+    esbuildPlugins: [runtimeShimPlugin as never],
   },
 ]);
