@@ -28,8 +28,12 @@ const DEFAULT_NO_API_KEY_MESSAGE =
 /** 协议级 providerOptions 形状（与 streamText 的 providerOptions 兼容） */
 export type ProviderOptionsMap = Record<string, Record<string, LlmJsonValue>>;
 
+/** 工具统一执行超时兜底缺省值（毫秒；与文档 LLM_TOOL_TIMEOUT_MS 缺省一致，改值单点在此） */
+const DEFAULT_TOOL_TIMEOUT_MS = 90_000;
+
 /** 本轮模型参数与模型链（凭证、能力判定、预算、韧性、链） */
 export interface TurnParams {
+
   messages: unknown[];
   model: string;
   temperature: number | undefined;
@@ -43,6 +47,8 @@ export interface TurnParams {
   actionPayload: Record<string, unknown> | undefined;
   maxSteps: number;
   taskTokenBudget: number | null;
+  /** 工具执行统一超时兜底（毫秒；T2：自带超时的工具跳过该切面） */
+  toolTimeoutMs: number;
   resiliencePolicy: ResiliencePolicy;
   modelChain: ResolvedModelSpec[];
 }
@@ -101,6 +107,7 @@ export async function resolveTurnParams(deps: ResolveTurnParamsDeps): Promise<Tu
     actionPayload: clientActionPayload,
     maxSteps: clientMaxSteps,
     budgetTokens: clientBudgetTokens,
+    toolTimeoutMs: clientToolTimeoutMs,
   } = rawBody;
 
   // WS-10 多租户凭证隔离：claims.allowEnvCredentials === false 时跳过 env 凭证回退
@@ -245,6 +252,25 @@ export async function resolveTurnParams(deps: ResolveTurnParamsDeps): Promise<Tu
       ? Math.min(Math.max(Math.round(rawTokenBudget), 10_000), 5_000_000)
       : null;
 
+  // 工具执行统一超时兜底（T2）：客户端 toolTimeoutMs 优先，其次 LLM_TOOL_TIMEOUT_MS，
+  // 缺省 90000ms（钳 5s–10min）。仅作用于**未声明 hasOwnTimeout 的工具**——
+  // 自带超时的工具（run_command / browser / web / diagram / MCP）跳过本切面，
+  // 避免统一上限小于工具自身超时值把合法长任务误杀（设计见 §R1/T2）。
+  const parsedToolTimeout = Number(clientToolTimeoutMs);
+  const envToolTimeout = Number(process.env.LLM_TOOL_TIMEOUT_MS);
+  const rawToolTimeout =
+    Number.isFinite(parsedToolTimeout) &&
+    clientToolTimeoutMs !== undefined &&
+    clientToolTimeoutMs !== ""
+      ? parsedToolTimeout
+      : Number.isFinite(envToolTimeout) && envToolTimeout > 0
+        ? envToolTimeout
+        : DEFAULT_TOOL_TIMEOUT_MS;
+  const toolTimeoutMs =
+    Number.isFinite(rawToolTimeout) && rawToolTimeout > 0
+      ? Math.min(Math.max(Math.round(rawToolTimeout), 5_000), 600_000)
+      : DEFAULT_TOOL_TIMEOUT_MS;
+
   // 安全约束：客户端自带 baseURL 时必须同时自带 apiKey。
   // 否则服务端会拿着 env 中的真实 Key 去请求客户端指定的任意 URL —— 凭证外泄通道。
   if (clientBaseURL && !clientKey) {
@@ -373,6 +399,7 @@ export async function resolveTurnParams(deps: ResolveTurnParamsDeps): Promise<Tu
       actionPayload,
       maxSteps,
       taskTokenBudget,
+      toolTimeoutMs,
       resiliencePolicy,
       modelChain,
     },

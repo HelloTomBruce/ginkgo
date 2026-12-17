@@ -56,6 +56,14 @@ function withMutating(tool: Tool, mutating: boolean): Tool {
 }
 
 /**
+ * 标注工具自带执行超时：编排层统一超时切面（T2）会跳过本工具，
+ * 避免统一上限小于 run_command 的 timeoutMs 参数（模型可显式给更长值）把合法长命令误杀。
+ */
+function withOwnTimeout(tool: Tool): Tool {
+  return { ...tool, hasOwnTimeout: true } as ModeScopedCoreTool;
+}
+
+/**
  * 校验并解析目标路径，必须严格在 sandboxDir 范围内
  */
 export function assertSafePath(workspaceDir: string, relativePath: string): string {
@@ -464,7 +472,7 @@ export function createSandboxTools(opts: {
   if (opts.permission !== "readonly") {
     tools.write_file = withMutating(buildWriteFileTool(deps), true);
     tools.edit_file = withMutating(buildEditFileTool(deps), true);
-    tools.run_command = withMutating(buildRunCommandTool(deps), true);
+    tools.run_command = withOwnTimeout(withMutating(buildRunCommandTool(deps), true));
     tools.checkpoint = withMutating(buildCheckpointTool(deps), true);
   } else {
     // 只读规划模式下，装配模式提权审批工具供模型主动申请构建权限

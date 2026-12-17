@@ -9,6 +9,15 @@ import type { RunId } from "../telemetry/telemetry";
 export interface ToolModeCapability {
   /** 是否产生副作用（写文件 / 改数据 / 执行命令 / 外部写） */
   mutating?: boolean;
+  /**
+   * 工具是否自带执行超时（如 sandbox.run_command 的 timeoutMs、browser 的 dsh timeout、
+   * web fetch/search 的 AbortSignal.timeout、MCP callTool 的 timeoutMs）。
+   *
+   * 编排层统一超时切面（createTimeoutInterceptor）读取本标记：`true` 时跳过本工具，
+   * 避免统一切面的上限小于工具自带的超时值把合法长任务误杀（T2 语义）。
+   * 未声明 = 无自带超时，纳入统一兜底。
+   */
+  hasOwnTimeout?: boolean;
 }
 
 export interface ToolExecutionContext {

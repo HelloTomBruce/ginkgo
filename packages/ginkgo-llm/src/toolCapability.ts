@@ -2,6 +2,7 @@ import type { LlmTool } from "./ai";
 import {
   composeToolInterceptors,
   createTelemetryInterceptor,
+  createTimeoutInterceptor,
   type RunId,
   type TelemetrySink,
   type ToolInterceptor,
@@ -12,6 +13,11 @@ import { toolFailure } from "@ginkgolab/app-sdk";
 function readToolMutating(tool: unknown): boolean | undefined {
   const raw = (tool as { mutating?: unknown } | null)?.mutating;
   return typeof raw === "boolean" ? raw : undefined;
+}
+
+/** 工具是否自带执行超时（T2：自带超时的工具跳过平台统一超时兜底） */
+function readToolHasOwnTimeout(tool: unknown): boolean {
+  return (tool as { hasOwnTimeout?: unknown } | null)?.hasOwnTimeout === true;
 }
 
 /** plan 档拦截的统一反馈（提示模型走提权路径，而不是硬试） */
@@ -70,6 +76,13 @@ export function instrumentTools(
     sourceId?: string;
     telemetry: TelemetrySink;
     mode?: string;
+    /**
+     * 平台统一工具超时兜底（毫秒；<=0 或缺省 = 不启用）。
+     * T2 语义：只对**未声明 hasOwnTimeout 的工具**生效——自带执行超时的工具
+     * （run_command / browser / web / diagram / MCP 等）跳过，避免统一上限
+     * 小于工具自身超时值把合法长任务误杀。
+     */
+    toolTimeoutMs?: number;
   }
 ): Record<string, LlmTool> {
   const telemetryAspect = createTelemetryInterceptor(ctx);
@@ -93,12 +106,26 @@ export function instrumentTools(
       return toolFailure(toolCtx.toolName, `执行出错: ${message}`);
     }
   };
+  // 统一超时切面（最内层）：超时抛 ToolTimeoutError → 被 safeExecutionAspect 收成
+  // toolFailure（模型可见可自纠，而不是流级报错）
+  const timeoutAspect =
+    typeof ctx.toolTimeoutMs === "number" && ctx.toolTimeoutMs > 0
+      ? createTimeoutInterceptor(ctx.toolTimeoutMs)
+      : undefined;
   return composeToolInterceptors(
     tools,
-    [telemetryAspect, readonlyAspect, safeExecutionAspect],
+    [
+      telemetryAspect,
+      readonlyAspect,
+      safeExecutionAspect,
+      ...(timeoutAspect ? [timeoutAspect] : []),
+    ],
     (toolName) => {
       const mutating = readToolMutating(tools[toolName]);
-      return mutating === undefined ? {} : { metadata: { mutating } };
+      const metadata: Record<string, unknown> = {};
+      if (mutating !== undefined) metadata.mutating = mutating;
+      if (readToolHasOwnTimeout(tools[toolName])) metadata.hasOwnTimeout = true;
+      return Object.keys(metadata).length > 0 ? { metadata } : {};
     }
   );
 }

@@ -333,6 +333,7 @@ export function createAnalyzeHandler(
         actionPayload,
         maxSteps,
         taskTokenBudget,
+        toolTimeoutMs,
         resiliencePolicy,
         modelChain,
       } = paramsResult.params;
@@ -400,6 +401,7 @@ export function createAnalyzeHandler(
           actionPayload,
           messages,
           clientResume,
+          toolTimeoutMs,
         });
 
       // 断点续跑写入器：归属终态语义（finishPipeline 判定 termination 后调用；

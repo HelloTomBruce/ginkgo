@@ -160,12 +160,14 @@ export async function createDiagramTools(
   const toolNames: string[] = [];
 
   // 异常规范（实施方案 §4.1）：普通异常收敛为 toolFailure，AbortError 必须透传
-  const register = (name: string, toolDef: Tool): void => {
+  // extra 为可选能力标记（如 T2 的 hasOwnTimeout），直接并到装配产物上
+  const register = (name: string, toolDef: Tool, extra?: Record<string, unknown>): void => {
     const def = toolDef as unknown as {
       execute?: (args: unknown, options?: { abortSignal?: AbortSignal }) => Promise<unknown>;
     };
     tools[name] = {
       ...toolDef,
+      ...extra,
       execute: async (rawArgs: unknown, options?: { abortSignal?: AbortSignal }) => {
         if (!def.execute) return toolFailure(name, "工具缺少 execute 实现");
         try {
@@ -331,6 +333,10 @@ export async function createDiagramTools(
           }
         },
       }),
+      // T2 标记：runExtractScript 自带 python 子进程 timeoutMs（缺省 15000ms），
+      // 编排层统一超时切面跳过本工具；其余 diagram 工具是 TS 校验器，秒级返回，
+      // 仍纳入统一兜底。
+      { hasOwnTimeout: true },
     );
   }
 

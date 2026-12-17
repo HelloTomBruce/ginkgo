@@ -104,10 +104,11 @@ export function createBrowserTools({
       }
     );
 
-    tools[name] = tool({
-      description: def.description,
-      inputSchema,
-      execute: async (args: unknown, { abortSignal }) => {
+    tools[name] = {
+      ...tool({
+        description: def.description,
+        inputSchema,
+        execute: async (args: unknown, { abortSignal }) => {
         const runCtx: ToolRunContext = {
           signal: abortSignal ?? new AbortController().signal,
           agent: {
@@ -149,7 +150,12 @@ export function createBrowserTools({
           return toolFailure(name, message);
         }
       },
-    });
+      }),
+      // T2 标记：dsh-browser 内核各工具自带 timeoutMs 执行超时（装配透传），
+      // 编排层统一超时切面跳过本工具集，避免统一上限小于内核超时误杀长任务。
+      // v5 Tool 无索引签名，平台扩展位经 unknown 双跳注入。
+      hasOwnTimeout: true,
+    } as unknown as Tool;
 
     toolNames.push(name);
   }

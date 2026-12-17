@@ -63,6 +63,8 @@ export interface AssembleTurnDeps {
   actionPayload?: Record<string, unknown>;
   messages: unknown[];
   clientResume?: boolean;
+  /** 工具执行统一超时兜底（毫秒；T2：自带超时的工具跳过该切面） */
+  toolTimeoutMs?: number;
 }
 
 /**
@@ -87,6 +89,7 @@ export async function assembleTurn(deps: AssembleTurnDeps): Promise<AssembledTur
     actionPayload,
     messages,
     clientResume,
+    toolTimeoutMs,
   } = deps;
 
   const loadedTools: Record<string, LlmTool> = {};
@@ -124,6 +127,7 @@ export async function assembleTurn(deps: AssembleTurnDeps): Promise<AssembledTur
                   sourceId: server.id,
                   telemetry,
                   mode,
+                  ...(toolTimeoutMs !== undefined ? { toolTimeoutMs } : {}),
                 }),
                 server.id
               );
@@ -201,6 +205,7 @@ export async function assembleTurn(deps: AssembleTurnDeps): Promise<AssembledTur
             sourceId: `app:${clientAppId}`,
             telemetry,
             mode,
+            ...(toolTimeoutMs !== undefined ? { toolTimeoutMs } : {}),
           }),
           `app:${clientAppId}`
         );

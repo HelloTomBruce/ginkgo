@@ -121,4 +121,48 @@ describe("harness-core: tools interceptors", () => {
 
     await expect(wrapped.slowTool.execute!({}, { messages: [], toolCallId: "c1" })).rejects.toThrow(ToolTimeoutError);
   });
+
+  it("timeout interceptor passes through tools declaring hasOwnTimeout (T2)", async () => {
+    const interceptor = createTimeoutInterceptor(20);
+
+    const rawTools: Record<string, HcTool> = {
+      // T2：自带执行超时的工具（如 run_command / MCP callTool）。上层 instrumentTools
+      // 经 getContext 把工具的 hasOwnTimeout 声明注入 ctx.metadata，切面必须放行，
+      // 即使执行时间超过统一上限也不误杀
+      ownTimeoutTool: {
+        inputSchema: dummyParameters,
+        hasOwnTimeout: true,
+        execute: async () => {
+          await new Promise((r) => setTimeout(r, 60));
+          return "own-timeout-ok";
+        },
+      } as HcTool,
+    };
+
+    const wrapped = composeToolInterceptors(rawTools, [interceptor], (toolName) => {
+      const t = rawTools[toolName] as { hasOwnTimeout?: unknown } | undefined;
+      return t?.hasOwnTimeout === true ? { metadata: { hasOwnTimeout: true } } : {};
+    });
+
+    const res = await wrapped.ownTimeoutTool.execute!({}, { messages: [], toolCallId: "c1" });
+    expect(res).toBe("own-timeout-ok");
+  });
+
+  it("timeout interceptor is a no-op when timeoutMs <= 0", async () => {
+    const interceptor = createTimeoutInterceptor(0);
+
+    const rawTools: Record<string, HcTool> = {
+      slowTool: {
+        inputSchema: dummyParameters,
+        execute: async () => {
+          await new Promise((r) => setTimeout(r, 40));
+          return "slow-ok";
+        },
+      },
+    };
+
+    const wrapped = composeToolInterceptors(rawTools, [interceptor]);
+    const res = await wrapped.slowTool.execute!({}, { messages: [], toolCallId: "c1" });
+    expect(res).toBe("slow-ok");
+  });
 });

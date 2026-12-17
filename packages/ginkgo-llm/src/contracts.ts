@@ -299,6 +299,13 @@ export interface AnalyzeRequestBody {
    */
   budgetTokens?: number | string;
   /**
+   * 工具执行统一超时兜底（毫秒，可选）：未声明 `hasOwnTimeout` 的工具单次调用超过该值
+   * 即判 `ToolTimeoutError`（收成 toolFailure 交模型自纠）。
+   * 优先级：本字段 > env LLM_TOOL_TIMEOUT_MS > 缺省 90000；钳 5000–600000。
+   * 自带超时的工具（run_command/browser/web/diagram/MCP）跳过本兜底（T2）。
+   */
+  toolTimeoutMs?: number | string;
+  /**
    * WS-9 韧性策略（可选注入）：maxRetries/backoffBaseMs/requestTimeoutMs/fallbacks。
    * 请求体优先于环境变量（LLM_MAX_RETRIES / LLM_REQUEST_TIMEOUT_MS / LLM_FALLBACK_MODELS）；
    * 缺省 maxRetries=2、requestTimeoutMs=60s、无 fallback（不切换模型）。

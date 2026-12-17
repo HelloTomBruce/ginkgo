@@ -99,7 +99,12 @@ export function createWebTools(options: WebToolsOptions = {}): Record<string, To
     },
   });
 
-  const tools: Record<string, Tool> = { web_fetch };
+  // T2 标记：fetchPage 内部用 AbortSignal.timeout 自带执行超时，编排层统一
+  // 超时切面跳过本工具，避免双重上限叠加误杀慢站点的合法抓取。
+  // v5 Tool 无索引签名，平台扩展位经 unknown 双跳注入。
+  const tools: Record<string, Tool> = {
+    web_fetch: { ...web_fetch, hasOwnTimeout: true } as unknown as Tool,
+  };
 
   if (options.search) {
     const searchConfig = options.search;
@@ -147,7 +152,8 @@ export function createWebTools(options: WebToolsOptions = {}): Record<string, To
         }
       },
     });
-    tools.web_search = web_search;
+    // T2 标记：searchWeb 内部用 AbortSignal.timeout（缺省 12000ms）自带执行超时
+    tools.web_search = { ...web_search, hasOwnTimeout: true } as unknown as Tool;
   }
 
   return tools;

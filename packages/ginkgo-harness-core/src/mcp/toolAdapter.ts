@@ -79,11 +79,15 @@ export function adaptMcpToolToCoreTool(
       : annotations?.readOnlyHint === false || annotations?.destructiveHint === true
         ? true
         : undefined;
+  // T2 标记：MCP callTool 自带 timeoutMs 执行超时（缺省 30s），编排层统一超时
+  // 切面跳过本工具，避免统一上限小于 MCP 客户端超时造成双重中断。
+  // v5 Tool 是判别联合且无索引签名，`hasOwnTimeout` 平台扩展位与 `mutating`
+  // 同样只能经 unknown 双跳注入（运行时属性照常携带，编排层按
+  // { mutating?: boolean; hasOwnTimeout?: boolean } 读回）。
+  const withCapabilities = { ...coreTool, hasOwnTimeout: true } as unknown as HcTool;
   return mutating === undefined
-    ? coreTool
-    // v5 Tool 是判别联合且无索引签名，`mutating` 平台扩展位只能经 unknown 双跳
-    // 注入（运行时属性照常携带，编排层按 { mutating?: boolean } 读回）
-    : ({ ...coreTool, mutating } as unknown as HcTool);
+    ? withCapabilities
+    : ({ ...withCapabilities, mutating } as unknown as HcTool);
 }
 
 /**
