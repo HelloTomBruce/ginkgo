@@ -509,6 +509,24 @@ workspace development `exports` point to `./src/*.ts` (Next divides RSC boundari
   never be inlined); in the install form, **optional native dependencies must be lazily
   imported** (a static `import sharp` makes the entire install bundle fail to load in an
   install missing the platform binary).
+- **`manifest.bundledDeps` (install-time supply contract)**: enumerates the
+  dependency package names **already inlined** into the server/install artifact (= `dependencies`
+  minus packages still imported externally by the artifact). The installer uses it to decide
+  "artifact is self-contained → zero install". The field is locked by a **build-time assertion** in
+  `@ginkgolab/app-build`: `assertBundledDeps` scans the external imports of the install/server/
+  manifestMeta artifacts to compute the actual inlined surface, compares it item-by-item against
+  `manifest.bundledDeps`, and fails the build on any mismatch (`serverInstallBuild` preset wires
+  `onSuccess` by default; hand-written tsup configs must call
+  `onSuccess: () => assertBundledDeps({ cwd: import.meta.dirname })`). The assertion also rejects
+  "artifact externalizes a package not declared in package.json" (phantom). Dependency classes:
+  contract-whitelist packages and heavy dependencies (`dsh-browser-view` / `playwright-core`) stay
+  external and are supplied by the runtime; other light pure-JS deps are **inlined**
+  (tsup `noExternal`) and listed in `bundledDeps`. Transition note: `ai` is still on the whitelist
+  as a transitional entry — inline it in your next release.
+- **Per-app private dependency trees**: each app has its own
+  `plugins/apps/<enc>/node_modules` (app package + contract links + its privately downloaded deps);
+  uninstalling removes only that app's tree, and same-named dependencies of different apps never
+  interfere in version.
 - dev source channel (`NODE_ENV !== "production"`): the host bootstrap resolves apps from
   workspace packages (client uses index definitions, server uses install merged definitions —
   see `src/lib/apps/workspaceAppsClientDev|InstallDev.ts`); production/CLI: plugins snapshot

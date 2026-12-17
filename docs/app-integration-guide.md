@@ -425,6 +425,9 @@ server: {
 - **根出口 `"."` 必须发布**，指向服务端安全的 install 定义（manifest + 纯数据 client 契约 + server 全量，工具装配随定义自带）——宿主安装器与 CLI 种子预装器都从 plugins 目录 `resolve(裸包名)` 加载它。exports 条件须同时声明 `"import"` 与 `"default"`（安装器用 CJS `require.resolve`）。
 - **install/server 产物自包含（Tier 2 规则）**：tsup `noExternal: [/^@ginkgolab\//, "zod", "ai"]` + 入口级 **createRequire banner**——不在发布清单内的 workspace 包一律内联（不依赖 plugins 快照完整性），被内联 CJS 链（cross-spawn 等）的 builtin/external require 由 banner 解锁。**banner 与 noExternal 必须成对存在**（拆掉 banner 触发 `Dynamic require of ... is not supported`）。
 - **Tier 3（已发布三方库）保持 external** 并声明在 dependencies（如 `dsh-browser-view`、pg/mysql2/@duckdb——后者含原生绑定绝不可内联）；安装形态的**可选原生依赖必须惰性导入**（静态 `import sharp` 会让缺二进制安装态的整个 install bundle 拒载）。
+
+- **`manifest.bundledDeps`（安装态供给契约）**：枚举 server/install 产物**已内联**的依赖包名（= `dependencies` 减去产物里仍是外部 import 的包）。安装器按它判定「产物已自包含 → 零安装」。该字段由 `@ginkgolab/app-build` 在**构建期断言**锁死：`assertBundledDeps` 扫描 install/server/manifestMeta 产物的外部 import 计算实际内联面，与 `manifest.bundledDeps` 逐项比对，不一致即构建失败（`serverInstallBuild` 预设已默认注入 `onSuccess`；手写 tsup 配置请自行挂 `onSuccess: () => assertBundledDeps({ cwd: import.meta.dirname })`）。断言同时拦「产物外置了未声明的包」（phantom）。依赖归类：契约白名单包与重依赖（`dsh-browser-view` / `playwright-core`）保持 external、由 runtime 供给；其余轻量纯 JS 一律**内联**（tsup `noExternal`）并写进 `bundledDeps`。过渡提示：`ai` 仍在白名单过渡期条目内，新发版请把它内联。
+- **per-app 私有依赖树**：每个应用有自己的 `plugins/apps/<enc>/node_modules`（应用本体 + 契约链接 + 该应用私有下载依赖）；卸载只删该应用自己的树，跨应用同名依赖的版本互不干扰。
 - dev 源码通道（`NODE_ENV !== "production"`）：宿主 bootstrap 按 workspace 包解析应用（client 用 index 定义，server 用 install 合并定义，见 `src/lib/apps/workspaceAppsClientDev|InstallDev.ts`）；生产/CLI：plugins 快照 dist 解析。
 - **安装形态：plugins 树由平台独占，npm 只做解析与取物**（平台内部不变量，改动安装链路前必读）。npm reify 与本树的语义互相矛盾（它按自己的理想树剪枝、把符号链接当 link 节点跑 `prepare`、并把 lock 写成全局绝对路径），因此安装器（`src/lib/apps/pluginTree.ts`）的职责划分是：
   1. **npm 解析**（`npm install --package-lock-only --legacy-peer-deps`，只算版本图，不建树、不跑脚本）；
