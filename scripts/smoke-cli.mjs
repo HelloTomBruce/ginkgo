@@ -234,18 +234,31 @@ async function runScenario(tgz, { label, omitOptional, requireDuckDB }) {
               return entry?.package;
             })();
             if (!pkgName) continue;
+            // 解析锚点随插件树布局走（GINKGO_PLUGINS_LAYOUT=flat 应急回退 → 旧扁平根）
+            const flatLayout = process.env.GINKGO_PLUGINS_LAYOUT === "flat";
+            const appAnchor = flatLayout
+              ? path.join(homeDir, "plugins", "package.json")
+              : path.join(
+                  homeDir,
+                  "plugins",
+                  "apps",
+                  pkgName.replace(/[@/]/g, "_"),
+                  "package.json"
+                );
             const probe = spawnSync(
               process.execPath,
               [
                 "-e",
-                `require(${JSON.stringify(pkgName)});` +
+                `const { createRequire } = require("node:module");` +
+                  `const req = createRequire(${JSON.stringify(appAnchor)});` +
+                  `req(${JSON.stringify(pkgName)});` +
                   `process.stdout.write("ok");`,
               ],
               {
-                // 真实消费者路径：从预装产物的 plugins 树解析（含闭包符号链接），
+                // 真实消费者路径：从预装产物的插件树解析（含闭包符号链接），
                 // 而不是直接读 CLI runtime——后者无法暴露"链接缺失/被剪枝"。
+                // 锚点随布局走：per-app 树或 flat 回退的全局并集。
                 cwd: path.join(homeDir, "plugins"),
-                env: { ...process.env, NODE_PATH: path.join(homeDir, "plugins", "node_modules") },
                 encoding: "utf-8",
               }
             );

@@ -149,7 +149,8 @@ const DUAL_SOURCE_SENSITIVE = [
   /^zod$/,
   /^ai$/,
   /^@ai-sdk\//,
-  // 有状态 L2（与 src/lib/apps/pluginTree.ts 的 RUNTIME_SUPPLIED_L2 同一份名单；
+  // 有状态 L2（与 src/lib/apps/contractAllowlist.ts 的 RUNTIME_SUPPLIED_L2 同一份
+  // 名单，经 pluginTree re-export 保持引用面；
   // 纯包 app-sdk/chart-spec/models 虽经镜像供给外部化 L2 的传递需要，但无状态，
   // 应用内联副本与镜像副本并存无害，不报）
   "^@ginkgolab/datasources$",

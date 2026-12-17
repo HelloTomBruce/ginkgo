@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -12,11 +13,15 @@ import {
   installAppPackage,
   parsePackOutput,
   recordedSpecFor,
-  readResolvedIndex,
   removeAppPackage,
   writeResolvedIndex,
   selectReachablePackages,
   resolveRuntimeNodeModules,
+  provisionContractClosure,
+  appNodeModulesDir,
+  appPackageDir,
+  appRootDir,
+  declareAppDependencies,
 } from "./pluginTree";
 
 /**
@@ -60,8 +65,8 @@ async function writePackage(
   }
 }
 
-async function readDependencies(): Promise<Record<string, string>> {
-  const raw = await fs.readFile(path.join(pluginsDir, "package.json"), "utf-8");
+async function readDependencies(packageName: string): Promise<Record<string, string>> {
+  const raw = await fs.readFile(path.join(appRootDir(pluginsDir, packageName), "package.json"), "utf-8");
   return (JSON.parse(raw) as { dependencies?: Record<string, string> }).dependencies ?? {};
 }
 
@@ -79,7 +84,8 @@ beforeEach(async () => {
   );
 
   // 假 runtime 闭包：pure-lib（纯库，链接形态）、with-bin（有 bin，真实文件）、
-  // leaf-lib（with-bin 的传递依赖，纯库）
+  // leaf-lib（with-bin 的传递依赖，纯库）、react（白名单纯库）、playwright-core
+  // （HEAVY 白名单，带 bin → materialize）
   await writePackage(path.join(runtimeNm, "pure-lib"), { name: "pure-lib" }, {
     "index.js": "module.exports = 'pure'",
   });
@@ -91,6 +97,14 @@ beforeEach(async () => {
   await writePackage(path.join(runtimeNm, "leaf-lib"), { name: "leaf-lib" }, {
     "index.js": "module.exports = 'leaf'",
   });
+  await writePackage(path.join(runtimeNm, "react"), { name: "react", version: "19.0.0" }, {
+    "index.js": "module.exports = 'react'",
+  });
+  await writePackage(
+    path.join(runtimeNm, "playwright-core"),
+    { name: "playwright-core", version: "1.49.0", bin: { playwright: "./cli.js" } },
+    { "cli.js": "#!/usr/bin/env node" }
+  );
 });
 
 afterEach(async () => {
@@ -283,7 +297,7 @@ describe("installAppPackage（注入解析器：离线验证供给顺序与回�
   }
 
   it.skipIf(!canPack)(
-    "记录解析索引（plugins/.resolved.json）并可检出/阻断版本漂移",
+    "记录解析索引（per-app .resolved.json）并可检出/阻断版本漂移",
     async () => {
       const remote = await packFixture("@test/remote-lib", "2.1.0");
       const app = await packFixture("@test/app-index", "1.0.0", {
@@ -311,7 +325,7 @@ describe("installAppPackage（注入解析器：离线验证供给顺序与回�
       expect(first.installed.treeDrift).toBeUndefined();
 
       const index = JSON.parse(
-        await fs.readFile(path.join(pluginsDir, ".resolved.json"), "utf-8")
+        await fs.readFile(path.join(appRootDir(pluginsDir, "@test/app-index"), ".resolved.json"), "utf-8")
       ) as Record<string, { version: string; source: string }>;
       expect(index["@test/remote-lib"]).toMatchObject({
         version: "2.1.0",
@@ -353,33 +367,41 @@ describe("installAppPackage（注入解析器：离线验证供给顺序与回�
     }
   );
 
-  it("卸载会自愈解析索引：盘上已不存在的包从索引里摘掉", async () => {
-    const nm = path.join(pluginsDir, "node_modules");
-    // 造一个仍在盘上的依赖 + 一条失效条目
+  it("per-app 私有树：卸载删整棵树（本体 + 依赖 + 声明 + 索引），其它应用不受影响", async () => {
+    const appName = "@test/demo-gone";
+    const nm = appNodeModulesDir(pluginsDir, appName);
+    await writePackage(path.join(nm, appName), { name: appName }, { "dist/install.js": "" });
     await writePackage(path.join(nm, "kept-lib"), { name: "kept-lib", version: "1.0.0" });
-    await writeResolvedIndex(pluginsDir, {
+    await declareAppDependencies(pluginsDir, appName, { [appName]: "1.0.0", "kept-lib": "1.0.0" });
+    await writeResolvedIndex(appRootDir(pluginsDir, appName), {
       "kept-lib": { version: "1.0.0", source: "runtime" },
-      "gone-lib": { version: "9.9.9", source: "registry" },
     });
-    await fs.writeFile(
-      path.join(pluginsDir, "package.json"),
-      JSON.stringify({ name: "ginkgo-plugins", private: true, dependencies: {} })
-    );
 
-    await removeAppPackage(pluginsDir, "@test/no-such-app");
+    // 另一个应用的私有树（对照组）
+    const otherName = "@test/other-app";
+    await writePackage(path.join(appNodeModulesDir(pluginsDir, otherName), otherName), {
+      name: otherName,
+    });
+    await declareAppDependencies(pluginsDir, otherName, { [otherName]: "1.0.0" });
 
-    const index = await readResolvedIndex(pluginsDir);
-    expect(index["kept-lib"]).toBeDefined();
-    expect(index["gone-lib"]).toBeUndefined();
+    expect(await removeAppPackage(pluginsDir, appName)).toBe(true);
+    expect(await fs.stat(appRootDir(pluginsDir, appName)).catch(() => null)).toBeNull();
+    // 其它应用树原样保留（per-app 隔离 = 所有权清晰）
+    expect(
+      await fs.stat(path.join(appNodeModulesDir(pluginsDir, otherName), otherName)).catch(() => null)
+    ).toBeTruthy();
+    expect((await readDependencies(otherName))[otherName]).toBe("1.0.0");
+    // 再卸一次 → false（不存在）
+    expect(await removeAppPackage(pluginsDir, appName)).toBe(false);
   });
 
   it.skipIf(!canPack)(
-    "runtime 优先（零下载）→ 其余按解析结果下载并校验 integrity → optional 跳过 → 声明",
+    "供给顺序（§3.2）：白名单 runtime 供给（零下载）→ 其余按解析结果下载并校验 integrity → optional 跳过 → 声明",
     async () => {
       const remote = await packFixture("@test/remote-lib", "2.1.0");
       const app = await packFixture("@test/app", "0.3.0", {
-        "pure-lib": "^1.0.0",
-        "with-bin": "^1.0.0",
+        "react": "^19.0.0",
+        "playwright-core": "^1.49.0",
         "@test/remote-lib": "^2.0.0",
         "optional-native": "^1.0.0",
       }, { "optional-native": "^1.0.0" });
@@ -391,8 +413,8 @@ describe("installAppPackage（注入解析器：离线验证供给顺序与回�
         expectedPackageName: "@test/app",
         resolveTree: async () => [
           { name: "@test/app", version: "0.3.0" },
-          { name: "pure-lib", version: "1.0.0" },
-          { name: "with-bin", version: "1.0.0" },
+          { name: "react", version: "19.0.0" },
+          { name: "playwright-core", version: "1.49.0" },
           { name: "@test/remote-lib", version: "2.1.0", integrity: remote.integrity, spec: `file:${remote.tarball}` },
           { name: "optional-native", version: "9.9.9", optional: true },
         ],
@@ -400,13 +422,15 @@ describe("installAppPackage（注入解析器：离线验证供给顺序与回�
       expect(outcome.ok).toBe(true);
       if (!outcome.ok) return;
 
-      expect(outcome.installed.fromRuntime.sort()).toEqual(["pure-lib", "with-bin"]);
+      expect(outcome.installed.fromRuntime.sort()).toEqual(["playwright-core", "react"]);
       expect(outcome.installed.downloaded).toEqual(["@test/remote-lib"]);
+      expect(outcome.installed.bundled).toEqual([]);
       expect(outcome.installed.skippedOptional).toEqual(["optional-native"]);
 
-      const nm = path.join(pluginsDir, "node_modules");
-      expect((await fs.lstat(path.join(nm, "pure-lib"))).isSymbolicLink()).toBe(true);
-      expect((await fs.lstat(path.join(nm, "with-bin"))).isSymbolicLink()).toBe(false);
+      const nm = appNodeModulesDir(pluginsDir, "@test/app");
+      expect((await fs.lstat(path.join(nm, "react"))).isSymbolicLink()).toBe(true);
+      // HEAVY 白名单带 bin → materialize 真实文件
+      expect((await fs.lstat(path.join(nm, "playwright-core"))).isSymbolicLink()).toBe(false);
       // 下载来的依赖是真实目录（不是链接），且带 integrity 校验落盘
       expect(
         (await fs.lstat(path.join(nm, "@test", "remote-lib"))).isSymbolicLink()
@@ -417,13 +441,121 @@ describe("installAppPackage（注入解析器：离线验证供给顺序与回�
       // optional 缺失不落地、不算失败
       expect(await fs.stat(path.join(nm, "optional-native")).catch(() => null)).toBeNull();
 
-      const deps = await readDependencies();
+      const deps = await readDependencies("@test/app");
       expect(deps["@test/app"]).toBe("0.3.0");
-      expect(deps["pure-lib"]).toBe("1.0.0");
+      expect(deps["react"]).toBe("19.0.0");
+      expect(deps["playwright-core"]).toBe("1.49.0");
       expect(deps["@test/remote-lib"]).toBe("2.1.0");
       expect(deps["optional-native"]).toBeUndefined();
       // npm 不参与建树
       expect(await fs.stat(path.join(pluginsDir, "package-lock.json")).catch(() => null)).toBeNull();
+    },
+    30_000
+  );
+
+  it.skipIf(!canPack)(
+    "白名单闸门（守卫③）：非白名单依赖即使 runtime 存在也走 registry 下载（闭包不是通用通道）",
+    async () => {
+      const leaf = await packFixture("@test/plain-leaf", "1.0.0");
+      const app = await packFixture("@test/app-gate", "1.0.0", {
+        "@test/plain-leaf": "^1.0.0",
+      });
+      // runtime 里也放一份同名包（旧 phantom 供给面的形态）——不在白名单 → 不得 symlink
+      await writePackage(
+        path.join(runtimeNm, "@test", "plain-leaf"),
+        { name: "@test/plain-leaf", version: "1.0.0" },
+        { "index.js": "module.exports = 'runtime-copy'" }
+      );
+
+      const outcome = await installAppPackage({
+        pluginsDir,
+        spec: app.dir,
+        runtimeNm,
+        resolveTree: async () => [
+          { name: "@test/app-gate", version: "1.0.0" },
+          { name: "@test/plain-leaf", version: "1.0.0", spec: `file:${leaf.tarball}` },
+        ],
+      });
+      expect(outcome.ok).toBe(true);
+      if (!outcome.ok) return;
+      expect(outcome.installed.fromRuntime).toEqual([]);
+      expect(outcome.installed.downloaded).toEqual(["@test/plain-leaf"]);
+      const entry = path.join(appNodeModulesDir(pluginsDir, "@test/app-gate"), "@test", "plain-leaf");
+      expect((await fs.lstat(entry)).isSymbolicLink()).toBe(false);
+    },
+    30_000
+  );
+
+  it.skipIf(!canPack)(
+    "白名单依赖主版本不符 → 落 registry 真实目录（semver 前置判定，per-app 版本独立）",
+    async () => {
+      const react17 = await packFixture("react", "17.0.0");
+      const app = await packFixture("@test/app-ver", "1.0.0", { react: "^17.0.0" });
+
+      const outcome = await installAppPackage({
+        pluginsDir,
+        spec: app.dir,
+        runtimeNm,
+        resolveTree: async () => [
+          { name: "@test/app-ver", version: "1.0.0" },
+          { name: "react", version: "17.0.0", spec: `file:${react17.tarball}` },
+        ],
+      });
+      expect(outcome.ok).toBe(true);
+      if (!outcome.ok) return;
+      expect(outcome.installed.fromRuntime).toEqual([]);
+      expect(outcome.installed.downloaded).toEqual(["react"]);
+      expect(outcome.installed.versionDrift).toEqual([]);
+      const entry = path.join(appNodeModulesDir(pluginsDir, "@test/app-ver"), "react");
+      expect((await fs.lstat(entry)).isSymbolicLink()).toBe(false);
+    },
+    30_000
+  );
+
+  it.skipIf(!canPack)(
+    "bundledDeps 命中 → 零安装（分支 2）：不下载不 symlink，仅登记声明、不落解析索引",
+    async () => {
+      const dir = path.join(tmpDir, "fixture-bundled-app");
+      await writePackage(
+        dir,
+        { name: "@test/app-bundled", version: "1.0.0", dependencies: { "@test/remote-lib": "^2.0.0" } },
+        {
+          "dist/install.js": "export default {}",
+          "dist/manifestMeta.js": 'export const m = { bundledDeps: ["@test/remote-lib"] };',
+        }
+      );
+
+      const outcome = await installAppPackage({
+        pluginsDir,
+        spec: dir,
+        runtimeNm,
+        expectedPackageName: "@test/app-bundled",
+        resolveTree: async () => [
+          { name: "@test/app-bundled", version: "1.0.0" },
+          { name: "@test/remote-lib", version: "2.1.0" }, // 无 spec：若被下载会直接失败
+        ],
+      });
+      expect(outcome.ok).toBe(true);
+      if (!outcome.ok) return;
+      expect(outcome.installed.bundled).toEqual(["@test/remote-lib"]);
+      expect(outcome.installed.downloaded).toEqual([]);
+      expect(outcome.installed.fromRuntime).toEqual([]);
+      // 零安装：树里没有该依赖的物理目录
+      expect(
+        await fs
+          .stat(path.join(appNodeModulesDir(pluginsDir, "@test/app-bundled"), "@test", "remote-lib"))
+          .catch(() => null)
+      ).toBeNull();
+      // 声明仍登记（按解析版本），且不进解析索引（无"上次装过"可比性）
+      const deps = await readDependencies("@test/app-bundled");
+      expect(deps["@test/remote-lib"]).toBe("2.1.0");
+      const index = JSON.parse(
+        await fs.readFile(
+          path.join(appRootDir(pluginsDir, "@test/app-bundled"), ".resolved.json"),
+          "utf-8"
+        )
+      ) as Record<string, unknown>;
+      expect(index["@test/remote-lib"]).toBeUndefined();
     },
     30_000
   );
@@ -450,7 +582,7 @@ describe("installAppPackage（注入解析器：离线验证供给顺序与回�
     expect(outcome.code).toBe("dependency_fetch_failed");
     expect(outcome.message).toContain("完整性校验失败");
     expect(
-      await fs.stat(path.join(pluginsDir, "node_modules", "@test", "app2")).catch(() => null)
+      await fs.stat(appPackageDir(pluginsDir, "@test/app2")).catch(() => null)
     ).toBeNull();
   }, 30_000);
 
@@ -470,7 +602,7 @@ describe("installAppPackage（注入解析器：离线验证供给顺序与回�
     expect(outcome.code).toBe("dependency_fetch_failed");
     expect(outcome.message).toContain("@test/ghost-lib");
     expect(
-      await fs.stat(path.join(pluginsDir, "node_modules", "@test", "app3")).catch(() => null)
+      await fs.stat(appPackageDir(pluginsDir, "@test/app3")).catch(() => null)
     ).toBeNull();
   }, 30_000);
 
@@ -491,26 +623,15 @@ describe("installAppPackage（注入解析器：离线验证供给顺序与回�
 });
 
 describe("removeAppPackage / dropLegacyNpmArtifacts", () => {
-  it("卸载删目录 + 摘声明，共享闭包保留", async () => {
-    const nm = path.join(pluginsDir, "node_modules");
-    await writePackage(path.join(nm, "@test/demo"), { name: "@test/demo" }, {
-      "dist/install.js": "",
-    });
+  it("卸载删整棵私有树（含契约链接与声明）", async () => {
+    const appName = "@test/demo";
+    const nm = appNodeModulesDir(pluginsDir, appName);
+    await writePackage(path.join(nm, appName), { name: appName }, { "dist/install.js": "" });
     await fs.symlink(path.join(runtimeNm, "pure-lib"), path.join(nm, "pure-lib"), "dir");
-    await fs.writeFile(
-      path.join(pluginsDir, "package.json"),
-      JSON.stringify(
-        { name: "ginkgo-plugins", dependencies: { "@test/demo": "1.0.0", "pure-lib": "1.0.0" } },
-        null,
-        2
-      )
-    );
+    await declareAppDependencies(pluginsDir, appName, { [appName]: "1.0.0", "pure-lib": "1.0.0" });
 
-    expect(await removeAppPackage(pluginsDir, "@test/demo")).toBe(true);
-    expect(await fs.stat(path.join(nm, "@test", "demo")).catch(() => null)).toBeNull();
-    const deps = await readDependencies();
-    expect(deps["@test/demo"]).toBeUndefined();
-    expect(deps["pure-lib"], "共享闭包不回收").toBe("1.0.0");
+    expect(await removeAppPackage(pluginsDir, appName)).toBe(true);
+    expect(await fs.stat(appRootDir(pluginsDir, appName)).catch(() => null)).toBeNull();
   });
 
   it("清理 npm 时代遗留 lock（否则手动 npm install 会按旧语义改写树）", async () => {
@@ -538,5 +659,94 @@ describe("resolveRuntimeNodeModules", () => {
       if (previous === undefined) delete process.env.GINKGO_RUNTIME_NODE_MODULES;
       else process.env.GINKGO_RUNTIME_NODE_MODULES = previous;
     }
+  });
+});
+
+describe("provisionContractClosure（阶段 2 白名单收敛）", () => {
+  it("只供应用直接声明且命中白名单的依赖；非白名单与 symlink 传递依赖不再投影", async () => {
+    const appName = "@test/app";
+    await writePackage(appPackageDir(pluginsDir, appName), {
+      name: appName,
+      dependencies: {
+        "@ginkgolab/datasources": "1.0.0", // 白名单（L2）→ symlink
+        "pure-lib": "1.0.0", // 非白名单（即使 runtime 里有）
+        "chalk": "5.0.0", // 非白名单（即使 runtime 里有）
+      },
+    });
+    await writePackage(
+      path.join(runtimeNm, "@ginkgolab/datasources"),
+      { name: "@ginkgolab/datasources", dependencies: { "leaf-lib": "1.0.0" } },
+      { "index.js": "module.exports = {}" }
+    );
+    await writePackage(path.join(runtimeNm, "chalk"), { name: "chalk" }, { "index.js": "" });
+
+    const { declared, missing } = await provisionContractClosure(pluginsDir, appName, runtimeNm);
+    const nm = appNodeModulesDir(pluginsDir, appName);
+
+    // 白名单命中：symlink 供给
+    expect((await fs.lstat(path.join(nm, "@ginkgolab/datasources"))).isSymbolicLink()).toBe(true);
+    // 非白名单：不供（不看 runtime 有没有）
+    await expect(fs.lstat(path.join(nm, "pure-lib"))).rejects.toThrow();
+    await expect(fs.lstat(path.join(nm, "chalk"))).rejects.toThrow();
+    // symlink 的传递依赖不投影（realpath 落 runtime 树内解析，无需 phantom 投影）
+    await expect(fs.lstat(path.join(nm, "leaf-lib"))).rejects.toThrow();
+
+    expect(missing).toEqual([]);
+    expect(declared["@ginkgolab/datasources"]).toBe("1.0.0");
+  });
+
+  it("materialize（bin）子树例外：真实目录形态继续跟随传递依赖", async () => {
+    const appName = "@test/app";
+    await writePackage(appPackageDir(pluginsDir, appName), {
+      name: appName,
+      dependencies: { "playwright-core": "1.0.0" }, // HEAVY 白名单（带 bin）
+    });
+    await writePackage(
+      path.join(runtimeNm, "playwright-core"),
+      { name: "playwright-core", bin: { pw: "./cli.js" }, dependencies: { "leaf-lib": "1.0.0" } },
+      { "cli.js": "#!/usr/bin/env node\n" }
+    );
+
+    const { missing } = await provisionContractClosure(pluginsDir, appName, runtimeNm);
+    const nm = appNodeModulesDir(pluginsDir, appName);
+
+    const pw = await fs.lstat(path.join(nm, "playwright-core"));
+    expect(pw.isSymbolicLink()).toBe(false); // materialize 真实文件
+    expect(pw.isDirectory()).toBe(true);
+    // 真实目录解析不到 runtime 树 → 传递依赖必须投影
+    await expect(fs.stat(path.join(nm, "leaf-lib", "package.json"))).resolves.toBeTruthy();
+    expect(missing).toEqual([]);
+  });
+
+  it("白名单依赖在 runtime 缺失 → missing 明确列出（不静默）", async () => {
+    const appName = "@test/app";
+    await writePackage(appPackageDir(pluginsDir, appName), {
+      name: appName,
+      dependencies: { "@ginkgolab/harness-core": "1.0.0" },
+    });
+    const { missing } = await provisionContractClosure(pluginsDir, appName, runtimeNm);
+    expect(missing).toEqual(["@ginkgolab/harness-core"]);
+  });
+});
+
+describe("per-app 私有树：跨应用版本共存（T1 核心断言）", () => {
+  it("两个应用各自声明同名依赖的不同版本 → 各自从自己的树解析到自己的版本", async () => {
+    const appA = "@test/coexist-a";
+    const appB = "@test/coexist-b";
+    await writePackage(
+      path.join(appNodeModulesDir(pluginsDir, appA), "shared-lib"),
+      { name: "shared-lib", version: "1.0.0" },
+      { "index.js": "module.exports = 1;" }
+    );
+    await writePackage(
+      path.join(appNodeModulesDir(pluginsDir, appB), "shared-lib"),
+      { name: "shared-lib", version: "2.0.0" },
+      { "index.js": "module.exports = 2;" }
+    );
+
+    const reqA = createRequire(path.join(appRootDir(pluginsDir, appA), "package.json"));
+    const reqB = createRequire(path.join(appRootDir(pluginsDir, appB), "package.json"));
+    expect(reqA("shared-lib")).toBe(1);
+    expect(reqB("shared-lib")).toBe(2);
   });
 });

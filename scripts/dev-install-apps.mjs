@@ -238,7 +238,13 @@ for (const entry of targets) {
       warn(`${entry.id}: pack 产物未找到，跳过`);
       continue;
     }
-    const target = path.join(pluginsDir, "node_modules", entry.package);
+    // 插件树布局（GINKGO_PLUGINS_LAYOUT=flat 应急回退 → 旧扁平根）：
+    // 默认 per-app 私有树（阶段 3a），应用本体与自身依赖都落 apps/<enc>/node_modules
+    const flatLayout = process.env.GINKGO_PLUGINS_LAYOUT === "flat";
+    const appNm = flatLayout
+      ? path.join(pluginsDir, "node_modules")
+      : path.join(pluginsDir, "apps", String(entry.package).replace(/[@/]/g, "_"), "node_modules");
+    const target = path.join(appNm, entry.package);
     const extractTmp = path.join(pluginsDir, ".extract-tmp");
     rmSync(extractTmp, { recursive: true, force: true });
     mkdirSync(extractTmp, { recursive: true });
@@ -264,7 +270,7 @@ for (const entry of targets) {
         warn(`${entry.id}: 修复重解包失败（${t.stderr?.slice(-120)}）`);
         return;
       }
-      const t2 = path.join(pluginsDir, "node_modules", entry.package);
+      const t2 = path.join(appNm, entry.package);
       rmSync(t2, { recursive: true, force: true });
       mkdirSync(path.dirname(t2), { recursive: true });
       cpSync(path.join(tmp, "package"), t2, { recursive: true });
@@ -280,7 +286,7 @@ for (const entry of targets) {
         continue;
       }
       if (dep === "zod") continue; // tsup noExternal 已内联
-      if (!linkStoreDep(path.join(target, "node_modules"), dep)) missing.push(dep);
+      if (!linkStoreDep(appNm, dep)) missing.push(dep);
     }
     if (missing.length > 0) warn(`${entry.id}: 应用依赖未在 .pnpm 存储找到（不影响已内联项）：${missing.join(", ")}`);
 
@@ -291,19 +297,20 @@ for (const entry of targets) {
     // 幂等：已装则跳过；失败不阻断 dev 启动（能力缺失由健康检查浮出）。
     for (const [dep, spec] of Object.entries(appPkg.dependencies ?? {})) {
       if (dep.startsWith("@ginkgolab/") || dep === "zod") continue;
-      const nestedDir = path.join(target, "node_modules", dep);
+      const nestedDir = path.join(appNm, dep);
       if (!existsSync(nestedDir)) continue;
       const needed = scanBareImports(path.join(nestedDir, "dist"));
       const broken = [...needed].filter((d2) => {
         if (d2.startsWith("@ginkgolab/") || d2 === "zod" || isBuiltin(d2) || d2.startsWith("node:")) return false;
         return (
           !existsSync(path.join(nestedDir, "node_modules", d2)) &&
+          !existsSync(path.join(appNm, d2)) &&
           !existsSync(path.join(pluginsDir, "node_modules", d2))
         );
       });
       if (broken.length === 0) continue;
       log(`${entry.id}: ${dep} 缺传递闭包（${broken.slice(0, 3).join(", ")}…），提升到 plugins 根 npm 安装…`);
-      rmSync(path.join(target, "node_modules", dep), { recursive: true, force: true }); // 移除残缺嵌套副本，统一走根
+      rmSync(path.join(appNm, dep), { recursive: true, force: true }); // 移除残缺嵌套副本，统一走根
       const inst = sh(
         "npm",
         ["install", "--no-audit", "--no-fund", "--loglevel=error", "--save", `${dep}@${spec}`],

@@ -29,7 +29,7 @@ describe("GET /api/apps/[appId]/client-entry 客户端入口下发", () => {
     previousHome = process.env.GINKGO_HOME;
     process.env.GINKGO_HOME = home;
 
-    const pkgRoot = path.join(home, "plugins", "node_modules", "@demo", "app-entry");
+    const pkgRoot = path.join(home, "plugins", "apps", "_demo_app-entry", "node_modules", "@demo", "app-entry");
     await fs.mkdir(path.join(pkgRoot, "dist"), { recursive: true });
     await fs.writeFile(
       path.join(pkgRoot, "dist", "client-runtime.global.js"),

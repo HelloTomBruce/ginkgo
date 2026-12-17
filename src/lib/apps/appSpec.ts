@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import type { AppPackageDefinition } from "@ginkgolab/app-sdk";
 import { getPluginsDir } from "@/lib/storagePaths";
+import { appRootDir } from "./pluginTree";
 
 /**
  * 应用包 spec 的校验与模块解析（单一实现）。
@@ -176,13 +177,16 @@ export async function resolveInstalledPackage(
   packageName: string
 ): Promise<AppPackageDefinition> {
   const pluginsDir = await ensurePluginsDir();
-  const requireFromPlugins = createRequire(
-    path.join(pluginsDir, "package.json")
+  // per-app 私有树（阶段 3a）：解析锚点指向该应用自己的 package.json →
+  // createRequire 经典解析自动走 apps/<enc>/node_modules（含其契约链接与
+  // 该应用私有下载依赖；不会看到其它应用的树）。
+  const requireFromApp = createRequire(
+    path.join(appRootDir(pluginsDir, packageName), "package.json")
   );
 
   let entryPath: string;
   try {
-    entryPath = requireFromPlugins.resolve(packageName);
+    entryPath = requireFromApp.resolve(packageName);
   } catch (err: unknown) {
     throw new Error(
       `无法在插件目录解析包 "${packageName}": ${

@@ -199,7 +199,7 @@ describe("upgradeClosureLinks", () => {
       await fs.symlink(path.join(runtimeNm, name), path.join(nm, name), "dir");
     }
 
-    const report = await upgradeClosureLinks(pluginsDir, runtimeNm);
+    const report = await upgradeClosureLinks([path.join(pluginsDir, "node_modules")], runtimeNm);
 
     expect(report.scanned).toBe(3);
     expect(report.upgraded.sort()).toEqual(["bin-tool"]);
@@ -209,7 +209,7 @@ describe("upgradeClosureLinks", () => {
     expect((await fs.lstat(path.join(nm, "pure-lib"))).isSymbolicLink()).toBe(true);
 
     // 幂等：二次运行不再升级
-    const again = await upgradeClosureLinks(pluginsDir, runtimeNm);
+    const again = await upgradeClosureLinks([path.join(pluginsDir, "node_modules")], runtimeNm);
     expect(again.upgraded).toEqual([]);
     expect(again.scanned).toBe(3);
   });
@@ -230,11 +230,37 @@ describe("upgradeClosureLinks", () => {
       "dir"
     );
 
-    const report = await upgradeClosureLinks(pluginsDir, runtimeNm);
+    const report = await upgradeClosureLinks([path.join(pluginsDir, "node_modules")], runtimeNm);
     expect(report.upgraded).toEqual(["@scope/with-bin"]);
     expect(
       (await fs.lstat(path.join(nm, "@scope", "with-bin"))).isSymbolicLink()
     ).toBe(false);
+  });
+
+  it("多根扫描：per-app 布局下逐棵树升级（旧扁平根不再是唯一扫描面）", async () => {
+    const runtimeNm = path.join(tmpDir, "runtime", "node_modules");
+    await writePackage(
+      path.join(runtimeNm, "bin-a"),
+      { name: "bin-a", bin: { a: "./cli.js" } },
+      { "cli.js": "#!/usr/bin/env node" }
+    );
+    await writePackage(
+      path.join(runtimeNm, "bin-b"),
+      { name: "bin-b", bin: { b: "./cli.js" } },
+      { "cli.js": "#!/usr/bin/env node" }
+    );
+    const appA = path.join(tmpDir, "plugins", "apps", "_demo_a", "node_modules");
+    const appB = path.join(tmpDir, "plugins", "apps", "_demo_b", "node_modules");
+    await fs.mkdir(appA, { recursive: true });
+    await fs.mkdir(appB, { recursive: true });
+    await fs.symlink(path.join(runtimeNm, "bin-a"), path.join(appA, "bin-a"), "dir");
+    await fs.symlink(path.join(runtimeNm, "bin-b"), path.join(appB, "bin-b"), "dir");
+
+    const report = await upgradeClosureLinks([appA, appB], runtimeNm);
+    expect(report.scanned).toBe(2);
+    expect(report.upgraded.sort()).toEqual(["bin-a", "bin-b"]);
+    expect((await fs.lstat(path.join(appA, "bin-a"))).isSymbolicLink()).toBe(false);
+    expect((await fs.lstat(path.join(appB, "bin-b"))).isSymbolicLink()).toBe(false);
   });
 });
 

@@ -12,13 +12,18 @@ import {
 } from "./packageManager";
 import { isSeededEntry, type AppConfigEntry } from "./registry";
 import { upgradeClosureLinks } from "./closureProvision";
+import { migrateLegacyPluginTree } from "./pluginsMigration";
 import {
+  appNodeModulesDir,
+  appPackageDir,
+  appRootDir,
   assertInside,
-  declarePluginDependencies,
+  declareAppDependencies,
   dropLegacyNpmArtifacts,
   extractPackageTarball,
   installPackageDirectory,
-  provisionDependencyClosure,
+  isLegacyFlatLayout,
+  provisionContractClosure,
   readPackageIdentity,
   resolveRuntimeNodeModules,
 } from "./pluginTree";
@@ -32,12 +37,12 @@ import { getGinkgoHomeDir } from "@/lib/storagePaths";
  * 种子目录经 `GINKGO_SEEDS_DIR` 下发 → 宿主首启（存储根初始化后、bootstrap
  * 之前）**幂等**预装：
  *   1. sha256 校验种子 tarball；
- *   2. 解包 → 身份校验 → 原子换入 plugins/node_modules（零剪枝，不触碰兄弟应用；
- *      与动态安装共用 pluginTree 的同一套物理原语）；
+ *   2. 解包 → 身份校验 → 原子换入该应用的 per-app 私有树（plugins/apps/<enc>/
+ *      node_modules；与动态安装共用 pluginTree 的同一套物理原语）；
  *   3. 依赖闭包从 CLI runtime 的 hoisted node_modules 供给（离线可完成，不依赖
  *      npm registry）：npm 会执行/改写的依赖落地为真实文件、纯库用符号链接
- *      （设计理由见 closureProvision），并写入 plugins/package.json
- *      dependencies 保持 npm 语义自洽；
+ *      （设计理由见 closureProvision），并写入 per-app package.json
+ *      （plugins/apps/<enc>/package.json）dependencies 保持 npm 语义自洽；
  *   4. envCheck 快照照记（种子应用跳过交互式权限握手——平台信任自有应用）；
  *   5. apps.json 写入 seeded 条目（legacy `builtin` 就地迁移为 `seeded`）。
  *
@@ -53,7 +58,7 @@ export interface SeedAppManifestEntry {
   /** 相对 seeds/apps/ 的 tarball 文件名 */
   file: string;
   sha256: string;
-  /** 未发布到 registry 的私有种子（依赖登记走 file: 形态，见 declarePluginDependencies） */
+  /** 未发布到 registry 的私有种子（依赖登记走 file: 形态，见 declareAppDependencies） */
   private?: boolean;
 }
 
@@ -109,7 +114,7 @@ async function isSeedCurrent(
   seed: SeedAppManifestEntry,
   entries: AppConfigEntry[]
 ): Promise<boolean> {
-  const target = path.join(pluginsDir, "node_modules", seed.package);
+  const target = appPackageDir(pluginsDir, seed.package);
   if (!fssync.existsSync(target)) return false;
   const entry = entries.find((item) => item.id === seed.id);
   if (!(entry && isSeededEntry(entry) && entry.seedVersion === seed.version)) {
@@ -155,15 +160,17 @@ async function sha256File(file: string): Promise<string> {
 
 
 /**
- * 私有种子 tarball 归档：复制到 `plugins/.seed-tarballs/`（GINKGO_HOME 内、与
- * package.json 同卷），供 `file:` 依赖规格在离线环境解析。
+ * 私有种子 tarball 归档：复制到该应用私有树内的 `apps/<enc>/.seed-tarballs/`
+ * （GINKGO_HOME 内、与 per-app package.json 同卷），供 `file:` 依赖规格在离线环境解析。
  */
 async function stashSeedTarball(
   pluginsDir: string,
+  packageName: string,
   tgz: string,
   fileName: string
 ): Promise<string> {
-  const dir = path.join(pluginsDir, ".seed-tarballs");
+  // per-app 归档：file: 规格相对 per-app package.json 解析
+  const dir = path.join(appRootDir(pluginsDir, packageName), ".seed-tarballs");
   await fs.mkdir(dir, { recursive: true });
   const dest = path.join(dir, fileName);
   assertInside(dir, dest, "种子 tarball 归档");
@@ -211,12 +218,50 @@ export async function preinstallSeedApps(): Promise<SeedPreinstallReport | null>
   // package-lock.json 只会让人（或手动 npm install）按旧语义改写插件树。
   await dropLegacyNpmArtifacts(pluginsDir);
 
+  // 前置 A2（阶段 3b）：存量扁平插件树 → per-app 私有树 一次性迁移（幂等；
+  // GINKGO_PLUGINS_LAYOUT=flat 时跳过——应急回退通道）。
+  try {
+    const migration = await migrateLegacyPluginTree({
+      pluginsDir,
+      runtimeNm,
+      packages: config.apps
+        .map((entry) => entry.package)
+        .filter((pkg): pkg is string => typeof pkg === "string" && pkg.length > 0),
+    });
+    if (migration.migrated) {
+      console.log(
+        `[seeds] 插件树已迁移到 per-app 私有布局（${migration.apps.length} 个应用）`
+      );
+      if (migration.missing.length > 0) {
+        console.warn(
+          `[seeds] 迁移后 ${migration.missing.length} 个依赖缺失（旧树里不存在，下次安装补齐）: ${migration.missing
+            .slice(0, 5)
+            .join(", ")}${migration.missing.length > 5 ? "…" : ""}`
+        );
+      }
+    }
+  } catch (err: unknown) {
+    // 迁移失败不阻断预装（旧树仍在原位；下次启动重试）
+    console.warn(
+      "[seeds] 插件树迁移失败（保留旧布局，下次启动重试）:",
+      err instanceof Error ? err.message : String(err)
+    );
+  }
+
   // 前置 B：存量树升级。历史版本把**所有**闭包依赖都做成了符号链接，而 npm 会对
   // link 节点执行 prepare（且在 --ignore-scripts 之外）。这里在用户点「安装」之前
   // 就地补成真实文件，否则动态安装仍会报 `ts-scripts: command not found`。
   // 幂等且只碰符号链接条目；已是真实目录/纯库链接的零写入。
+  // 扫描面随布局走：per-app = 各应用私有 node_modules（v2 下旧扁平根已随迁移清空，
+  // 只扫它会让私有树里的陈旧链接永久无人自愈）；flat 回退 = plugins/node_modules。
   try {
-    const upgrade = await upgradeClosureLinks(pluginsDir, runtimeNm);
+    const closureRoots = isLegacyFlatLayout()
+      ? [path.join(pluginsDir, "node_modules")]
+      : config.apps
+          .map((entry) => entry.package)
+          .filter((pkg): pkg is string => typeof pkg === "string" && pkg.length > 0)
+          .map((pkg) => appNodeModulesDir(pluginsDir, pkg));
+    const upgrade = await upgradeClosureLinks(closureRoots, runtimeNm);
     if (upgrade.upgraded.length > 0) {
       console.log(
         `[seeds] 已把 ${upgrade.upgraded.length} 个依赖从符号链接升级为真实文件（npm 安装兼容）`
@@ -278,7 +323,7 @@ export async function preinstallSeedApps(): Promise<SeedPreinstallReport | null>
         await installPackageDirectory(pluginsDir, seed.package, extracted);
 
         // 3. 依赖闭包离线供给（runtime hoisted node_modules → 两档形态）
-        const { declared, missing } = await provisionDependencyClosure(
+        const { declared, missing } = await provisionContractClosure(
           pluginsDir,
           seed.package,
           runtimeNm
@@ -295,10 +340,10 @@ export async function preinstallSeedApps(): Promise<SeedPreinstallReport | null>
         const declaredSpec = seed.private
           ? `file:${path.posix.join(
               ".seed-tarballs",
-              await stashSeedTarball(pluginsDir, tgz, seed.file)
+              await stashSeedTarball(pluginsDir, seed.package, tgz, seed.file)
             )}`
           : seed.version;
-        await declarePluginDependencies(pluginsDir, {
+        await declareAppDependencies(pluginsDir, seed.package, {
           ...declared,
           [seed.package]: declaredSpec,
         });

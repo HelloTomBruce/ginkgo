@@ -227,7 +227,7 @@ describe("AppPackageManager 运行时包管理器", () => {
     expect(appRegistry.isAppEnabled("removable_app")).toBe(true);
 
     // 模拟包已落地（mockPackage 通道不经过真实安装链路）
-    const installedDir = path.join(tmpHome, "plugins", "node_modules", "@demo", "removable");
+    const installedDir = path.join(tmpHome, "plugins", "apps", "_demo_removable", "node_modules", "@demo", "removable");
     await fs.mkdir(installedDir, { recursive: true });
     await fs.writeFile(path.join(installedDir, "package.json"), "{\"name\":\"@demo/removable\"}");
 

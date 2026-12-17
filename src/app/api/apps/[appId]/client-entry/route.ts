@@ -5,6 +5,7 @@ import { NextResponse, connection } from "next/server";
 import { appRegistry } from "@/lib/apps/registry";
 import { getPluginsDir } from "@/lib/storagePaths";
 import { isDevAppsEnabled, getDevLinkByAppId } from "@/lib/apps/devLinks";
+import { appPackageDir } from "@/lib/apps/pluginTree";
 
 /**
  * 第三方应用客户端入口下发（领域中立机制）
@@ -59,7 +60,7 @@ export async function GET(
   const devLink = isDevAppsEnabled() ? getDevLinkByAppId(appId) : undefined;
   const packageRoot = devLink?.status === "ready"
     ? devLink.appRoot
-    : path.join(getPluginsDir(), "node_modules", packageName);
+    : appPackageDir(getPluginsDir(), packageName);
   const target = path.resolve(packageRoot, clientEntry);
 
   // 路径穿越守卫：解析结果必须在该包目录内

@@ -112,9 +112,12 @@ describe("appSpec 包标识校验与模块解析", () => {
       entry = "index.cjs",
       packageType?: string
     ) {
+      // per-app 私有树（阶段 3a）：apps/<enc>/node_modules/<packageName>
       const dir = path.join(
         tmpHome,
         "plugins",
+        "apps",
+        packageName.replace(/[@/]/g, "_"),
         "node_modules",
         ...packageName.split("/")
       );

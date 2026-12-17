@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { getPluginsDir } from "@/lib/storagePaths";
 import { loadAppsConfig } from "@/lib/apps/appConfigServer";
+import { appPackageDir } from "@/lib/apps/pluginTree";
 
 const MIME_TYPES: Record<string, string> = {
   ".js": "application/javascript; charset=utf-8",
@@ -47,10 +48,11 @@ export async function GET(
     }
 
     const pluginsDir = getPluginsDir();
-    // 默认寻找包的 dist/ 目录或者根目录
+    // 默认寻找包的 dist/ 目录或者根目录（per-app 私有树下的包目录）
+    const pkgDir = appPackageDir(pluginsDir, entry.package);
     const candidatePaths = [
-      path.join(pluginsDir, "node_modules", entry.package, "dist", relativePath),
-      path.join(pluginsDir, "node_modules", entry.package, relativePath),
+      path.join(pkgDir, "dist", relativePath),
+      path.join(pkgDir, relativePath),
     ];
 
     let targetFile: string | null = null;
@@ -82,7 +84,7 @@ export async function GET(
       try {
         const pkg = JSON.parse(
           await fs.readFile(
-            path.join(pluginsDir, "node_modules", entry.package, "package.json"),
+            path.join(appPackageDir(pluginsDir, entry.package), "package.json"),
             "utf-8"
           )
         ) as { version?: unknown };

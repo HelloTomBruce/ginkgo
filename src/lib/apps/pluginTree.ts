@@ -9,6 +9,10 @@ import {
   provisionDependency,
   resolveRuntimePackageSource,
 } from "./closureProvision";
+import {
+  RUNTIME_SUPPLIED_L2,
+  isRuntimeSuppliedAllowed,
+} from "./contractAllowlist";
 
 const execFileAsync = promisify(execFile);
 
@@ -115,7 +119,7 @@ export function parsePackOutput(stdout: string): NpmPackEntry[] {
  * 不用 `--prefer-offline`：它会优先用本地缓存的 packument——对新发布不久的
  * 版本（缓存尚未更新）会假性 "version doesn't exist"（v0.4.0 回归实测：
  * yargs-parser@22.0.1 / @puppeteer/browsers@3.3.3 双双中招）。离线场景由
- * provisionDependencyClosure 的 runtime 闭包供给承担，npm 取物只处理真正
+ * provisionContractClosure 的 runtime 闭包供给承担，npm 取物只处理真正
  * 需要下载的包——在线解析才是正确语义。
  */
 export function buildPackArgs(spec: string, destination: string): string[] {
@@ -293,12 +297,50 @@ export async function extractPackageTarball(
  * 直接 rm→rename 会让崩溃窗口里的应用"凭空消失"；这里保证任一时刻磁盘上要么是
  * 旧版本、要么是新版本。
  */
-export async function installPackageDirectory(
-  pluginsDir: string,
+/**
+ * 应用私有目录名（编码后的包名：`@scope/pkg` → `_scope_pkg`）。
+ *
+ * 目录键取**编码包名**而非 appId：appId 仅在装载 manifest 后才可知（动态安装
+ * 必须先落地才能装载），而所有调用面（安装/卸载/解析/路由）都持包名；appId ↔
+ * 包的映射由 config/apps.json 维持（docs/plugin-dependency-isolation-design.md
+ * §4.4 注记）。一包一棵树 → 所有权清晰。
+ */
+export function appDirNameForPackage(packageName: string): string {
+  return packageName.replace(/[@/]/g, "_");
+}
+
+/**
+ * 应急回退开关（阶段 3b，随阶段 4 移除）：`GINKGO_PLUGINS_LAYOUT=flat`
+ * 让路径助手退回旧扁平布局（`plugins/node_modules`）——升级后若迁移出问题，
+ * 设它 + 保留旧树即可先恢复旧行为；默认 v2（per-app 私有树）。
+ */
+export function isLegacyFlatLayout(): boolean {
+  return process.env.GINKGO_PLUGINS_LAYOUT === "flat";
+}
+
+/** 应用私有树根：`plugins/apps/<enc>/`（所有权 = 该应用）；flat 模式退回 pluginsDir */
+export function appRootDir(pluginsDir: string, packageName: string): string {
+  if (isLegacyFlatLayout()) return pluginsDir;
+  return path.join(pluginsDir, "apps", appDirNameForPackage(packageName));
+}
+
+/** 应用私有 node_modules：`plugins/apps/<enc>/node_modules/`（flat 模式 = plugins/node_modules） */
+export function appNodeModulesDir(pluginsDir: string, packageName: string): string {
+  return path.join(appRootDir(pluginsDir, packageName), "node_modules");
+}
+
+/** 应用包自身目录：`plugins/apps/<enc>/node_modules/<packageName>/` */
+export function appPackageDir(pluginsDir: string, packageName: string): string {
+  return path.join(appNodeModulesDir(pluginsDir, packageName), packageName);
+}
+
+/** 原子换入指定 node_modules 根（同卷 staging → 旧目录挪 `.bak` → rename 到位，失败回滚） */
+async function placePackageInto(
+  nodeModulesDir: string,
   packageName: string,
   sourceDir: string
 ): Promise<string> {
-  const nodeModules = path.join(pluginsDir, "node_modules");
+  const nodeModules = nodeModulesDir;
   const target = path.join(nodeModules, packageName);
   assertInside(nodeModules, target, `应用包 ${packageName} 的安装目标`);
 
@@ -333,9 +375,25 @@ export async function installPackageDirectory(
   return target;
 }
 
-/** 解包 + 身份校验 + 原子换入（安装的物理部分） */
-async function installPackedPackage(
+/** 原子换入**应用私有树**的应用本体（`plugins/apps/<enc>/node_modules/<packageName>`） */
+export async function installPackageDirectory(
   pluginsDir: string,
+  packageName: string,
+  sourceDir: string
+): Promise<string> {
+  return placePackageInto(appNodeModulesDir(pluginsDir, packageName), packageName, sourceDir);
+}
+
+/**
+ * 解包 + 身份校验 + 原子换入（**依赖下载**的物理部分）。
+ *
+ * `nodeModulesDir` 是落位的 node_modules 根：registry 下载的应用依赖落在
+ * 该应用自己的私有树里（隔离）。应用本体不经过本函数——`installAppPackage`
+ * 解包期需要读 `dist/manifestMeta.js` 的 `bundledDeps`（分支 2 判定输入），
+ * 故本体走同款「解包一次 → 身份校验 → `placePackageInto`」的内联序列。
+ */
+async function installPackedPackage(
+  nodeModulesDir: string,
   packed: PackedPackage,
   workDir: string
 ): Promise<string> {
@@ -352,17 +410,24 @@ async function installPackedPackage(
       `tarball 版本与 pack 输出不一致：pack=${packed.version}，package.json=${identity.version ?? "(缺 version)"}`
     );
   }
-  return installPackageDirectory(pluginsDir, packed.name, sourceDir);
+  return placePackageInto(nodeModulesDir, packed.name, sourceDir);
 }
 
 /**
- * 从 runtime 的 hoisted node_modules 供给依赖闭包（BFS）。
+ * 契约闭包供给（阶段 2：白名单收敛；见 docs/plugin-dependency-isolation-design.md
+ * §3.2 / §4.1，审计依据 docs/plugin-dependency-audit.md）。
  *
- * 物理形态由 `provisionDependency` 决定：带可执行入口（bin）的依赖
- * bin）落地为真实文件，纯库保持符号链接。已在位的条目只补声明、不覆盖形态，
- * 但历史符号链接会就地升级（见 closureProvision）。
+ * 与旧 `provisionDependencyClosure` 的关键区别：**不再对全量传递依赖做 BFS**。
+ * 只对「应用直接声明 ∩ 白名单（CONTRACT_ALLOWLIST ∪ HEAVY_DEP_ALLOWLIST）」
+ * 的依赖做 runtime 投影供给；未命中白名单的依赖（内联产物 / registry 下载）
+ * 一律不经闭包投影（消除 phantom 供给面）。
+ *
+ * 为什么传递依赖不再需要投影：symlink 供给的包 realpath 落在 runtime 树内，
+ * 它的依赖在 runtime 树内向上解析即可（Node 默认 realpath 解析）。
+ * **例外**：materialize（带 bin，落地为真实目录）的包在扁平层解析不到 runtime
+ * 树——只对这一子树继续跟随传递依赖（物理形态由 `provisionDependency` 决定）。
  */
-export async function provisionDependencyClosure(
+export async function provisionContractClosure(
   pluginsDir: string,
   packageName: string,
   runtimeNm: string
@@ -392,14 +457,18 @@ export async function provisionDependencyClosure(
     }
   };
 
+  const appNm = appNodeModulesDir(pluginsDir, packageName);
   try {
     const appPkg = JSON.parse(
       await fs.readFile(
-        path.join(pluginsDir, "node_modules", packageName, "package.json"),
+        path.join(appPackageDir(pluginsDir, packageName), "package.json"),
         "utf-8"
       )
     ) as { dependencies?: Record<string, string> };
-    queue.push(...Object.keys(appPkg.dependencies ?? {}));
+    // 入口闸：只收应用直接声明且命中白名单的依赖
+    for (const name of Object.keys(appPkg.dependencies ?? {})) {
+      if (isRuntimeSuppliedAllowed(name)) queue.push(name);
+    }
   } catch {
     // 包 manifest 不可读：跳过依赖供给（调用方会因载入失败暴露问题）
   }
@@ -412,7 +481,7 @@ export async function provisionDependencyClosure(
     visited.add(name);
     if (name.startsWith("node:")) continue;
 
-    const linkPath = path.join(pluginsDir, "node_modules", name);
+    const linkPath = path.join(appNm, name);
     const existing = await fs.lstat(linkPath).catch(() => null);
     const source = resolveRuntimePackageSource(name, runtimeNm);
 
@@ -420,24 +489,13 @@ export async function provisionDependencyClosure(
       // 已在位（此前种子/用户安装）：只补声明，不覆盖物理形态；历史符号链接
       // 仍按供给规则就地升级（npm 会执行 link 节点的 prepare / chmod bin 目标）
       if (source) {
-        await provisionDependency(source, linkPath);
-        if (!declared[name]) {
-          await readDeps(name, source).then((deps) => queue.push(...deps));
+        const mode = await provisionDependency(source, linkPath);
+        const deps = await readDeps(name, source);
+        // 真实目录形态才需要继续投影它的传递依赖（symlink 走 realpath）
+        if (mode !== "linked") {
+          for (const dep of deps) if (!visited.has(dep)) queue.push(dep);
         }
       }
-      continue;
-    }
-
-    // Tier 契约（批次 C+ 起分两类）：纯函数包（app-sdk/chart-spec/models）与客户端件
-    // 仍内联进 install 产物，运行期不需要出现在插件树；**有状态 L2**（datasources/
-    // harness-core/sandbox/llm）自 0.4 起改为 external + runtime 供给（RUNTIME_SUPPLIED_L2），
-    // 必须随闭包供给（resolveRuntimePackageSource 从 runtime 镜像取）。diagram 资产
-    // 目录同理（专门分支）。
-    if (
-      name.startsWith("@ginkgolab/") &&
-      name !== "@ginkgolab/diagram" &&
-      !RUNTIME_SUPPLIED_L2.has(name)
-    ) {
       continue;
     }
 
@@ -448,9 +506,12 @@ export async function provisionDependencyClosure(
       continue;
     }
     await fs.mkdir(path.dirname(linkPath), { recursive: true });
-    await provisionDependency(source, linkPath);
-    for (const dep of await readDeps(name, source)) {
-      if (!visited.has(dep)) queue.push(dep);
+    const mode = await provisionDependency(source, linkPath);
+    const deps = await readDeps(name, source);
+    // symlink 供给：不跟传递依赖（realpath 落在 runtime 树内解析）；
+    // materialize（带 bin）/ kept（既有真实目录）：继续跟随该子树
+    if (mode !== "linked") {
+      for (const dep of deps) if (!visited.has(dep)) queue.push(dep);
     }
   }
   return { declared, missing };
@@ -470,17 +531,29 @@ export function recordedSpecFor(spec: string, resolvedVersion: string): string {
   return isLocalTarball ? spec : resolvedVersion;
 }
 
-/** 把依赖映射合并进 plugins/package.json（**唯一写者**是宿主，npm 不再 --save） */
-export async function declarePluginDependencies(
+/**
+ * 把依赖映射合并进 per-app package.json（`plugins/apps/<enc>/package.json`；
+ * **唯一写者**是宿主，npm 不再 --save）。
+ *
+ * 替代旧 `plugins/package.json` 全局依赖并集（所有权缺失的载体，阶段 3a 废除）。
+ */
+export async function declareAppDependencies(
   pluginsDir: string,
+  packageName: string,
   additions: Record<string, string>
 ): Promise<void> {
-  const pkgFile = path.join(pluginsDir, "package.json");
+  const root = appRootDir(pluginsDir, packageName);
+  await fs.mkdir(root, { recursive: true });
+  const pkgFile = path.join(root, "package.json");
   let pkg: Record<string, unknown> = {};
   try {
     pkg = JSON.parse(await fs.readFile(pkgFile, "utf-8")) as Record<string, unknown>;
   } catch {
-    pkg = { name: "ginkgo-plugins", private: true };
+    // flat 回退通道沿用历史全局并集文件名；v2 私有树按应用命名
+    pkg = {
+      name: isLegacyFlatLayout() ? "ginkgo-plugins" : `ginkgo-app-${appDirNameForPackage(packageName)}`,
+      private: true,
+    };
   }
   const dependencies = {
     ...((pkg.dependencies as Record<string, string>) ?? {}),
@@ -492,60 +565,29 @@ export async function declarePluginDependencies(
   await fs.writeFile(pkgFile, JSON.stringify(pkg, null, 2) + "\n", "utf-8");
 }
 
-/** 从 plugins/package.json 摘掉若干包声明（其余闭包条目保留：多应用共享） */
-async function removeDeclaredDependencies(
-  pluginsDir: string,
-  names: readonly string[]
-): Promise<void> {
-  const pkgFile = path.join(pluginsDir, "package.json");
-  let pkg: Record<string, unknown>;
-  try {
-    pkg = JSON.parse(await fs.readFile(pkgFile, "utf-8")) as Record<string, unknown>;
-  } catch {
-    return;
-  }
-  const dependencies = { ...((pkg.dependencies as Record<string, string>) ?? {}) };
-  for (const name of names) delete dependencies[name];
-  pkg.dependencies = Object.fromEntries(
-    Object.entries(dependencies).sort(([a], [b]) => a.localeCompare(b))
-  );
-  await fs.writeFile(pkgFile, JSON.stringify(pkg, null, 2) + "\n", "utf-8");
-}
-
 /**
- * 从插件树摘掉一个包：删目录 + 摘声明。
+ * 从插件树摘掉一个应用：删它的**私有树**（`plugins/apps/<enc>/` 整目录）。
  *
- * 不回收共享闭包（其余应用可能仍在使用，且闭包是 runtime 的视图而不是本包资产）。
+ * per-app 树后所有权天然清晰：不需要旧扁平层的「全局并集声明摘除」与「按磁盘
+ * 事实自愈解析索引」两个代偿机制（它们已随阶段 3a 删除）。
  */
 export async function removeAppPackage(
   pluginsDir: string,
   packageName: string
 ): Promise<boolean> {
-  const nodeModules = path.join(pluginsDir, "node_modules");
-  const target = path.join(nodeModules, packageName);
-  assertInside(nodeModules, target, `应用包 ${packageName} 的卸载目标`);
-  const existed = fssync.existsSync(target);
-  if (existed) await fs.rm(target, { recursive: true, force: true });
-  await removeDeclaredDependencies(pluginsDir, [packageName]);
-
-  // 解析索引按"盘上是否还存在"自愈：应用 A 卸载后，只有别的应用还需要某依赖时
-  // 它才仍在 node_modules 里；目录没了就说明没人用了（多应用共享无法按包精确归属，
-  // 所以用磁盘事实而不是声明表判定，避免索引随应用换装无限累积）。
-  try {
-    const index = await readResolvedIndex(pluginsDir);
-    const pruned: ResolvedIndex = {};
-    let changed = false;
-    for (const [name, entry] of Object.entries(index)) {
-      if (fssync.existsSync(path.join(nodeModules, name, "package.json"))) {
-        pruned[name] = entry;
-      } else {
-        changed = true;
-      }
-    }
-    if (changed) await writeResolvedIndex(pluginsDir, pruned);
-  } catch {
-    // 索引缺失/损坏不影响卸载结果
+  if (isLegacyFlatLayout()) {
+    // flat 回退：删旧扁平位置的单包目录
+    const target = appPackageDir(pluginsDir, packageName);
+    assertInside(path.join(pluginsDir, "node_modules"), target, `应用包 ${packageName} 的卸载目标`);
+    const existed = fssync.existsSync(target);
+    if (existed) await fs.rm(target, { recursive: true, force: true });
+    return existed;
   }
+  const appsBase = path.join(pluginsDir, "apps");
+  const root = appRootDir(pluginsDir, packageName);
+  assertInside(appsBase, root, `应用包 ${packageName} 的卸载目标`);
+  const existed = fssync.existsSync(root);
+  if (existed) await fs.rm(root, { recursive: true, force: true });
   return existed;
 }
 
@@ -560,6 +602,36 @@ export async function dropLegacyNpmArtifacts(pluginsDir: string): Promise<void> 
   await fs
     .rm(path.join(pluginsDir, "node_modules", ".package-lock.json"), { force: true })
     .catch(() => {});
+}
+
+/** 主版本号（白名单 semver 判定与漂移告警共用；无法解析时回退整串比较） */
+function majorOf(version: string): string {
+  return version.replace(/^[^0-9]*/, "").split(".")[0];
+}
+
+/**
+ * 从 `dist/manifestMeta.js` 产物源码提取 manifest 声明的 `bundledDeps`
+ * （未声明/不可读 → []）。
+ *
+ * 与 `@ginkgolab/app-build/bundledDeps` 的 `parseBundledDepsFromDist` 同形——构建期
+ * 断言（步骤 1）保证声明与产物实际内联面一致，安装器按契约消费（§3.2 分支 2
+ * 零安装），不反向解析 bundle 内容。宿主不 import app-build（构建期工具不入
+ * 运行时依赖），此处持同形解析并注释锁定两份一致性。
+ */
+function parseManifestBundledDeps(source: string): string[] {
+  const m = source.match(/\bbundledDeps\s*:\s*\[([^\]]*)\]/);
+  if (!m) return [];
+  return [...m[1].matchAll(/["']([^"']+)["']/g)].map((x) => x[1]);
+}
+
+/** 读一个包目录的 version（manifest 不可读 → undefined） */
+async function readRuntimeVersion(dir: string): Promise<string | undefined> {
+  try {
+    const raw = await fs.readFile(path.join(dir, "package.json"), "utf-8");
+    return (JSON.parse(raw) as { version?: string }).version;
+  } catch {
+    return undefined;
+  }
 }
 
 /** 平台运行时依赖根（应用闭包的唯一来源）：显式覆盖 > cwd/node_modules */
@@ -577,17 +649,10 @@ export type InstallAppFailureCode =
 
 /** 解析出的单个依赖（来自 npm 的 lock，而不是我们自己猜） */
 /**
- * 改为 **runtime 供给** 的有状态 L2（批次 C+，Tier 规则改写）：
- * 应用 dist 对它们保持 external（裸 require），运行期从 CLI runtime 镜像供给
- * （assemble 把发布形态拷进 runtime/node_modules）。纯函数包（app-sdk/chart-spec/
- * models）与客户端件仍内联——零状态，无版本/单例敏感。
+ * RUNTIME_SUPPLIED_L2 已迁入 `contractAllowlist.ts`（与 CONTRACT_ALLOWLIST 同一
+ * 事实来源）；此处 re-export 保持既有引用面稳定。
  */
-export const RUNTIME_SUPPLIED_L2: ReadonlySet<string> = new Set([
-  "@ginkgolab/datasources",
-  "@ginkgolab/harness-core",
-  "@ginkgolab/sandbox",
-  "@ginkgolab/llm",
-]);
+export { RUNTIME_SUPPLIED_L2 };
 
 export interface ResolvedDependency {
   name: string;
@@ -607,7 +672,7 @@ export interface ResolvedDependency {
  *   2. 复现：再装同版本应用时，解析结果与上次是否一致（漂移可见/可阻断）。
  *
  * **范围**：只覆盖 `installAppPackage`（动态安装）。种子预装
- * （`provisionDependencyClosure`）不写索引——种子闭包由 CLI 组装期钉死版本
+ * （`provisionContractClosure`）不写索引——种子闭包由 CLI 组装期钉死版本
  * （runtime 平铺根对齐断言），不存在"按 semver 重解"的漂移面。
  */
 export interface ResolvedIndexEntry {
@@ -619,16 +684,21 @@ export interface ResolvedIndexEntry {
 
 export type ResolvedIndex = Record<string, ResolvedIndexEntry>;
 
-/** `<plugins>/.resolved.json`：解析结果的唯一落点（宿主独占，不参与 npm 解析） */
-export function resolvedIndexPath(pluginsDir: string): string {
-  return path.join(pluginsDir, ".resolved.json");
+/**
+ * 解析索引落点：`<indexRoot>/.resolved.json`（宿主独占，不参与 npm 解析）。
+ *
+ * 阶段 3a 起 indexRoot 是**应用私有树根**（`plugins/apps/<enc>/`）——每个应用
+ * 一份索引（原先的 `<plugins>/.resolved.json` 全局索引随全局并集一起废除）。
+ */
+export function resolvedIndexPath(indexRootDir: string): string {
+  return path.join(indexRootDir, ".resolved.json");
 }
 
 export async function readResolvedIndex(
-  pluginsDir: string
+  indexRootDir: string
 ): Promise<ResolvedIndex> {
   try {
-    const raw = await fs.readFile(resolvedIndexPath(pluginsDir), "utf-8");
+    const raw = await fs.readFile(resolvedIndexPath(indexRootDir), "utf-8");
     const parsed = JSON.parse(raw) as ResolvedIndex;
     return parsed && typeof parsed === "object" ? parsed : {};
   } catch {
@@ -638,10 +708,11 @@ export async function readResolvedIndex(
 
 /** 原子写解析索引（tmp + rename；与 plugins/package.json 一样由宿主独占写入） */
 export async function writeResolvedIndex(
-  pluginsDir: string,
+  indexRootDir: string,
   index: ResolvedIndex
 ): Promise<void> {
-  const target = resolvedIndexPath(pluginsDir);
+  const target = resolvedIndexPath(indexRootDir);
+  await fs.mkdir(indexRootDir, { recursive: true });
   const tmp = `${target}.${process.pid}.tmp`;
   await fs.writeFile(tmp, JSON.stringify(index, null, 2) + "\n", "utf-8");
   await fs.rename(tmp, target);
@@ -663,6 +734,8 @@ export interface InstalledAppPackage {
   fromRuntime: string[];
   /** 由 registry 取物落地的包名 */
   downloaded: string[];
+  /** 产物已自包含（manifest.bundledDeps 命中）→ 零安装的包名 */
+  bundled: string[];
   /** 运行时缺失且声明为 optional 的包（跳过，属预期） */
   skippedOptional: string[];
   /** lock 版本与 runtime 版本不一致的包（runtime 胜出，但必须留痕） */
@@ -695,7 +768,7 @@ function describeDependencyFailure(
 
 /** 单个依赖的下载落地：取物（可校验 integrity）→ 解包 → 原子换入 */
 async function installDependencyFromRegistry(
-  pluginsDir: string,
+  nodeModulesDir: string,
   dep: ResolvedDependency,
   workDir: string
 ): Promise<void> {
@@ -709,7 +782,7 @@ async function installDependencyFromRegistry(
     );
   }
   if (dep.integrity) await verifyTarballIntegrity(downloaded.tarball, dep.integrity);
-  await installPackedPackage(pluginsDir, downloaded, path.join(workDir, `extract-${slug}`));
+  await installPackedPackage(nodeModulesDir, downloaded, path.join(workDir, `extract-${slug}`));
 }
 
 /**
@@ -864,13 +937,17 @@ export function selectReachablePackages(
 /**
  * 安装一个应用包（**唯一安装路径**；种子预装器共用同一套物理原语）。
  *
- * 依赖供给顺序（决定"谁能赢"）：
- *   1. **runtime 优先**：平台固定分发的闭包是唯一被验证过的版本组合，命中即
- *      链接/落地（零下载、离线可用）；版本与 lock 不一致只告警不阻断；
- *   2. 其余按 npm 解析结果取物，**逐个校验 lock 里的 integrity**；
- *   3. optional 依赖（平台相关二进制）运行时没有就跳过——它们本就允许缺失。
+ * 依赖供给顺序（§3.2 决策树，谁能赢的判定）：
+ *   1. **产物自包含**（manifest.bundledDeps 命中）→ 零安装：产物即供给，
+ *      不下载不 symlink（分支 2，契约先行——构建期断言保证声明与内联面一致）；
+ *   2. **runtime 契约供给**：仅白名单（CONTRACT ∪ HEAVY）且 runtime 版本与解析
+ *      结果**主版本一致**的依赖经 symlink/实体化供给（分支 1/3；主版本不一致
+ *      落 registry，per-app 版本独立——设计 §3.2 与风险登记册的 semver 前置判定）；
+ *   3. 其余按 npm 解析结果取物，**逐个校验 lock 里的 integrity**（分支 4）；
+ *   4. optional 依赖（平台相关二进制）运行时没有就跳过——它们本就允许缺失。
  *
- * 这样既有 npm 的解析正确性，又保持"插件树只有一个所有者"。
+ * 这样既有 npm 的解析正确性，又保持"插件树只有一个所有者"与"闭包不是通用
+ * 依赖通道"（非白名单包绝不经 runtime symlink 供给，消除 phantom 面）。
  */
 export async function installAppPackage(args: {
   pluginsDir: string;
@@ -904,6 +981,11 @@ export async function installAppPackage(args: {
       };
     }
 
+    // per-app 私有树（阶段 3a）：本应用的一切（本体 / 依赖 / 声明 / 解析索引）
+    // 都落在 `plugins/apps/<enc>/` 下，所有权清晰、跨应用零干扰。
+    const appRoot = appRootDir(pluginsDir, packed.name);
+    const appNm = appNodeModulesDir(pluginsDir, packed.name);
+
     let tree: ResolvedDependency[];
     try {
       tree = await resolveTree(spec, path.join(workDir, "resolve"), packed.name);
@@ -915,23 +997,60 @@ export async function installAppPackage(args: {
       };
     }
 
+    // 解包一次（installPackedPackage 的同款链路拆开用）：身份校验 + 读取
+    // manifest.bundledDeps（§3.2 分支 2 零安装的判定输入）都发生在这里，
+    // 随后 placePackageInto 直接消费本次解包，不重复提取。
+    const extractDir = path.join(workDir, "extract-app");
+    let sourceDir: string;
+    let bundledSet: ReadonlySet<string>;
+    try {
+      sourceDir = await extractPackageTarball(packed.tarball, extractDir);
+      const identity = await readPackageIdentity(sourceDir);
+      if (identity.name !== packed.name) {
+        return {
+          ok: false,
+          code: "package_invalid",
+          message: `tarball 包名与 pack 输出不一致：pack=${packed.name}，package.json=${identity.name ?? "(缺 name)"}`,
+        };
+      }
+      if (identity.version !== packed.version) {
+        return {
+          ok: false,
+          code: "package_invalid",
+          message: `tarball 版本与 pack 输出不一致：pack=${packed.version}，package.json=${identity.version ?? "(缺 version)"}`,
+        };
+      }
+      const manifestSrc = await fs
+        .readFile(path.join(sourceDir, "dist", "manifestMeta.js"), "utf-8")
+        .catch(() => null);
+      bundledSet = new Set(manifestSrc ? parseManifestBundledDeps(manifestSrc) : []);
+    } catch (err: unknown) {
+      return {
+        ok: false,
+        code: "package_invalid",
+        message: `应用包安装失败: ${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
+
     // 冻结校验必须在"落地任何东西"之前：一旦装了一半再报错，树就处于半新半旧状态。
-    const previousIndex = await readResolvedIndex(pluginsDir);
+    const previousIndex = await readResolvedIndex(appRoot);
     const drift: Array<{ name: string; recorded: string; resolved: string }> = [];
     for (const dep of tree) {
-      if (dep.name === packed.name) continue;
+      if (dep.name === packed.name || bundledSet.has(dep.name)) continue;
       const recorded = previousIndex[dep.name];
       if (!recorded) continue;
-      // 比较必须用**本次真正会落地的版本**：runtime 供给的包赢过 registry 解析结果
-      // （平台版本优先）。若拿 dep.version（registry 视角）去比，每个 runtime 供给的
-      // 依赖都会误报漂移——实测 app-video 二次安装就报了 15 条假漂移。
+      // 比较必须用**本次真正会落地的版本**：命中白名单且主版本一致的依赖由
+      // runtime 供给（平台版本胜出），其余按解析版本落 registry——判定口径必须
+      // 与下方供给循环完全一致，否则每个 runtime 供给的依赖都会误报漂移。
       const runtimeSource = resolveRuntimePackageSource(dep.name, runtimeNm);
-      const effective = runtimeSource
-        ? ((await fs
-            .readFile(path.join(runtimeSource, "package.json"), "utf-8")
-            .then((raw) => (JSON.parse(raw) as { version?: string }).version)
-            .catch(() => undefined)) ?? dep.version)
-        : dep.version;
+      const runtimeVersion = runtimeSource ? await readRuntimeVersion(runtimeSource) : undefined;
+      const effective =
+        runtimeSource &&
+        isRuntimeSuppliedAllowed(dep.name) &&
+        runtimeVersion !== undefined &&
+        majorOf(runtimeVersion) === majorOf(dep.version)
+          ? runtimeVersion
+          : dep.version;
       if (recorded.version !== effective) {
         drift.push({ name: dep.name, recorded: recorded.version, resolved: effective });
       }
@@ -946,13 +1065,13 @@ export async function installAppPackage(args: {
             .slice(0, 5)
             .map((d) => `${d.name} ${d.recorded}→${d.resolved}`)
             .join("，") +
-          "）。确认可以变更后清除 plugins/.resolved.json 再装，或取消 GINKGO_APP_INSTALL_FROZEN。",
+          `）。确认可以变更后清除 ${resolvedIndexPath(appRoot)} 再装，或取消 GINKGO_APP_INSTALL_FROZEN。`,
       };
     }
 
     let targetDir: string;
     try {
-      targetDir = await installPackedPackage(pluginsDir, packed, workDir);
+      targetDir = await placePackageInto(appNm, packed.name, sourceDir);
     } catch (err: unknown) {
       return {
         ok: false,
@@ -965,10 +1084,18 @@ export async function installAppPackage(args: {
     const fromRuntime: string[] = [];
     const downloaded: string[] = [];
     const skippedOptional: string[] = [];
+    const bundled: string[] = [];
     const versionDrift: InstalledAppPackage["versionDrift"] = [];
 
     for (const dep of tree) {
       if (dep.name === packed.name) continue;
+      // 分支 2（§3.2）：manifest.bundledDeps 命中 = 产物自包含 → 零安装。
+      // 仍登记声明（按解析版本），"按声明重装"时可复现，但不下载不 symlink。
+      if (bundledSet.has(dep.name)) {
+        declared[dep.name] = dep.version;
+        bundled.push(dep.name);
+        continue;
+      }
       // @types/* 是纯类型声明（.d.ts stub），运行期零消费——且部分老版本
       // （如 @types/node@14）tarball 成员根不满足 package/ 前缀，解包守卫会
       // 正确拒绝。跳过不进下载队列（同 optional 语义，0.4.2 安装实测）。
@@ -977,8 +1104,18 @@ export async function installAppPackage(args: {
         continue;
       }
       const source = resolveRuntimePackageSource(dep.name, runtimeNm);
-      const target = path.join(pluginsDir, "node_modules", dep.name);
-      if (source) {
+      const runtimeVersion = source ? await readRuntimeVersion(source) : undefined;
+      // 白名单闸门（守卫 ③：per-app symlink 供给 ⊆ CONTRACT ∪ HEAVY）+ 主版本
+      // semver 前置判定（设计 §3.2 分支 1/3）：命中白名单且主版本一致才允许
+      // runtime 供给；否则（含白名单但主版本漂移）落 registry 真实目录，
+      // per-app 版本独立。非白名单包绝不经 runtime symlink（闭包不是通用通道）。
+      const target = path.join(appNm, dep.name);
+      if (
+        source &&
+        isRuntimeSuppliedAllowed(dep.name) &&
+        runtimeVersion !== undefined &&
+        majorOf(runtimeVersion) === majorOf(dep.version)
+      ) {
         try {
           await provisionDependency(source, target);
           fromRuntime.push(dep.name);
@@ -1018,7 +1155,7 @@ export async function installAppPackage(args: {
       }
       try {
         await installDependencyFromRegistry(
-          pluginsDir,
+          appNm,
           dep,
           path.join(workDir, "deps")
         );
@@ -1040,8 +1177,8 @@ export async function installAppPackage(args: {
     }
 
     // 平台运行时固定主版本（扁平单版本树，不支持 npm 的嵌套多版本）。
-    // 补丁/次版本漂移属正常（runtime 是发布时的锁定组合），大版本漂移才是真风险。
-    const majorOf = (version: string) => version.replace(/^[^0-9]*/, "").split(".")[0];
+    // 补丁/次版本漂移属正常（runtime 是发布时的锁定组合）；大版本漂移理论上已被
+    // 白名单 semver 闸门拦在 registry 侧，此告警只作防御性兜底（闸门被绕过时留痕）。
     const majorDrift = versionDrift.filter(
       (d) => majorOf(d.wanted) !== majorOf(d.provided)
     );
@@ -1066,22 +1203,23 @@ export async function installAppPackage(args: {
     }
 
     const recordedSpec = recordedSpecFor(spec, packed.version);
-    await declarePluginDependencies(pluginsDir, {
+    await declareAppDependencies(pluginsDir, packed.name, {
       ...declared,
       [packed.name]: recordedSpec,
     });
 
-    // 记录本次解析结果：同应用再装时可见漂移，冻结模式下可阻断
+    // 记录本次解析结果：同应用再装时可见漂移，冻结模式下可阻断。
+    // 产物自包含（bundled）的依赖不落索引——它们由产物供给，无"上次装过"可比性。
     const nextIndex: ResolvedIndex = { ...previousIndex };
     for (const dep of tree) {
-      if (dep.name === packed.name) continue;
+      if (dep.name === packed.name || bundledSet.has(dep.name)) continue;
       nextIndex[dep.name] = {
         version: declared[dep.name] ?? dep.version,
         ...(dep.integrity ? { integrity: dep.integrity } : {}),
         source: fromRuntime.includes(dep.name) ? "runtime" : "registry",
       };
     }
-    await writeResolvedIndex(pluginsDir, nextIndex);
+    await writeResolvedIndex(appRoot, nextIndex);
 
     return {
       ok: true,
@@ -1093,6 +1231,7 @@ export async function installAppPackage(args: {
         declared,
         fromRuntime,
         downloaded,
+        bundled,
         skippedOptional,
         versionDrift,
         ...(packed.integrity ? { integrity: packed.integrity } : {}),

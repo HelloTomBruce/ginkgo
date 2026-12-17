@@ -21,6 +21,7 @@ import {
   validatePackageSpec,
 } from "./appSpec";
 import {
+  appRootDir,
   installAppPackage,
   removeAppPackage,
   resolveRuntimeNodeModules,
@@ -239,15 +240,13 @@ export class AppPackageManager {
     // 元数据不是安装快照——自愈从 registry 拉"同 npm 版本"会把迁出后滞后于
     // 契约的旧版官方应用装进用户环境（CI 实测：三次 npm 重装直接挂起门禁）。
     try {
-      const pluginsPkg = JSON.parse(
-        await fs.readFile(path.join(pluginsDir, "package.json"), "utf8")
+      // per-app 声明（阶段 3a）：该应用的私有树 package.json 记了它自己
+      const appPkg = JSON.parse(
+        await fs.readFile(path.join(appRootDir(pluginsDir, packageName), "package.json"), "utf8")
       ) as {
         dependencies?: Record<string, string>;
-        optionalDependencies?: Record<string, string>;
       };
-      const declared =
-        pluginsPkg.dependencies?.[packageName] ??
-        pluginsPkg.optionalDependencies?.[packageName];
+      const declared = appPkg.dependencies?.[packageName];
       if (!declared) {
         console.warn(
           `[apps] ${packageName} 无安装快照（插件树未声明该依赖，config 条目 ≠ 安装）——跳过 npm 自愈`

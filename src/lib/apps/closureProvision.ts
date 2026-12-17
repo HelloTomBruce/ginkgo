@@ -6,7 +6,8 @@ import path from "node:path";
 /**
  * 插件依赖闭包的物理供给策略（npm 兼容性核心）。
  *
- * 背景：CLI 安装态把种子应用解包进 `plugins/node_modules`，其依赖闭包从 CLI
+ * 背景：CLI 安装态把种子应用解包进其 per-app 私有树（`plugins/apps/<enc>/node_modules`，
+ * flat 回退模式为 `plugins/node_modules`），其依赖闭包从 CLI
  * runtime 的 hoisted node_modules 供给——为了离线可用与不重复占用磁盘，历史上
  * 一律做成**符号链接**。但 npm 会把 node_modules 里的符号链接条目当作 **link
  * 节点**，并对它执行 `prepare` 生命周期：
@@ -195,18 +196,22 @@ export interface ClosureUpgradeReport {
 }
 
 /**
- * 存量升级：把插件树里**仍以符号链接形态**、但 npm 会执行/改写的依赖就地改成
+ * 存量升级：把各插件树根里**仍以符号链接形态**、但 npm 会执行/改写的依赖就地改成
  * 真实文件。幂等：已是真实目录或纯库链接的条目原样保留（零 I/O 写入）。
+ *
+ * `nodeModulesDirs` 是待扫描的插件树 node_modules 根集合（调用方按布局给出：
+ * per-app 布局 = 各应用 `apps/<enc>/node_modules`；flat 回退 = `plugins/node_modules`）。
+ * 阶段 3a 前旧扁平树是唯一根；per-app 布局下若仍只扫旧根，会漏掉私有树里的
+ * 悬空/陈旧链接（CLI 升级路径漂移不再自愈）。
  *
  * 为什么必须在启动路径跑：存量 plugins 树只会在启动/预装时被触碰，而升级必须
  * 在用户点「安装」之前完成——安装器不做 reify，但树里残留的链接形态会让手动
  * npm 排障再次踩雷（且 bin 目标 chmod 会失败）。
  */
 export async function upgradeClosureLinks(
-  pluginsDir: string,
+  nodeModulesDirs: readonly string[],
   runtimeNm: string
 ): Promise<ClosureUpgradeReport> {
-  const nodeModules = path.join(pluginsDir, "node_modules");
   const upgraded: string[] = [];
   const failed: string[] = [];
   let scanned = 0;
@@ -226,18 +231,20 @@ export async function upgradeClosureLinks(
     }
   };
 
-  const topLevel = await fs.readdir(nodeModules, { withFileTypes: true }).catch(() => []);
-  for (const entry of topLevel) {
-    if (entry.name.startsWith(".")) continue;
-    const full = path.join(nodeModules, entry.name);
-    if (entry.isDirectory() && entry.name.startsWith("@")) {
-      const scoped = await fs.readdir(full, { withFileTypes: true }).catch(() => []);
-      for (const sub of scoped) {
-        await visit(`${entry.name}/${sub.name}`, path.join(full, sub.name));
+  for (const nodeModules of nodeModulesDirs) {
+    const topLevel = await fs.readdir(nodeModules, { withFileTypes: true }).catch(() => []);
+    for (const entry of topLevel) {
+      if (entry.name.startsWith(".")) continue;
+      const full = path.join(nodeModules, entry.name);
+      if (entry.isDirectory() && entry.name.startsWith("@")) {
+        const scoped = await fs.readdir(full, { withFileTypes: true }).catch(() => []);
+        for (const sub of scoped) {
+          await visit(`${entry.name}/${sub.name}`, path.join(full, sub.name));
+        }
+        continue;
       }
-      continue;
+      await visit(entry.name, full);
     }
-    await visit(entry.name, full);
   }
 
   return { upgraded, failed, scanned };
