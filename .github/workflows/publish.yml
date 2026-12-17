@@ -64,30 +64,12 @@ jobs:
           pnpm build
           pnpm -r --filter "./packages/**" run build
 
-      # 官方应用单仓过渡态：种子应用 analytics 的源码在 ginkgo-apps 单仓
-      # （assemble-cli 经 GINKGO_EXTERNAL_APPS_DIR 扫描打包其种子 tarball）。
-      # 公开仓 → GITHUB_TOKEN 即可 checkout；analytics 过渡态标记 private，
-      # 平台正式发版切 npm 取物后本段可移除。
-      - name: Checkout ginkgo-apps (external apps, transitional)
-        uses: actions/checkout@v4
-        with:
-          repository: HelloTomBruce/ginkgo-apps
-          ref: main
-          path: ginkgo-apps
-
-      - name: Build external apps (seed tarball dist)
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm -r --filter "./apps/**" run build
-        working-directory: ${{ github.workspace }}/ginkgo-apps
-
       # @ginkgolab/cli 的 runtime 依赖 .next/standalone（由 verify 的 next build
-      # 产出）与应用包 dist（由上一步产出），且 runtime 被 gitignore——不在 CI
-      # 现场组装就会发布出只有 bin 壳的坏包
+      # 产出），且 runtime 被 gitignore——不在 CI 现场组装就会发布出只有 bin 壳
+      # 的坏包。种子只含 general（平台仓 packages/apps/app-general）——
+      # ginkgo-apps 的构建验证已移入其自身 CI（0.4.1 起依赖直连 registry）。
       - name: Assemble @ginkgolab/cli runtime
         run: node scripts/assemble-cli.mjs
-        env:
-          GINKGO_EXTERNAL_APPS_DIR: ${{ github.workspace }}/ginkgo-apps/apps
 
       # 用真实启动链路冒烟 CLI（隔离 GINKGO_HOME + 动态端口 + 优雅停机）
       - name: Smoke test CLI launcher
