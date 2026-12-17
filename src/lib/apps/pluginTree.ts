@@ -747,6 +747,8 @@ interface NpmLockPackage {
 
 /**
  * 用 npm 做**解析**（只算版本图，不建树）：`npm install --package-lock-only`。
+ * 不用 `--prefer-offline`（取物步 c9e800f 同族坑的解析步双胞胎，0.4.2 实测）：
+ * 新发布版本的陈旧缓存 packument 会让解析报假性 "not found"。
  *
  * 这是把 npm 放回它真正的能力域：解析版本与 peer 关系。它只写 scratch 目录里的
  * lock，不 reify、不执行包脚本、不碰插件树。`--legacy-peer-deps` 让解析结果确定
@@ -773,7 +775,6 @@ export async function resolveDependencyTree(
         "--no-audit",
         "--no-fund",
         "--legacy-peer-deps",
-        "--prefer-offline",
       ],
       {
         cwd: workDir,
@@ -968,6 +969,13 @@ export async function installAppPackage(args: {
 
     for (const dep of tree) {
       if (dep.name === packed.name) continue;
+      // @types/* 是纯类型声明（.d.ts stub），运行期零消费——且部分老版本
+      // （如 @types/node@14）tarball 成员根不满足 package/ 前缀，解包守卫会
+      // 正确拒绝。跳过不进下载队列（同 optional 语义，0.4.2 安装实测）。
+      if (dep.name.startsWith("@types/")) {
+        skippedOptional.push(dep.name);
+        continue;
+      }
       const source = resolveRuntimePackageSource(dep.name, runtimeNm);
       const target = path.join(pluginsDir, "node_modules", dep.name);
       if (source) {
