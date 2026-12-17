@@ -89,6 +89,21 @@ prompt 只做导航（「不确定下一步时调用 deck_status」）。话术�
 
 ---
 
+## 二点五、插件样式约束（0.4.2 起实测沉淀）
+
+应用客户端组件（尤其插件 IIFE 形态）的样式有一条硬边界：**宿主 Tailwind 的
+content 扫描不含外仓应用源码**——应用私有工具类不会生成进宿主 CSS。规则：
+
+- **布局关键尺寸一律内联样式或 scoped style**（`gk-` 前缀防冲突）：限高限宽
+  （`max-h-[86vh]`）、宽高比（`aspect-video`）、绝对定位贴合（`bottom-0.5`）、
+  网格行高（`auto-rows-min`）——全部实测踩坑：类不生成 → 约束失效 → 弹窗撑出
+  视口 / 色块塌成 2px / 时间线全灰；
+- **语义 token 色彩类照常用**（`bg-card`/`text-foreground-subtle`/`--chart-*`
+  变量）：宿主 CSS 已覆盖（token 定义与常用工具类来自 `@ginkgolab/components`，
+  被 @source 扫描）；
+- 新应用接入时跑一遍**类名审计**：提取 client 组件全部 className token，逐一
+  对照构建后的宿主 CSS（`.next/static/chunks/*.css`），缺失的进 scoped 兜底。
+
 ## 三、工具与流程模式
 
 ### 3.1 确认即固化（HITL 检查点的数据语义）

@@ -6,7 +6,13 @@
 
 > 📖 落地页与完整文档：<https://hellotombruce.github.io/ginkgo/>
 
-用自然语言提问，由 LLM 编排 **PostgreSQL / MySQL / SQLite / ClickHouse / GitLab / 禅道 / 文件（CSV·Excel → DuckDB）** 多路数据源取数，流式生成**看板 DSL** 声明式可视化界面（KPI 卡、漏斗、热力图、雷达图、预算模拟器等）并实时渲染。**数据分析（analytics）**、**体验设计（design）**、**通用助手（general）**、**演示工坊（ppt）** 与 **视频创作工坊（video）** 是平台预装的标准应用（种子：随 CLI 分发，首启物理预装；dev 走 workspace 源码通道）——新应用接入零宿主改动，见 [docs/app-integration-guide.md](docs/app-integration-guide.md)。
+用自然语言提问，由 LLM 编排 **PostgreSQL / MySQL / SQLite / ClickHouse / GitLab / 禅道 / 文件（CSV·Excel → DuckDB）** 多路数据源取数，流式生成**看板 DSL** 声明式可视化界面（KPI 卡、漏斗、热力图、雷达图、预算模拟器等）并实时渲染。**通用助手（general）** 是随 CLI 分发的种子应用（首启物理预装，源码在本仓
+`packages/apps/app-general`）；**数据分析（analytics）/ 体验设计（design）/
+演示工坊（ppt）/ 视频创作工坊（video）** 已迁出至
+[ginkgo-apps](https://github.com/HelloTomBruce/ginkgo-apps) 单仓，经 npm
+正式发布（`@ginkgolab/app-*@0.4.5+`），在应用中心安装（0.4.2 起 CLI 安装链
+闭环）。新应用接入零宿主改动，见
+[docs/app-integration-guide.md](docs/app-integration-guide.md)。
 
 ## 底座架构
 
@@ -72,7 +78,7 @@
 | `packages/ginkgo-chart-spec` | `parseDashboardSpec` / `applyJsonPatch` | DashboardSpec 2.0 声明式状态树 + RFC 6902 JSON Patch 引擎（zod-only） |
 | `packages/ginkgo-harness-core` | `ContextEngine` / `createTerminationTool` / `MCPClientManager` | 通用 Agent Harness：上下文裁剪压缩、洋葱模型工具切面、任务生命周期断言、三维预算防跑飞、MCP 连接池、FinOps 台账 |
 | `packages/ginkgo-datasources` | `createDatasourceManager` / `QueryGateway` | 结构化数据源直连 + QueryGateway 安全网关 + 只读守卫管线 + Schema Card + Certified Queries 语义层 |
-| `packages/ginkgo-components` | `analyticsLibrary` | 看板规范展示组件库（24 组件）+ 渲染基建（serverLibrary schema 面 / UiSpecRenderer / DSL 校验器 / FilterBus）+ **全部**共享 UI 原语（button/dialog/dialog-plain/select/tabs/hint 等 16 个出口，宿主已不再保留 `src/components/ui/`；新增可复用 UI 组件统一在此维护） |
+| `packages/ginkgo-components` | `analyticsLibrary` | 看板规范展示组件库（24 组件）+ 渲染基建（serverLibrary schema 面 / UiSpecRenderer / DSL 校验器 / FilterBus）+ **全部**共享 UI 原语（button/dialog/dialog-plain/select/tabs/hint 等 16 个出口，宿主已不再保留 `src/components/ui/`；新增可复用 UI 组件统一在此维护）+ **看板收藏库 headless 钩子**（`dashboard-library` 子出口：`useDashboardLibrary` 依赖注入形态，宿主只做组合根胶水；声明 dashboardToolbar 的应用直接复用） |
 | `packages/ginkgo-llm` | `createAnalyzeHandler` | **领域中立** LLM 编排：模型链韧性、StreamHub 流中继、三维熔断、上下文投影治理、四接缝 |
 
 宿主 `src/` 只保留：组合根装配、通用 UI 框架（会话流/消息时间线/设置中心）、API 薄壳路由（`analyze` / `dashboards` / `methodology` / `sessions` / `workspace` 等均为拆包转发）。

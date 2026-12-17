@@ -94,6 +94,31 @@ tarball 放进 CLI 包（见 §2 末「种子应用链路」）。
 - 种子应用信任分级（single-app-model-plan §2.1）：跳过交互式权限握手（平台信任
   自有应用），envCheck 快照照记写入 apps.json。
 
+## 2.6 应用 npm 发布（ginkgo-apps 仓，0.4.2 起）
+
+迁出应用（analytics/ppt/video/design）从 npm registry 正式发布，**与基座发布
+解耦**（独立 tag、独立版本、独立 workflow）：
+
+- **触发**：ginkgo-apps 仓 push tag `app-<name>-v<version>`（如
+  `app-analytics-v0.4.5`）→ `release.yml` 逐应用发布；
+- **发布形态**：应用 `build` 收尾脚本产出 `publish/` 暂存（`package.json` +
+  `dist/`）——npm 不应用 publishConfig（exports 改写是 pnpm 专属），发布物由
+  构建承载；tarball 解开即宿主安装器布局契约（`dist/` 子目录）；细节见
+  app-integration-guide §4.11.1；
+- **兼容声明**：应用 manifest `engines.platform` 以 `PLATFORM_APP_API_VERSION`
+  为基准（当前 `0.3.0`），声明 `>=0.3.0 <0.5.0`——声明平台 npm 版本（如
+  `>=0.4.1`）会被兼容门正确拒绝；
+- **Secret**：ginkgo-apps 仓配 `NPM_TOKEN`（automation token，@ginkgolab
+  scope 发布权）；
+- **安装闭环**：发布后应用中心/`POST /api/apps/install` 以
+  `@ginkgolab/app-<name>@<version>` 安装——兼容门（engines + clientAbi）→
+  npm 解析取物 → runtime 供给 → 注册。CLI ≥0.4.2 才含安装闭环修复
+  （解析步 prefer-offline / @types 过滤）；旧 CLI 装新应用先
+  `npm cache clean --force`。
+- **已知坑**：npm 大包发布有"受理 ≠ 可见"延迟（validating，数分钟到数小时
+  不等，极端 9 小时）——CI ✅ 是真实受理；同版本卡在 staged 会 E409 堵死重发，
+  升 patch 号绕开（0.4.1→0.4.2 实测）。
+
 ## 3. 发布：CI 为主路径（打 tag）
 
 ```bash

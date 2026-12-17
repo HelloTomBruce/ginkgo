@@ -66,6 +66,25 @@ CSS variable naming for design tokens (camelCase color keys → kebab variable s
 
 ---
 
+## 2.5 Plugin Styling Constraints (distilled from 0.4.2 field incidents)
+
+App client components (especially the plugin IIFE form) hit a hard boundary: **the
+host Tailwind content scan does not include external app sources** — app-private
+utility classes are never generated into the host CSS. Rules:
+
+- **Layout-critical dimensions go inline or scoped style** (`gk-` prefix to avoid
+  collisions): max height (`max-h-[86vh]`), aspect ratios (`aspect-video`),
+  absolute-position insets (`bottom-0.5`), grid row sizing (`auto-rows-min`) —
+  all field-tested: a missing class silently drops the constraint → modals
+  overflow the viewport, colored bars collapse to 2px, timelines render gray;
+- **Semantic token color classes work as usual** (`bg-card`,
+  `text-foreground-subtle`, `--chart-*` variables): the host CSS covers them
+  (token definitions and common utilities come from `@ginkgolab/components`,
+  which is @source-scanned);
+- When onboarding a new app, run a **class audit**: extract every className token
+  from the client components and diff against the built host CSS
+  (`.next/static/chunks/*.css`); anything missing goes into the scoped fallback.
+
 ## 3. Tool & Workflow Patterns
 
 ### 3.1 Confirmation is persistence (data semantics of HITL checkpoints)

@@ -63,6 +63,36 @@ keys, in-URL passwords, long random strings, non-empty datasources/MCP lists).
 
 Local data belongs in `$GINKGO_HOME/config/` or the repo's `config/` (gitignored) — never `seeds/`.
 
+## 2.6 App npm Publishing (ginkgo-apps repo, since 0.4.2)
+
+The extracted apps (analytics/ppt/video/design) publish to the npm registry
+formally, **decoupled from the platform release** (independent tags, versions,
+and workflow):
+
+- **Trigger**: a tag push `app-<name>-v<version>` (e.g. `app-analytics-v0.4.5`)
+  in the ginkgo-apps repo → `release.yml` publishes that app;
+- **Publish form**: the app `build` tail produces a `publish/` staging dir
+  (`package.json` + `dist/`) — npm does not apply publishConfig (exports
+  rewriting is pnpm-only), so the publish form is carried by the build; the
+  tarball unpacks to the host installer layout contract (`dist/` subdir). See
+  app-integration-guide §4.11.1;
+- **Compat declaration**: the app manifest `engines.platform` is anchored to
+  `PLATFORM_APP_API_VERSION` (currently `0.3.0`) — declare `>=0.3.0 <0.5.0`;
+  declaring the platform npm version (e.g. `>=0.4.1`) is correctly rejected by
+  the compat gate;
+- **Secret**: configure `NPM_TOKEN` in the ginkgo-apps repo (automation token
+  with @ginkgolab publish rights);
+- **Install loop**: after publishing, install via the app center or
+  `POST /api/apps/install` with `@ginkgolab/app-<name>@<version>` — compat gate
+  (engines + clientAbi) → npm resolve/fetch → runtime provisioning →
+  registration. CLI ≥0.4.2 carries the install-loop fixes (resolve
+  prefer-offline / @types filtering); older CLIs should run
+  `npm cache clean --force` before installing new apps;
+- **Known pitfall**: large-package publishes have an "accepted ≠ visible" delay
+  (validating: minutes to hours, worst case 9 hours) — the CI ✅ is a real
+  acceptance, not visibility; a version stuck in staged makes republishing fail
+  with E409 — bump the patch number to bypass (0.4.1→0.4.2 field-tested).
+
 ## 3. Release: CI Is the Main Path (tag it)
 
 ```bash

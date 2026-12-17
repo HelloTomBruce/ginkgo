@@ -97,6 +97,15 @@ data in the table above (booleans / enums / substring patterns); appId compariso
 regexes, or hardcoded copy inside host components are forbidden. Any new interaction extension
 must first add a contract field, then have the host render according to the declaration.
 
+### 3.0 Client IIFE Channel Checklist (enforced since 0.4.2, each item battle-tested)
+
+An app declaring `clientEntry` must satisfy all of the following (any miss = workspace falls back to the file tree / blank screen):
+
+1. **The install manifest must carry a `package` field** (`@ginkgolab/app-<name>`) — the client-entry route gates on `clientEntry` + `package` together; a missing `package` yields 404.
+2. **The IIFE must use named exports**: `export { X as WorkspaceComponent }`. Never declare `const __GINKGO_PLUGIN__ = {...}` and export that — tsup wraps it into the exports namespace, the host global becomes double-nested, and `WorkspaceComponent` reads as undefined (caught on design).
+3. **The IIFE entry must set `platform: "browser"`** — esbuild's default node platform leaves `process.env.NODE_ENV` unreplaced, so the bundle throws `process is not defined` in the browser (caught on general).
+4. **Use the `clientRuntimeBuild` preset from `@ginkgolab/app-build`** (items 2–3 are built in); do not hand-copy tsup/shim configs.
+
 ### 3.1 Version contract & trust boundary (enforced from 0.4)
 
 The manifest may declare two compatibility fields (`AppManifest`):
@@ -582,6 +591,38 @@ See [CLI local dev plan](../cli-local-dev-plan.md) for design details.
 - RSC safety of the root entry is guaranteed by the "pure-data client contract" (unlike the
   earlier "root entry inlines client components" ROOTLESS convention — that convention has
   died with the unification of the five apps onto the install root export).
+
+### 4.11.1 App npm publishing (write-dist-manifest → publish/, since 0.4.2)
+
+`npm publish`/`pack` **do not apply `publishConfig`** (exports rewriting is a pnpm-only
+capability) — the publish form must be carried by a **build artifact**, with zero
+mutations in the release pipeline ("editing code at release time" is an anti-pattern:
+the published manifest never existed during build/test and is not reproducible):
+
+1. **Build tail**: each app's `build` script ends with
+   `node ../../scripts/write-dist-manifest.mjs` (ginkgo-apps) — producing a
+   `publish/` staging dir = `package.json` (exports kept as `./dist/…` +
+   dependencies as registry ranges) + `dist/` (tsup output copied verbatim) +
+   LICENSE/README;
+2. **Publish**: `npm publish` with working directory = `publish/` — the tarball
+   unpacks to `package.json + dist/`, matching the host installer layout contract
+   (the host loads `plugins/<pkg>/dist/install.js`; **publishing the dist/ folder
+   directly makes the package root = dist contents with no dist/ subdir**, which
+   breaks host resolution — caught on 0.4.4);
+3. **CI**: the ginkgo-apps repo `release.yml` — a tag push `app-<name>-v<version>`
+   triggers (tag/version consistency check → build → publish-form validation →
+   `npm publish`; the repo Secret needs `NPM_TOKEN`).
+
+**engines.platform semantics**: the compat gate compares against
+`PLATFORM_APP_API_VERSION` (the app-facing API contract version, currently
+`0.3.0`) — **not** the platform's npm version — so apps declare `>=0.3.0 <0.5.0`
+(every 0.4.x platform speaks the 0.3.0 API). Declaring `>=0.4.1` is correctly
+rejected by the gate (caught on 0.4.3).
+
+**Dependency discipline**: `@types/*` never enter the install closure (pure type
+stubs, zero runtime value; older versions have tarball member roots that violate
+the `package/` prefix and trip the extraction guard); app dependencies are all
+registry ranges (since ^0.4.1; the vendor-tarball transitional state is removed).
 
 ### 4.12 Datasource Ownership Model
 

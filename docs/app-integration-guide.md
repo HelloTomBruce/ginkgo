@@ -94,6 +94,15 @@ packages/apps/app-`<id>`/
 pattern），禁止在宿主组件里写 appId 比较、话术正则或硬编码文案。新交互扩展一律
 先加契约字段、再让宿主按声明渲染。
 
+### 3.0 客户端 IIFE 通道 Checklist（0.4.2 起强制，逐条实测教训）
+
+声明 `clientEntry` 的应用必须同时满足（任一缺失即工作台退化文件树 / 白屏）：
+
+1. **install manifest 必须带 `package` 字段**（`@ginkgolab/app-<name>`）——client-entry 路由按 `clientEntry` + `package` 双字段门禁，缺 `package` 即 404；
+2. **IIFE 必须具名导出**：`export { X as WorkspaceComponent }`。禁止 `const __GINKGO_PLUGIN__ = {...}` 再导出自身——tsup 会包进 exports 命名空间，宿主全局取到双层嵌套，`WorkspaceComponent` 落空（design 实测）；
+3. **IIFE entry 必须 `platform: "browser"`**——esbuild 默认 node 平台不替换 `process.env.NODE_ENV`，bundle 残留 `process` 引用在浏览器抛 ReferenceError（general 实测）；
+4. **构建工具链用 `@ginkgolab/app-build` 的 `clientRuntimeBuild` 预设**（以上两条已内建），不要自抄 tsup 配置。
+
 ### 3.1 版本契约与信任边界（0.4 起强制）
 
 manifest 可声明两个兼容字段（`AppManifest`）：
@@ -463,6 +472,31 @@ ginkgo dev ./my-app
 - install 定义的 client 契约为**纯数据**（无组件/函数引用，`GET /api/apps` 的 JSON 投影可承载）；插槽组件经 `manifest.clientEntry`（IIFE，`__GINKGO_PLUGIN__`）在浏览器加载后由 `clientRuntimeMerge` 合并（runtime 覆盖 base）。
 - 工具装配、健康检查、`checkEnvironment`、`dispatchAction`、`listArtifacts`/`refreshArtifact`、`httpHandlers` **全部随 install 定义自带**——安装形态没有宿主 runtimeServers 分支，静态契约即运行时全量。
 - 根出口的 RSC 安全性由「纯数据 client 契约」保证（区别于早期「根入口内联客户端组件」的 ROOTLESS 约定——该约定已随五应用 install 根出口统一而消亡）。
+
+### 4.11.1 应用 npm 发布（write-dist-manifest → publish/，0.4.2 起）
+
+npm publish/pack **不应用 `publishConfig`**（exports 改写是 pnpm 专属能力）——发布形态
+必须由**构建产物**承载，release 管道零改动（"release 时改代码"是反模式：发布的
+manifest 在构建/测试时从未存在、不可复现）：
+
+1. **build 收尾**：应用 `build` 脚本末尾挂 `node ../../scripts/write-dist-manifest.mjs`
+   （ginkgo-apps）——产出 `publish/` 暂存目录 = `package.json`（exports 保留 `./dist/…`
+   形态 + dependencies registry 区间）+ `dist/`（tsup 产物原样拷入）+ LICENSE/README；
+2. **发布**：`npm publish`，工作目录 = `publish/`——tarball 解开即
+   `package.json + dist/`，与宿主安装器布局契约一致（宿主从
+   `plugins/<pkg>/dist/install.js` 装载；**从 dist/ 直接 publish 会让包根=dist 内容，
+   装上没有 dist/ 子目录**，宿主解析必失败，0.4.4 实测）；
+3. **CI**：ginkgo-apps 仓 `release.yml`，push tag `app-<name>-v<version>` 触发
+   （tag/版本一致性校验 → 构建 → publish/ 形态校验 → `npm publish`；
+   仓库 Secret 需配 `NPM_TOKEN`）。
+
+**engines.platform 语义**：兼容门比较基准是 `PLATFORM_APP_API_VERSION`（应用 API
+契约版本，当前 `0.3.0`），**不是平台 npm 版本**——应用声明 `>=0.3.0 <0.5.0`
+（0.3.0 API 的 0.4.x 平台全部满足）。声明 `>=0.4.1` 会被门正确拒绝（0.4.3 实测）。
+
+**依赖纪律**：@types/* 不进安装闭包（纯类型 stub 运行期零消费，且老版本 tarball
+成员根不满足 package/ 前缀，解包守卫会拒绝）；应用依赖一律 registry 区间
+（^0.4.1 起，vendor tarball 过渡态已移除）。
 
 ### 4.12 数据源归属模型
 
