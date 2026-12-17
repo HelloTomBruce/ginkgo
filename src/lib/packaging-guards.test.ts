@@ -9,9 +9,13 @@ import vitestConfig from "../../vitest.config";
  * 打包/分发守卫（可执行断言）。
  *
  * 与 architecture-guards 同一思路：把「发布前必须记得做的事」变成 CI 会跑的
- * 测试，而不是靠 code review 或人肉流程。当前守卫两条：
- *   1. @ginkgolab/cli 的 seeds 必须与仓库根 config 逐字节一致——seeds 是
- *      config 的发布复制物，漂移意味着 npm 用户拿到的默认配置是旧的；
+ * 测试，而不是靠 code review 或人肉流程。当前守卫：
+ *   1. @ginkgolab/cli 的 seeds/apps.json 与仓库根 config/apps.json 的种子条目
+ *      投影一致——apps.json 是唯一允许从 config 投影进 seeds 的文件，漂移意味着
+ *      npm 用户首启预装的种子应用清单是旧的；
+ *      （datasources / mcp-servers / certified-queries / cross-source-map 是
+ *      纯本机数据，seeds 中必须是空模板——该约束由 cli-seeds-guard.test.ts
+ *      守卫，4688e60 凭据泄露事故后确立，本文件不再做逐字节比较）
  *   2. vitest.config 的 projects 显式清单必须覆盖 packages/ 全部包
  *      （ginkgo-cli 分发包除外）——清单漏登记会让新包的测试静默不跑。
  */
@@ -22,58 +26,49 @@ const SEEDS_DIR = path.join(REPO_ROOT, "packages", "ginkgo-cli", "seeds");
 const PACKAGES_DIR = path.join(REPO_ROOT, "packages");
 
 describe("打包/分发守卫", () => {
-  it("ginkgo-cli seeds 与 config/*.json 逐字节一致（改 config 后须重跑 pnpm cli:assemble）", async () => {
+  it("ginkgo-cli seeds/apps.json 与 config/apps.json 种子条目投影一致（改 config 后须重跑 pnpm cli:assemble）", async () => {
     // config/ 是 gitignore 的本机数据：CI 干净 checkout 上不存在，此时已提交的
     // seeds 就是发布事实来源；漂移检查只在拥有 config 的开发机上生效。
+    // 只守 apps.json——其余四个 json 是纯本机数据（seeds 中必须为空模板，
+    // cli-seeds-guard.test.ts 守卫），逐字节比较是 4688e60 之前的旧契约。
     if (!fsSync.existsSync(CONFIG_DIR)) {
       console.warn("[packaging-guards] config/ 不存在（CI checkout？），跳过 seeds 漂移检查");
       return;
     }
 
-    const configFiles = (await fs.readdir(CONFIG_DIR)).filter((f) => f.endsWith(".json"));
-    expect(configFiles.length, "config 目录应存在种子配置").toBeGreaterThan(0);
+    const configFile = path.join(CONFIG_DIR, "apps.json");
+    const seedFile = path.join(SEEDS_DIR, "apps.json");
+    expect(
+      fsSync.existsSync(configFile),
+      "config/apps.json 不存在（异常的本机状态）"
+    ).toBe(true);
+    expect(
+      fsSync.existsSync(seedFile),
+      "seeds/apps.json 不存在（跑 pnpm cli:assemble）"
+    ).toBe(true);
 
-    const seedFiles = new Set((await fs.readdir(SEEDS_DIR)).filter((f) => f.endsWith(".json")));
-
-    // 不允许 seeds 里有 config 已删除的残留文件
-    const stale = [...seedFiles].filter((f) => !configFiles.includes(f));
-    expect(stale, `seeds 中存在 config 已不存在的残留文件: ${stale.join(", ")}`).toEqual([]);
-
-    for (const file of configFiles) {
-      expect(
-        seedFiles.has(file),
-        `config/${file} 尚未同步到 seeds（跑 pnpm cli:assemble）`
-      ).toBe(true);
-      const [configSrc, seedSrc] = await Promise.all([
-        fs.readFile(path.join(CONFIG_DIR, file), "utf-8"),
-        fs.readFile(path.join(SEEDS_DIR, file), "utf-8"),
-      ]);
-      if (file === "apps.json") {
-        // apps.json 语义升级（Phase 4）：种子应用条目（seeded/legacy builtin）是
-        // CLI 随包分发物（首启物理预装）——双方都投影为仅种子条目后做结构比较；
-        // 用户自装的第三方应用是本地运行态，不进 seeds（assemble-cli 同规则投影）。
-        const seededProjection = (src: string) => {
-          const parsed = JSON.parse(src) as {
-            apps?: Array<{ seeded?: boolean; builtin?: boolean }>;
-          } & Record<string, unknown>;
-          return {
-            ...parsed,
-            apps: (parsed.apps ?? []).filter(
-              (a) => a.seeded === true || a.builtin === true
-            ),
-          };
-        };
-        expect(
-          seededProjection(seedSrc),
-          `seeds/${file} 种子应用与 config/${file} 漂移（跑 pnpm cli:assemble）`
-        ).toEqual(seededProjection(configSrc));
-      } else {
-        expect(
-          seedSrc,
-          `seeds/${file} 与 config/${file} 内容漂移（跑 pnpm cli:assemble）`
-        ).toBe(configSrc);
-      }
-    }
+    // apps.json 语义升级（Phase 4）：种子应用条目（seeded/legacy builtin）是
+    // CLI 随包分发物（首启物理预装）——双方都投影为仅种子条目后做结构比较；
+    // 用户自装的第三方应用是本地运行态，不进 seeds（assemble-cli 同规则投影）。
+    const seededProjection = (src: string) => {
+      const parsed = JSON.parse(src) as {
+        apps?: Array<{ seeded?: boolean; builtin?: boolean }>;
+      } & Record<string, unknown>;
+      return {
+        ...parsed,
+        apps: (parsed.apps ?? []).filter(
+          (a) => a.seeded === true || a.builtin === true
+        ),
+      };
+    };
+    const [configSrc, seedSrc] = await Promise.all([
+      fs.readFile(configFile, "utf-8"),
+      fs.readFile(seedFile, "utf-8"),
+    ]);
+    expect(
+      seededProjection(seedSrc),
+      `seeds/apps.json 种子应用与 config/apps.json 漂移（跑 pnpm cli:assemble）`
+    ).toEqual(seededProjection(configSrc));
   });
 
   it("源码引用的 @ginkgolab/<pkg>/<sub> 必须在目标包的发布出口中（防安装后 ERR_PACKAGE_PATH_NOT_EXPORTED）", async () => {
@@ -160,6 +155,101 @@ describe("打包/分发守卫", () => {
     }
 
     expect(violations, `发布出口缺失：\n${violations.join("\n")}`).toEqual([]);
+  });
+
+  it("源码 import 的 @ginkgolab/* 必须在目标包 package.json 声明（幻影依赖守卫）", async () => {
+    // 背景（2026-12 实测）：@ginkgolab/components 源码 import
+    // "@ginkgolab/datasources/queryRows"，但 package.json 从未声明该依赖——
+    // workspace 开发期靠 pnpm 根 hoist 恰好解析成功，全量测试/构建全绿；
+    // npm 发布后消费方安装会 ERR_MODULE_NOT_FOUND（安装期才炸）。
+    // 规则：非测试源码出现的 @ginkgolab/<pkg> import，被依赖包必须在
+    // dependencies / peerDependencies 声明；
+    //   - 私有包（private:true，不发布，tsup 内联依赖）可放 devDependencies
+    //     （如 app-general 的 @ginkgolab/browser，见 tsup.config 注释）；
+    //   - 已发布包不得仅靠 devDependencies 支撑运行期 import（打包后缺失）。
+    interface PkgManifest {
+      name: string;
+      private?: boolean;
+      dependencies?: Record<string, string>;
+      peerDependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    }
+    const packageDirs: string[] = [];
+    for (const entry of await fs.readdir(PACKAGES_DIR, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !entry.name.startsWith("ginkgo-")) continue;
+      packageDirs.push(path.join(PACKAGES_DIR, entry.name));
+    }
+    const appsDir = path.join(PACKAGES_DIR, "apps");
+    if (fsSync.existsSync(appsDir)) {
+      for (const entry of await fs.readdir(appsDir, { withFileTypes: true })) {
+        if (entry.isDirectory()) packageDirs.push(path.join(appsDir, entry.name));
+      }
+    }
+
+    async function walkSrc(dir: string): Promise<string[]> {
+      const out: string[] = [];
+      for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name === "node_modules" || entry.name === "dist") continue;
+          out.push(...(await walkSrc(full)));
+        } else if (
+          /\.(ts|tsx|mts)$/.test(entry.name) &&
+          !/\.(test|spec)\./.test(entry.name)
+        ) {
+          out.push(full);
+        }
+      }
+      return out;
+    }
+
+    // 三条形态：`from "@ginkgolab/x"`、`import("@ginkgolab/x")`、`import "@ginkgolab/x"`
+    const SPECIFIER_RE =
+      /(?:from\s+|import\s*\(\s*|import\s+)["'](@ginkgolab\/[a-z0-9-]+)(?:\/[^"']*)?["']/g;
+
+    const offenders: string[] = [];
+    for (const dir of packageDirs) {
+      const manifestPath = path.join(dir, "package.json");
+      if (!fsSync.existsSync(manifestPath)) continue;
+      const manifest = JSON.parse(
+        await fs.readFile(manifestPath, "utf-8")
+      ) as PkgManifest;
+      const srcDir = path.join(dir, "src");
+      if (!fsSync.existsSync(srcDir)) continue;
+
+      const runtimeDeclared = new Set([
+        ...Object.keys(manifest.dependencies ?? {}),
+        ...Object.keys(manifest.peerDependencies ?? {}),
+      ]);
+      const devDeclared = new Set(Object.keys(manifest.devDependencies ?? {}));
+      // 私有包（不发布，构建内联）允许 devDependencies 承载 workspace 依赖
+      const allowed = manifest.private
+        ? new Set([...runtimeDeclared, ...devDeclared])
+        : runtimeDeclared;
+
+      for (const file of await walkSrc(srcDir)) {
+        const source = await fs.readFile(file, "utf-8");
+        for (const match of source.matchAll(SPECIFIER_RE)) {
+          const dep = match[1];
+          if (dep === manifest.name) continue;
+          if (!allowed.has(dep)) {
+            offenders.push(
+              `${path.relative(REPO_ROOT, file)} 运行期 import ${dep}，但 ${manifest.name} 的 package.json 未声明` +
+                (manifest.private
+                  ? "（dependencies / peerDependencies / devDependencies 均缺）"
+                  : devDeclared.has(dep)
+                    ? `（仅出现在 devDependencies——已发布包构建后被剥离，安装后找不到）`
+                    : "（dependencies / peerDependencies 均缺）")
+            );
+          }
+        }
+      }
+    }
+
+    expect(
+      offenders,
+      `幻影依赖（源码 import 了 @ginkgolab 包但未声明，发布后安装期报错）：\n${offenders.join("\n")}`
+    ).toEqual([]);
   });
 
   it("CLI 包必须声明平台原生包的可选依赖（跨平台分发守卫）", async () => {

@@ -1,7 +1,7 @@
 import type { McpConnection } from "./manager";
 import { SOURCE_ID_PATTERN, type DynamicSourceConfig } from "./config";
 import { parseMcpToolResult } from "./parseToolResult";
-import { extractQueryRows } from "./queryRows";
+import { extractQueryRows } from "@ginkgolab/app-sdk";
 /**
  * 字段去重值拉取（筛选器选项的数据源能力）：FilterBar 声明式选项的后端。
  *

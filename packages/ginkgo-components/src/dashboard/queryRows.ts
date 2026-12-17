@@ -1,12 +1,13 @@
 /**
  * 查询行提取与组件行属性映射（纯 isomorphic）。
  *
- * extractQueryRows 已下沉 L2（@ginkgolab/datasources/queryRows，§4.1）——
- * 工具结果 → 行数组的协议级解析是数据源能力，本文件只保留**看板组件域**的
+ * extractQueryRows 的协议级解析唯一事实来源已上移 L0（@ginkgolab/app-sdk）——
+ * 工具结果 → 行数组的形状归一是工具结果协议（与 toolFailure 同域），
+ * 不再经数据源能力包转手（能力间互不 import）。本文件只保留**看板组件域**的
  * 行属性映射（组件类型 → 行数组 prop 名），两者在刷新端（server-only）配合使用。
  */
 
-export { extractQueryRows } from "@ginkgolab/datasources/queryRows";
+export { extractQueryRows } from "@ginkgolab/app-sdk";
 
 /** 持行数组的组件属性：组件类型 → 行数组所在 prop 名（捕获与刷新回填共用） */
 export const ROW_PROP_BY_TYPE: Record<string, string> = {

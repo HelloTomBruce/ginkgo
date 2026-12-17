@@ -1,34 +1,14 @@
 /**
- * 查询行提取（纯函数，零依赖）。
+ * 查询行提取（兼容再导出）。
  *
- * 从工具结果中提取「记录行数组」：顶层数组，或常见包裹键
- * （rows/data/items/list/records/results）下的数组。其余形态（标量/嵌套/
- * 非对象元素）返回 null——无法与行消费方匹配。
+ * 唯一事实来源已上移 L0 协议层 `@ginkgolab/app-sdk`（`queryRows.ts`）——
+ * 工具结果 → 行数组是工具结果协议的形状归一，与 toolFailure 同域；
+ * 数据源能力包与看板组件包各自从 L0 消费，能力间互不 import。
  *
- * 归属：MCP 工具结果 → 行数组的协议级解析是数据源能力（distinct 拉取 /
- * 物化预览等消费方共用），原实现住在 analytics isomorphic（§4.1 下沉），
- * analytics 侧改为再导出（保持 isomorphic 出口形态不变）。
+ * 本文件与 `./queryRows` 子出口保留一个版本供已发布消费方
+ * （ginkgo-apps 的 analytics 应用历史构建产物）过渡，勿在新代码引用。
+ *
+ * @deprecated 请改从 `@ginkgolab/app-sdk` 导入 `extractQueryRows`
  */
 
-function isPlainObject(v: unknown): v is Record<string, unknown> {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
-}
-
-export function extractQueryRows(
-  result: unknown
-): Record<string, unknown>[] | null {
-  const asRows = (v: unknown): Record<string, unknown>[] | null =>
-    Array.isArray(v) && v.length > 0 && v.every(isPlainObject)
-      ? (v as Record<string, unknown>[])
-      : null;
-  if (Array.isArray(result)) return asRows(result);
-  if (isPlainObject(result)) {
-    for (const key of ["rows", "data", "items", "list", "records", "results"]) {
-      if (Array.isArray(result[key])) {
-        const rows = asRows(result[key]);
-        if (rows) return rows;
-      }
-    }
-  }
-  return null;
-}
+export { extractQueryRows } from "@ginkgolab/app-sdk";

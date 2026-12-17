@@ -2,6 +2,7 @@ export * from "./types";
 export * from "./action";
 export * from "./envCheck";
 export * from "./toolResult";
+export * from "./queryRows";
 export * from "./platformStream";
 export * from "./capabilities";
 export * from "./permissions";
