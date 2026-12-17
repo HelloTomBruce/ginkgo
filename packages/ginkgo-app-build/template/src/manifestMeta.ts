@@ -16,4 +16,6 @@ export const templateManifest: AppManifest = {
   version: "0.1.0",
   package: "@scope/ginkgo-app-template",
   clientEntry: "dist/client-runtime.global.js",
+  /** 产物自包含的依赖（安装态供给契约）：serverInstallBuild 构建期断言会校验它与产物一致 */
+  bundledDeps: ["@ginkgolab/app-sdk"],
 };

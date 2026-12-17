@@ -1,5 +1,6 @@
 import { defineConfig } from "tsup";
 import { createRuntimeShimPlugin } from "../../../scripts/tsup-shims.mjs";
+import { assertBundledDeps } from "../../../packages/ginkgo-app-build/bundledDeps.mjs";
 
 /**
  * 构建配置（2026-12 单一应用模型迁移 Phase 1，app-ppt 同款 serverEntry 模式）。
@@ -45,7 +46,9 @@ const serverEntry = {
   splitting: false,
   target: "es2022" as const,
   external,
-  noExternal: ["@ginkgolab/app-sdk", "@ginkgolab/chart-spec", "@ginkgolab/models", "@ginkgolab/components", "@ginkgolab/web"] as (string | RegExp)[],
+  // M3（docs/plugin-dependency-audit.md）：ajv / ajv-formats 原经 @modelcontextprotocol/sdk
+  // 传递链 phantom 依赖 runtime 闭包供给；内联进产物后闭包可收敛（阶段 2 白名单）。
+  noExternal: ["@ginkgolab/app-sdk", "@ginkgolab/chart-spec", "@ginkgolab/models", "@ginkgolab/components", "@ginkgolab/web", "ajv", "ajv-formats"] as (string | RegExp)[],
   banner: {
     js: "import { createRequire as __ginkgoCreateRequire } from 'node:module';\nconst require = __ginkgoCreateRequire(import.meta.url);",
   },
@@ -75,6 +78,11 @@ export default defineConfig([
       install: "src/install.ts",
     },
     ...serverEntry,
+    // 构建期一致性断言（docs/plugin-dependency-isolation-design.md §6.1）：
+    // manifest.bundledDeps 必须与产物实际内联面一致，不一致即构建失败。
+    onSuccess: async () => {
+      await assertBundledDeps({ cwd: import.meta.dirname });
+    },
   },
   {
     // 客户端插槽组件入口（npm 安装形态）：IIFE + 约定全局名，react 走宿主

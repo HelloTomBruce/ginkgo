@@ -17,6 +17,11 @@ export const generalManifest: AppManifest = {
   clientAbi: 1,
   /** 客户端插槽组件入口（IIFE，宿主 client-entry 路由下发） */
   clientEntry: "dist/client-runtime.global.js",
+  /**
+   * 产物自包含的依赖（安装态供给契约，§3.2 分支 2）：安装器见到它们即零安装。
+   * 与构建产物实际内联面由 @ginkgolab/app-build 构建期断言锁死（不一致即构建失败）。
+   */
+  bundledDeps: ["@ginkgolab/app-sdk", "@ginkgolab/components", "@ginkgolab/web", "lucide-react", "ajv", "ajv-formats"],
   category: "通用助理",
   tags: ["对话", "助手", "通用", "代码", "浏览器"],
   author: "Ginkgo Team",

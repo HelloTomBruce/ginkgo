@@ -141,6 +141,18 @@ export interface AppManifest {
    * 未声明时宿主不尝试加载客户端组件，工作台回落宿主通用文件产物视图。
    */
   clientEntry?: string;
+  /**
+   * 产物自包含的依赖清单（安装态供给契约，见
+   * docs/plugin-dependency-isolation-design.md §3.2 分支 2 / §6.1）。
+   *
+   * 枚举 server/install 产物已内联的 npm 包名；`@ginkgolab/app-build` 在构建期
+   * 断言：`bundledDeps` 必须与产物实际内联面（dist 外部 import 扫描）逐项相等，
+   * 不一致即构建失败。安装器消费本字段做「产物已供给 → 零安装」判定——不反向
+   * 解析 bundle 内容（契约先行）。
+   *
+   * 未声明 = 旧包：所有依赖按 §3.2 分支 1/3/4 供给（向后兼容）。
+   */
+  bundledDeps?: string[];
   /** 最小权限申请声明清单 */
   permissions?: AppPermission[];
   /** 应用生命周期钩子 */

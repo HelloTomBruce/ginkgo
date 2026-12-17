@@ -38,6 +38,11 @@ describe("serverInstallBuild", () => {
     expect(config.noExternal).toEqual([/^@ginkgolab\//]);
     expect(config.outDir).toBe("custom-dist");
   });
+
+  it("默认注入 onSuccess（bundledDeps 构建期断言）；tsup overrides 可覆盖", () => {
+    expect(typeof serverInstallBuild().onSuccess).toBe("function");
+    expect(serverInstallBuild({ tsup: { onSuccess: "echo skipped" } }).onSuccess).toBe("echo skipped");
+  });
 });
 
 describe("clientRuntimeBuild", () => {

@@ -24,6 +24,10 @@
  * ```
  */
 import { createRuntimeShimPlugin } from "./index.mjs";
+import { assertBundledDeps } from "./bundledDeps.mjs";
+
+/** 安装形态扫描排除的出口键（发布链形态客户端入口，非 server 侧供给面） */
+const SCAN_SKIP_ENTRIES = new Set(["definition", "client"]);
 
 /** 服务端面防御性 external：不消费 react 系，显式列出防误打包 */
 export const DEFAULT_EXTERNAL = ["react", "react-dom", "lucide-react"];
@@ -61,6 +65,12 @@ export function serverInstallBuild(options = {}) {
     external = DEFAULT_EXTERNAL,
     tsup: overrides = {},
   } = options;
+  // 构建期一致性断言（docs/plugin-dependency-isolation-design.md §6.1）：
+  // manifest.bundledDeps 必须与产物实际内联面逐项相等，不一致即构建失败。
+  // 扫描口径 = 安装形态 server 侧出口（排除发布链 definition/client）。
+  const scanEntries = Object.keys(entry)
+    .filter((key) => !SCAN_SKIP_ENTRIES.has(key))
+    .map((key) => `${key}.js`);
   return {
     // 安装根出口由宿主从 plugins 目录 resolve 裸包名加载；exports 条件须含
     // "default"——安装器用 CJS require.resolve 解析。**不加** "use client"。
@@ -72,6 +82,9 @@ export function serverInstallBuild(options = {}) {
     external,
     noExternal,
     banner: { js: REQUIRE_BANNER },
+    onSuccess: async () => {
+      await assertBundledDeps({ entries: scanEntries });
+    },
     ...overrides,
   };
 }
