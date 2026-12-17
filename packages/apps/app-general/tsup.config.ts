@@ -11,7 +11,7 @@ import { assertBundledDeps } from "../../../packages/ginkgo-app-build/bundledDep
  *     dependencies 的自动 external 兜底）；banner "use client"。
  *   - server / manifestMeta / install：安装形态例外——@ginkgolab/* 与 zod/ai
  *     全部内联，产物自包含（plugins 安装树曾因缺 diagram 载入失败，
- *     2026-12 实测，见 docs/single-app-model-plan.md §3.1 Tier 2 规则）。
+ *     2026-12 实测）。
  *     内联依赖的 CJS 传递链（cross-spawn 等）由入口级 createRequire banner
  *     解锁——**banner 与 noExternal 必须成对存在**，拆掉 banner 会触发
  *     "Dynamic require of ... is not supported"（2026-12 实测）。
@@ -46,7 +46,7 @@ const serverEntry = {
   splitting: false,
   target: "es2022" as const,
   external,
-  // M3（docs/plugin-dependency-audit.md）：ajv / ajv-formats 原经 @modelcontextprotocol/sdk
+  // M3（产物审计实测）：ajv / ajv-formats 原经 @modelcontextprotocol/sdk
   // 传递链 phantom 依赖 runtime 闭包供给；内联进产物后闭包可收敛（阶段 2 白名单）。
   noExternal: ["@ginkgolab/app-sdk", "@ginkgolab/chart-spec", "@ginkgolab/models", "@ginkgolab/components", "@ginkgolab/web", "ajv", "ajv-formats"] as (string | RegExp)[],
   banner: {
@@ -78,7 +78,7 @@ export default defineConfig([
       install: "src/install.ts",
     },
     ...serverEntry,
-    // 构建期一致性断言（docs/plugin-dependency-isolation-design.md §6.1）：
+    // 构建期一致性断言：
     // manifest.bundledDeps 必须与产物实际内联面一致，不一致即构建失败。
     onSuccess: async () => {
       await assertBundledDeps({ cwd: import.meta.dirname });

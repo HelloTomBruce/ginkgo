@@ -8,7 +8,7 @@ import {
 } from "./contractAllowlist";
 
 /**
- * 契约白名单守卫（docs/plugin-dependency-isolation-design.md §4.3）：
+ * 契约白名单守卫：
  * - RUNTIME_SUPPLIED_L2 并入 CONTRACT_ALLOWLIST（同一事实来源，防漂移）；
  * - 两个白名单不相交（契约包 ≠ 重依赖）；
  * - 审计实测补充的条目在册（M1/M2，防回退）。

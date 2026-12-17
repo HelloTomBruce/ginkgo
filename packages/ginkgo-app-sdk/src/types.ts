@@ -142,8 +142,8 @@ export interface AppManifest {
    */
   clientEntry?: string;
   /**
-   * 产物自包含的依赖清单（安装态供给契约，见
-   * docs/plugin-dependency-isolation-design.md §3.2 分支 2 / §6.1）。
+   * 产物自包含的依赖清单（安装态供给契约：安装器按它判定「产物已自包含 →
+   * 零安装」，不反向解析 bundle 内容）。
    *
    * 枚举 server/install 产物已内联的 npm 包名；`@ginkgolab/app-build` 在构建期
    * 断言：`bundledDeps` 必须与产物实际内联面（dist 外部 import 扫描）逐项相等，

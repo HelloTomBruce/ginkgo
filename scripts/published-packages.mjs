@@ -34,7 +34,7 @@ export const PUBLISHED_PACKAGES = PUBLISH_LAYERS.flat();
 /**
  * 种子形态应用（单一应用模型迁移 Phase 1）：`private: true` 不走 npm registry
  * 发布（general 是决策 1 的直接受益者），改由 CLI 种子 tarball 物理分发
- * （Phase 4 落地，见 docs/single-app-model-plan.md §3.6）。
+ * （Phase 4 落地）。
  *
  * 不进 PUBLISH_LAYERS：pkg:bump / release 校验 / publish 只管发布链；
  * 但 pkg:verify 与 pkg:smoke（--from-pack）要覆盖其 install 产物——

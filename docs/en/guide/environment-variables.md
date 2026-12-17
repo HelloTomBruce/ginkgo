@@ -87,12 +87,13 @@ The ZenTao data source relies on a locally logged-in `zentao` CLI (`zentao mcp -
 | --- | --- | --- |
 | `GINKGO_ALLOW_APP_INSTALL` | Allow installing apps from UI/API (executes code from the package — high risk) | off |
 | `GINKGO_APP_INSTALL_TOKEN` | Dedicated token for the install endpoint (used with the flag above) | none |
-| `GINKGO_APP_INSTALL_FROZEN` | When `1`, an install is **refused** if the freshly resolved dependency versions differ from `plugins/.resolved.json` (reproducible/audit setups) | off |
+| `GINKGO_APP_INSTALL_FROZEN` | When `1`, an install is **refused** if the freshly resolved dependency versions differ from the app's per-app resolve index (`plugins/apps/<enc>/.resolved.json`) (reproducible/audit setups) | off |
 
 Every install records the **versions actually installed** (with integrity and whether they came from the
-runtime or the registry) into `<storage root>/plugins/.resolved.json`. The platform deliberately generates
-no npm lockfile, so this index is the single answer to "what did this app actually install?", and the basis
-for drift detection and frozen installs. Delete it to let the next install follow the latest resolution.
+runtime or the registry) into `<storage root>/plugins/apps/<enc>/.resolved.json` (one per app, inside that
+app's per-app private tree). The platform deliberately generates no npm lockfile, so this index is the single
+answer to "what did this app actually install?", and the basis for drift detection and frozen installs.
+Delete it to let the next install follow the latest resolution.
 
 ## Storage Root
 

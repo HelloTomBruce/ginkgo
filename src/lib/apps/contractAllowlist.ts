@@ -1,8 +1,8 @@
 /**
  * 契约白名单 —— 闭包投影（runtime → 插件树）唯一允许供给的包面。
  *
- * 设计来源：`docs/plugin-dependency-isolation-design.md` §4.3；
- * 审计实测依据：`docs/plugin-dependency-audit.md`（M1/M2 修正项）。
+ * 设计来源：依赖隔离四分支决策树的「契约白名单」段；
+ * 审计实测依据：已发布应用产物的外部依赖扫描（M1/M2 修正项）。
  *
  * 两个集合共同构成「允许从 runtime 符号链接供给」的闭集：
  * - `CONTRACT_ALLOWLIST`：不能内联的**契约包**（单实例约束 / 运行时契约）；

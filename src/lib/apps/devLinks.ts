@@ -6,7 +6,7 @@ import { getConfigDir } from "@/lib/storagePaths";
 /**
  * Dev Link（本地开发链接）运行时状态与配置读取。
  *
- * 设计见 docs/cli-local-dev-plan.md：外仓应用经 `ginkgo dev <dir>`（CLI supervisor）
+ * 设计：外仓应用经 `ginkgo dev <dir>`（CLI supervisor）
  * 以构建产物形态接入平台。宿主只在 `GINKGO_DEV_APPS=1` 时读取链接并加载构建后的
  * install 定义；普通 `ginkgo` / `ginkgo start` 完全忽略本地链接。
  *
@@ -92,7 +92,7 @@ export interface ResolvedDevLinkPaths {
 /**
  * 解析本次进程要加载的链接目录。
  *
- * 优先级（docs/cli-local-dev-plan.md §4.2）：
+ * 优先级：
  * 1. `GINKGO_DEV_APP_PATHS` 显式设置（含空数组）→ 只用临时路径，不读持久配置；
  * 2. 否则读 `<home>/config/dev-apps.json`；
  * 3. 都没有 → 空。

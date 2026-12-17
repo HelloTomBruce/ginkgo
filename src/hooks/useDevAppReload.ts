@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { toast } from "@/lib/toast";
 
 /**
- * dev-link 自动刷新（docs/cli-local-dev-plan.md §5.6）。
+ * dev-link 自动刷新。
  *
  * `ginkgo dev` 模式下，CLI supervisor 监听应用构建产物并重启平台子进程；
  * 本 hook 轻量轮询 `GET /api/apps/dev-status`，`devRevision` 变化即整页刷新

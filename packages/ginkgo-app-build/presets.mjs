@@ -65,7 +65,7 @@ export function serverInstallBuild(options = {}) {
     external = DEFAULT_EXTERNAL,
     tsup: overrides = {},
   } = options;
-  // 构建期一致性断言（docs/plugin-dependency-isolation-design.md §6.1）：
+  // 构建期一致性断言：
   // manifest.bundledDeps 必须与产物实际内联面逐项相等，不一致即构建失败。
   // 扫描口径 = 安装形态 server 侧出口（排除发布链 definition/client）。
   const scanEntries = Object.keys(entry)

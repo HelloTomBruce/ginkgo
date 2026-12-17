@@ -1,7 +1,7 @@
 /**
  * bundledDeps 构建期一致性断言（安装态依赖供给契约）。
  *
- * 背景（docs/plugin-dependency-isolation-design.md §3.2 分支 2 / §6.1）：
+ * 背景（安装态依赖供给契约）：
  * 安装器按 `manifest.bundledDeps` 判定「产物已自包含 → 零安装」。本断言在
  * **构建期**把该声明与产物实际内联面锁死——不一致即构建失败，把漂移拦在
  * 发布前而不是运行期。
@@ -156,8 +156,7 @@ export async function assertBundledDeps(options = {}) {
   if (report.manifestBundledDeps === undefined) {
     throw new Error(
       `[app-build] manifest 未声明 bundledDeps。请按本次构建计算面补齐：\n` +
-        `  bundledDeps: ${JSON.stringify(report.bundled)}\n` +
-        `（声明语义见 docs/plugin-dependency-isolation-design.md §3.2 分支 2）`
+        `  bundledDeps: ${JSON.stringify(report.bundled)}\n`
     );
   }
 

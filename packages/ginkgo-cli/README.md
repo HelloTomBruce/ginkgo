@@ -104,7 +104,6 @@ ginkgo unlink ./my-app   # 移除；重启后回退到同 id 已安装版本（�
 - dev 模式会执行本地应用代码（等同本机完整访问权），**只在本机开发使用**；绑定非 loopback 地址时 CLI 会打印安全提示；
 - 普通 `ginkgo` / `ginkgo start` 永远不加载本地链接；发布前请用应用中心或本地 tarball 完成一次真实安装验证。
 
-完整设计见仓库 `docs/cli-local-dev-plan.md`。
 
 
 ---
@@ -146,8 +145,9 @@ Ginkgo CLI 服务启动后，所有用户配置、数据源连接、会话历史
 
 - **口令与令牌不写 `config/`**：数据源连接串只留 `secretRef`，MCP 的 `headers` 迁到 `secrets/`；升级后首次启动
   会一次性迁移历史明文（幂等，日志会打印迁移条数）。`.env` 权限过宽时启动会自动收紧为 `0600`。
-- 安装记录：`plugins/.resolved.json` 保存**实际装下**的版本（含 integrity 与来源 runtime/registry）。设置
-  `GINKGO_APP_INSTALL_FROZEN=1` 时，若本次解析结果与记录不一致会**拒绝安装**（可复现/审计场景）。
+- 安装记录：每个应用的 per-app 私有树 `plugins/apps/<enc>/.resolved.json` 保存**实际装下**的版本
+  （含 integrity 与来源 runtime/registry）。设置 `GINKGO_APP_INSTALL_FROZEN=1` 时，若本次解析结果与记录
+  不一致会**拒绝安装**（可复现/审计场景）。
 
 首次启动时会把内置的默认配置模板（`seeds/*.json`）复制到 `<存储根>/config/`，已存在的文件不会被覆盖。
 模板本身是**空模板**（不含任何本机数据源/MCP/口径）——数据源与令牌一律由用户自行配置。

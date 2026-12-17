@@ -81,7 +81,7 @@ async function runBootstrap(): Promise<AppsBootstrapReport> {
   // 2. 载入配置声明的第三方应用（单个失败不阻断其余；dev 通道已注册的 id 跳过）
   const failures = await AppPackageManager.registerInstalledApps(config);
 
-  // 2.5 dev-link 通道（docs/cli-local-dev-plan.md）：仅 GINKGO_DEV_APPS=1 时
+  // 2.5 dev-link 通道：仅 GINKGO_DEV_APPS=1 时
   //     加载外仓链接应用（CLI supervisor 传入的临时路径或 config/dev-apps.json）。
   //     linked 按 manifest.id 覆盖同 id 的已安装非种子应用（类似 npm link），
   //     种子应用 id 不可覆盖；冲突/失败只记录不阻断其余应用与平台启动。
@@ -137,7 +137,7 @@ async function runBootstrap(): Promise<AppsBootstrapReport> {
 /**
  * dev-link 通道：加载并注册外仓链接应用（仅 dev 门禁开启时被调用）。
  *
- * 规则（docs/cli-local-dev-plan.md §5.2）：
+ * 规则：
  * - 临时路径（GINKGO_DEV_APP_PATHS）优先于 config/dev-apps.json；
  * - 同 id 冲突的两个链接**都不生效**（避免不确定覆盖）；
  * - 种子应用 id 不可覆盖；已安装非种子应用被 linked 覆盖（安装目录不动，

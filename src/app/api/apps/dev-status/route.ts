@@ -6,7 +6,7 @@ import {
 } from "@/lib/apps/devLinks";
 
 /**
- * dev-link 状态端点（docs/cli-local-dev-plan.md §5.6）
+ * dev-link 状态端点
  * GET /api/apps/dev-status
  *
  * 仅 `GINKGO_DEV_APPS=1` 时启用：浏览器在检测到 devLinked 应用后轮询本端点，

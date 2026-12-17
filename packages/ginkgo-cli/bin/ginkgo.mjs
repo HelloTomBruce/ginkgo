@@ -281,7 +281,7 @@ async function resolveStartOptions(args) {
  * 启动平台子进程（dev 模式下兼任 supervisor：监听链接应用构建产物，
  * 变化后自动重启平台）。
  *
- * dev 语义（docs/cli-local-dev-plan.md）：
+ * dev 语义：
  * - 注入 GINKGO_DEV_APPS=1 + GINKGO_DEV_APP_PATHS（显式目录时）；
  * - 监听各链接目录的构建输出目录，debounce 后先校验 server 入口存在
  *   （构建中途产物被删时跳过，等构建完成的事件再重启）再重启 child；

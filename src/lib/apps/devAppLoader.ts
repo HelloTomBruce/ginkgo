@@ -10,7 +10,7 @@ import {
 import { recordDevLink, type DevLinkRecord } from "./devLinks";
 
 /**
- * Dev Link 应用加载器（docs/cli-local-dev-plan.md §5.3）。
+ * Dev Link 应用加载器。
  *
  * 与安装链路（packageManager）共享同一套不变量：
  * - 入口必须是**构建后的 JS 产物**（优先 `publishConfig.exports["."]`，因为

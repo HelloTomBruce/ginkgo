@@ -1,7 +1,7 @@
 /**
  * 存量扁平插件树 → per-app 私有树 的一次性迁移（阶段 3b）。
  *
- * 背景（docs/plugin-dependency-isolation-design.md §5.2）：阶段 3a 起新装应用落
+ * 背景：阶段 3a 起新装应用落
  * `plugins/apps/<enc>/`；存量用户的旧树（`plugins/node_modules` 扁平布局）需要
  * 首启一次性搬迁：把应用本体 rename 进各自私有树、从旧全局并集提取该应用的直接
  * 依赖声明、非白名单依赖（旧闭包投影/registry 下载物）随本体一并搬迁进 per-app

@@ -62,6 +62,7 @@ export const myAppPackage = defineApp({
 | `dashboardToolbar` | 消息内看板工具条能力（title/pin/favorite/exportPdf，未声明不渲染操作按钮）；也是 ` ```ginkgo ` 渲染区块的标题来源 |
 | `dashboardLibrary` | UiSpec 组件库实例（`createLibrary()` 产物）——声明后宿主开启 ` ```ginkgo ` 围栏提取与渲染；未声明则代码块按 Markdown 正文显示。**仅内置应用可在此声明**：运行时对象含函数、无法经 `GET /api/apps` 的 JSON 投影下发，npm 分发应用须由 `clientEntry` 的 IIFE 导出同名 `dashboardLibrary` |
 | `clientEntry` | npm 分发应用的客户端入口（包内相对路径）——IIFE + globalName `__GINKGO_PLUGIN__`，可导出 `AppClientRuntimeExports` 运行期插槽（`WorkspaceComponent`/`dashboardLibrary`/`sidebarQuickActions`/`settingsSections`/`toolRenderers`/`approvalRules` 等）；`react`/`react/jsx-runtime`/`@openuidev/react-lang` 走 `window.__GINKGO_RUNTIME__` 的宿主实例 |
+| `bundledDeps` | 产物自包含依赖清单（**安装态供给契约**）：枚举 server/install 产物已内联的包名（= `dependencies` 减去产物里仍是外部 import 的包）。安装器据此判定「产物已自包含 → 零安装」（不下载不 symlink）；`@ginkgolab/app-build` 构建期断言锁死声明与产物实际内联面一致（不一致构建失败）。未声明 = 旧包：所有依赖按白名单/runtime 或 registry 通道供给（向后兼容） |
 | `messageExtensions` | 消息区扩展：`planConfirm`（patterns 子串匹配确认按钮）/ `completion`（finish_task 总结卡）/ `toolSettledHint`（工具完成过渡文案） |
 | `hasWorkspace` / `hasInputAccessory` / `workspaceTitle` | 标志位与文案 |
 

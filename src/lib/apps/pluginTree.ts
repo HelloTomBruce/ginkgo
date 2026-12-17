@@ -302,8 +302,7 @@ export async function extractPackageTarball(
  *
  * 目录键取**编码包名**而非 appId：appId 仅在装载 manifest 后才可知（动态安装
  * 必须先落地才能装载），而所有调用面（安装/卸载/解析/路由）都持包名；appId ↔
- * 包的映射由 config/apps.json 维持（docs/plugin-dependency-isolation-design.md
- * §4.4 注记）。一包一棵树 → 所有权清晰。
+ * 包的映射由 config/apps.json 维持。一包一棵树 → 所有权清晰。
  */
 export function appDirNameForPackage(packageName: string): string {
   return packageName.replace(/[@/]/g, "_");
@@ -414,8 +413,7 @@ async function installPackedPackage(
 }
 
 /**
- * 契约闭包供给（阶段 2：白名单收敛；见 docs/plugin-dependency-isolation-design.md
- * §3.2 / §4.1，审计依据 docs/plugin-dependency-audit.md）。
+ * 契约闭包供给（阶段 2：白名单收敛；供给面判定依据产物审计实测）。
  *
  * 与旧 `provisionDependencyClosure` 的关键区别：**不再对全量传递依赖做 BFS**。
  * 只对「应用直接声明 ∩ 白名单（CONTRACT_ALLOWLIST ∪ HEAVY_DEP_ALLOWLIST）」

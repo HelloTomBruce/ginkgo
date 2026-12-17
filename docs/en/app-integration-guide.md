@@ -583,7 +583,7 @@ ginkgo dev ./my-app
 - `ginkgo link/unlink/links` manage persistent links (`<storage root>/config/dev-apps.json`); linked apps are badged "Dev link" in the platform and their enable/disable/uninstall are CLI-managed;
 - Dev mode executes local code (full local-machine access) and is for local development only; plain `ginkgo start` never loads links; **verify with a real install before publishing** (App Center or a local tarball).
 
-See [CLI local dev plan](../cli-local-dev-plan.md) for design details.
+
 
 ### 4.11 Publishing Exports (Entry Conventions)
 

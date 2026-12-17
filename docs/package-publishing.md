@@ -84,14 +84,17 @@ tarball 放进 CLI 包（见 §2 末「种子应用链路」）。
 - `pnpm cli:assemble` 额外做两件事：① 把 seeds/apps.json 的 seeded 条目逐个
   `pnpm pack` 物理放进 `packages/ginkgo-cli/seeds/apps/`（`manifest.json` 记录
   version + sha256，坏 tarball / 缺 dist/install.js / workspace 目录缺失都会让组装
-  直接失败）；② 把种子应用的**三方依赖闭包**（不在宿主 Turbopack trace 图里的
-  pptxgenjs/exceljs/dsh-browser-view 等）从仓库 .pnpm 店内物化进 standalone 源树，
-  保证 CLI runtime 的 hoisted node_modules 里含全部种子依赖——首启预装器（宿主
-  `seedInstaller.ts`）据此做**离线符号链接供给**，断网环境可完成预装。
+  直接失败）；② 把种子应用的**白名单契约依赖闭包**（`contractAllowlist.ts` 的
+  CONTRACT ∪ HEAVY——react 系、L2 能力包、`dsh-browser-view`/`playwright-core` 等，
+  不在宿主 Turbopack trace 图里的从仓库 .pnpm 店内物化进 standalone 源树）保证
+  CLI runtime 的 hoisted node_modules 里含全部白名单供给面——首启预装器（宿主
+  `seedInstaller.ts`）据此做**离线符号链接供给**（落位该应用的 per-app 私有树
+  `plugins/apps/<enc>/node_modules`；非白名单依赖由产物内联 `bundledDeps` 或
+  registry 下载，不经 runtime 投影），断网环境可完成预装。
 - 首启幂等：plugins 包目录在位 + apps.json `seedVersion` 与清单一致即跳过；
   种子 tarball 随 CLI 分发（不依赖 registry），`ginkgo` 启动器经 `GINKGO_SEEDS_DIR`
   下发目录；预装失败不阻断宿主启动（bootstrap D1 自愈兜底重装）。
-- 种子应用信任分级（single-app-model-plan §2.1）：跳过交互式权限握手（平台信任
+- 种子应用信任分级：跳过交互式权限握手（平台信任
   自有应用），envCheck 快照照记写入 apps.json。
 
 ## 2.6 应用 npm 发布（ginkgo-apps 仓，0.4.2 起）
@@ -235,9 +238,11 @@ pnpm --filter @ginkgolab/app-design    publish --access public --no-git-checks
 - 干净环境 `npm i @ginkgolab/app-analytics` 复跑 §3 的冒烟；
 - 版本不可回收：只能 `npm deprecate` 或 24h 内 unpublish，故 §3 不可跳；
 - 后续版本建议引入 changesets 做多包版本协同；
-- **plugins 目录由平台独占**（`<storage root>/plugins/node_modules` 是安装快照，npm 不参与建树，
-  见 `src/lib/apps/pluginTree.ts`）：手工覆盖其中的包产物（如本地 rebuild 后直接 cp dist）会在
-  下一次安装/自愈时按声明从 registry 恢复——本地调试安装形态应用的新构建，请走「升版本 → 发布 →
+- **plugins 目录由平台独占**（安装快照在 per-app 私有树 `<storage root>/plugins/apps/<enc>/`——
+  本体 + 依赖 + 声明 + 解析索引都在该应用的树内；`plugins/node_modules` 扁平层已随 3b 迁移废弃，
+  仅 `GINKGO_PLUGINS_LAYOUT=flat` 应急回退时使用；npm 不参与建树，见
+  `src/lib/apps/pluginTree.ts`）：手工覆盖其中的包产物（如本地 rebuild 后直接 cp dist）会在
+  下一次安装/自愈时按 per-app 声明从 registry 恢复——本地调试安装形态应用的新构建，请走「升版本 → 发布 →
   重装」链路；启动期快照漂移由宿主自愈逻辑（同一条取物路径）定向修复。伴随的跨进程安装锁见
   packageManager 的 `withPluginsDirLock`。
 - **发布清单按构建产物重写**（`scripts/lib/app-runtime-deps.mjs` + `publish-packages.mjs`）：应用包 tarball 的
@@ -245,10 +250,12 @@ pnpm --filter @ginkgolab/app-design    publish --access public --no-git-checks
   在发布时被剥掉，漏声明的由 `pnpm pkg:verify` 提前拦住（`verify-pack` 走同一份推导）。仓库内的源清单保持不变，
   继续服务 workspace 开发/构建（tsup 的自动 external 依赖它）。
 - **runtime 平铺根 = 宿主直接依赖的实装版本**（`scripts/assemble-cli.mjs`）：
-  plugins 安装器以 runtime 判定"平台版本"，所以 `runtime/node_modules` 的平铺根必须等于仓库根
+  plugins 安装器对**白名单契约包**（CONTRACT ∪ HEAVY，主版本与解析结果一致时）以 runtime 判定
+  "平台版本"，所以 `runtime/node_modules` 的平铺根必须等于仓库根
   `dependencies` 在宿主里实际解析到的版本；同名多版本的其它版本按依赖边物化成消费者的私有副本。
-  典型：`lucide-react`（平台 `^1.73`，而 `@openuidev/devtools` 精确钉 `0.575`）——不钉住的话，
-  平铺根由 pnpm 店内的 readdir 顺序决定，应用声明的 `^1.73` 会被误判成大版本漂移。
+  典型：`react`（平台钉 19.x，应用声明 ^17 会被判定主版本不符 → 落 registry 下载进该应用私有树，
+  而不是静默拿 runtime 版本）——不钉住的话，平铺根由 pnpm 店内的 readdir 顺序决定，白名单契约包
+  的版本判定会随组装结果漂移。非白名单依赖不参与本比对（一律 registry 下载，per-app 版本独立）。
   组装期有**安装后校验**：平铺根实际版本与宿主不一致即中断组装。
 
 ## 8. 排障

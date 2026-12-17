@@ -125,7 +125,7 @@ pnpm dev        # http://localhost:3006
 | 直接 `next start`（无上述声明） | `~/.ginkgo` | **0.3.0 起不再"看到 `./data` 就沿用它"**——旧布局会打印迁移提示 |
 
 - `config/` 只放非敏感配置；**数据源连接串、MCP 令牌落在 `secrets/`（目录 0700 / 文件 0600）**，升级后首次启动会一次性把历史明文迁进去。
-- 应用安装的可复现记录在 `plugins/.resolved.json`（实际装下的版本 + integrity + 来源）；`GINKGO_APP_INSTALL_FROZEN=1` 时版本漂移会拒绝安装。
+- 应用安装的可复现记录在该应用的 per-app 私有树 `plugins/apps/<enc>/.resolved.json`（实际装下的版本 + integrity + 来源）；`GINKGO_APP_INSTALL_FROZEN=1` 时版本漂移会拒绝安装。
 - **保留策略**（可选）：`config/storage.json` 配置 `{"workspaces":{"maxAgeDays":90,"maxCount":200}}`，服务器启动时后台清理过期**会话沙箱目录**（默认工作区与外部挂载目录永不清）；`ginkgo doctor [--apply]` 查看占用统计与清理计划。
 - **第三方应用信任边界**：安装未声明权限清单的应用时，应用中心会要求确认"本机完整访问权"；部署鉴权令牌保存在 `sessionStorage`（会话级），不再落 localStorage。
 - 详见 [环境变量](docs/guide/environment-variables.md)。

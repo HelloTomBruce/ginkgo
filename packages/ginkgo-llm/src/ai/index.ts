@@ -1,7 +1,7 @@
 /**
  * AI SDK 防腐层（批次 F-1/F-2）：**本包内唯一允许 `from "ai"` 的位置**。
  *
- * 为什么（docs/architecture-remediation-plan.md W8）：ai SDK 的大版本是消息模型 +
+ * 为什么：ai SDK 的大版本是消息模型 +
  * 流式协议的破坏性重写。F-1（v4 时代）收敛了 18 个文件的直接 import；F-2 升级到
  * **ai@5**（zod 4 原生），升级只改本文件 + 少量调用点：
  *   - 调用方只 import 本模块（类型用 Llm 前缀的项目名）；

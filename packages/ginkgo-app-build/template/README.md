@@ -29,4 +29,4 @@ tsup.config.ts        @ginkgolab/app-build 双入口预设
 - 工作台 UI：扩展 `src/clientRuntime.ts`（React 经 shim 用宿主实例）；
 - 发布：`engines.platform`/`clientAbi` 声明、`npm pack`、在应用中心或 `POST /api/apps/install` 安装验证。
 
-完整契约：仓库 `docs/app-integration-guide.md`；本地开发：`docs/cli-local-dev-plan.md`。
+完整契约：仓库 `docs/app-integration-guide.md`。

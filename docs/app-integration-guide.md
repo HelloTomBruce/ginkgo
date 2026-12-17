@@ -457,7 +457,7 @@ ginkgo dev ./my-app
 - `ginkgo link/unlink/links` 管理持久链接（`<存储根>/config/dev-apps.json`）；linked 应用在平台内标识「本地开发」，启停/卸载由 CLI 管理；
 - dev 模式执行本地代码，等同本机完整访问权，仅限本机开发；普通 `ginkgo start` 不加载链接；**发布前仍须真实安装验证**（应用中心或本地 tarball）。
 
-设计细节与任务拆分见 [CLI 本地开发能力规划](cli-local-dev-plan.md)。
+
 
 ### 4.11 发布出口（入口约定）
 

@@ -191,17 +191,22 @@ The repo root and all 10 published package directories each carry a `LICENSE` (M
 - Re-run the §3 smoke from a clean environment with `npm i @ginkgolab/app-analytics`;
 - Versions are irreversible: only `npm deprecate`, or unpublish within 24h — so §3 must never be skipped;
 - Future releases should adopt changesets for multi-package version coordination;
-- **The plugins directory is npm-managed** (`<storage root>/plugins/node_modules` is an install snapshot):
+- **The plugins directory is host-managed** (the install snapshot lives in per-app private trees
+  `<storage root>/plugins/apps/<enc>/` — package, deps, declarations, and the resolve index are all inside
+  that app's tree; the flat `plugins/node_modules` layer was retired by the stage-3b migration and only
+  returns under the `GINKGO_PLUGINS_LAYOUT=flat` emergency fallback; npm never builds this tree):
   hand-overwriting package artifacts inside it (e.g. `cp dist` after a local rebuild) gets restored from the
-  registry per the declared range on the next `npm install`. To debug new builds of an install-form app locally,
-  use the "bump → publish → reinstall" flow; boot-time snapshot drift is repaired by the host's self-heal
-  (targeted reinstall, see packageManager) guarded by the cross-process `withPluginsDirLock`.
+  registry per the app's per-app declaration on the next install. To debug new builds of an install-form app
+  locally, use the "bump → publish → reinstall" flow; boot-time snapshot drift is repaired by the host's
+  self-heal (targeted reinstall, see packageManager) guarded by the cross-process `withPluginsDirLock`.
 - **The runtime flat root equals the host's resolved direct-dependency versions** (`scripts/assemble-cli.mjs`):
-  the plugins installer treats the runtime as "the platform version", so `runtime/node_modules`' flat root must
+  the plugins installer treats the runtime as "the platform version" **only for contract-whitelisted packages**
+  (CONTRACT ∪ HEAVY, when the major version matches the resolution), so `runtime/node_modules`' flat root must
   match what the host itself resolved for the repo-root `dependencies`; other versions of the same package are
-  materialized per dependency edge into the consumer's private `node_modules`. Canonical case: `lucide-react`
-  (platform `^1.73` vs `@openuidev/devtools` pinning `0.575`) — without pinning, the flat root is decided by
-  pnpm-store readdir order and an app declaring `^1.73` gets flagged as a major-version drift. Assembly has a
+  materialized per dependency edge into the consumer's private `node_modules`. Canonical case: `react`
+  (platform pins 19.x; an app declaring ^17 fails the major-version gate and downloads from the registry into
+  its own per-app tree instead of silently taking the runtime version). Non-whitelisted dependencies never take
+  part in this comparison (always registry-downloaded, per-app version independence). Assembly has a
   **post-install assertion**: a flat root that disagrees with the host aborts the build.
 
 ## 8. Troubleshooting

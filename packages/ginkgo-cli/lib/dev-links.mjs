@@ -8,7 +8,7 @@ import path from "node:path";
  *
  * 职责：dev-apps.json 读写、`ginkgo dev` 参数拆分、链接目录的构建产物目标
  * 解析（server install 入口 + 监听目录）。**不执行应用代码**——manifest 校验
- * 由宿主加载器完成（docs/cli-local-dev-plan.md §4.3 / §5.3）。
+ * 由宿主加载器完成。
  */
 
 export const DEV_LINKS_CONFIG_VERSION = 1;

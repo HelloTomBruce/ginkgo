@@ -87,11 +87,12 @@
 | --- | --- | --- |
 | `GINKGO_ALLOW_APP_INSTALL` | 允许从 UI/API 安装应用（会执行包内代码，高危） | 关闭 |
 | `GINKGO_APP_INSTALL_TOKEN` | 安装接口的独立令牌（配合上一条使用） | 无 |
-| `GINKGO_APP_INSTALL_FROZEN` | 设为 `1` 时：本次解析出的依赖版本与 `plugins/.resolved.json` 记录不一致就**拒绝安装**（可复现/审计场景） | 关闭 |
+| `GINKGO_APP_INSTALL_FROZEN` | 设为 `1` 时：本次解析出的依赖版本与该应用 per-app 解析索引（`plugins/apps/<enc>/.resolved.json`）记录不一致就**拒绝安装**（可复现/审计场景） | 关闭 |
 
 安装会把**实际装下的版本**（含 integrity 与供给来源 runtime/registry）记录在
-`<存储根>/plugins/.resolved.json`——平台刻意不生成 npm lock，这份索引是"这个应用到底装了什么"
-的唯一答案，也是漂移检测与冻结安装的依据。清除它即可允许下一次安装按最新解析结果落地。
+`<存储根>/plugins/apps/<enc>/.resolved.json`（每应用一份，位于该应用的 per-app 私有树内）——平台刻意
+不生成 npm lock，这份索引是"这个应用到底装了什么"的唯一答案，也是漂移检测与冻结安装的依据。
+清除它即可允许下一次安装按最新解析结果落地。
 
 ## 存储根
 
@@ -183,7 +184,7 @@ ginkgo
 
 ## 本地开发链接（dev-link，高危能力）
 
-`ginkgo dev` / `ginkgo link` 允许平台直接加载**外仓应用目录的构建产物**——等同于在本机执行任意本地代码，只在显式开启时生效；普通 `ginkgo` / `ginkgo start` 完全忽略本地链接。详见 [CLI 本地开发能力](../cli-local-dev-plan.md)。
+`ginkgo dev` / `ginkgo link` 允许平台直接加载**外仓应用目录的构建产物**——等同于在本机执行任意本地代码，只在显式开启时生效；普通 `ginkgo` / `ginkgo start` 完全忽略本地链接。
 
 | 变量 | 说明 | 默认值 |
 | --- | --- | --- |
