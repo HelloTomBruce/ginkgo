@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 import {
   provisionDependency,
   resolveRuntimePackageSource,
+  type ProvisionMode,
 } from "./closureProvision";
 import {
   RUNTIME_SUPPLIED_L2,
@@ -422,8 +423,17 @@ async function installPackedPackage(
  *
  * 为什么传递依赖不再需要投影：symlink 供给的包 realpath 落在 runtime 树内，
  * 它的依赖在 runtime 树内向上解析即可（Node 默认 realpath 解析）。
- * **例外**：materialize（带 bin，落地为真实目录）的包在扁平层解析不到 runtime
- * 树——只对这一子树继续跟随传递依赖（物理形态由 `provisionDependency` 决定）。
+ * **例外（两处，均有实测依据）**：
+ * 1. materialize（带 bin，落地为真实目录）的包解析不到 runtime 树——只对这一
+ *    子树继续跟随传递依赖；
+ * 2. **materialize 子树内的传递依赖必须无条件跟随**（即使自身是 symlink）——
+ *    真实目录形态的父包 import 时，Node 会优先命中它自己嵌套 node_modules 里的
+ *    副本（runtime 平铺根的 realpath 解析被绕过）。实测：dsh-browser-view 嵌套
+ *    @modelcontextprotocol/sdk@1.32.2（平铺根是 1.32.1），1.32.2 的 zod 若不在
+ *    应用树里投影，general 应用载入即失败（2026-12-17 安装态实测）。
+ *
+ * 产物自包含面（manifest.bundledDeps）：已内联的依赖不参与供给判定、也不构成
+ * missing（旧产物未声明该字段 → 空集合，走向后兼容的 runtime/registry 供给）。
  */
 export async function provisionContractClosure(
   pluginsDir: string,
@@ -433,7 +443,9 @@ export async function provisionContractClosure(
   const declared: Record<string, string> = {};
   const missing: string[] = [];
   const visited = new Set<string>();
-  const queue: string[] = [];
+  /** 队列元素带 follow：白名单入口（直接声明）仅真实目录形态才跟随传递依赖；
+   *  materialize 子树的成员（follow=true）无条件跟随——见函数头注释例外 2 */
+  const queue: Array<{ name: string; optional: boolean; follow: boolean }> = [];
 
   const readDeps = async (nmName: string, realDir: string): Promise<string[]> => {
     try {
@@ -463,18 +475,30 @@ export async function provisionContractClosure(
         "utf-8"
       )
     ) as { dependencies?: Record<string, string> };
-    // 入口闸：只收应用直接声明且命中白名单的依赖
+    // 产物自包含面（分支 2 零安装）：读 manifestMeta 的 bundledDeps 声明——
+    // 已内联的依赖不供、不报 missing（旧产物无该声明 → 空集合，向后兼容）
+    let bundledSet: ReadonlySet<string> = new Set();
+    try {
+      const manifestSrc = await fs.readFile(
+        path.join(appPackageDir(pluginsDir, packageName), "dist", "manifestMeta.js"),
+        "utf-8"
+      );
+      bundledSet = new Set(parseManifestBundledDeps(manifestSrc));
+    } catch {
+      // 无 manifestMeta / 不可读 → 按未声明处理
+    }
+    // 入口闸：只收应用直接声明且命中白名单、且未内联的依赖
     for (const name of Object.keys(appPkg.dependencies ?? {})) {
-      if (isRuntimeSuppliedAllowed(name)) queue.push(name);
+      if (bundledSet.has(name)) continue;
+      if (isRuntimeSuppliedAllowed(name)) queue.push({ name, optional: false, follow: false });
     }
   } catch {
     // 包 manifest 不可读：跳过依赖供给（调用方会因载入失败暴露问题）
   }
 
   while (queue.length > 0) {
-    const raw = queue.shift()!;
-    const optional = raw.startsWith("?");
-    const name = optional ? raw.slice(1) : raw;
+    const item = queue.shift()!;
+    const name = item.name;
     if (visited.has(name)) continue;
     visited.add(name);
     if (name.startsWith("node:")) continue;
@@ -483,22 +507,30 @@ export async function provisionContractClosure(
     const existing = await fs.lstat(linkPath).catch(() => null);
     const source = resolveRuntimePackageSource(name, runtimeNm);
 
+    // 跟随判定：真实目录形态（materialized/kept）必须跟；symlink 仅在
+    // materialize 子树内（follow=true）继续跟（例外 2）
+    const followDeps = (mode: ProvisionMode) => mode !== "linked" || item.follow;
+    const pushDeps = (deps: string[]) => {
+      for (const dep of deps) {
+        const optional = dep.startsWith("?");
+        const depName = optional ? dep.slice(1) : dep;
+        if (!visited.has(depName)) queue.push({ name: depName, optional, follow: true });
+      }
+    };
+
     if (existing) {
       // 已在位（此前种子/用户安装）：只补声明，不覆盖物理形态；历史符号链接
       // 仍按供给规则就地升级（npm 会执行 link 节点的 prepare / chmod bin 目标）
       if (source) {
         const mode = await provisionDependency(source, linkPath);
         const deps = await readDeps(name, source);
-        // 真实目录形态才需要继续投影它的传递依赖（symlink 走 realpath）
-        if (mode !== "linked") {
-          for (const dep of deps) if (!visited.has(dep)) queue.push(dep);
-        }
+        if (followDeps(mode)) pushDeps(deps);
       }
       continue;
     }
 
     if (!source) {
-      if (optional) continue; // 可选依赖（平台二进制等）缺失属正常
+      if (item.optional) continue; // 可选依赖（平台二进制等）缺失属正常
       // 硬依赖缺失 = 本次安装不完整，绝不能静默放行
       missing.push(name);
       continue;
@@ -506,11 +538,7 @@ export async function provisionContractClosure(
     await fs.mkdir(path.dirname(linkPath), { recursive: true });
     const mode = await provisionDependency(source, linkPath);
     const deps = await readDeps(name, source);
-    // symlink 供给：不跟传递依赖（realpath 落在 runtime 树内解析）；
-    // materialize（带 bin）/ kept（既有真实目录）：继续跟随该子树
-    if (mode !== "linked") {
-      for (const dep of deps) if (!visited.has(dep)) queue.push(dep);
-    }
+    if (followDeps(mode)) pushDeps(deps);
   }
   return { declared, missing };
 }

@@ -727,6 +727,65 @@ describe("provisionContractClosure（阶段 2 白名单收敛）", () => {
     const { missing } = await provisionContractClosure(pluginsDir, appName, runtimeNm);
     expect(missing).toEqual(["@ginkgolab/harness-core"]);
   });
+
+  it("materialize 子树内 symlink 传递依赖**继续跟随**（嵌套优先绕开 realpath，实测 zod 链）", async () => {
+    // 复现 2026-12-17 安装态故障：dsh-browser-view（HEAVY，带 bin → materialize）
+    // 真实目录里嵌套了与 runtime 平铺根不同版本的 @modelcontextprotocol/sdk；
+    // sdk 的传递依赖 zod 必须投影到应用树，否则应用载入即失败。
+    const appName = "@test/app";
+    await writePackage(appPackageDir(pluginsDir, appName), {
+      name: appName,
+      dependencies: { "dsh-browser-view": "1.0.0" },
+    });
+    await writePackage(
+      path.join(runtimeNm, "dsh-browser-view"),
+      {
+        name: "dsh-browser-view",
+        bin: { dsh: "./cli.js" },
+        dependencies: { "@modelcontextprotocol/sdk": "^1.0.0" },
+      },
+      { "cli.js": "#!/usr/bin/env node\n" }
+    );
+    await writePackage(
+      path.join(runtimeNm, "@modelcontextprotocol/sdk"),
+      { name: "@modelcontextprotocol/sdk", dependencies: { "zod": "^4.0.0" } },
+      { "index.js": "module.exports = {}" }
+    );
+    await writePackage(path.join(runtimeNm, "zod"), { name: "zod", version: "4.6.7" });
+
+    const { missing } = await provisionContractClosure(pluginsDir, appName, runtimeNm);
+    const nm = appNodeModulesDir(pluginsDir, appName);
+
+    expect((await fs.lstat(path.join(nm, "dsh-browser-view"))).isSymbolicLink()).toBe(false);
+    // sdk 自身是 symlink（无 bin），但作为 materialize 子树成员必须继续跟随
+    expect((await fs.lstat(path.join(nm, "@modelcontextprotocol/sdk"))).isSymbolicLink()).toBe(true);
+    // zod 必须投影（本用例在修复前失败）
+    expect((await fs.lstat(path.join(nm, "zod"))).isSymbolicLink()).toBe(true);
+    expect(missing).toEqual([]);
+  });
+
+  it("manifest.bundledDeps 命中的依赖不参与供给、不报 missing（产物自包含 → 零供给）", async () => {
+    const appName = "@test/app";
+    await writePackage(
+      appPackageDir(pluginsDir, appName),
+      { name: appName, dependencies: { "@ginkgolab/components": "1.0.0", "@ginkgolab/datasources": "1.0.0" } },
+      { "dist/manifestMeta.js": 'export const m = { bundledDeps: ["@ginkgolab/components"] };' }
+    );
+    await writePackage(
+      path.join(runtimeNm, "@ginkgolab/datasources"),
+      { name: "@ginkgolab/datasources" },
+      { "index.js": "module.exports = {}" }
+    );
+
+    const { missing } = await provisionContractClosure(pluginsDir, appName, runtimeNm);
+    const nm = appNodeModulesDir(pluginsDir, appName);
+
+    // 已内联：不投影（runtime 里也没有它），也不构成 missing
+    await expect(fs.lstat(path.join(nm, "@ginkgolab/components"))).rejects.toThrow();
+    expect(missing).toEqual([]);
+    // 未内联的白名单依赖照常供给
+    expect((await fs.lstat(path.join(nm, "@ginkgolab/datasources"))).isSymbolicLink()).toBe(true);
+  });
 });
 
 describe("per-app 私有树：跨应用版本共存（T1 核心断言）", () => {

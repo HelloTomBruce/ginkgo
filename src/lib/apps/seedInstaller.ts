@@ -282,6 +282,24 @@ export async function preinstallSeedApps(): Promise<SeedPreinstallReport | null>
     );
   }
 
+  // 前置 B2：per-app 闭包**幂等重建**（运行期自愈）。种子 current 跳过重装时，
+  // 白名单演进 / 投影规则修复（如 materialize 子树传递依赖补齐）只能靠这一步
+  // 落到已装应用的私有树——否则存量安装会带着旧缺陷直到卸载重装。幂等：
+  // provisionContractClosure 对已在位条目只补声明、不覆盖物理形态。
+  try {
+    for (const pkg of config.apps
+      .map((entry) => entry.package)
+      .filter((pkg): pkg is string => typeof pkg === "string" && pkg.length > 0)) {
+      if (!fssync.existsSync(appPackageDir(pluginsDir, pkg))) continue;
+      await provisionContractClosure(pluginsDir, pkg, runtimeNm);
+    }
+  } catch (err: unknown) {
+    console.warn(
+      "[seeds] per-app 闭包幂等重建失败（不阻断预装）:",
+      err instanceof Error ? err.message : String(err)
+    );
+  }
+
   for (const seed of manifest.apps) {
     try {
       // 0. 清单字段词汇校验（路径注入防线，见 validateSeedEntry）
