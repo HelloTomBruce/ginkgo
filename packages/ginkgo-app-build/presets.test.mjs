@@ -1,3 +1,6 @@
+import fssync from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, it, expect } from "vitest";
 import {
   serverInstallBuild,
@@ -46,16 +49,39 @@ describe("serverInstallBuild", () => {
 });
 
 describe("clientRuntimeBuild", () => {
-  it("默认值：IIFE + __GINKGO_PLUGIN__ + runtime shim 插件", () => {
+  it("默认值：IIFE + __GINKGO_PLUGIN__ + runtime shim 插件 + 入口存在性探测（.tsx 优先）", () => {
     const config = clientRuntimeBuild();
     expect(config.format).toEqual(["iife"]);
     expect(config.globalName).toBe("__GINKGO_PLUGIN__");
     expect(config.platform).toBe("browser");
     expect(config.minify).toBe(true);
     expect(config.dts).toBe(false);
-    expect(config.entry).toEqual({ "client-runtime": "src/clientRuntime.ts" });
+    // 默认入口按存在性探测（本包无 src/clientRuntime.* → 落首选形态 .tsx）
+    expect(config.entry).toEqual({ "client-runtime": "src/clientRuntime.tsx" });
     expect(config.esbuildPlugins).toHaveLength(1);
     expect(config.esbuildPlugins[0].name).toBe("ginkgo-runtime-shims");
+  });
+
+  it("入口存在性探测：cwd 有 src/clientRuntime.tsx 时优先于 .ts", () => {
+    const previousCwd = process.cwd();
+    const tmp = fssync.mkdtempSync(path.join(os.tmpdir(), "ginkgo-presets-entry-"));
+    try {
+      process.chdir(tmp);
+      fssync.mkdirSync(path.join(tmp, "src"));
+      // 只有 .ts → 落 .ts（兼容旧工程）
+      fssync.writeFileSync(path.join(tmp, "src", "clientRuntime.ts"), "export {};");
+      expect(clientRuntimeBuild().entry).toEqual({
+        "client-runtime": "src/clientRuntime.ts",
+      });
+      // .tsx 出现 → 优先 .tsx（标准 JSX 形态）
+      fssync.writeFileSync(path.join(tmp, "src", "clientRuntime.tsx"), "export {};");
+      expect(clientRuntimeBuild().entry).toEqual({
+        "client-runtime": "src/clientRuntime.tsx",
+      });
+    } finally {
+      process.chdir(previousCwd);
+      fssync.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 
   it("覆盖项生效（entry/minify）", () => {

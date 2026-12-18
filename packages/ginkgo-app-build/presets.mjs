@@ -23,6 +23,8 @@
  * ]);
  * ```
  */
+import fssync from "node:fs";
+import path from "node:path";
 import { createRuntimeShimPlugin } from "./index.mjs";
 import { assertBundledDeps } from "./bundledDeps.mjs";
 
@@ -44,8 +46,21 @@ export const DEFAULT_SERVER_ENTRIES = {
   install: "src/install.ts",
 };
 
-/** 安装形态默认客户端出口（manifest.clientEntry 指向该产物） */
-export const DEFAULT_CLIENT_ENTRY = { "client-runtime": "src/clientRuntime.ts" };
+/**
+ * 默认客户端出口按存在性探测（.tsx 优先——标准 JSX 形态；.ts 兼容旧工程）。
+ * tsup 以项目 cwd 解析相对 entry，这里的探测用同一 cwd 口径。
+ */
+const DEFAULT_CLIENT_ENTRY_CANDIDATES = ["src/clientRuntime.tsx", "src/clientRuntime.ts"];
+
+export function resolveDefaultClientEntry() {
+  for (const candidate of DEFAULT_CLIENT_ENTRY_CANDIDATES) {
+    if (fssync.existsSync(path.resolve(process.cwd(), candidate))) {
+      return { "client-runtime": candidate };
+    }
+  }
+  // 两者都不存在：取首选形态，让 tsup 报出明确的入口缺失错误
+  return { "client-runtime": DEFAULT_CLIENT_ENTRY_CANDIDATES[0] };
+}
 
 /**
  * 服务端安装入口（tsup 配置对象；传给 defineConfig 数组的一项）。
@@ -93,18 +108,19 @@ export function serverInstallBuild(options = {}) {
  * 客户端 IIFE 入口（tsup 配置对象）。
  *
  * @param {object} [options]
- * @param {Record<string, string>} [options.entry] 出口映射（默认 src/clientRuntime.ts）
+ * @param {Record<string, string>} [options.entry] 出口映射（默认按存在性探测：
+ *        src/clientRuntime.tsx 优先，兼容 src/clientRuntime.ts）
  * @param {boolean} [options.minify=true]
  * @param {object} [options.tsup] 其余 tsup 配置覆盖
  */
 export function clientRuntimeBuild(options = {}) {
   const {
-    entry = DEFAULT_CLIENT_ENTRY,
+    entry,
     minify = true,
     tsup: overrides = {},
   } = options;
   return {
-    entry,
+    entry: entry ?? resolveDefaultClientEntry(),
     format: ["iife"],
     globalName: "__GINKGO_PLUGIN__",
     platform: "browser",

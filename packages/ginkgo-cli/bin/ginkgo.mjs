@@ -15,6 +15,27 @@ import {
   resolveDevBuildTargets,
   allEntriesExist,
 } from "../lib/dev-links.mjs";
+import {
+  parseCreateArgs,
+  normalizeAppId,
+  loadPlatformContract,
+  resolveTemplateDir,
+  validateCreateInput,
+  assertTargetDirEmpty,
+  buildTokens,
+  createApp,
+  detectPackageManager,
+  nextStepsMessage,
+  readReactVersion,
+} from "../lib/create-app.mjs";
+import {
+  loadCapabilityCatalog,
+  parseCapabilitiesArgs,
+  renderCatalogList,
+  renderCatalogEntry,
+  suggestCatalogIds,
+} from "../lib/capabilities.mjs";
+import readline from "node:readline/promises";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PKG_ROOT = path.resolve(__dirname, "..");
@@ -45,6 +66,15 @@ function printHelp() {
 
 命令列表:
   start                  启动 Ginkgo 服务
+  create <目录>          创建应用开发脚手架（ginkgo create my-app --yes 全默认值）
+      --id <appId>       应用 id（默认：目录名规范化）
+      --name <显示名>     应用展示名
+      --package <@scope/name> npm 包名（默认 @local/<目录名>，发布前换成你的 scope）
+      --description <描述>
+      --template <名称>   模板（当前仅 basic）
+      --install          创建后立即安装依赖
+  capabilities [条目id]  应用能力目录（可注入的能力与可开发的扩展点；--json 输出机读形态）
+  app validate <目录>    应用静态预检（manifest 词汇/兼容声明/出口形态/产物存在性；不构建）
   dev [目录...]          以本地开发（dev-link）模式启动：加载外仓应用构建产物并监听变化自动重启
       --build-cmd <cmd>  自动拉起应用构建命令（如 --build-cmd "pnpm dev"；每链接目录一个）
   link <目录>            把应用目录保存为长期开发链接（配合 "ginkgo dev" 使用）
@@ -869,6 +899,230 @@ async function handleDoctor(args, { homeDir }) {
   }
 }
 
+/**
+ * ginkgo create：应用脚手架初始化（docs/cli-create-app-plan.md §3）。
+ * 纯逻辑在 lib/create-app.mjs；本函数只负责交互收集与输出。
+ */
+async function handleCreate(args) {
+  const parsed = parseCreateArgs(args);
+  if (parsed.error) {
+    console.error(`\x1b[31m[错误] ${parsed.error}\x1b[0m`);
+    process.exit(1);
+  }
+  const { options } = parsed;
+  const targetDir = path.resolve(process.cwd(), parsed.dir);
+
+  const templateDir = await resolveTemplateDir(PKG_ROOT, options.template);
+  if (!templateDir) {
+    console.error(`\x1b[31m[错误] 未找到应用模板（templates/app）\x1b[0m`);
+    console.error(`请确认 @ginkgolab/cli 安装完整；仓库内开发请先执行 pnpm cli:assemble 同步模板`);
+    process.exit(1);
+  }
+
+  const contract = await loadPlatformContract(PKG_ROOT);
+  if (contract.warning) {
+    console.warn(`\x1b[33m[create] ${contract.warning}\x1b[0m`);
+  }
+
+  // 默认值（--yes 或全默认值回车即完成）
+  const dirBase =
+    parsed.dir === "." ? path.basename(process.cwd()) : path.basename(targetDir);
+  const appIdDefault = normalizeAppId(dirBase);
+  const answers = {
+    appId: options.id ?? appIdDefault,
+    appName: options.name ?? dirBase,
+    packageName: options.packageName ?? `@local/${appIdDefault}`,
+    description:
+      options.description ?? `基于 ginkgo create 创建的 Ginkgo 应用`,
+  };
+
+  // 交互式收集（TTY 且未 --yes 时逐项询问；CI/脚本场景 --yes 全默认值）
+  if (!options.yes && process.stdin.isTTY && process.stdout.isTTY) {
+    const rl = readline.createInterface({
+      input: process.stdin,
+      output: process.stdout,
+    });
+    try {
+      const ask = async (label, current) => {
+        const input = (await rl.question(`${label}（${current}）: `)).trim();
+        return input || current;
+      };
+      answers.appId = await ask("应用 id", answers.appId);
+      answers.appName = await ask("显示名", answers.appName);
+      answers.packageName = await ask("npm 包名（@scope/name）", answers.packageName);
+      answers.description = await ask("描述", answers.description);
+    } finally {
+      rl.close();
+    }
+  }
+
+  const errors = validateCreateInput({
+    appId: answers.appId,
+    packageName: answers.packageName,
+    template: options.template,
+    name: answers.appName,
+    description: answers.description,
+  });
+  if (errors.length > 0) {
+    for (const error of errors) console.error(`\x1b[31m[错误] ${error}\x1b[0m`);
+    process.exit(1);
+  }
+
+  try {
+    await assertTargetDirEmpty(targetDir);
+  } catch (err) {
+    console.error(`\x1b[31m[错误] ${err?.message ?? err}\x1b[0m`);
+    process.exit(1);
+  }
+
+  const tokens = buildTokens({
+    appId: answers.appId,
+    appName: answers.appName,
+    packageName: answers.packageName,
+    description: answers.description,
+    cliVersion: pkgVersion,
+    contract,
+    reactVersion: await readReactVersion(PKG_ROOT),
+  });
+  let result;
+  try {
+    result = await createApp({ targetDir, templateDir, tokens });
+  } catch (err) {
+    console.error(`\x1b[31m[错误] 应用创建失败：${err?.message ?? err}\x1b[0m`);
+    process.exit(1);
+  }
+
+  console.log(`\x1b[32m✓ 应用已创建：${targetDir}\x1b[0m`);
+  console.log(`\x1b[90m  模板: ${options.template} · ${result.written.length} 个文件 · 契约 ${contract.platformRange} / clientAbi ${contract.clientAbi}（${contract.source}）\x1b[0m`);
+  if (result.leftovers.length > 0) {
+    // 模板出现 token 表之外的占位符 = 模板漂移（守卫测试应早已拦截），大声告警
+    console.warn(
+      `\x1b[33m[create] 模板含未替换的占位符：${result.leftovers.join(", ")}——请升级 CLI 或上报模板漂移\x1b[0m`
+    );
+  }
+
+  const packageManager = detectPackageManager();
+  if (options.install) {
+    console.log(`[create] 安装依赖（${packageManager} install，cwd=${targetDir}）…`);
+    const installChild = spawn(packageManager, ["install"], {
+      cwd: targetDir,
+      stdio: "inherit",
+      shell: process.platform === "win32",
+    });
+    const code = await new Promise((resolve) => {
+      installChild.on("exit", (c) => resolve(c ?? 1));
+      installChild.on("error", () => resolve(1));
+    });
+    if (code !== 0) {
+      console.warn(`\x1b[33m[create] 依赖安装失败（exit ${code}）——请手动执行 ${packageManager} install\x1b[0m`);
+    }
+  }
+
+  // CONTRACT.md：能力契约速查（由 CAPABILITY_CATALOG 渲染 + 模板已用接缝标注）
+  try {
+    const { renderContractDoc, loadContractCatalog } = await import("../lib/contract-doc.mjs");
+    const contractCatalog = await loadContractCatalog(PKG_ROOT);
+    await fs.writeFile(
+      path.join(targetDir, "CONTRACT.md"),
+      renderContractDoc({
+        catalog: contractCatalog,
+        cliVersion: pkgVersion,
+        platformRange: contract.platformRange,
+        clientAbi: contract.clientAbi,
+      }) + "\n",
+      "utf-8"
+    );
+  } catch (err) {
+    console.warn(
+      `\x1b[33m[create] CONTRACT.md 生成失败（不影响工程）: ${err?.message ?? err}\x1b[0m`
+    );
+  }
+
+  console.log(nextStepsMessage({ targetDir, packageName: answers.packageName, packageManager }));
+}
+
+/**
+ * ginkgo capabilities：能力目录自省（docs/cli-create-app-plan.md §4.3 投影一）。
+ * 数据源 = 运行时解析到的 app-sdk CAPABILITY_CATALOG（版本与平台一致）。
+ */
+async function handleCapabilities(args) {
+  const parsed = parseCapabilitiesArgs(args);
+  if (parsed.error) {
+    console.error(`\x1b[31m[错误] ${parsed.error}\x1b[0m`);
+    process.exit(1);
+  }
+  const { catalog, warning } = await loadCapabilityCatalog(PKG_ROOT);
+  if (!catalog) {
+    console.error(`\x1b[31m[错误] ${warning}\x1b[0m`);
+    process.exit(1);
+  }
+  if (parsed.json) {
+    if (parsed.id !== undefined) {
+      const entry = catalog.find((item) => item.id === parsed.id);
+      if (!entry) {
+        console.error(`\x1b[31m[错误] 未知条目：${parsed.id}\x1b[0m`);
+        const suggestions = suggestCatalogIds(catalog, parsed.id);
+        if (suggestions.length > 0) {
+          console.error(`相近候选：${suggestions.join(", ")}`);
+        }
+        process.exit(1);
+      }
+      console.log(JSON.stringify(entry, null, 2));
+    } else {
+      console.log(JSON.stringify(catalog, null, 2));
+    }
+    return;
+  }
+  if (parsed.id !== undefined) {
+    const entry = catalog.find((item) => item.id === parsed.id);
+    if (!entry) {
+      console.error(`\x1b[31m[错误] 未知条目：${parsed.id}\x1b[0m`);
+      const suggestions = suggestCatalogIds(catalog, parsed.id);
+      if (suggestions.length > 0) {
+        console.error(`相近候选：${suggestions.join(", ")}`);
+      }
+      process.exit(1);
+    }
+    console.log(renderCatalogEntry(entry));
+    return;
+  }
+  console.log(renderCatalogList(catalog));
+}
+
+/**
+ * ginkgo app validate：应用静态预检（docs/cli-create-app-plan.md §4.4）。
+ * 只读 package.json + src/manifestMeta.ts，不构建、不执行应用代码。
+ */
+async function handleApp(args) {
+  const [subcommand, ...rest] = args;
+  if (subcommand !== "validate") {
+    console.error("用法: ginkgo app validate <应用目录>");
+    console.error("当前仅支持 validate 子命令（静态预检：manifest 词汇/兼容声明/出口形态/产物存在性）");
+    process.exit(1);
+  }
+  const positional = positionalArgs(rest);
+  if (positional.length !== 1) {
+    console.error("用法: ginkgo app validate <应用目录>");
+    process.exit(1);
+  }
+  const { validateApp, formatViolations, loadPlatformContractForValidate } =
+    await import("../lib/validate-app.mjs");
+  const target = path.resolve(process.cwd(), positional[0]);
+  if (!fssync.existsSync(path.join(target, "package.json"))) {
+    console.error(`\x1b[31m[错误] ${target} 不是应用目录（缺 package.json）\x1b[0m`);
+    process.exit(1);
+  }
+  const { contract, source } = await loadPlatformContractForValidate(PKG_ROOT);
+  if (source === "fallback") {
+    console.warn(
+      `\x1b[33m[validate] 未能从当前平台解析契约常量，已回退静态值判定兼容声明——结果可能不准，请确认 CLI 安装完整\x1b[0m`
+    );
+  }
+  const violations = await validateApp(target, contract);
+  console.log(formatViolations(violations, target));
+  process.exit(violations.length === 0 ? 0 : 1);
+}
+
 async function main() {
   const rawArgs = process.argv.slice(2);
   const first = rawArgs[0];
@@ -881,6 +1135,12 @@ async function main() {
     printHelp();
   } else if (first === "dev") {
     await handleDev(rawArgs.slice(1));
+  } else if (first === "create") {
+    await handleCreate(rawArgs.slice(1));
+  } else if (first === "capabilities") {
+    await handleCapabilities(rawArgs.slice(1));
+  } else if (first === "app") {
+    await handleApp(rawArgs.slice(1));
   } else if (first === "link") {
     await handleLink(rawArgs.slice(1));
   } else if (first === "unlink") {

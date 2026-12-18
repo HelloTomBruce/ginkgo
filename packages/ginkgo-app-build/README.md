@@ -12,27 +12,25 @@ Ginkgo 应用包构建工具链：把「npm 安装形态应用」所需的构建
 | `clientRuntimeBuild()` | tsup 预设：客户端 IIFE（`__GINKGO_PLUGIN__`，自动注入 runtime shim 插件） |
 | `bundledDeps.mjs`（`./bundledDeps`） | 构建期一致性断言 `assertBundledDeps`：manifest.bundledDeps 必须与产物实际内联面逐项一致，不一致即构建失败（`serverInstallBuild` 已默认挂 onSuccess） |
 | `shims/` | 运行时 shim 源文件（随包分发，符号面与宿主 `clientRuntimeBridge` 同源） |
-| [template/](template/) | 最小应用模板（复制即用，见下） |
+| [template/](template/) | 最小应用模板源（`ginkgo create` 的分发母版，含 token 占位符，**不要直接复制**） |
 
 ## 快速开始（外仓开发一个应用）
 
 ```bash
-# 1. 复制模板到你的项目（或从 GitHub 下载本包 template/ 目录）
-cp -r node_modules/@ginkgolab/app-build/README.md .   # 文档
-# 模板在仓库 packages/ginkgo-app-build/template/（GitHub），复制后：
+# 1. 用 CLI 脚手架创建（模板含 token 占位符，由 create 按当前平台盖章：
+#    deps 版本 = CLI 版本，engines.platform / clientAbi = 当前平台契约）
+ginkgo create my-app
 cd my-app
 pnpm install
 
-# 2. 修改 src/manifestMeta.ts：id / name / package（=package.json name）
-
-# 3. 构建 + 本地调试
-pnpm build                                        # 产出 dist/install.mjs + dist/client-runtime.global.js
+# 2. 本地调试
+pnpm dev                                          # tsup --watch
 ginkgo dev ./my-app                               # 平台自动加载，产物变化自动重启
 ```
 
 契约要点（详见 [应用接入规范](https://github.com/HelloTomBruce/ginkgo/blob/main/docs/app-integration-guide.md)）：
 
-- `package.json` `"type": "module"`，根出口 `publishConfig.exports["."]` → `./dist/install.mjs`（`import` + `default` 双条件）；
+- `package.json` `"type": "module"`，根出口 `publishConfig.exports["."]` → `./dist/install.js`（`import` + `default` 双条件）；
 - manifest 的 `package` 与包名一致；声明 `engines.platform` 与 `clientAbi`；客户端插槽声明 `clientEntry: "dist/client-runtime.global.js"`；
 - 服务端产物**单文件 ESM**（预设已固定 `splitting: false`）；
 - 运行期真正的外部依赖写进 `dependencies`；`@ginkgolab/*` 与 zod 由预设内联；

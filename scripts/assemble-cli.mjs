@@ -1417,6 +1417,21 @@ async function main() {
     );
   }
 
+  // 13. 应用模板同步（ginkgo create 分发母版，docs/cli-create-app-plan.md §3.2）：
+  // 单一事实来源在 packages/ginkgo-app-build/template（与构建契约同包演进），
+  // 此处全量覆盖同步到 CLI templates/app（含 .gitignore 等 dotfile；token 占位符
+  // 原样分发，由 create 命令运行时盖章）。漂移守卫：src/lib/cli-template-guard.test.ts。
+  {
+    const templateSrc = path.join(REPO_ROOT, "packages", "ginkgo-app-build", "template");
+    const templateDest = path.join(CLI_PKG_DIR, "templates", "app");
+    if (!fssync.existsSync(templateSrc)) {
+      throw new Error("组装校验失败：缺少应用模板源 packages/ginkgo-app-build/template（ginkgo create 分发母版）");
+    }
+    await fs.rm(templateDest, { recursive: true, force: true });
+    await copyDir(templateSrc, templateDest);
+    console.log(`   - 应用模板已同步 → templates/app（ginkgo create 分发母版）`);
+  }
+
   // tarball 体积守卫（npm registry 上限 300MiB=314572800 bytes）：pnpm 的
   // 打包语义与 npm 不同（本仓实测 darwin 229MB/linux 更大），413 只会在
   // publish 期黑盒出现——这里在组装期实测一次，超限即失败并列出大头

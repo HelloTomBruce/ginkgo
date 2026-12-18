@@ -5,6 +5,7 @@ export * from "./toolResult";
 export * from "./queryRows";
 export * from "./platformStream";
 export * from "./capabilities";
+export * from "./capabilityCatalog";
 export * from "./permissions";
 export {
   CLIENT_RUNTIME_ABI_VERSION,

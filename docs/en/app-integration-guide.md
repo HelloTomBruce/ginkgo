@@ -9,6 +9,105 @@
 > For the evolution roadmap of platform-side capability package extensions and third-party app
 > distribution, see the [Platform Ecosystem Roadmap](/en/platform-ecosystem-roadmap).
 
+**Capability quick reference**: the table below enumerates every capability an app can
+consume and every extension point it can declare. It is generated from
+`CAPABILITY_CATALOG` in `@ginkgolab/app-sdk` and machine-synced with the code contracts
+(the same data is queryable via `ginkgo capabilities [--json]` on the terminal).
+Entry ids are the canonical interface; descriptions are kept in Chinese as the single
+source wording.
+
+<!-- CAPABILITY-MATRIX:START（由 CAPABILITY_CATALOG 生成；守卫测试比对漂移，勿手改本区） -->
+
+| 条目 id | 类别 | 说明 | 规范 |
+| --- | --- | --- | --- |
+| `client.welcomeMessage` | 客户端插槽 | 新会话默认欢迎语（必填，宿主兜底欢迎语仅防 registry 异常形态） | 指南 §3 |
+| `client.defaultSessionTitle` | 客户端插槽 | 新会话默认标题（未声明时宿主兜底「新建会话」） | 指南 §3 |
+| `client.presetQueries` | 客户端插槽 | 推荐场景问题列表（静态；运行时合并见 resolvePresetQueries） | 指南 §3 |
+| `client.messages` | 客户端插槽 | 界面文案多语言覆盖层（宿主渲染字段；解析序 messages[locale] ?? 扁平字段） | 指南 §3（i18n-plan §4） |
+| `client.defaultInteractionMode` | 客户端插槽 | 默认交互模式（plan 规划 / build 直构；缺省 plan） | 指南 §3 |
+| `client.streamingHint` | 客户端插槽 | 围栏块流式生成期间渲染器顶部状态条文案 | 指南 §3 |
+| `client.WorkspaceComponent` | 客户端插槽 | 右侧工作台插槽组件（未声明 = 纯对话居中，无右侧栏） | 指南 §3 / §3.0（IIFE 通道） |
+| `client.InputAccessoryComponent` | 客户端插槽 | 输入框辅助挂件插槽组件（如数据源选择器） | 指南 §3 / §3.0（IIFE 通道） |
+| `client.hasWorkspace` | 客户端插槽 | 工作区支持标志位（快速判定） | 指南 §3 |
+| `client.workspaceTitle` | 客户端插槽 | 工作台标题 | 指南 §3 |
+| `client.hasInputAccessory` | 客户端插槽 | 输入栏辅助挂件支持标志位 | 指南 §3 |
+| `client.sidebarTabs` | 客户端插槽 | 侧边栏扩展 Tab 列表 | 指南 §3 |
+| `client.sidebarQuickActions` | 客户端插槽 | 侧边栏底部操作列表 | 指南 §3 |
+| `client.settingsSections` | 客户端插槽 | 设置中心应用分区（领域自有配置界面；平台级配置不在此声明） | 指南 §3 |
+| `client.dashboardLibrary` | 客户端插槽 | UiSpec 看板组件库声明（声明才具备看板能力；未声明则代码块按 Markdown 正文渲染） | 指南 §3 / §3.1（UiSpec 围栏） |
+| `client.dashboardToolbar` | 客户端插槽 | 消息内看板区块工具条（钉选/收藏/导出 PDF 按需开启） | 指南 §3 |
+| `client.workspaceView` | 客户端插槽 | 工作区视图语义（canvas 分析画布 / files 文件产物工作台，缺省 files） | 指南 §3 |
+| `client.workspaceMount` | 客户端插槽 | 会话挂载本地文件夹为工作区（侧栏「选择文件夹」渲染开关） | 指南 §3 |
+| `client.messageExtensions` | 客户端插槽 | 消息区扩展（规划确认兜底/终态闭环卡/过渡文案），宿主零应用语义渲染 | 指南 §3 |
+| `client.toolRenderers` | 客户端插槽 | 工具调用展示渲染器映射（diff/terminal/approval/json 内置或自定义组件） | 指南 §3 |
+| `client.approvalRules` | 客户端插槽 | 人机协同审批规则（HITL；argsMatch 声明式条件可在安装形态存活） | 指南 §3 |
+| `client.resolvePresetQueries` | 客户端插槽 | 推荐列表运行时解析插槽（异步 resolver，宿主按应用条件调用） | 指南 §3 |
+| `server.buildSystemPrompt` | 服务端接缝 | 领域 System Prompt 生成器（应用自治；平台只追加注入防御段） | 指南 §4.2（四接缝） |
+| `server.noApiKeyMessage` | 服务端接缝 | 无 API Key 降级流文案（缺省由编排层供给中立引导） | 指南 §4 |
+| `server.summaryPromptBuilder` | 服务端接缝 | 会话摘要提示词构造器（结构子集类型，零 ai 依赖） | 指南 §4 |
+| `server.getTools` | 服务端接缝 | 应用工具集装配（领域工具全自持；plan 档副作用工具标 mutating） | 指南 §4.2（四接缝） |
+| `server.toolPermissions` | 服务端接缝 | 工具 → 权限映射（配合 manifest.permissions；未声明的工具 default deny 丢弃） | 指南 §4.9 |
+| `server.healthCheck` | 服务端接缝 | 运行前健康检查（外部依赖探测归应用，宿主调用与展示） | 指南 §4.8 |
+| `server.checkEnvironment` | 服务端接缝 | 安装/升级期环境校验（应用侧写探测，底座执行时机与守卫，非阻断） | 指南 §4.8.1 |
+| `server.deliverable` | 服务端接缝 | 交付物契约（finish_task 终态语义与证据标记） | 指南 §4.2（四接缝） |
+| `server.requiresDataTools` | 服务端接缝 | 数据库探查工具挂载标志位 | 指南 §4.3 |
+| `server.needsWorkspace` | 服务端接缝 | 声明需要会话工作区（宿主据此注入 ctx.workspace 沙箱上下文） | 指南 §5 |
+| `server.dispatchAction` | 服务端接缝 | 动作分发网关（工作台/设置面板的前后端专用指令；经 /api/apps/[appId]/action 转发） | 指南 §4.4 |
+| `server.onSessionEnd` | 服务端接缝 | 会话终止钩子（释放会话级资源；宿主吞错不阻塞删除） | 指南 §4.5 |
+| `server.listArtifacts` | 服务端接缝 | 产物列表投影（供宿主产物面板/徽章计数平台级消费） | 指南 §6 |
+| `server.refreshArtifact` | 服务端接缝 | 活产物刷新（按应用语义重算产物数据，零 LLM compute-only） | 指南 §6 |
+| `server.httpHandlers` | 服务端接缝 | 应用自治 HTTP 路由面（宿主 catch-all 挂载 /api/apps/[appId]/ 命名空间） | 指南 §4.13 |
+| `server.onTaskFinish` | 服务端接缝 | 任务收尾钩子（fire-and-forget；契约唯一事实来源在 app-sdk） | 指南 §4.2（四接缝） |
+| `server.requiredCapabilities` | 服务端接缝 | 声明依赖的平台底层能力（词表 KNOWN_APP_CAPABILITIES，注册时逐项校验） | 指南 §4.6 |
+| `lifecycle.onInstall` | 生命周期 | 安装时触发（准备目录/预置文件；可否决安装） | 指南 §4.8 |
+| `lifecycle.onUninstall` | 生命周期 | 卸载时触发（清理缓存/断开外部连接；失败不阻断卸载） | 指南 §4.8 |
+| `lifecycle.onUpdate` | 生命周期 | 更新时触发（数据/状态迁移；**要求幂等**——回滚只回滚代码树） | 指南 §4.8 |
+| `lifecycle.onHealthCheck` | 生命周期 | 健康检查探针（第三方应用在 manifest 声明，注册时适配到 server.healthCheck） | 指南 §4.8 |
+| `manifest.id` | manifest 声明 | 应用唯一 id（词汇 /^[a-z0-9][a-z0-9_-]{0,63}$/，多路径同正则校验） | 指南 §2 |
+| `manifest.name` | manifest 声明 | 应用展示名 | 指南 §3 |
+| `manifest.description` | manifest 声明 | 简要描述（应用中心展示） | 指南 §3 |
+| `manifest.icon` | manifest 声明 | 图标标识（支持 Lucide 图标名） | 指南 §3 |
+| `manifest.version` | manifest 声明 | 应用版本号 | 指南 §3 |
+| `manifest.engines` | manifest 声明 | 平台版本范围声明（0.4 起必声明，未声明拒绝装载） | 指南 §3.1（版本契约） |
+| `manifest.clientAbi` | manifest 声明 | 客户端运行期 ABI（针对的 __GINKGO_RUNTIME__ 形状版本；0.4 起必声明） | 指南 §3.1（版本契约） |
+| `manifest.package` | manifest 声明 | 关联 npm 包名（必须与 package.json name 一致，安装器交叉校验防冒名） | 指南 §3.1 |
+| `manifest.category` | manifest 声明 | 业务分类（应用中心分组） | 指南 §3 |
+| `manifest.tags` | manifest 声明 | 标签 | 指南 §3 |
+| `manifest.author` | manifest 声明 | 作者或团队 | 指南 §3 |
+| `manifest.clientEntry` | manifest 声明 | 客户端 IIFE 入口（包内相对路径；宿主经 client-entry 路由下发，浏览器加载） | 指南 §3.0（IIFE 通道） |
+| `manifest.bundledDeps` | manifest 声明 | 产物自包含依赖清单（构建期断言锁死与实际内联面一致；安装器据此零安装） | 指南 §4.10（出口形态） |
+| `manifest.permissions` | manifest 声明 | 最小权限申请清单（未声明 = 安装即授予本机完整访问权，全权握手） | 指南 §4.9 |
+| `manifest.lifecycle` | manifest 声明 | 生命周期钩子（onInstall/onUninstall/onUpdate/onHealthCheck） | 指南 §4.8 |
+| `cap.workspace_sandbox` | 平台能力 | 会话级沙箱工作区（隔离目录与权限边界）（宿主内置） | 指南 §4.6 |
+| `cap.filesystem` | 平台能力 | 文件系统读写原子工具（宿主内置） | 指南 §4.6 |
+| `cap.bash` | 平台能力 | 终端命令执行（宿主内置） | 指南 §4.6 |
+| `cap.browser` | 平台能力 | 浏览器自动化（宿主内置） | 指南 §4.6 |
+| `cap.diagram` | 平台能力 | 架构/图表绘制（可选 python3 增强；完整边界由应用 healthCheck 探测） | 指南 §4.6 |
+| `cap.sql_query` | 平台能力 | SQL 查询（数据源探查）（宿主内置） | 指南 §4.6 |
+| `cap.chart_spec` | 平台能力 | 图表规格（chart-spec 契约）（宿主内置） | 指南 §4.6 |
+| `cap.methodology` | 平台能力 | 方法论卡片（分析套路库）（宿主内置） | 指南 §4.6 |
+| `cap.claude_design` | 平台能力 | 设计画布技能（Design canvas） | 指南 §4.6 |
+| `cap.claude_design_system` | 平台能力 | 设计系统技能（Design System） | 指南 §4.6 |
+| `cap.claude_data` | 平台能力 | 数据看板技能（本地数据集看板） | 指南 §4.6 |
+| `cap.zentao_cli` | 平台能力 | 禅道 CLI（项目管理数据访问） | 指南 §4.6 |
+| `cap.video_render` | 平台能力 | 视频渲染（HyperFrames） | 指南 §4.6 |
+| `cap.duckdb` | 平台能力 | DuckDB 嵌入式分析数据库（宿主内置） | 指南 §4.6 |
+| `perm.datasources.read` | 权限 | 读取数据源配置与摘要 | 指南 §4.9 |
+| `perm.workspace.read` | 权限 | 读取会话工作区文件 | 指南 §4.9 |
+| `perm.workspace.write` | 权限 | 写入会话工作区文件 | 指南 §4.9 |
+| `perm.shell.execute` | 权限 | 执行终端命令 | 指南 §4.9 |
+| `perm.network.outbound` | 权限 | 发起出站网络请求 | 指南 §4.9 |
+| `perm.mcp.access` | 权限 | 访问 MCP 连接与工具 | 指南 §4.9 |
+| `runtime.__GINKGO_RUNTIME__` | 运行时注入 | 宿主注入的客户端运行时（React 同一实例/locale；IIFE 经构建期 shim 消费，禁止自带第二份 React） | 指南 §3.0（IIFE 通道） |
+| `runtime.AppServerContext` | 运行时注入 | 服务端契约入参（workspace/mode/confirm/locale/outputLocale/enabledSources/sessions/activeSources/schemaDigestText 等，随请求透传） | 指南 §4.1（字段全景） |
+| `runtime.AppInstallContext` | 运行时注入 | 生命周期钩子入参（workspaceDir/configDir/pluginsDir） | 指南 §4.8 |
+| `runtime.actionGateway` | 运行时注入 | POST /api/apps/[appId]/action——dispatchAction 的宿主网关（校验已注册/已启用后转发） | 指南 §4.4 |
+| `runtime.httpMount` | 运行时注入 | /api/apps/[appId]/[...path]——httpHandlers 的宿主 catch-all 挂载命名空间 | 指南 §4.13 |
+| `runtime.clientEntryRoute` | 运行时注入 | GET /api/apps/[appId]/client-entry——客户端 IIFE 下发通道（manifest.clientEntry 指向的产物） | 指南 §3.0 |
+| `runtime.artifactPanel` | 运行时注入 | 产物面板与徽章计数（消费 listArtifacts/refreshArtifact 投影） | 指南 §6 |
+
+<!-- CAPABILITY-MATRIX:END -->
+
 ## 1. Platform Architecture Overview
 
 ```text

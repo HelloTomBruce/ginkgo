@@ -12,6 +12,7 @@
     "lib",
     "runtime",
     "seeds",
+    "templates",
     "README.md",
     "LICENSE"
   ],

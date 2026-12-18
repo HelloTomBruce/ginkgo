@@ -37,6 +37,7 @@
   "exclude": [
     "node_modules",
     "packages/ginkgo-cli/runtime",
+    "packages/ginkgo-cli/templates",
     "packages/ginkgo-app-build/template"
   ]
 }
