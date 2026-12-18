@@ -59,6 +59,18 @@ ginkgo start --home /data/ginkgo-storage
 # 显式把数据放"当前目录"（自托管 / 便携目录场景；等价 GINKGO_LOCAL_STORAGE=1）
 ginkgo start --local
 
+# 创建应用开发脚手架（模板按当前平台契约盖章，详见下文「创建应用」）
+ginkgo create my-app            # 交互式；--yes 全默认值（CI/脚本）
+ginkgo create my-app --install  # 创建后立即安装依赖
+
+# 能力目录自省：可注入的能力与可开发的扩展点（与运行平台版本一致）
+ginkgo capabilities                     # 按类别分组清单
+ginkgo capabilities server.getTools     # 单条详情
+ginkgo capabilities --json              # 机读形态（供 AI 工具消费）
+
+# 应用静态预检（不构建、不执行应用代码；发布/dev-link 前快速体检）
+ginkgo app validate ./my-app
+
 # 查看存储目录与状态
 ginkgo config
 
@@ -68,6 +80,32 @@ ginkgo doctor --apply    # 按策略执行清理
 
 # 查看当前版本
 ginkgo version
+```
+
+---
+
+## 创建应用（脚手架）
+
+从零开始一个 Ginkgo 应用：
+
+```bash
+ginkgo create my-app       # 交互式收集 id/名称/包名/描述（全部有默认值）
+cd my-app && pnpm install
+pnpm dev                   # tsup --watch
+ginkgo dev ./my-app        # 平台加载链接产物，构建变化自动重启
+```
+
+- 模板随 CLI 分发并与平台契约**机器同步**：`engines.platform` / `clientAbi` / 依赖版本在创建时按当前平台盖章（不存在版本漂移）；
+- 生成 `CONTRACT.md`：本项目的契约速查（由平台能力目录渲染，标注模板已用到的扩展点）；
+- 客户端工作台是标准 React/JSX（`.tsx`，react 仅 devDependencies——运行时经构建 shim 共用宿主同一 React 实例）；
+- 发布前：`ginkgo app validate ./my-app` 静态预检 → `ginkgo app validate` 全绿后构建安装验证。
+
+配套自省命令：
+
+```bash
+ginkgo capabilities        # 平台能力目录（可注入什么、可开发什么）
+ginkgo capabilities --json # 机读形态
+ginkgo app validate ./my-app
 ```
 
 ---

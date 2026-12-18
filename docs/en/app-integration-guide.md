@@ -671,6 +671,10 @@ workspace development `exports` point to `./src/*.ts` (Next divides RSC boundari
 Apps do not have to be developed in this repository. After globally installing `@ginkgolab/cli`, build the app in its own repo and attach it via a dev link:
 
 ```bash
+# Step 1: scaffold (template stamped against the current platform contract:
+# engines/clientAbi/deps are resolved at creation time)
+ginkgo create my-app && cd my-app && pnpm install
+
 # App repo: keep the build watcher running
 pnpm dev        # tsup watch keeps dist/install.js fresh
 
@@ -680,7 +684,8 @@ ginkgo dev ./my-app
 
 - The CLI watches the app's build output directory and restarts the platform automatically on changes; client-side changes trigger a browser reload;
 - Linked apps require build artifacts matching the published form: root export `publishConfig.exports["."]` pointing to the built install entry (ESM), client slots via the `manifest.clientEntry` IIFE;
-- The build toolchain is consolidated in [`@ginkgolab/app-build`](https://github.com/HelloTomBruce/ginkgo/blob/main/packages/ginkgo-app-build/README.md): `serverInstallBuild` / `clientRuntimeBuild` dual-entry presets + the runtime shim plugin + a [minimal app template](https://github.com/HelloTomBruce/ginkgo/tree/main/packages/ginkgo-app-build/template) (copy and go) — never hand-copy tsup/shim configs;
+- The build toolchain is consolidated in [`@ginkgolab/app-build`](https://github.com/HelloTomBruce/ginkgo/blob/main/packages/ginkgo-app-build/README.md): `serverInstallBuild` / `clientRuntimeBuild` dual-entry presets + the runtime shim plugin + the scaffold template (generated via `ginkgo create` — **never copy the template directory manually**; its token placeholders must be stamped by create against the current platform), never hand-copy tsup/shim configs;
+- `ginkgo capabilities` lists every capability you can consume and every extension point you can declare (`--json` for tooling); `ginkgo app validate ./my-app` is a pre-publish static precheck (compat declarations / export shape / artifact presence);
 - `ginkgo link/unlink/links` manage persistent links (`<storage root>/config/dev-apps.json`); linked apps are badged "Dev link" in the platform and their enable/disable/uninstall are CLI-managed;
 - Dev mode executes local code (full local-machine access) and is for local development only; plain `ginkgo start` never loads links; **verify with a real install before publishing** (App Center or a local tarball).
 

@@ -37,6 +37,23 @@ pnpm dev        # http://localhost:3006
 
 新应用以 npm 包接入，dev 源码通道需登记包映射，见 [应用接入规范](/app-integration-guide)。
 
+## 开发你自己的应用
+
+CLI 提供从创建到发布的完整闭环：
+
+```bash
+ginkgo create my-app        # 脚手架：模板按当前平台契约盖章
+cd my-app && pnpm install
+pnpm dev                    # tsup --watch
+ginkgo dev ./my-app         # dev-link：平台加载产物，构建变化自动重启
+```
+
+- `ginkgo capabilities`：随时查询可注入的平台能力与可开发的扩展点（`--json` 供工具消费）；
+- `ginkgo app validate ./my-app`：发布前静态预检（兼容声明 / 出口形态 / 产物存在性）；
+- 生成的 `CONTRACT.md` 是本项目的契约速查，`src/clientRuntime.tsx` 用标准 React/JSX 写工作台。
+
+完整流程与规范见 [应用接入规范](/app-integration-guide)（§4.11 dev-link 本地开发）。
+
 ## 数据源配置
 
 结构化数据源在 **「设置 → 数据源」** 中配置（或写入 `config/datasources.json`）：

@@ -37,6 +37,23 @@ In repository development mode (`config/apps.json`), five apps are listed by def
 
 New apps are delivered as npm packages; in the dev source channel register the package mappings — see the [Integration Guide](/en/app-integration-guide).
 
+## Build Your Own App
+
+The CLI covers the full loop from scaffolding to publishing:
+
+```bash
+ginkgo create my-app        # scaffold: template stamped against the current platform contract
+cd my-app && pnpm install
+pnpm dev                    # tsup --watch
+ginkgo dev ./my-app         # dev-link: platform loads the artifacts, auto-restarts on build
+```
+
+- `ginkgo capabilities`: query every platform capability you can consume and every extension point you can declare, any time (`--json` for tooling);
+- `ginkgo app validate ./my-app`: pre-publish static precheck (compat declarations / export shape / artifact presence);
+- the generated `CONTRACT.md` is this project's contract cheat sheet, and `src/clientRuntime.tsx` writes the workspace in standard React/JSX.
+
+For the full flow and conventions see the [Integration Guide](/en/app-integration-guide) (§4.11 dev-link local development).
+
 ## Data Source Configuration
 
 Structured data sources are configured in **Settings → Data sources** (or written to `config/datasources.json`):

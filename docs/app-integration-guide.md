@@ -542,6 +542,9 @@ server: {
 应用不必在本仓库开发：全局安装 `@ginkgolab/cli` 后，在独立仓库构建应用并以 dev-link 方式接入：
 
 ```bash
+# 第一步：脚手架创建（模板已对齐当前平台契约：engines/clientAbi/deps 运行时盖章）
+ginkgo create my-app && cd my-app && pnpm install
+
 # 应用仓库：构建监听（保持运行）
 pnpm dev        # tsup watch 持续产出 dist/install.js 等
 
@@ -551,7 +554,8 @@ ginkgo dev ./my-app
 
 - CLI 监听应用构建输出目录，产物变化自动重启平台；修改客户端组件后浏览器自动刷新；
 - linked 应用要求与发布形态一致的构建产物：根出口 `publishConfig.exports["."]` 指向构建后的 install（ESM），客户端插槽经 `manifest.clientEntry` IIFE 提供；
-- 构建工具链已收敛为 [`@ginkgolab/app-build`](https://github.com/HelloTomBruce/ginkgo/blob/main/packages/ginkgo-app-build/README.md)：`serverInstallBuild` / `clientRuntimeBuild` 双入口预设 + runtime shim 插件 + [最小应用模板](https://github.com/HelloTomBruce/ginkgo/tree/main/packages/ginkgo-app-build/template)（复制即用），不要自抄 tsup/shim 配置；
+- 构建工具链已收敛为 [`@ginkgolab/app-build`](https://github.com/HelloTomBruce/ginkgo/blob/main/packages/ginkgo-app-build/README.md)：`serverInstallBuild` / `clientRuntimeBuild` 双入口预设 + runtime shim 插件 + 脚手架模板（`ginkgo create` 生成，**不要手动复制模板目录**——token 占位符需由 create 按当前平台盖章），不要自抄 tsup/shim 配置；
+- `ginkgo capabilities` 随时可查可注入的能力与可开发的扩展点（`--json` 供工具消费）；`ginkgo app validate ./my-app` 发布前静态预检（兼容声明/出口形态/产物存在性）；
 - `ginkgo link/unlink/links` 管理持久链接（`<存储根>/config/dev-apps.json`）；linked 应用在平台内标识「本地开发」，启停/卸载由 CLI 管理；
 - dev 模式执行本地代码，等同本机完整访问权，仅限本机开发；普通 `ginkgo start` 不加载链接；**发布前仍须真实安装验证**（应用中心或本地 tarball）。
 

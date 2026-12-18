@@ -90,6 +90,14 @@ export const myAppPackage = defineApp({
 - `AppDeliverableContract`：finish_task 终态交付物契约（编排层消费）
 - `AppPresetQuery` / `AppMessageExtensions` / `AppSidebarTabSpec` / `AppSidebarQuickActionSpec` / `AppQuickActionModalProps` / `AppSidebarQuickActionIcon`
 
+## 能力目录（`CAPABILITY_CATALOG`）
+
+契约面的**结构化速查层**：把「类型 + JSDoc」里的扩展点知识显式化为机器可读数据（85 条：client 插槽 / server 接缝 / 生命周期 / manifest 声明面 / 平台能力 / 权限 / 运行时注入），每条带 `id`、一句话说明、签名速览与接入指南锚点。
+
+- **键集合相等性守卫**：client/server/lifecycle/manifest 条目名与对应契约 `keyof` 在类型层逐项相等——契约新增接缝而目录未登记，typecheck 直接失败；
+- 消费方：`ginkgo capabilities`（CLI 自省，含 `--json`）、`ginkgo create` 生成的 `CONTRACT.md`、两份接入指南的能力速查矩阵（守卫测试防漂移）；
+- 查询助手：`groupCatalogByKind()` / `findCatalogEntry(id)`。
+
 ## 设计约束（底座原则 #1 契约先行）
 
 - 新交互扩展**先加本包契约字段，再让宿主按声明渲染**——宿主区分应用的判断只能消费声明数据（布尔/枚举/子串 pattern），禁止 appId 比较、话术正则、硬编码文案；

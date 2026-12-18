@@ -113,6 +113,8 @@ pnpm dev        # http://localhost:3006
 
 打开页面后，点击右上角「设置」填入 LLM API Key 即可开始（也可通过环境变量预置）。
 
+**开发自己的应用**：CLI 提供从创建到发布的闭环——`ginkgo create my-app` 脚手架（模板按当前平台契约盖章）→ `ginkgo dev ./my-app` dev-link 热迭代 → `ginkgo app validate` 发布前预检；`ginkgo capabilities` 随时查询可注入的能力与可开发的扩展点。详见 [快速开始指南](docs/guide/getting-started.md) 与 [应用接入规范](docs/app-integration-guide.md)。
+
 ### 数据与配置存放在哪里
 
 | 场景 | 存储根 | 说明 |
