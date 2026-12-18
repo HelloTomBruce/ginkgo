@@ -38,12 +38,17 @@ export * from "./gateway/queryPipeline";
 export * from "./gateway/queryGateway";
 
 // Certified Queries 语义层与口径治理 (Certified)
+// 子出口：@ginkgolab/datasources/certified（新消费方一律走子入口）。
+// 过渡期：根入口 re-export 保留（外仓 app-analytics 已发布产物可能经根入口导入）。
+// 移除条件：外仓发版内联后删除以下三行 re-export（本仓已零根入口消费，
+// 2026-12 核查记录见 docs/package-structure-remediation-plan.md P3-⑤）。
 export * from "./certified/types";
 export * from "./certified/certifiedStore";
 export * from "./certified/semanticRouter";
 
 // 跨源联合分析映射注册表（§4.1 下沉：数据源能力而非 analytics 领域；
 // 读 config/cross-source-map.json + 源激活状态，node:fs 在此入口内聚）
+// 子出口：@ginkgolab/datasources/crossSource（同上过渡期与移除条件）。
 export * from "./crossSource";
 
 // 字段去重值拉取与查询行提取（§4.1 下沉：数据源读取能力而非 analytics 领域）
