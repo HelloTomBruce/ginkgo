@@ -1,14 +1,15 @@
-import { streamText, generateText, createUIMessageStream, createUIMessageStreamResponse, stepCountIs, convertToModelMessages, type LlmMessage, type LlmTool, type LlmLanguageModel } from "./ai";
+import { streamText, createUIMessageStream, createUIMessageStreamResponse, stepCountIs, type LlmTool, type LlmMessage } from "./ai";
 import {
   uiStreamErrorResponse,
   writeTransientPayload,
 } from "./streamWriter";
-import { isRecord } from "./toolHistorySanitize";
-import { computeBudget, estimateTextTokens, projectMessages, resolveContextWindow, trimAfterSummaryCut, buildGenericSummaryPrompt, SUMMARY_MAX_TOKENS } from "./context";
+import { toProviderMessages } from "./providerMessages";
+import { resolveHandlerInfra } from "./platformInfra";
+import { createLanguageModelBuilder } from "./modelChainRuntime";
+import { createContextProjector } from "./contextProjection";
+import { attachRuntimeExports } from "./runtimeExports";
 import { withDeadlockGuard, createToolDeadlockState } from "./deadlockGuard";
-import { withCacheBreakpointWrapper } from "./cacheBreakpoints";
-import { buildLanguageModel as createConfiguredModel, defaultModelCatalog, SessionStreamHub, defaultStreamHub, FileTaskStore, RedisTaskStore, type TaskStore, type ResolvedModelSpec, DEFAULT_QUOTA_WINDOW_MS, InMemoryCostLedger, ModelPricingTable, createConsoleSink, newRunId } from "@ginkgolab/harness-core";
-import { createAdmissionGate } from "./admission";
+import { createConsoleSink, newRunId } from "@ginkgolab/harness-core";
 import { createResumableWriter } from "./resumable";
 import { prepareTurn } from "./requestPrep";
 import { resolveTurnParams } from "./modelParams";
@@ -36,53 +37,6 @@ export { normalizeCustomHeaders } from "./customHeaders";
 export { normalizeTurn, type NormalizedTurn } from "./turnMode";
 export { repairToolCallToFeedback } from "./toolFeedback";
 
-/**
- * env → TaskStore（显式注入 opts.taskStore 时本函数不被调用——注入优先于 env，
- * 非法 env 值不影响注入方）。redis 模式为多副本后端，要求 REDIS_URL。
- */
-function resolveTaskStoreFromEnv(): TaskStore | undefined {
-  const storeKind = process.env.LLM_TASK_STORE ?? "memory";
-  if (storeKind === "memory") return undefined;
-  if (storeKind === "file") {
-    return new FileTaskStore({ dir: process.env.LLM_TASK_STORE_DIR ?? "data/stream-tasks" });
-  }
-  if (storeKind === "redis") {
-    const url = process.env.REDIS_URL;
-    if (!url) {
-      throw new Error(
-        "LLM_TASK_STORE=redis 需要 REDIS_URL（如 redis://localhost:6379）；单进程部署请改用 memory 或 file。"
-      );
-    }
-    return new RedisTaskStore({ url });
-  }
-  throw new Error(`不支持的 LLM_TASK_STORE=${storeKind}（可选 memory/file/redis）`);
-}
-
-/** 读正整数 env（缺省/非法返回 undefined，由选项缺省值接管） */
-function envPositiveNumber(name: string): number | undefined {
-  const n = Number(process.env[name]);
-  return Number.isFinite(n) && n > 0 ? n : undefined;
-}
-
-/**
- * WS-12 请求级 tokenizer 解析：注入优先；env LLM_TOKENIZER=tiktoken 时
- * 按 config/model-tokenizer.json 映射动态加载（每请求解析 encoding，
- * 实例在 @ginkgolab/harness-core 内按 encoding 缓存）。未安装/未启用回退启发式。
- */
-async function resolveRequestTokenizer(
-  injected: { encode(text: string): number } | undefined,
-  model: string,
-  configPath: string
-): Promise<{ encode(text: string): number } | undefined> {
-  if (injected) return injected;
-  if (process.env.LLM_TOKENIZER !== "tiktoken") return undefined;
-  const { createTiktokenEstimator, resolveEncodingForModel } = await import(
-    "@ginkgolab/harness-core"
-  );
-  const encoding = resolveEncodingForModel(model, configPath);
-  return createTiktokenEstimator(encoding);
-}
-
 /** 组合多个 abort signal:任一触发即触发(Node 原生 AbortSignal.any 的类型安全替代) */
 function anySignal(signals: AbortSignal[]): AbortSignal {
   const combined = new AbortController();
@@ -101,109 +55,6 @@ function anySignal(signals: AbortSignal[]): AbortSignal {
  * 路由的处理函数。应用领域逻辑（prompt/工具装配/交付物语义）全部经
  * resolveAppPrompt / resolveAppTools / deliverable / onTaskFinish 注入。
  */
-/**
- * provider 边界的消息形状分流（v5 严格校验适配）：
- * - UIMessage 形状（parts 数组）→ convertToModelMessages 逐条转换
- *   （单条转换无跨消息依赖：assistant 工具 part 自包含展开为 assistant+tool 两条）；
- * - ModelMessage 兼容形状（content 字符串/数组，内部构造历史与重放）→ 原样直传
- *   （v5 streamText 接受；整体 convert 会因 tool role 无 parts 抛错）。
- */
-/** v4 形态工具调用（顶层 toolInvocations / parts 内 tool-invocation 包裹）→ v5 扁平 tool part */
-function legacyToolInvocationToPart(inv: Record<string, unknown>): Record<string, unknown> {
-  const toolName = typeof inv.toolName === "string" ? inv.toolName : "tool";
-  const state = typeof inv.state === "string" ? inv.state : "";
-  const hasResult = "result" in inv || "output" in inv;
-  const v5State =
-    state === "partial-call"
-      ? "input-streaming"
-      : state === "call" || !hasResult
-        ? "input-available"
-        : "output-available";
-  const input = inv.args ?? inv.input;
-  const output = inv.output ?? inv.result;
-  return {
-    type: `tool-${toolName}`,
-    toolCallId: typeof inv.toolCallId === "string" ? inv.toolCallId : "",
-    toolName,
-    state: v5State,
-    ...(input !== undefined ? { input } : {}),
-    ...(v5State === "output-available" ? { output } : {}),
-  };
-}
-
-/** 服务端侧 legacy UI 消息（v4 形状）→ canonical v5 parts（convertToModelMessages 只认 v5 part） */
-function normalizeLegacyUiParts(m: Record<string, unknown>): Array<Record<string, unknown>> {
-  const out: Array<Record<string, unknown>> = [];
-  if (Array.isArray(m.parts)) {
-    for (const part of m.parts) {
-      if (!isRecord(part)) continue;
-      if (part.type === "tool-invocation" && isRecord(part.toolInvocation)) {
-        out.push(legacyToolInvocationToPart(part.toolInvocation));
-      } else if (
-        part.type === "reasoning" &&
-        typeof part.text !== "string" &&
-        typeof part.reasoning === "string"
-      ) {
-        const { reasoning: _legacy, ...rest } = part;
-        void _legacy;
-        out.push({ ...rest, type: "reasoning", text: part.reasoning });
-      } else {
-        out.push(part);
-      }
-    }
-  }
-  if (Array.isArray(m.toolInvocations)) {
-    for (const inv of m.toolInvocations) {
-      if (isRecord(inv)) out.push(legacyToolInvocationToPart(inv));
-    }
-  }
-  if (typeof m.content === "string" && m.content && !out.some((p) => p.type === "text")) {
-    out.unshift({ type: "text", text: m.content });
-  }
-  return out;
-}
-
-function toProviderMessages(
-  messages: unknown[],
-  onDowngrade?: (detail: string) => void
-): unknown[] {
-  return messages.flatMap((m) => {
-    if (!isRecord(m)) return [m];
-    // 无 parts / toolInvocations 的 ModelMessage 兼容形状原样直传
-    if (!Array.isArray(m.parts) && !Array.isArray(m.toolInvocations)) return [m];
-    const rawParts = Array.isArray(m.parts) ? (m.parts as unknown[]) : [];
-    const needsLegacyNormalize =
-      Array.isArray(m.toolInvocations) ||
-      rawParts.some(
-        (p) =>
-          !isRecord(p) ||
-          (p.type === "tool-invocation" && isRecord(p.toolInvocation)) ||
-          (p.type === "reasoning" && typeof p.text !== "string" && typeof p.reasoning === "string")
-      );
-    const parts = needsLegacyNormalize
-      ? normalizeLegacyUiParts(m)
-      : (rawParts as Array<Record<string, unknown>>);
-    if (!parts.length) return [];
-    try {
-      return convertToModelMessages([{ ...m, parts } as never], {
-        ignoreIncompleteToolCalls: true,
-      }) as unknown[];
-    } catch (err) {
-      // 单条不合规（畸形历史）不拖垮整轮：降级为纯文本 ModelMessage。
-      // 绝不能原样返回 UIMessage——那会让整条 prompt 被 v5 校验拒绝。
-      const role = m.role === "user" ? "user" : "assistant";
-      const textParts = parts
-        .filter((p): p is { type: string; text?: unknown } => isRecord(p) && p.type === "text")
-        .map((p) => (typeof p.text === "string" ? p.text : ""))
-        .join("");
-      onDowngrade?.(
-        `${String(m.role)} UIMessage 转换失败，降级为纯文本并丢弃非文本 part：${err instanceof Error ? err.message : String(err)}`
-      );
-      if (!textParts) return [];
-      return [{ role, content: textParts }];
-    }
-  });
-}
 
 export function createAnalyzeHandler(
   opts: AnalyzeHandlerOptions
@@ -214,53 +65,17 @@ export function createAnalyzeHandler(
   // 注入替换缺省(需要 console+OTel 双写时由 app 侧传 compositeSink(consoleSink, otelSink))
   const telemetry = opts.telemetry ?? createConsoleSink();
 
-  // env 解析集中在 handler 工厂；hub 只接收 TaskStore 接口，defaultStreamHub 永远保持内存缺省。
-  // 显式注入 streamHub/taskStore 时跳过 env store 解析与校验（注入优先于 env）。
-  const taskStore = opts.streamHub ? undefined : (opts.taskStore ?? resolveTaskStoreFromEnv());
-  const streamHub =
-    opts.streamHub ??
-    (taskStore || opts.instanceId
-      ? new SessionStreamHub({
-          store: taskStore,
-          instanceId: opts.instanceId,
-          sink: telemetry,
-          leaseTtlMs: envPositiveNumber("LLM_LEASE_TTL_MS"),
-          sweepIntervalMs: envPositiveNumber("LLM_SWEEP_INTERVAL_MS"),
-        })
-      : defaultStreamHub);
-
-  // WS-3 进程级并发准入上限:同时 running 的会话任务数超限即拒绝新任务(reconnect 不占名额)
-  const envConcurrent = Number(process.env.LLM_MAX_CONCURRENT_TASKS);
-  const maxConcurrentTasks = Math.min(
-    Math.max(Number.isFinite(envConcurrent) && envConcurrent > 0 ? envConcurrent : 8, 1),
-    64
-  );
-  // 进程级准入闸门：把「查 runningCount + 占位」收敛为原子操作（占位持有到任务注册成功）
-  const admission = createAdmissionGate({
-    limit: maxConcurrentTasks,
-    runningCount: () => streamHub.runningCount(),
-  });
-
-  // WS-11 成本台账与配额：env 兜底（注入优先）。未配置配额且未注入台账时不建台账，
-  // 记账与准入零行为变化；配置了配额但未注入台账则缺省内存台账（多副本部署必须
-  // 显式注入 RedisCostLedger，进程内额度跨实例不可见——见 docs/llm-harness-multi-instance.md）。
-  const envTenantTokenLimit = Number(process.env.LLM_TENANT_TOKEN_LIMIT);
-  const quota =
-    opts.quota ??
-    (Number.isFinite(envTenantTokenLimit) && envTenantTokenLimit > 0
-      ? {
-          tenantTokenLimit: envTenantTokenLimit,
-          windowMs: envPositiveNumber("LLM_QUOTA_WINDOW_MS") ?? DEFAULT_QUOTA_WINDOW_MS,
-        }
-      : undefined);
-  const costLedger = opts.costLedger ?? (quota ? new InMemoryCostLedger() : undefined);
-  const pricingTable = opts.pricing ?? new ModelPricingTable();
-  const modelCatalog = opts.modelCatalog ?? defaultModelCatalog;
-
-  // noApiKeyMessage 透传原始形态（静态串 | 按应用解析函数），中性缺省在
-  // resolveTurnParams 决议——按请求的活跃应用取值（应用各自声明领域文案）
-  const noApiKeyMessage = opts.noApiKeyMessage;
-  const buildSummaryPrompt = opts.summaryPromptBuilder ?? buildGenericSummaryPrompt;
+  const {
+    streamHub,
+    maxConcurrentTasks,
+    admission,
+    quota,
+    costLedger,
+    pricingTable,
+    modelCatalog,
+    noApiKeyMessage,
+    buildSummaryPrompt,
+  } = resolveHandlerInfra(opts, telemetry);
 
   const POST = async function (req: Request) {
     const runId = newRunId();
@@ -350,38 +165,12 @@ export function createAnalyzeHandler(
         ...(auth ? { principal: auth.principal, tenantId } : {}),
       });
 
-      /**
-       * 按模型链上的某个 ModelSpec 装配 languageModel（委托 providers/factory 装配）。
-       * anthropic 协议叠加 Prompt Caching 滑动断点中间件（openai 走自动前缀缓存不包装）
-       */
-      const buildLanguageModel = (spec: ResolvedModelSpec): LlmLanguageModel => {
-        const base = createConfiguredModel(spec, {
-          resiliencePolicy,
-          telemetryHooks: {
-            onRetry: (info) => {
-              telemetry.emit({
-                type: "warn",
-                runId,
-                sessionId: sessionIdForEvents,
-                code: "PROVIDER_RETRY",
-                detail: `第 ${info.attempt} 次重试(${info.errorClass})，等待 ${info.delayMs}ms：${info.reason}`,
-              });
-            },
-            onCircuitBreak: (info) => {
-              telemetry.emit({
-                type: "warn",
-                runId,
-                sessionId: sessionIdForEvents,
-                code: "REPETITION_CIRCUIT",
-                detail: `输出重复循环已熔断:连续 ${info.repeats} 行相同,已产出 ${info.totalChars} 字符`,
-              });
-            },
-          },
-        });
-        // anthropic 协议叠加缓存断点中间件（transformParams 每次调用前改写
-        // 最终 prompt——覆盖多步循环中 SDK 流内追加的 responseMessages）
-        return withCacheBreakpointWrapper(spec, base);
-      };
+      const buildLanguageModel = createLanguageModelBuilder({
+        resiliencePolicy,
+        telemetry,
+        runId,
+        sessionIdForEvents,
+      });
 
       const languageModel = buildLanguageModel(modelChain[0]);
 
@@ -413,108 +202,22 @@ export function createAnalyzeHandler(
       });
 
       // ========== 上下文治理（投影式压缩，设计见 context.ts） ==========
-      // sessionCtx 已在上方提前读取(投影锚点)
-      /**
-       * 按当前模型解析上下文窗口并重算投影预算。WS-9 控制者裁决：客户端 contextWindow
-       * hint 仅对主模型生效；fallback 模型只用查表值（hint 传 undefined），
-       * 切换时在模型链循环内对本模型重解析并重算投影。
-       */
-      const projectForModel = async (
-        modelName: string,
-        hint: unknown,
-        summaryModel: LlmLanguageModel
-      ): Promise<{ system: string; messages: LlmMessage[] }> => {
-        const contextWindow = resolveContextWindow(modelName, hint, modelCatalog);
-        const budget = computeBudget(contextWindow, maxOutputTokens);
-        const projection = projectMessages({
-          messages: messages as LlmMessage[],
-          budget,
-          anchorTokens: sessionCtx?.lastPromptTokens,
-          systemTokens: estimateTextTokens(systemFinal),
-          tokenizer: await resolveRequestTokenizer(
-            opts.tokenizer,
-            model,
-            opts.tokenizerConfigPath ??
-              `${process.cwd()}/config/model-tokenizer.json`
-          ),
-        });
-
-        let systemOut = systemFinal;
-        let messagesOut = projection.messages;
-        if (projection.summarizeUpToIndex >= 0) {
-          const covered = projection.messages.slice(
-            0,
-            projection.summarizeUpToIndex + 1
-          );
-          const lastCovered = covered[covered.length - 1] as
-            | { id?: unknown }
-            | undefined;
-          // 游标优先用消息 id；LlmMessage 无 id 时退化为下标标记（单调递增语义）
-          const marker =
-            typeof lastCovered?.id === "string"
-              ? (lastCovered.id as string)
-              : `index:${projection.summarizeUpToIndex}`;
-          let summary =
-            sessionCtx?.summaryUptoMessageId === marker
-              ? sessionCtx.summary
-              : undefined;
-          if (!summary) {
-            try {
-              const generated = await generateText({
-                model: summaryModel,
-                maxOutputTokens: SUMMARY_MAX_TOKENS,
-                temperature: 0,
-                messages: [
-                  {
-                    role: "user",
-                    content: buildSummaryPrompt({
-                      covered,
-                      previousSummary: sessionCtx?.summary,
-                      appId: clientAppId,
-                    }),
-                  },
-                ],
-              });
-              summary = generated.text.trim();
-              if (summary && sessions && typeof clientSessionId === "string") {
-                await sessions
-                  .updateContext(clientSessionId, {
-                    summary,
-                    summaryUptoMessageId: marker,
-                  })
-                  .catch(() => {});
-              }
-            } catch (err) {
-              // 摘要失败不阻塞分析：退化为 pruning 投影（模型端溢出由压缩恢复语义兜底）
-              telemetry.emit({
-                type: "warn",
-                runId,
-                sessionId: sessionIdForEvents,
-                code: "SUMMARY_FAILED",
-                detail: err instanceof Error ? err.message : String(err),
-              });
-            }
-          }
-          if (summary) {
-            systemOut = `${systemFinal}\n\n## 此前会话摘要\n${summary}`;
-            messagesOut = trimAfterSummaryCut(
-              projection.messages.slice(projection.summarizeUpToIndex + 1)
-            );
-          }
-        }
-        if (projection.pruned || projection.summarizeUpToIndex >= 0) {
-          telemetry.emit({
-            type: "context_projection",
-            runId,
-            sessionId: sessionIdForEvents,
-            estimated: projection.estimatedPromptTokens,
-            triggerAt: budget.triggerAt,
-            pruned: projection.prunedCount,
-            summarized: projection.summarizeUpToIndex >= 0,
-          });
-        }
-        return { system: systemOut, messages: messagesOut };
-      };
+      const projectForModel = createContextProjector({
+        opts,
+        modelCatalog,
+        maxOutputTokens,
+        model,
+        sessionCtx,
+        telemetry,
+        runId,
+        sessionIdForEvents,
+        sessions,
+        clientSessionId,
+        clientAppId,
+        buildSummaryPrompt,
+        systemFinal,
+        messages,
+      });
 
       const primaryProjection = await projectForModel(
         model,
@@ -831,13 +534,5 @@ export function createAnalyzeHandler(
     }
   };
 
-  POST.isSessionRunning = (sessionId: string, tenantId?: string) =>
-    streamHub.hasRunningTask(sessionId, tenantId);
-  POST.abortSession = (sessionId: string, tenantId?: string) =>
-    streamHub.abortTask(sessionId, "user", tenantId);
-  POST.streamHub = streamHub;
-  // WS-11 应用层出口：GET /api/usage 经此读取台账（未启用时为 undefined）
-  POST.costLedger = costLedger;
-
-  return POST;
+  return attachRuntimeExports(POST, { streamHub, costLedger });
 }
