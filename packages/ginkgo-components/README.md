@@ -2,6 +2,17 @@
 
 UiSpec 规范展示组件库：聚合展示组件、分析布局模板、图表注册表、筛选联动总线与容错基础设施，经 `createLibrary` 导出为 `analyticsLibrary`，供应用端及大模型流式渲染器消费。
 
+## 出口分层（强约束，layering-guard 测试固化）
+
+| 出口 | 性质 | 允许的消费方 |
+|---|---|---|
+| `./`（根入口）及 `./ui/*` 等子出口 | `"use client"` 渲染面 | 客户端组件树 |
+| `./server`（`src/server.ts`） | isomorphic 纯 zod/lang-core 面（无 `"use client"`，RSC 安全）：serverLibrary（组件 kit schema/文档）、DSL 解析/序列化、语法守卫 | 服务端代码（看板刷新/模板重绑定/应用 prompt 装配） |
+
+- **带 `"use client"` 的模块禁止 import `./server` 出口内任何标识**——反向依赖会让
+  isomorphic 面被拖进客户端 bundle，`src/layering-guard.test.ts` 会失败；
+- 服务端代码禁止经根入口导入（根入口在 RSC 上下文会退化为客户端引用）。
+
 ## 包定位
 
 - **纯展示与渲染层**：本包是「看板长什么样」的唯一渲染实现，涵盖展示组件、布局模板与容错兜底；不承担数据源取数与 SQL 执行职责（由数据层及服务端物化链路完成）。
