@@ -29,12 +29,9 @@
                ▼
 ┌────────────────────────────────────────────────────────────────┐
 │ L3 应用包 packages/apps/*（协议：ginkgo-app-sdk）               │
-│  app-analytics：三模式 prompt / 数据源与跨源工具 / 方法卡 /      │
-│                 看板产物域（收藏·物化·重放·模板，全自持）        │
 │  app-general：沙箱+浏览器自动化工具 / ArtifactViewer 多维工作台  │
-│  app-ppt/video/design：已迁出至 ginkgo-apps 单仓                 │
-│  app-ppt / app-video：npm 安装形态样本（spec→PPTX/HTML 编译 /   │
-│  元素级动效 / HyperFrames 渲染），全部随 CLI 种子预装             │
+│  app-analytics / app-ppt / app-video / app-design：已迁出至      │
+│  ginkgo-apps 单仓（npm 安装形态 / CLI 种子预装）                 │
 ├────────────────────────────────────────────────────────────────┤
 │ L2 能力包 packages/ginkgo-*                                     │
 │  sandbox（沙箱原子工具+权限档）· datasources（直连+只读网关）    │
@@ -68,7 +65,7 @@
 | 包 | 门面 | 职责 |
 | --- | --- | --- |
 | `packages/ginkgo-app-sdk` | `defineApp` / `AppPackageDefinition` | **L0 协议层**：manifest、客户端插槽、服务端契约、产物协议、消息区扩展 |
-| `packages/apps/app-analytics` | `createAnalyticsServer` | 智能数据分析师应用（深度应用）：三模式 prompt、schema 摘要、方法卡、跨源映射、数据源工具、**看板产物域全自持**（isomorphic 变换/捕获/快照 + server 收藏存储/SQL 物化/活看板重放/模板重绑定） |
+| [`ginkgo-apps/apps/analytics`](https://github.com/HelloTomBruce/ginkgo-apps) | `createAnalyticsServer` | 智能数据分析师应用（深度应用，已迁出平台仓库）：三模式 prompt、schema 摘要、方法卡、跨源映射、数据源工具、**看板产物域全自持**（isomorphic 变换/捕获/快照 + server 收藏存储/SQL 物化/活看板重放/模板重绑定） |
 | `ginkgo-apps/apps/design`（已迁出，见 [ginkgo-apps](https://github.com/HelloTomBruce/ginkgo-apps)） | `getDesignTools`（server 入口） | 体验设计工坊应用：基于 claude-design / claude-design-system / claude-data CLI，多端响应式视觉画板 (iframe)、设计系统 Token 大盘与样式合规审计 |
 | `packages/apps/app-general` | `getGeneralTools`（server 入口） | 通用智能助手应用：沙箱原子工具（ginkgo-sandbox）+ 浏览器自动化工具（ginkgo-browser）、ArtifactViewer 多维工作台（文件/Git/终端/浏览器 Tab） |
 | `packages/apps/app-ppt` | `getPptTools`（server 入口）/ `install` 根出口 | **演示工坊**（首个 npm 安装第三方应用样本）：spec→确定性编译 PPTX+HTML（版式库/自由构图/玻璃卡片、compose 同构渲染内核——对话内预览与产物同一份实现）、12 套同构风格预设（左侧栏「风格模板」真排版预览 + 提示词一键追加/粘贴解析）、spec-first 两阶段工作流（previewDsl 机械回出、阶段机状态投影、deck_status/validate_deck 只读工具）、元素级动效、幻灯片产物工作台、客户端入口（clientEntry）全插槽加载 |
@@ -154,7 +151,7 @@ pnpm dev        # http://localhost:3006
 
 ### 自定义分析方法卡
 
-内置 10 张通用方法卡（趋势/帕累托/漏斗/RFM/同期群/异常检测/归因/目标差距/排名/分布，资产在 `packages/apps/app-analytics/src/methodology`）。自定义卡放入 `<存储根>/data/methodology/*.json`（仓库内开发即 `./data/methodology`，CLI 默认为 `~/.ginkgo/data/methodology`；单卡对象或卡数组，字段见 `MethodCard` 契约）即可扩展或覆盖（同 id 覆盖内置），重启生效；坏文件跳过并告警，不影响启动。
+内置方法卡资产（趋势/帕累托/漏斗/RFM/同期群/异常检测/归因/目标差距/排名/分布）已随 app-analytics 迁出至 ginkgo-apps 外仓（npm 安装形态随 CLI 种子预装）。自定义卡放入 `<存储根>/data/methodology/*.json`（仓库内开发即 `./data/methodology`，CLI 默认为 `~/.ginkgo/data/methodology`；单卡对象或卡数组，字段见 `MethodCard` 契约）即可扩展或覆盖（同 id 覆盖内置），重启生效；坏文件跳过并告警，不影响启动。
 
 ## 活看板（数据刷新）
 
@@ -210,7 +207,7 @@ pnpm dev        # http://localhost:3006
 ## 评测体系（Evals）
 
 - **Tier A 轨迹回归（进 CI）**：`packages/ginkgo-llm/src/evals/trajectories.test.ts` 脚本化模型剧本驱动全链路，锁定工具调用序列、终态类型、token 锚点、上下文投影与不变量门
-- **Tier B 真实模型评估（手动/夜间）**：`packages/apps/app-analytics/src/evals/tier-b.real-model.test.ts` 真实模型跑固定问题集，轨迹指标落盘基线对比；无 Key 自动跳过。**prompt/模型变更前后各跑一次**
+- **Tier B 真实模型评估（手动/夜间）**：外仓 app-analytics 携带的 `evals/tier-b`（真实模型跑固定问题集，轨迹指标落盘基线对比，无 Key 自动跳过）。**prompt/模型变更前后各跑一次**；在外仓工程内执行（平台主仓不再提供该脚本）
 
 ## 会话存储与操作
 

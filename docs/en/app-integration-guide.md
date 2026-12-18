@@ -3,7 +3,9 @@
 > Applicable version: after the platform consolidation (llm domain-neutralization + the artifact protocol).
 > This document is the **single authoritative entry point** for adding/integrating a Ginkgo platform app,
 > explained through two instances: analytics (the deep app) and general (the light app).
-> The single source of truth for protocol types: `packages/ginkgo-app-sdk/src/types.ts`.
+> The single source of truth for protocol types: `packages/ginkgo-app-sdk/src/types.ts`
+> (barrel entry; internally split by domain into six `src/contracts/` modules — manifest /
+> client / server / workspace / artifacts / turn — import paths are unaffected).
 > For the evolution roadmap of platform-side capability package extensions and third-party app
 > distribution, see the [Platform Ecosystem Roadmap](/en/platform-ecosystem-roadmap).
 
@@ -739,8 +741,8 @@ the HTTP mapping is provided by analytics' `httpHandlers`:
   `evals/trajectories.test.ts` are driven with `resolveAppTools`/`resolveAppPrompt` stubs
   (mechanism/domain decoupling verification).
 - **Real-model evaluation (Tier B)**: `src/evals/tier-b.real-model.test.ts` (inside the app
-  package, auto-skipped without a Key): `pnpm eval:tier-b`. Run it once before and once after any
-  prompt/model change, and compare baseline compliance rate and cost.
+  package, auto-skipped without a Key): run the eval script inside the app project. Run it once
+  before and once after any prompt/model change, and compare baseline compliance rate and cost.
 - Consistency between the few-shot examples and component schemas is guarded by
   `promptExamples.test.ts` (full parsing via createParser).
 
@@ -771,5 +773,5 @@ the HTTP mapping is provided by analytics' `httpHandlers`:
       (first-screen copy first) + append `outputLanguageInstruction(ctx)` to the system prompt
       (i18n-plan §4/§5)
 - [ ] Server-side package/asset resolution uses `@ginkgolab/app-sdk/package-resolution`; no `createRequire(import.meta.url)`
-- [ ] `pnpm verify` all green (lint + typecheck + test + build); run `pnpm eval:tier-b` once on
-      prompt changes
+- [ ] `pnpm verify` all green (lint + typecheck + test + build); run the Tier B eval inside the app
+      project once on prompt changes

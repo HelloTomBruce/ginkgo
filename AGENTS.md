@@ -5,7 +5,7 @@
 - 本项目是 **Ginkgo 智能体应用平台**（不是单一定制产品）。分层与依赖方向（单向，禁止逆向/跨层）：
   - **L4 宿主壳 `src/`**：装配（组合根）+ 通用 UI 框架（会话流/消息时间线/设置中心）+ API 薄壳——零应用领域语义；
   - **L3 应用包 `packages/apps/*`**：领域语义全自持（prompt/工具/交付物/客户端插槽组件/声明）；
-  - **L2 能力包 `packages/ginkgo-*`**：`llm`（领域中立编排）/ `sandbox`（沙箱原子工具）/ `datasources` / `components` / `chart-spec` / `methodology` / `app-sdk`（L0 协议层：契约唯一事实来源）。
+  - **L2 能力包 `packages/ginkgo-*`**：`llm`（领域中立编排）/ `sandbox`（沙箱原子工具）/ `datasources` / `components` / `chart-spec` / `methodology` / `app-sdk`（L0 协议层：契约唯一事实来源）。内核双包（`harness-core` / `llm`）的代码放置判据见两个包 README 首屏「代码放置判据」小节：跨请求复用的基础设施与状态机归 harness-core，单请求轮次编排归 llm。
 - **五条底座原则**（裁决一切新代码）：
   1. **契约先行**：一切扩展点在 app-sdk 声明——client 声明 UI 能力（`dashboardToolbar`/`workspaceView`/`workspaceMount`/`messageExtensions`/`resolvePresetQueries`/快捷动作 `Component`），server 声明运行时能力（`buildSystemPrompt`/`getTools`/`needsWorkspace`/`listArtifacts`/`refreshArtifact`）；
   2. **组合根唯一**：应用注册只发生在 bootstrap（dev 源码通道 / 安装解析）与 CLI 种子预装器（`seedInstaller.ts`）；`runtimeServers.ts` 是注册表透传（**零 appId 字面量**，守卫断言固化）；宿主其余代码禁止 appId 比较、缺省值散布（一律 import registry 的 `DEFAULT_APP_ID`/`getOrDefault`）；
@@ -35,7 +35,7 @@
 - **代码里不写死任何数据源**（id/名称/产品名）：数据源全部由用户在「设置 → 数据源」或 `config/datasources.json` 配置，代码不得用关键词嗅探源 id/name 来推断能力。
 - **跨源联合分析**：由 `config/cross-source-map.json` 的 `mappings` 驱动（注册表在 L2 `@ginkgolab/datasources/crossSource`——§4.1 下沉，analytics 与宿主路由面均从 L2 引用）——每条映射自带双侧数据源 id；「映射存在且双侧源当前激活」时 `cross_source_link` 工具、提示词规则段、欢迎语宣称三处经 `resolveCrossSourcePairs()` 同一判定联动开启，否则全部不出现。
 - **能力宣称**：由应用自治——`client.welcomeMessage` 是 defineApp 必填项（宿主兜底欢迎语领域中立，仅防 registry 异常形态）；依赖数据源的特性开关由服务端 `/api/datasources` 的 `features` 下发，客户端不做本地推断。
-- **推荐列表**：应用经 `client.resolvePresetQueries` 插槽运行时解析（analytics = 方法卡 `presetQuery` 合并集，实现在 `@ginkgolab/app-analytics/client`）；未声明则回落静态 `client.presetQueries`。新增方法卡即新增推荐项，不维护硬编码场景列表。
+- **推荐列表**：应用经 `client.resolvePresetQueries` 插槽运行时解析，未声明则回落静态 `client.presetQueries`；深度应用（如外仓 analytics）据此在运行时合并自身场景集合。新增推荐项随应用声明走，不维护硬编码场景列表。
 
 ## 常用命令
 
@@ -77,6 +77,7 @@
 4. `/api/apps/install` 必须保留安装开关与独立令牌门禁；
 5. `runtimeServers.ts` 零 appId 字面量；宿主装配链（registry/runtimeServers/bootstrap/packageManager/seedInstaller）不得静态 import 应用包（唯一白名单：dev 源码通道两文件；client 面文件禁 install 导入——RSC 双面实测死路）；
 6. analytics 领域旧 REST 路由（`/api/dashboards/*`、`/api/methodology`）不得回潮——已收编进应用 `httpHandlers` 接缝 + 宿主 catch-all；宿主数据源路由面不得 import 应用包。
+7. 文档回潮守卫：根 `package.json` / `README.md` / `AGENTS.md` 不得引用已迁出 workspace 的 `@ginkgolab` 包（外仓包只能以 npm 安装形态描述；白名单单一事实来源 `contractAllowlist.EXTERNAL_APP_PACKAGES`）。
 
 ## 文档语言
 

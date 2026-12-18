@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { EXTERNAL_APP_PACKAGES } from "./apps/contractAllowlist";
 
 /**
  * 架构守卫（可执行断言）。
@@ -507,6 +508,65 @@ describe("架构守卫", () => {
       offenders,
       [
         "宿主 src/lib 出现了 appId 字面量——应用身份必须来自注册表（DEFAULT_APP_ID / getOrDefault / manifest）。",
+        ...offenders,
+      ].join("\n")
+    ).toEqual([]);
+  });
+
+  it("根文档与脚本不得引用已迁出 workspace 的 @ginkgolab 包（外仓迁移残留守卫）", async () => {
+    // 背景：app-analytics / ppt / video / design 已迁出至外仓 ginkgo-apps 单仓。
+    // 架构守卫防的是代码回潮，防不了文档/脚本回潮——而 README / AGENTS / 根
+    // package.json 恰是新人与 agent 建立包边界心智的第一入口，过期引用会让
+    // 「两份事实来源」从文档面复发（eval:tier-b 指向不存在的 filter 即前车之鉴）。
+    // 规则：扫描三个入口文件的 @ginkgolab/* 引用；不在 workspace 实际包集合内、
+    // 且不在外仓白名单内的引用 → 失败。外仓白名单仅限 npm 安装/种子说明场景。
+    const workspacePkgs = new Set<string>();
+    for (const dir of ["packages", "packages/apps"]) {
+      const entries = await fs.readdir(path.join(REPO_ROOT, dir), {
+        withFileTypes: true,
+      });
+      for (const entry of entries) {
+        if (!entry.isDirectory()) continue;
+        try {
+          const pkg = JSON.parse(
+            await fs.readFile(
+              path.join(REPO_ROOT, dir, entry.name, "package.json"),
+              "utf-8"
+            )
+          );
+          if (typeof pkg.name === "string") workspacePkgs.add(pkg.name);
+        } catch {
+          // 无 package.json 的目录（如 seeds 组装产物）跳过
+        }
+      }
+    }
+    // 外仓已发布包：单一事实来源在 contractAllowlist.EXTERNAL_APP_PACKAGES
+    // （新增外仓迁出包只需在那里登记，此处与文档守卫自动同步）
+    const EXTERNAL_ALLOWED = EXTERNAL_APP_PACKAGES;
+    const targets = ["package.json", "README.md", "AGENTS.md"].map((f) =>
+      path.join(REPO_ROOT, f)
+    );
+    const offenders: string[] = [];
+    for (const file of targets) {
+      const lines = (await fs.readFile(file, "utf-8")).split("\n");
+      lines.forEach((line, index) => {
+        for (const m of line.matchAll(/@ginkgolab\/[a-z0-9-]+/g)) {
+          const name = m[0];
+          // 通配写法（如 @ginkgolab/app-*@0.4.5）不是具体包引用，跳过
+          if (name.endsWith("-")) continue;
+          if (workspacePkgs.has(name) || EXTERNAL_ALLOWED.has(name)) continue;
+          offenders.push(
+            `${path.relative(REPO_ROOT, file)}:${index + 1}  ${name}  ${line.trim().slice(0, 90)}`
+          );
+        }
+      });
+    }
+    expect(
+      offenders,
+      [
+        "根文档/脚本出现了已迁出 workspace 的包引用——外仓包只能以 npm 安装形态描述，",
+        "不得出现仓内路径（packages/apps/<name>）或本地脚本入口；",
+        "若为新增外仓包，请在 src/lib/apps/contractAllowlist.ts 登记 EXTERNAL_APP_PACKAGES 白名单。",
         ...offenders,
       ].join("\n")
     ).toEqual([]);

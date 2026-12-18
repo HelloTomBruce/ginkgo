@@ -7,6 +7,15 @@ streamText 生命周期、模型链韧性（WS-9）、流中继（StreamHub）�
 prompt、工具、交付物文案全部经四接缝由应用包注入
 （如 `@ginkgolab/app-analytics`）。
 
+## 代码放置判据（本包 vs @ginkgolab/harness-core 的边界）
+
+新增代码前先回答一个问题：**这段逻辑的生命周期是否等于一次 POST（单次对话请求）？**
+
+- **是 → 放本包（llm）**：单请求的轮次编排——turnAssembly（系统提示词/工具面装配）、finishPipeline（终态裁决/交付物提取/`onTaskFinish` 收尾）、上下文投影治理（computeBudget/projectMessages）、`platformPrompt`（只服务轮次装配的平台提示词）。
+- **否（跨请求复用的无状态基础设施或状态机）→ 放 `@ginkgolab/harness-core`**：streamHub、costLedger、taskStore、MCP 管理器、韧性 providers、`zodTool`/`ToolModeCapability`（sandbox 等其他能力包也消费，故归底座）。
+
+两个包的判据互为镜像，详见 `packages/ginkgo-harness-core/README.md` 同名小节。
+
 ## 包定位
 
 - **平台编排层**：位于宿主应用与通用 Harness 底座之间，只关心「如何安全地把一次
@@ -97,8 +106,8 @@ enabledSources / activeSources（MCP 源摘要）/ sessions（会话上下文通
   （凭证/并发/韧性/终态/治理；应用工具经 `resolveAppTools` stub 注入）。
 - `src/evals/trajectories.test.ts`（Tier A，CI）：脚本化模型剧本全链路断言——
   事件序列、单步锚点、投影、不变量门。
-- 真实模型评测（Tier B）在应用包：`pnpm eval:tier-b`
-  （`@ginkgolab/app-analytics/src/evals/`）。
+- 真实模型评测（Tier B）在应用工程内运行（如外仓 app-analytics 的
+  `src/evals/`），平台主仓不提供该脚本。
 
 ## 扩展指南
 

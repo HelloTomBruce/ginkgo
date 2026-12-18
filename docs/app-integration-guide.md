@@ -2,7 +2,9 @@
 
 > 适用版本：平台化收敛（llm 领域中立化 + 产物协议）之后。
 > 本文是新增/接入一个 Ginkgo 平台应用的**唯一规范入口**，以 analytics（深度应用）与
-> general（轻应用）为双实例讲解。协议类型唯一事实来源：`packages/ginkgo-app-sdk/src/types.ts`。
+> general（轻应用）为双实例讲解。协议类型唯一事实来源：`packages/ginkgo-app-sdk/src/types.ts`
+> （barrel 入口；内部按域物理拆分为 `src/contracts/` 六模块：manifest / client / server /
+> workspace / artifacts / turn，import 路径不受影响）。
 > 平台侧能力包扩展与第三方应用分发的演进路线见
 > [平台生态路线图](platform-ecosystem-roadmap.md)。
 
@@ -579,7 +581,7 @@ interface AppHttpHandler {
 - **平台机制回归**：`packages/ginkgo-llm/src/handler.test.ts` + `evals/trajectories.test.ts`
   用 `resolveAppTools`/`resolveAppPrompt` stub 驱动（机制与领域解耦验证）。
 - **真实模型评测（Tier B）**：`src/evals/tier-b.real-model.test.ts`（应用包内，缺 Key
-  自动跳过）：`pnpm eval:tier-b`。prompt/模型变更前后各跑一次，对比基线合规率与成本。
+  自动跳过）：在应用工程内运行其评测脚本。prompt/模型变更前后各跑一次，对比基线合规率与成本。
 - few-shot 示例与组件 schema 的一致性由 `promptExamples.test.ts` 守护（createParser
   全量解析）。
 
@@ -605,4 +607,4 @@ interface AppHttpHandler {
 - [ ] （可选但推荐）多语言：`client.messages` 提供 en 词条覆盖（首屏文案优先）+
       System Prompt 末尾追加 `outputLanguageInstruction(ctx)`（i18n-plan §4/§5）
 - [ ] 服务端依赖/资产定位使用 `@ginkgolab/app-sdk/package-resolution`，不写 `createRequire(import.meta.url)`
-- [ ] `pnpm verify` 全绿（lint + typecheck + test + build）；prompt 变更跑一次 `pnpm eval:tier-b`
+- [ ] `pnpm verify` 全绿（lint + typecheck + test + build）；prompt 变更在应用工程内跑一次 Tier B 评测
