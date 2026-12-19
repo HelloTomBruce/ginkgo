@@ -21,6 +21,17 @@ import { appPackageDir } from "@/lib/apps/pluginTree";
  * 2. 仅已启用应用（停用后不得再下发任意脚本）；
  * 3. 入口路径必须落在**该应用自己的包目录内**（防 `../../` 读取任意文件）。
  */
+// 更新后「重启生效」语义的客户端半边（docs/app-update-plan.md §4.4）：
+// 物理换入新包后，本路由若即时从盘上读 IIFE，会出现「新客户端 + 旧服务端」
+// 混合窗口。按进程缓存首读内容——重启前一直服务旧版（与注册表同一生效
+// 语义；dev-link 不钉：重建即重启进程，缓存天然失效且内容哈希 ETag 需实时读）。
+const clientEntryCache = new Map<string, { source: string; etag: string }>();
+
+/** 测试专用：清空钉住缓存（模拟新进程） */
+export function resetClientEntryCacheForTesting(): void {
+  clientEntryCache.clear();
+}
+
 export async function GET(
   _req: Request,
   context: { params: Promise<{ appId: string }> }
@@ -43,12 +54,6 @@ export async function GET(
   const app = appRegistry.get(appId);
   const clientEntry = app?.manifest.clientEntry;
   const packageName = app?.manifest.package;
-  console.warn(
-    `[dbg-ce] appId=${appId} has=${appRegistry.has(appId)} ` +
-      `keys=${JSON.stringify(Object.keys(app?.manifest ?? {}))} ` +
-      `clientEntry=${JSON.stringify(clientEntry)} ` +
-      `registryRef=${String(appRegistry === (globalThis as Record<string, unknown>).__ginkgo_app_registry__)}`
-  );
   if (!clientEntry || !packageName) {
     return NextResponse.json(
       { error: `App has no clientEntry: ${appId}` },
@@ -73,6 +78,30 @@ export async function GET(
   }
 
   try {
+    // 进程内钉住（仅安装态应用）：首读后缓存，混合窗口归零。
+    // 缓存键带 manifest.version——卸载→重装（注册表已是新定义、新版本）后
+    // 键变化自然失效，不会继续服务旧 IIFE（反向混合窗口）；更新场景注册表
+    // 版本不动，键不变，继续服务旧版直到重启（正向语义）。
+    const cacheKey = `${appId}@${app?.manifest.version ?? "0"}`;
+    const cached = devLink?.status !== "ready" ? clientEntryCache.get(cacheKey) : undefined;
+    if (cached) {
+      const request = _req;
+      if (request.headers.get("if-none-match") === cached.etag) {
+        return new Response(null, {
+          status: 304,
+          headers: { ETag: cached.etag, "Cache-Control": "no-cache" },
+        });
+      }
+      return new Response(cached.source, {
+        headers: {
+          "Content-Type": "application/javascript; charset=utf-8",
+          "Cache-Control": "no-cache",
+          ETag: cached.etag,
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
+
     const source = await fs.readFile(target, "utf-8");
     // 强校验器：应用版本变化即 ETag 变化（analytics IIFE ≈1.2MB，no-store 会让
     // 浏览器每次加载都全量重下重解析）。no-cache + ETag = 每次以 304 复核，
@@ -81,6 +110,10 @@ export async function GET(
     const etag = devLink?.status === "ready"
       ? `W/"${appId}-dev-${createHash("sha1").update(source).digest("hex").slice(0, 16)}"`
       : `W/"${appId}-${app?.manifest.version ?? "0"}-${source.length}"`;
+    // 首读入缓存（重启生效语义：服务端旧定义期间客户端也保持旧版）
+    if (devLink?.status !== "ready") {
+      clientEntryCache.set(cacheKey, { source, etag });
+    }
     const request = _req;
     if (request.headers.get("if-none-match") === etag) {
       return new Response(null, {

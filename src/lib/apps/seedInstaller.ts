@@ -5,11 +5,9 @@ import fssync from "node:fs";
 import path from "node:path";
 import { ensurePluginsDir } from "./appSpec";
 import { mutateAppsConfig, loadAppsConfig } from "./appConfigServer";
-import {
-  AppPackageManager,
-  runEnvironmentCheck,
-  withPluginsDirLock,
-} from "./packageManager";
+import { AppPackageManager } from "./packageManager";
+import { withPluginsDirLock } from "./appTreeLocks";
+import { runEnvironmentCheck } from "./envCheckRunner";
 import { isSeededEntry, type AppConfigEntry } from "./registry";
 import { upgradeClosureLinks } from "./closureProvision";
 import { migrateLegacyPluginTree } from "./pluginsMigration";
@@ -27,7 +25,7 @@ import {
   readPackageIdentity,
   resolveRuntimeNodeModules,
 } from "./pluginTree";
-import { getGinkgoHomeDir } from "@/lib/storagePaths";
+import { getGinkgoHomeDir, getStoragePath } from "@/lib/storagePaths";
 
 /**
  * CLI 种子预装器（单一应用模型迁移 Phase 4，§3.6）。
@@ -365,6 +363,37 @@ export async function preinstallSeedApps(): Promise<SeedPreinstallReport | null>
           ...declared,
           [seed.package]: declaredSpec,
         });
+
+        // 3.5 onUpdate（种子升级通道契约闭环，docs/app-update-plan.md §7）：
+        // 物理换入后、配置写回前，以**新种子代码**执行数据迁移。要求幂等
+        // （失败不阻断预装——种子升级不因此卡启动，留痕后下次升级重试）。
+        // 首装（无旧 seedVersion）不触发；仅升级路径（旧 seedVersion ≠ 新版）触发。
+        const previousSeedEntry = config.apps.find((item) => item.id === seed.id);
+        const fromSeedVersion = previousSeedEntry?.seedVersion;
+        if (fromSeedVersion && fromSeedVersion !== seed.version) {
+          try {
+            const seedPkg = await AppPackageManager.resolveInstalledPackage(seed.package);
+            if (typeof seedPkg.manifest.lifecycle?.onUpdate === "function") {
+              await seedPkg.manifest.lifecycle.onUpdate(
+                {
+                  workspaceDir: getStoragePath("data", "workspaces"),
+                  configDir: path.join(getGinkgoHomeDir(), "config"),
+                  pluginsDir,
+                },
+                fromSeedVersion,
+                seed.version
+              );
+              console.log(
+                `[seeds] ${seed.id} onUpdate 已执行（${fromSeedVersion} → ${seed.version}）`
+              );
+            }
+          } catch (err: unknown) {
+            console.warn(
+              `[seeds] ${seed.id} onUpdate 失败（不阻断预装；迁移需保证幂等，下次升级重试）:`,
+              err instanceof Error ? err.message : String(err)
+            );
+          }
+        }
 
         // 4. envCheck 快照照记（种子信任通道：跳过交互握手，非阻断降级）
         let envCheckSnapshot: AppConfigEntry["envCheckSnapshot"];

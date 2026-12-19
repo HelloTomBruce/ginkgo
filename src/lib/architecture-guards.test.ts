@@ -254,6 +254,14 @@ describe("架构守卫", () => {
       "src/lib/apps/packageManager.ts",
       "src/lib/apps/seedInstaller.ts",
       "src/lib/apps/appConfigServer.ts",
+      // 应用安装/更新装配链新增成员（同一「不得静态 import 应用包」白名单约束）
+      "src/lib/apps/pluginTree.ts",
+      "src/lib/apps/appUpdater.ts",
+      "src/lib/apps/appHandshake.ts",
+      "src/lib/apps/appTreeLocks.ts",
+      "src/lib/apps/envCheckRunner.ts",
+      "src/lib/apps/appInstallGate.ts",
+      "src/lib/apps/updateCheck.ts",
     ];
     const offenses: string[] = [];
     for (const rel of targets) {
@@ -452,17 +460,26 @@ describe("架构守卫", () => {
     ).toEqual([]);
   });
 
-  it("安装接口的门禁开关必须存在（防止有人把高危能力改成默认开启）", async () => {
-    const routePath = path.join(
-      REPO_ROOT,
-      "src/app/api/apps/install/route.ts"
-    );
-    const source = await fs.readFile(routePath, "utf-8");
+  it("安装/更新接口的门禁开关必须存在（防止有人把高危能力改成默认开启）", async () => {
+    // 安装与更新共用 appInstallGate 闸门——两路由都必须经它走三重门禁，
+    // 闸门模块持有开关/令牌/默认关闭的全部安全决策（改动必须在 review 中显式讨论）
+    const gatePath = path.join(REPO_ROOT, "src/lib/apps/appInstallGate.ts");
+    const gateSource = await fs.readFile(gatePath, "utf-8");
+    expect(gateSource).toContain("GINKGO_ALLOW_APP_INSTALL");
+    expect(gateSource).toContain("GINKGO_APP_INSTALL_TOKEN");
+    expect(gateSource).toContain("x-ginkgo-install-token");
+    expect(gateSource).toMatch(/!==\s*["']1["']/);
 
-    // 默认关闭 + 独立令牌：两者都是安全决策，改动必须在 review 中被显式讨论
-    expect(source).toContain("GINKGO_ALLOW_APP_INSTALL");
-    expect(source).toContain("GINKGO_APP_INSTALL_TOKEN");
-    expect(source).toMatch(/!==\s*["']1["']/);
+    for (const rel of [
+      "src/app/api/apps/install/route.ts",
+      "src/app/api/apps/[appId]/update/route.ts",
+    ]) {
+      const source = await fs.readFile(path.join(REPO_ROOT, rel), "utf-8");
+      expect(
+        source,
+        `${rel} 必须经 assertAppInstallGate 走共享闸门（不得绕过或内联旁路）`
+      ).toContain("assertAppInstallGate");
+    }
   });
 
   it("宿主 src/lib 不得出现 appId 字面量（组合根唯一；白名单：registry / defaultAppsConfig）", async () => {

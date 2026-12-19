@@ -1,0 +1,148 @@
+import type { AppPermission } from "@ginkgolab/app-sdk";
+import { checkAppCompatibility, currentHostRuntime } from "@ginkgolab/app-sdk";
+import type { AppConfigFile } from "./registry";
+import { isSeededEntry } from "./registry";
+
+/**
+ * 安装握手器（单一事实来源，installPackage 三条通道共用——计划 §3 原则 3：
+ * 兼容/种子/全权/交叉校验/权限五段判定收敛一处，消除三份手写拷贝的漂移）。
+ *
+ * 输入是**纯数据 manifest 形态**（不是已执行的包代码）：
+ *   - staged 通道传 dist/manifestMeta.js 的静态解析结果（握手前零代码执行）；
+ *   - mock/legacy 通道传已载入定义投影出的同形态纯数据。
+ * envCheck 由调用方在握手之外执行（staged 握手前**不**执行包代码，是安全红线；
+ * mock/legacy 因为定义已载入，调用方可自行 runEnvironmentCheck 后附带）。
+ */
+
+/** 握手输入：manifest 的纯数据投影（与 StagedManifestData 同构） */
+export interface HandshakeManifestData {
+  id: string;
+  name?: string;
+  version?: string;
+  package?: string;
+  permissions?: string[];
+  engines?: { platform?: string };
+  clientAbi?: number;
+}
+
+export interface HandshakeOptions {
+  acknowledgedPermissions?: readonly string[];
+  acknowledgedFullAccess?: boolean;
+  /** 期望包名（npm spec 解析结果）；用于交叉校验 manifest.package */
+  expectedPackageName?: string;
+}
+
+export type HandshakeVerdict =
+  | { ok: true; appId: string; name?: string }
+  | {
+      ok: false;
+      appId: string;
+      name?: string;
+      code:
+        | "incompatible_app"
+        | "install_failed"
+        | "full_access_required"
+        | "permissions_required";
+      message: string;
+      requiredPermissions?: AppPermission[];
+    };
+
+/** 兼容性未验证时的弃用告警文案（迁移期关键信号，三通道必须一致发出） */
+export const COMPAT_UNVERIFIED_MESSAGE =
+  "未声明 engines/clientAbi（兼容性未验证），将安装；0.4 起未声明的包将被拒绝安装。";
+
+export function assertAppHandshake(
+  manifest: HandshakeManifestData,
+  config: AppConfigFile,
+  options: HandshakeOptions = {}
+): HandshakeVerdict {
+  const appId = manifest.id;
+
+  // 1. 兼容性（含未验证弃用告警——三通道同源，避免漂移）
+  const compat = checkAppCompatibility(
+    {
+      version: manifest.version,
+      engines: manifest.engines,
+      clientAbi: manifest.clientAbi,
+    },
+    currentHostRuntime()
+  );
+  if (!compat.ok) {
+    return {
+      ok: false,
+      appId,
+      code: "incompatible_app",
+      message: compat.detail,
+    };
+  }
+  if (compat.unverified) {
+    console.warn(`[packageManager] 应用 [${appId}] ${COMPAT_UNVERIFIED_MESSAGE}`);
+  }
+
+  // 2. 种子保护：动态包不得覆盖平台种子应用
+  const existingEntry = config.apps.find((item) => item.id === appId);
+  if (existingEntry && isSeededEntry(existingEntry)) {
+    return {
+      ok: false,
+      appId,
+      code: "install_failed",
+      message: `应用 id [${appId}] 属于平台种子应用，不允许被动态包覆盖`,
+    };
+  }
+
+  // 3. 全权握手（W3-L1）：未声明权限清单 = 本机完整访问权，须显式确认
+  if (
+    !isSeededEntry(config.apps.find((item) => item.id === appId) ?? { id: appId }) &&
+    !(manifest.permissions?.length) &&
+    options.acknowledgedFullAccess !== true
+  ) {
+    return {
+      ok: false,
+      appId,
+      code: "full_access_required",
+      message:
+        "该应用未声明权限清单：安装即授予本机完整访问权（服务端代码执行与文件/网络访问）。请确认后重试。",
+    };
+  }
+
+  // 4. 交叉校验：manifest.package 与实际安装包名一致（防冒名）
+  if (manifest.package && options.expectedPackageName && manifest.package !== options.expectedPackageName) {
+    return {
+      ok: false,
+      appId,
+      code: "install_failed",
+      message: `manifest.package (${manifest.package}) 与实际安装包 (${options.expectedPackageName}) 不一致`,
+    };
+  }
+
+  // 5. 权限差量握手：未经确认的新权限 → 409（成功响应/重试再带 envCheck）
+  const unacknowledged = diffUnacknowledgedPermissionsLocal(
+    manifest.permissions,
+    options.acknowledgedPermissions
+  );
+  if (unacknowledged.length > 0) {
+    return {
+      ok: false,
+      appId,
+      name: manifest.name,
+      code: "permissions_required",
+      requiredPermissions: unacknowledged,
+      message: `应用 [${manifest.name ?? appId}] 申请了 ${unacknowledged.length} 项权限，需确认后才会启用`,
+    };
+  }
+
+  return { ok: true, appId, name: manifest.name };
+}
+
+/**
+ * 权限差量：已声明权限中未出现在「已确认集合」里的 = 需要用户确认。
+ * （本地收敛实现，避免三通道各自调用 SDK 助手时口径漂移；SDK 侧
+ * diffUnacknowledgedPermissions 语义与此一致——保留它供 SDK 自身消费。）
+ */
+function diffUnacknowledgedPermissionsLocal(
+  declared: readonly string[] | undefined,
+  acknowledged: readonly string[] | undefined
+): AppPermission[] {
+  const ack = new Set(acknowledged ?? []);
+  return (declared ?? []).filter((p) => !ack.has(p)) as AppPermission[];
+}

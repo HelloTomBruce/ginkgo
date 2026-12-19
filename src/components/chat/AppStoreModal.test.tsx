@@ -45,6 +45,37 @@ describe("AppStoreModal 应用中心组件", () => {
           json: () => Promise.resolve({ apps: mockApps }),
         });
       }
+      if (url === "/api/apps/updates/check") {
+        return Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              updates: [
+                {
+                  appId: "design",
+                  currentVersion: "1.0.0",
+                  latestVersion: "1.1.0",
+                  hasUpdate: true,
+                },
+                { appId: "analytics", hasUpdate: false },
+              ],
+            }),
+        });
+      }
+      if (url.includes("/update") && url.includes("design")) {
+        return Promise.resolve({
+          ok: false,
+          status: 409,
+          json: () =>
+            Promise.resolve({
+              success: false,
+              appId: "design",
+              code: "permissions_required",
+              name: "体验设计工坊",
+              requiredPermissions: ["datasources.read"],
+            }),
+        });
+      }
       if (url.includes("/toggle")) {
         return Promise.resolve({
           ok: true,
@@ -209,5 +240,47 @@ describe("AppStoreModal 应用中心组件", () => {
 
     // 若停在已失效的分类筛选上，列表会是空的、这条断言就不会通过
     await waitFor(() => expect(screen.getByText("智能数据分析")).toBeDefined());
+  });
+
+  it("registry 源应用显示可升级徽标与更新按钮（内置应用不显示）", async () => {
+    render(<AppStoreModal isOpen={true} onClose={() => {}} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("update-available-badge")).toBeDefined();
+    });
+    expect(screen.getByTestId("update-app-button")).toBeDefined();
+    // 内置（seeded）应用无更新按钮
+    expect(
+      document.querySelector('[data-testid="update-app-button"]')
+        ?.textContent ?? ""
+    ).not.toContain("更新中");
+    const buttons = document.querySelectorAll('[data-testid="update-app-button"]');
+    expect(buttons).toHaveLength(1); // 只有 design（非内置 + hasUpdate）有按钮
+  });
+
+  it("点击更新 → 409 delta 握手 → 复用权限确认面板（更新模式）", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<AppStoreModal isOpen={true} onClose={() => {}} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("update-app-button")).toBeDefined();
+    });
+    fireEvent.click(screen.getByTestId("update-app-button"));
+
+    // window.confirm 默认 true → POST /update → 409 delta → 权限面板复用
+    await waitFor(() => {
+      expect(screen.getByTestId("permission-confirm-panel")).toBeDefined();
+    });
+    expect(screen.getByText("datasources.read")).toBeDefined();
+    // 确认后走 /update 重试（POST 带 acknowledgedPermissions）
+    fireEvent.click(screen.getByTestId("confirm-permissions-button"));
+    await waitFor(() => {
+      const updateCalls = (global.fetch as ReturnType<typeof vi.fn>).mock.calls.filter(
+        ([u, opts]) =>
+          String(u).includes("design/update") &&
+          (opts as { body?: string })?.body?.includes("acknowledgedPermissions")
+      );
+      expect(updateCalls.length).toBeGreaterThan(0);
+    });
   });
 });

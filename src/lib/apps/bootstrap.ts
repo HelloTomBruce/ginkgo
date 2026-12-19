@@ -1,12 +1,12 @@
+import path from "node:path";
 import { appRegistry, isSeededEntry } from "./registry";
 import { isDevWorkspaceSource, resolveWorkspaceInstallDevApp } from "./workspaceAppsInstallDev";
 import { loadAppsConfigWithFallback } from "./appConfigServer";
-import {
-  AppPackageManager,
-  runEnvironmentCheck,
-  type InstalledAppLoadFailure,
-} from "./packageManager";
-import { getGinkgoHomeDir, getConfigDir } from "@/lib/storagePaths";
+import { AppPackageManager, type InstalledAppLoadFailure } from "./packageManager";
+import { runEnvironmentCheck } from "./envCheckRunner";
+import { withPluginsDirLock } from "./appTreeLocks";
+import { getGinkgoHomeDir, getConfigDir, getPluginsDir } from "@/lib/storagePaths";
+import { sweepOrphanPluginArtifacts } from "./pluginTree";
 import {
   isDevAppsEnabled,
   resolveDevLinkPaths,
@@ -76,6 +76,28 @@ async function runBootstrap(): Promise<AppsBootstrapReport> {
         { enabled: entry.enabled !== false }
       );
     }
+  }
+
+  // 1.6 启动期孤儿清扫：更新/安装事务中途崩溃留下的备份与 staging 目录
+  //     （非阻断——清扫失败不影响应用载入，下次启动重试）。
+  //     持与安装/更新同一把跨进程锁：多副本共享 storage root 时，防止本副本
+  //     清扫误删另一副本在途事务的 .update-backup-*（否则对端 rollback 的
+  //     rename 会失败且 appRoot 已被 fs.rm → 应用树丢失）。
+  try {
+    const swept = await withPluginsDirLock(() =>
+      sweepOrphanPluginArtifacts(getPluginsDir())
+    );
+    if (swept.length > 0) {
+      console.warn(
+        `[apps] 已清扫 ${swept.length} 个孤儿事务目录（上次更新/安装未正常收尾）: ` +
+          swept.map((p) => path.basename(p)).join(", ")
+      );
+    }
+  } catch (err: unknown) {
+    console.warn(
+      "[apps] 孤儿事务目录清扫失败（已忽略）:",
+      err instanceof Error ? err.message : String(err)
+    );
   }
 
   // 2. 载入配置声明的第三方应用（单个失败不阻断其余；dev 通道已注册的 id 跳过）

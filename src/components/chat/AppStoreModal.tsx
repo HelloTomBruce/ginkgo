@@ -14,11 +14,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   FlaskConical,
-  Trash2,
   Copy,
-  TrendingUp,
-  Bot,
-  Palette,
   Boxes,
   X,
   RotateCcw,
@@ -26,9 +22,11 @@ import {
 import {
   describeAppPermission,
   type AppHealthCheckResult,
+  type AppManifest,
 } from "@ginkgolab/app-sdk";
 import type { EnvCheckReport } from "@ginkgolab/app-sdk";
 import { EnvCheckMatrix } from "./EnvCheckMatrix";
+import { AppStoreCard } from "./app-store/AppStoreCard";
 import { toast } from "@/lib/toast";
 import { useLocale } from "@/i18n";
 
@@ -58,27 +56,28 @@ export interface AppStoreItem {
   loadError?: string;
   /** 健康检查结果（与 SDK 契约同源，避免本地重复定义漂移） */
   health: AppHealthCheckResult;
+  /** 应用清单（版本号展示与 pendingRestart 对照用） */
+  manifest?: AppManifest;
+  /** 已更新未重启（内存版本 ≠ 盘上版本，重启生效语义徽标） */
+  pendingRestart?: boolean;
+  /** 盘上新版本（pendingRestart 时有值） */
+  diskVersion?: string;
+}
+
+/** 批量检查更新结果（POST /api/apps/updates/check 的单条形状） */
+export interface AppUpdateInfo {
+  appId: string;
+  currentVersion?: string;
+  latestVersion?: string;
+  hasUpdate: boolean;
+  skipped?: string;
+  error?: string;
 }
 
 export interface AppStoreModalProps {
   isOpen: boolean;
   onClose: () => void;
   onAppsChanged?: () => void;
-}
-
-function renderAppIcon(iconName: string, className = "w-5 h-5") {
-  switch (iconName?.toLowerCase()) {
-    case "trendingup":
-    case "barchart3":
-      return <TrendingUp className={className} />;
-    case "bot":
-    case "sparkles":
-      return <Bot className={className} />;
-    case "palette":
-      return <Palette className={className} />;
-    default:
-      return <Boxes className={className} />;
-  }
 }
 
 export function AppStoreModal({
@@ -102,15 +101,43 @@ export function AppStoreModal({
     name?: string;
     packageSpec: string;
     permissions: string[];
+    /** 更新通道复用同一确认面板：mode=update 时确认走 /update 重试 */
+    mode?: "install" | "update";
+    appId?: string;
   } | null>(null);
   /** 全权握手第一步的产物（W3-L1）：未声明权限清单的应用 = 本机完整访问权 */
   const [pendingFullAccess, setPendingFullAccess] = useState<{
     name?: string;
     packageSpec: string;
+    mode?: "install" | "update";
+    appId?: string;
   } | null>(null);
   const [copiedCmd, setCopiedCmd] = useState(false);
   /** 安装期环境校验报告（底座执行、非阻断；409 与成功响应均可能携带） */
   const [envCheck, setEnvCheck] = useState<EnvCheckReport | null>(null);
+  /** 批量检查更新结果（打开应用中心时一次性拉取；失败静默＝无徽标） */
+  const [updateInfos, setUpdateInfos] = useState<Record<string, AppUpdateInfo>>({});
+  /** 更新中的 appId 与忙碌态 */
+  const [isUpdating, setIsUpdating] = useState(false);
+  const [updateTarget, setUpdateTarget] = useState<string | null>(null);
+
+  /** 打开应用中心时批量检查更新（只读；registry 源；TTL 缓存在服务端） */
+  useEffect(() => {
+    if (!isOpen) return;
+    const controller = new AbortController();
+    fetch("/api/apps/updates/check", { method: "POST", signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { updates?: AppUpdateInfo[] } | null) => {
+        if (!data?.updates) return;
+        const map: Record<string, AppUpdateInfo> = {};
+        for (const info of data.updates) map[info.appId] = info;
+        setUpdateInfos(map);
+      })
+      .catch(() => {
+        // 静默：检查失败只是没有升级徽标（离线/私有源不可达是常态）
+      });
+    return () => controller.abort();
+  }, [isOpen, apps]);
 
   /** 取数唯一实现（挂载 effect 与手动刷新共用，避免两份 fetch 逻辑漂移） */
   const loadApps = useCallback(
@@ -278,9 +305,34 @@ export function AppStoreModal({
     }
   };
 
-  /** 用户确认"本机完整访问权"后重试安装（W3-L1 全权握手第二步） */
+  /** 用户确认"本机完整访问权"后重试（mode=update 走 /update，否则走安装） */
   const handleConfirmFullAccess = async () => {
     if (!pendingFullAccess) return;
+    if (pendingFullAccess.mode === "update" && pendingFullAccess.appId) {
+      setIsUpdating(true);
+      setInstallError(null);
+      try {
+        const res = await fetch(`/api/apps/${pendingFullAccess.appId}/update`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ acknowledgedFullAccess: true }),
+        });
+        const data = (await res.json()) as { toVersion?: string; error?: string };
+        if (!res.ok) {
+          setInstallError(data.error || t("appStore.updateFailedHttp", { status: res.status }));
+          return;
+        }
+        toast.success(t("appStore.updateSuccess", { version: data.toVersion ?? "" }));
+        setPendingFullAccess(null);
+        await fetchApps();
+        onAppsChanged?.();
+      } catch (err) {
+        setInstallError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setIsUpdating(false);
+      }
+      return;
+    }
     setIsInstalling(true);
     setInstallError(null);
     try {
@@ -305,9 +357,89 @@ export function AppStoreModal({
     }
   };
 
-  /** 用户确认权限后重试安装 */
+  /** 更新入口：确认后 POST /update（409 握手复用同一确认面板） */
+  const handleUpdate = async (appId: string) => {
+    const app = apps.find((a) => a.id === appId);
+    const info = updateInfos[appId];
+    const target = info?.latestVersion ?? "latest";
+    if (!window.confirm(t("appStore.updateConfirm", { name: app?.name ?? appId, version: target }))) {
+      return;
+    }
+    setIsUpdating(true);
+    setUpdateTarget(appId);
+    setInstallError(null);
+    try {
+      const res = await fetch(`/api/apps/${appId}/update`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const data = (await res.json()) as {
+        success?: boolean;
+        toVersion?: string;
+        name?: string;
+        error?: string;
+        fullAccess?: boolean;
+        requiredPermissions?: string[];
+      };
+      if (res.status === 409 && data.fullAccess === true) {
+        setPendingFullAccess({ name: data.name, packageSpec: "", mode: "update", appId });
+        return;
+      }
+      if (res.status === 409 && Array.isArray(data.requiredPermissions)) {
+        setPendingPermissions({
+          name: data.name,
+          packageSpec: "",
+          permissions: data.requiredPermissions,
+          mode: "update",
+          appId,
+        });
+        return;
+      }
+      if (!res.ok) {
+        setInstallError(data.error || t("appStore.updateFailedHttp", { status: res.status }));
+        return;
+      }
+      toast.success(t("appStore.updateSuccess", { version: data.toVersion ?? "" }));
+      await fetchApps();
+      onAppsChanged?.();
+    } catch (err) {
+      setInstallError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsUpdating(false);
+      setUpdateTarget(null);
+    }
+  };
+
+  /** 用户确认权限后重试（mode=update 走 /update，否则走安装） */
   const handleConfirmPermissions = async () => {
     if (!pendingPermissions) return;
+    if (pendingPermissions.mode === "update" && pendingPermissions.appId) {
+      // 更新两段握手第二步：带「旧集合 ∪ 新增」重试
+      setIsUpdating(true);
+      setInstallError(null);
+      try {
+        const res = await fetch(`/api/apps/${pendingPermissions.appId}/update`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ acknowledgedPermissions: pendingPermissions.permissions }),
+        });
+        const data = (await res.json()) as { toVersion?: string; error?: string };
+        if (!res.ok) {
+          setInstallError(data.error || t("appStore.updateFailedHttp", { status: res.status }));
+          return;
+        }
+        toast.success(t("appStore.updateSuccess", { version: data.toVersion ?? "" }));
+        setPendingPermissions(null);
+        await fetchApps();
+        onAppsChanged?.();
+      } catch (err) {
+        setInstallError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setIsUpdating(false);
+      }
+      return;
+    }
     setIsInstalling(true);
     setInstallError(null);
     try {
@@ -674,150 +806,21 @@ export function AppStoreModal({
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {filteredApps.map((app) => {
-                const isHealthy = app.health.healthy;
-
-                return (
-                  <div
-                    key={app.id}
-                    className={`p-3.5 rounded-xl border transition-all flex flex-col justify-between gap-3 ${
-                      app.enabled
-                        ? "bg-card border-border shadow-2xs"
-                        : "bg-surface-sunken/40 border-border/60 opacity-70"
-                    }`}
-                  >
-                    <div>
-                      {/* 卡片头部：图标、名称、徽标 */}
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-9 h-9 rounded-lg bg-surface-sunken border border-border flex items-center justify-center text-foreground shrink-0 shadow-2xs">
-                            {renderAppIcon(app.icon, "w-4 h-4")}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="font-semibold text-foreground text-xs leading-none truncate">
-                                {app.name}
-                              </span>
-                              {app.category && (
-                                <span className="text-2xs px-1.5 py-0.5 rounded bg-brand-soft text-brand-fg shrink-0 font-normal">
-                                  {app.category}
-                                </span>
-                              )}
-                              {app.builtin && (
-                                <span className="text-2xs px-1 py-0.5 rounded bg-surface-sunken text-foreground-faint shrink-0 border border-border">
-                                  {t("appStore.builtin")}
-                                </span>
-                              )}
-                              {app.devLinked && (
-                                <span
-                                  className="text-2xs px-1.5 py-0.5 rounded bg-gold-soft text-gold-fg shrink-0 font-normal"
-                                  title={t("appStore.devLinkedTitle")}
-                                >
-                                  {t("appStore.devLinked")}
-                                </span>
-                              )}
-                            </div>
-                            <span className="text-2xs text-foreground-faint font-mono mt-0.5 block truncate">
-                              ID: {app.id} {app.package ? `· ${app.package}` : ""}
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* 启停开关 */}
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            role="switch"
-                            aria-checked={app.enabled}
-                            disabled={app.devLinked}
-                            onClick={() => handleToggle(app.id, app.enabled)}
-                            className={`w-9 h-5 rounded-full transition-colors relative ${
-                              app.devLinked
-                                ? "opacity-50 cursor-not-allowed"
-                                : "cursor-pointer"
-                            } ${app.enabled ? "bg-brand-fg" : "bg-border-strong"}`}
-                            title={
-                              app.devLinked
-                                ? t("appStore.devLinkedTitle")
-                                : app.enabled
-                                  ? t("datasource.disable")
-                                  : t("datasource.enable")
-                            }
-                          >
-                            <span
-                              className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-card shadow-xs transition-transform ${
-                                app.enabled ? "translate-x-4" : "translate-x-0"
-                              }`}
-                            />
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* 描述文本 */}
-                      <p className="text-11 text-foreground-subtle leading-relaxed mt-2.5 line-clamp-2">
-                        {app.description || t("appStore.noDescription")}
-                      </p>
-                    </div>
-
-                    {/* 卡片底部：健康状态与操作按钮 */}
-                    <div className="border-t border-border-subtle pt-2 flex items-center justify-between text-11">
-                      {/* 健康指示 */}
-                      <div className="flex items-center gap-1.5">
-                        {isHealthy ? (
-                          <span className="inline-flex items-center gap-1 text-success-fg">
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>{t("appStore.healthReady")}</span>
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setRemediationTarget(app)}
-                            className="inline-flex items-center gap-1 text-warning-fg hover:underline cursor-pointer"
-                            title={t("appStore.remediationHint")}
-                          >
-                            <AlertTriangle className="w-3.5 h-3.5" />
-                            <span>
-                              {app.isRegistered
-                                ? t("appStore.healthMissing")
-                                : t("appStore.healthLoadFailed")}
-                            </span>
-                          </button>
-                        )}
-                      </div>
-
-                      {/* 安装来源标签（W3-L1c 审计/展示） */}
-                      {!app.builtin && app.installSource && (
-                        <span
-                          className="px-1.5 py-0.5 rounded border border-border text-11 text-foreground-subtle shrink-0"
-                          title={t("appStore.installSourceTitle")}
-                        >
-                          {app.installSource === "registry"
-                            ? t("appStore.sourceRegistry")
-                            : t("appStore.sourceTarball")}
-                        </span>
-                      )}
-
-                      {/* 卸载操作（仅非内置应用支持；dev-link 中禁用） */}
-                      {!app.builtin && (
-                        <button
-                          type="button"
-                          disabled={app.devLinked}
-                          onClick={() => handleUninstall(app.id)}
-                          className={`p-1 rounded-md transition-colors flex items-center gap-1 text-11 ${
-                            app.devLinked
-                              ? "text-foreground-faint cursor-not-allowed"
-                              : "text-danger-fg hover:bg-danger-soft/40 cursor-pointer"
-                          }`}
-                          title={app.devLinked ? t("appStore.devLinkedTitle") : t("appStore.uninstallTitle")}
-                        >
-                          <Trash2 className="w-3 h-3" />
-                          <span>{t("appStore.uninstall")}</span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {filteredApps.map((app) => (
+                <AppStoreCard
+                  key={app.id}
+                  app={app}
+                  updateInfo={updateInfos[app.id]}
+                  isUpdating={isUpdating}
+                  isUpdateTarget={updateTarget === app.id}
+                  onToggle={(appId, enabled) => void handleToggle(appId, enabled)}
+                  onUninstall={(appId) => void handleUninstall(appId)}
+                  onUpdate={(appId) => void handleUpdate(appId)}
+                  onRemediate={setRemediationTarget}
+                />
+              ))}
+            </div>
             </div>
           )}
         </div>

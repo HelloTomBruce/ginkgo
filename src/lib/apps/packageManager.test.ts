@@ -3,10 +3,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import {
-  AppPackageManager,
-  runEnvironmentCheck,
-} from "./packageManager";
+import { AppPackageManager } from "./packageManager";
+import { runEnvironmentCheck } from "./envCheckRunner";
 import { appRegistry } from "./registry";
 import { loadAppsConfig } from "./appConfigServer";
 import { resetStorageRootCacheForTesting } from "@/lib/storagePaths";

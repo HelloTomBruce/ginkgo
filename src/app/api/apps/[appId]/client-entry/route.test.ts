@@ -9,7 +9,8 @@ vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/server")>()),
   connection: async () => {},
 }));
-import { GET } from "./route";
+import { GET, resetClientEntryCacheForTesting } from "./route";
+import { beforeEach } from "vitest";
 import { appRegistry } from "@/lib/apps/registry";
 import type { AppPackageDefinition } from "@ginkgolab/app-sdk";
 
@@ -24,6 +25,9 @@ function routeCtx(appId: string) {
 }
 
 describe("GET /api/apps/[appId]/client-entry 客户端入口下发", () => {
+  // 进程内钉住缓存（重启生效语义）按用例清空——模拟每个用例新进程
+  beforeEach(() => resetClientEntryCacheForTesting());
+
   beforeAll(async () => {
     home = await fs.mkdtemp(path.join(os.tmpdir(), "ginkgo-client-entry-"));
     previousHome = process.env.GINKGO_HOME;
@@ -119,5 +123,26 @@ describe("GET /api/apps/[appId]/client-entry 客户端入口下发", () => {
     registerApp({ clientEntry: "dist/missing.js" });
     const res = await GET(new Request("http://x"), routeCtx("entry-demo"));
     expect(res.status).toBe(404);
+  });
+
+  it("进程内钉住：盘上文件变化后仍服务首读内容（重启生效语义）", async () => {
+    if (appRegistry.has("entry-demo")) appRegistry.unregister("entry-demo");
+    registerApp();
+    const req = new Request("http://localhost/api/apps/entry-demo/client-entry");
+    const res1 = await GET(req, { params: Promise.resolve({ appId: "entry-demo" }) });
+    expect(res1.status).toBe(200);
+    const body1 = await res1.text();
+
+    // 模拟更新 commit 后未重启：盘上文件被换入新内容
+    const distFile = path.join(
+      home, "plugins", "apps", "_demo_app-entry", "node_modules", "@demo", "app-entry", "dist", "client-runtime.global.js"
+    );
+    await fs.writeFile(distFile, "var NEW = 'replaced-on-disk';", "utf-8");
+
+    // 钉住：仍服务首读旧版（重启前混合窗口归零）
+    const res2 = await GET(req, { params: Promise.resolve({ appId: "entry-demo" }) });
+    expect(res2.status).toBe(200);
+    expect(await res2.text()).toBe(body1);
+    expect(body1).not.toContain("replaced-on-disk");
   });
 });

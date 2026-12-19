@@ -132,38 +132,61 @@ export async function ensurePluginsDir(): Promise<string> {
 /**
  * 从绝对路径加载第三方应用模块。
  *
- * 两条通道都必须保留，缺一不可：
- *   1. `require`（经 createRequire）：在 vitest 的 vm 沙箱里也能工作，且
- *      Node ≥ 22.12 支持 `require(esm)`；
- *   2. 原生 `import()`（经 Function 构造绕开打包器）：Next 的 Turbopack 会把
- *      `import(变量)` 改写成内置 loader，对任意绝对路径报
- *      "Cannot find module as expression is too dynamic"；而 Function 形式
- *      在 vm 沙箱里会报 ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING。
+ * 四条通道都必须保留，缺一不可：
+ *   1. `new Function` 动态 import：说明符不进打包器分析图，生产环境最可靠
+ *      （Next 的 Turbopack 会把 `import(变量)` 改写为内置 loader，对任意绝对
+ *      路径报 "Cannot find module as expression is too dynamic"）；
+ *   2. 源内 `import()` + ignore 注释：vite/vitest 语境（vmThreads）经 SSR
+ *      转译后可用真实加载（devAppLoader 同款实证形态）；生产打包器被注释
+ *      约束跳过分析，等价原生 import；
+ *   3. 原生 `import()`（经 Function 构造绕开打包器）——与 1 相同保留为兜底；
+ *      vitest 的 vm 沙箱没有动态 import 回调
+ *      （ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING）；
+ *   4. createRequire：Node ≥ 22.12 支持 `require(esm)`（真实 Node 环境；
+ *      vitest vm 桥接的 require 不支持 ESM——.mjs/.js 均报 CJS 解析错）。
  */
-async function loadModuleFromFile(
+export async function loadModuleFromFile(
   entryPath: string,
   packageName: string
 ): Promise<LoadedModule> {
-  let requireError: unknown;
-  try {
-    const localRequire = createRequire(entryPath);
-    return localRequire(entryPath) as LoadedModule;
-  } catch (err) {
-    requireError = err;
-  }
+  const errors: string[] = [];
+  const detail = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+  // 1. new Function 动态 import（生产主通道）
   try {
     const nativeImport = new Function(
       "specifier",
       "return import(specifier)"
     ) as (specifier: string) => Promise<LoadedModule>;
-    return await nativeImport(pathToFileURL(entryPath).href);
-  } catch (importError) {
-    const detail = (e: unknown) => (e instanceof Error ? e.message : String(e));
-    throw new Error(
-      `包 "${packageName}" 载入失败（require: ${detail(requireError)}；import: ${detail(importError)}）`
-    );
+    const viaNative = await nativeImport(pathToFileURL(entryPath).href);
+    if (viaNative) return viaNative;
+    errors.push("native-import: 模块返回空");
+  } catch (err) {
+    errors.push(`native-import: ${detail(err)}`);
   }
+
+  // 2. 源内 import() + ignore 注释（vite/vitest 语境；生产等价原生）
+  try {
+    const viaSourceImport = (await import(
+      /* webpackIgnore: true */ /* turbopackIgnore: true */ /* @vite-ignore */ pathToFileURL(entryPath).href
+    )) as LoadedModule;
+    if (viaSourceImport) return viaSourceImport;
+    errors.push("source-import: 模块返回空");
+  } catch (err) {
+    errors.push(`source-import: ${detail(err)}`);
+  }
+
+  // 3. createRequire（真实 Node 环境的 require(esm) 兜底）
+  try {
+    const localRequire = createRequire(entryPath);
+    const viaRequire = localRequire(entryPath) as LoadedModule;
+    if (viaRequire) return viaRequire;
+    errors.push("require: 模块返回空");
+  } catch (err) {
+    errors.push(`require: ${detail(err)}`);
+  }
+
+  throw new Error(`包 "${packageName}" 载入失败（${errors.join("；")}）`);
 }
 
 /**
@@ -195,6 +218,36 @@ export async function resolveInstalledPackage(
     );
   }
 
+  const imported = await loadModuleFromFile(entryPath, packageName);
+  if (!imported) {
+    throw new Error(`包 "${packageName}" 未导出任何内容`);
+  }
+  return (imported.default ?? imported) as AppPackageDefinition;
+}
+
+/**
+ * 从 staging 目录加载应用定义（更新链路专用）。
+ *
+ * 为什么不走已安装路径：commit 换入新文件后路径不变，require/import 缓存
+ * 命中的仍是旧模块（「re-register 是假的」）。staging 是每次更新的**全新
+ * 临时路径**——模块缓存天然未命中，新旧代码零混淆；且加载发生在 rename
+ * 事务 commit 之前，onUpdate 失败时回滚语义最干净（代码树全程未动）。
+ */
+export async function loadAppDefinitionFromDir(
+  stagingDir: string,
+  packageName: string
+): Promise<AppPackageDefinition> {
+  const requireFromStaging = createRequire(path.join(stagingDir, "package.json"));
+  let entryPath: string;
+  try {
+    entryPath = requireFromStaging.resolve(packageName);
+  } catch (err: unknown) {
+    throw new Error(
+      `无法在 staging 目录解析包 "${packageName}": ${
+        err instanceof Error ? err.message : String(err)
+      }`
+    );
+  }
   const imported = await loadModuleFromFile(entryPath, packageName);
   if (!imported) {
     throw new Error(`包 "${packageName}" 未导出任何内容`);

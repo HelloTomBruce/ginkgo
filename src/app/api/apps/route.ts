@@ -9,6 +9,7 @@ import {
   getAppsBootstrapReport,
 } from "@/lib/apps/bootstrap";
 import { checkAppHealth } from "@/lib/apps/capabilityNegotiator";
+import { collectPendingRestartApps } from "@/lib/apps/packageManager";
 import { buildClientProjection } from "@/lib/apps/clientProjection";
 import {
   isDevAppsEnabled,
@@ -108,6 +109,19 @@ export async function GET() {
 
   const items = await Promise.all(config.apps.map(buildItem));
 
+  // pendingRestart 派生（docs/app-update-plan.md §4.4）：更新成功后注册表
+  // 内存版本 ≠ 盘上版本 = 「已更新未重启」——UI 据此显示「x.y.z → a.b.c，
+  // 重启生效」徽标（非阻断，派生失败按无更新处理）
+  let pendingRestartMap: Map<string, string> | undefined;
+  try {
+    const pending = await collectPendingRestartApps();
+    if (pending.length > 0) {
+      pendingRestartMap = new Map(pending.map((p) => [p.appId, p.diskVersion]));
+    }
+  } catch {
+    // 非阻断
+  }
+
   // dev-link 合并：链接成功的 appId 若不在 config/apps.json（纯本地开发、
   // 从未安装），按链接定义追加条目；已覆盖配置条目的在上面的循环里已带上
   // devLinked 标记。写操作（安装/卸载/启停）对 linked app 由各自路由拒绝。
@@ -145,8 +159,17 @@ export async function GET() {
     ...(record.error ? { error: record.error } : {}),
   }));
 
+  const decoratedItems = pendingRestartMap
+    ? items.map((item) => {
+        const diskVersion = pendingRestartMap.get(item.id);
+        return diskVersion
+          ? { ...item, pendingRestart: true, diskVersion }
+          : item;
+      })
+    : items;
+
   return NextResponse.json({
-    apps: items,
+    apps: decoratedItems,
     activeCount: appRegistry.list().length,
     ...(warning ? { warning } : {}),
     ...(report?.failures.length ? { loadFailures: report.failures } : {}),

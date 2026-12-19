@@ -3,17 +3,23 @@ import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
+import fssync from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   assertSafeTarballEntries,
+  beginAppTreeTransaction,
   buildPackArgs,
+  commitStagedPackage,
+  disposeStagedAppPackage,
+  sweepOrphanPluginArtifacts,
   dropLegacyNpmArtifacts,
   installAppPackage,
   parsePackOutput,
   recordedSpecFor,
   removeAppPackage,
+  stageAppPackage,
   writeResolvedIndex,
   selectReachablePackages,
   resolveRuntimeNodeModules,
@@ -268,7 +274,9 @@ describe("buildPackArgs", () => {
     // 回归实测）——在线解析才是动态取物的正确语义
     expect(args).not.toContain("--prefer-offline");
     expect(args).not.toContain("install");
-  });
+  },
+    30_000
+  );
 });
 
 describe("installAppPackage（注入解析器：离线验证供给顺序与回滚）", () => {
@@ -521,7 +529,9 @@ describe("installAppPackage（注入解析器：离线验证供给顺序与回�
         { name: "@test/app-bundled", version: "1.0.0", dependencies: { "@test/remote-lib": "^2.0.0" } },
         {
           "dist/install.js": "export default {}",
-          "dist/manifestMeta.js": 'export const m = { bundledDeps: ["@test/remote-lib"] };',
+          // 真实产物形态：manifest 含 id（R-1 契约——无 id 的 manifestMeta 会被 stage 拒绝）
+          "dist/manifestMeta.js":
+            'export const m = { id: "app_bundled", bundledDeps: ["@test/remote-lib"] };',
         }
       );
 
@@ -620,6 +630,239 @@ describe("installAppPackage（注入解析器：离线验证供给顺序与回�
     expect(outcome.code).toBe("package_invalid");
     expect(outcome.message).toContain("包名与配置不一致");
   });
+});
+
+describe("stageAppPackage / commitStagedPackage（两阶段：握手前置 + 物理落地）", () => {
+  /** 打包 fixture（支持额外产物文件，如 dist/manifestMeta.js）→ 返回 tarball 路径 */
+  async function packWithFiles(
+    name: string,
+    version: string,
+    files: Record<string, string>
+  ): Promise<string> {
+    const dir = path.join(tmpDir, `fixture-${name.replace(/[/@]/g, "_")}`);
+    await writePackage(dir, { name, version }, {
+      "dist/install.js": "export default {}",
+      ...files,
+    });
+    const dest = path.join(tmpDir, `packed-${name.replace(/[/@]/g, "_")}`);
+    await fs.mkdir(dest, { recursive: true });
+    execFileSync("npm", ["pack", dir, "--json", "--pack-destination", dest], {
+      encoding: "utf-8",
+      env: { ...process.env, npm_config_cache: path.join(tmpDir, "npm-cache") },
+    });
+    const filename = (await fs.readdir(dest)).find((f) => f.endsWith(".tgz"));
+    if (!filename) throw new Error("npm pack 未产出 tarball");
+    return path.join(dest, filename);
+  }
+
+  it.skipIf(!canPack)(
+    "stage 零插件树写入（无 manifestMeta → legacy 标记）；commit 落地 + 索引；dispose 清理",
+    async () => {
+      const tarball = await packWithFiles("@test/staged-app", "1.2.3", {});
+      const stagedOutcome = await stageAppPackage({
+        pluginsDir,
+        spec: tarball,
+        runtimeNm,
+        expectedPackageName: "@test/staged-app",
+      });
+      expect(stagedOutcome.ok).toBe(true);
+      if (!stagedOutcome.ok) return;
+      const staged = stagedOutcome.staged;
+
+      // 核心断言：stage 后插件树零写入（握手可在 commit 前安全失败）
+      expect(fssync.existsSync(appRootDir(pluginsDir, "@test/staged-app"))).toBe(false);
+      // 无 manifestMeta（fixture 只有 install.js）→ null → legacy 通道标记
+      expect(staged.manifest).toBeNull();
+      // staging 在位（workDir + 解包目录）
+      expect(fssync.existsSync(staged.workDir)).toBe(true);
+      expect(fssync.existsSync(staged.stagingDir)).toBe(true);
+
+      const outcome = await commitStagedPackage(staged);
+      expect(outcome.ok).toBe(true);
+      expect(fssync.existsSync(appRootDir(pluginsDir, "@test/staged-app"))).toBe(true);
+      expect(
+        fssync.existsSync(path.join(appRootDir(pluginsDir, "@test/staged-app"), ".resolved.json"))
+      ).toBe(true);
+
+      // dispose 在 commit 后仍须清理 workDir（组合层与调用方共享该义务）
+      await disposeStagedAppPackage(staged);
+      expect(fssync.existsSync(staged.workDir)).toBe(false);
+    }
+  );
+
+  it.skipIf(!canPack)(
+    "manifestMeta 存在但提不出 id → 直接拒绝（不静默降级 legacy——防绕过前置握手）",
+    async () => {
+      const tarball = await packWithFiles("@test/staged-garbage", "1.0.0", {
+        "dist/manifestMeta.js": "throw new Error('混淆产物');\nvar x = 1;",
+      });
+      const outcome = await stageAppPackage({
+        pluginsDir,
+        spec: tarball,
+        runtimeNm,
+        expectedPackageName: "@test/staged-garbage",
+      });
+      expect(outcome.ok).toBe(false);
+      if (!outcome.ok) {
+        expect(outcome.message).toContain("提不出合法 manifest");
+      }
+      // 拒绝路径盘上零写入
+      expect(fssync.existsSync(appRootDir(pluginsDir, "@test/staged-garbage"))).toBe(false);
+    }
+  );
+
+  it.skipIf(!canPack)(
+    "纯数据 manifest 提取：manifestMeta.js 的 id/permissions/engines/clientAbi 进 staged.manifest",
+    async () => {
+      const tarball = await packWithFiles("@test/staged-manifest", "1.0.0", {
+        "dist/manifestMeta.js": [
+          "exports.appManifest = {",
+          '  id: "staged_manifest_app",',
+          '  name: "清单应用",',
+          '  version: "1.0.0",',
+          '  package: "@test/staged-manifest",',
+          '  permissions: ["datasources.read"],',
+          '  engines: { platform: ">=0.3.0 <0.4.0" },',
+          "  clientAbi: 1,",
+          "  bundledDeps: [],",
+          "};",
+        ].join("\n"),
+      });
+      const stagedOutcome = await stageAppPackage({
+        pluginsDir,
+        spec: tarball,
+        runtimeNm,
+        expectedPackageName: "@test/staged-manifest",
+      });
+      expect(stagedOutcome.ok).toBe(true);
+      if (!stagedOutcome.ok) return;
+      expect(stagedOutcome.staged.manifest).toEqual({
+        id: "staged_manifest_app",
+        name: "清单应用",
+        version: "1.0.0",
+        package: "@test/staged-manifest",
+        permissions: ["datasources.read"],
+        engines: { platform: ">=0.3.0 <0.4.0" },
+        clientAbi: 1,
+      });
+      await disposeStagedAppPackage(stagedOutcome.staged);
+    }
+  );
+});
+
+describe("beginAppTreeTransaction / sweepOrphanPluginArtifacts（更新事务）", () => {
+  /** 造一个含符号链接的旧树（保真断言用：rename 事务必须让链接保持链接） */
+  async function writeOldTreeWithSymlink(pkg: string): Promise<string> {
+    const appRoot = appRootDir(pluginsDir, pkg);
+    const pkgDir = appNodeModulesDir(pluginsDir, pkg);
+    await fs.mkdir(pkgDir, { recursive: true });
+    await fs.writeFile(
+      path.join(appRoot, "package.json"),
+      JSON.stringify({ name: `tree-${pkg}`, private: true })
+    );
+    await fs.writeFile(path.join(pkgDir, "real-file.txt"), "old-content");
+    // runtime 供给形态的符号链接（旧树特征）
+    await fs.symlink(
+      path.join(tmpDir, "runtime-target"),
+      path.join(pkgDir, "linked-dep"),
+      "dir"
+    );
+    await fs.mkdir(path.join(tmpDir, "runtime-target"), { recursive: true });
+    await fs.writeFile(path.join(tmpDir, "runtime-target", "inner.txt"), "rt");
+    return appRoot;
+  }
+
+  it.skipIf(!canPack)(
+    "commit：新树在位后删除备份；rollback：新树丢弃、旧树字节级还原（符号链接保持链接）",
+    async () => {
+      const pkg = "@test/tx-app";
+      const appRoot = await writeOldTreeWithSymlink(pkg);
+      const linkPath = path.join(appNodeModulesDir(pluginsDir, pkg), "linked-dep");
+
+      const tx = await beginAppTreeTransaction(pluginsDir, pkg);
+      // begin 后：原位无树、备份在位、备份内链接保持链接
+      expect(fssync.existsSync(appRoot)).toBe(false);
+      expect(fssync.existsSync(tx.backupDir)).toBe(true);
+      const backupLink = path.join(tx.backupDir, "node_modules", "linked-dep");
+      expect(fssync.lstatSync(backupLink).isSymbolicLink()).toBe(true);
+
+      // 模拟新树放置（commit 前的半成品状态）
+      await fs.mkdir(path.join(appRoot, "node_modules"), { recursive: true });
+      await fs.writeFile(path.join(appRoot, "node_modules", "new.txt"), "new");
+
+      // —— rollback 分支 ——
+      await tx.rollback();
+      expect(fssync.existsSync(appRoot)).toBe(true);
+      expect(fssync.existsSync(tx.backupDir)).toBe(false);
+      expect(await fs.readFile(path.join(appRoot, "package.json"), "utf-8")).toContain("tree-@test/tx-app");
+      expect(fssync.lstatSync(linkPath).isSymbolicLink()).toBe(true);
+      expect(await fs.readFile(path.join(linkPath, "inner.txt"), "utf-8")).toBe("rt");
+      expect(fssync.existsSync(path.join(appRoot, "node_modules", "new.txt"))).toBe(false);
+
+      // —— commit 分支（第二个事务：再次备份→放新树→commit）——
+      const tx2 = await beginAppTreeTransaction(pluginsDir, pkg);
+      await fs.mkdir(path.join(appRoot, "node_modules"), { recursive: true });
+      await fs.writeFile(path.join(appRoot, "node_modules", "new.txt"), "new");
+      await tx2.commit();
+      expect(fssync.existsSync(tx2.backupDir)).toBe(false);
+      expect(fssync.existsSync(path.join(appRoot, "node_modules", "new.txt"))).toBe(true);
+    }
+  );
+
+  it.skipIf(!canPack)(
+    "原树不存在时：begin 不建备份（backupDir 为空串）；commit/rollback 均幂等安全",
+    async () => {
+      const pkg = "@test/tx-fresh";
+      const tx = await beginAppTreeTransaction(pluginsDir, pkg);
+      expect(tx.backupDir).toBe("");
+      // 模拟放置了新树
+      await fs.mkdir(path.join(tx.appRoot, "node_modules"), { recursive: true });
+      await tx.rollback(); // 丢弃新树
+      expect(fssync.existsSync(tx.appRoot)).toBe(false);
+      // 再次 rollback 幂等（无备份可还、无新树可删）
+      await tx.rollback();
+      expect(fssync.existsSync(tx.appRoot)).toBe(false);
+    }
+  );
+
+  it.skipIf(!canPack)(
+    "sweepOrphanPluginArtifacts：只清孤儿备份与 staging 前缀，真实应用树不受影响",
+    async () => {
+      const pkg = "@test/sweep-app";
+      const appRoot = appRootDir(pluginsDir, pkg);
+      const pkgDir = appNodeModulesDir(pluginsDir, pkg);
+      // 真实应用树（含一个 staging 前缀的真实内容目录？不——staging 前缀只属临时物）
+      await fs.mkdir(path.join(pkgDir, "@test", "sweep-app"), { recursive: true });
+      await fs.writeFile(
+        path.join(appRoot, "package.json"),
+        JSON.stringify({ name: "tree-sweep", private: true })
+      );
+      // 孤儿：备份目录 + 残留 staging
+      const orphanBackup = path.join(
+        pluginsDir, "apps", `.update-backup-_test_sweep-app-${Date.now()}`
+      );
+      await fs.mkdir(path.join(orphanBackup, "node_modules"), { recursive: true });
+      const orphanStaging = path.join(
+        pkgDir, `.install-staging-_test_sweep-app-999-${Date.now()}`
+      );
+      await fs.mkdir(orphanStaging, { recursive: true });
+      // 干扰项：普通目录与非目录前缀文件
+      const normalDir = path.join(pkgDir, "normal-dep");
+      await fs.mkdir(normalDir, { recursive: true });
+      // 非目录的同前缀文件不被清扫（sweep 只删目录）
+      const prefixFile = path.join(pluginsDir, "apps", ".update-backup-not-a-dir");
+      await fs.writeFile(prefixFile, "x");
+
+      const swept = await sweepOrphanPluginArtifacts(pluginsDir);
+      expect(swept).toHaveLength(2);
+      expect(fssync.existsSync(orphanBackup)).toBe(false);
+      expect(fssync.existsSync(orphanStaging)).toBe(false);
+      // 真实树与普通依赖不受影响
+      expect(fssync.existsSync(appRoot)).toBe(true);
+      expect(fssync.existsSync(normalDir)).toBe(true);
+      expect(fssync.existsSync(prefixFile)).toBe(true);
+    }
+  );
 });
 
 describe("removeAppPackage / dropLegacyNpmArtifacts", () => {

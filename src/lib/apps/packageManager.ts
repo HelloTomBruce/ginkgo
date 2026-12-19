@@ -1,31 +1,44 @@
 import fs from "node:fs/promises";
+import os from "node:os";
+import { createRequire } from "node:module";
 import path from "node:path";
 import type {
   AppPermission,
   AppPackageDefinition,
   EnvCheckReport,
 } from "@ginkgolab/app-sdk";
-import {
-  buildEnvCheckReport,
-  checkAppCompatibility,
-  diffUnacknowledgedPermissions,
-  currentHostRuntime,
-} from "@ginkgolab/app-sdk";
+import { checkAppCompatibility, currentHostRuntime } from "@ginkgolab/app-sdk";
 import { getPluginsDir, getConfigDir, getStoragePath } from "@/lib/storagePaths";
 import { appRegistry, isSeededEntry } from "./registry";
 import type { AppConfigFile } from "./registry";
 import { loadAppsConfig, mutateAppsConfig } from "./appConfigServer";
+import { assertAppHandshake } from "./appHandshake";
+import { getDevLinkByAppId, isDevAppsEnabled } from "./devLinks";
 import {
   ensurePluginsDir,
+  loadModuleFromFile,
   resolveInstalledPackage,
   validatePackageSpec,
 } from "./appSpec";
 import {
+  appPackageDir,
   appRootDir,
+  beginAppTreeTransaction,
+  commitStagedPackage,
+  disposeStagedAppPackage,
   installAppPackage,
   removeAppPackage,
   resolveRuntimeNodeModules,
+  stageAppPackage,
 } from "./pluginTree";
+import {
+  executeUpdatePackage,
+  readInstalledAppVersion,
+  type UpdateOptions,
+  type UpdateResult,
+} from "./appUpdater";
+import { withInstallLock, withPluginsDirLock } from "./appTreeLocks";
+import { runEnvironmentCheck, summarizeEnvBlockers } from "./envCheckRunner";
 
 export interface InstallResult {
   success: boolean;
@@ -51,77 +64,13 @@ export interface InstallResult {
   envWarning?: string;
 }
 
+/** 更新结果（updatePackage；失败码由路由映射状态码） */
+
 /** 已安装应用的载入失败记录（供 GET /api/apps 展示，不阻断启动） */
 export interface InstalledAppLoadFailure {
   id: string;
   packageName: string;
   message: string;
-}
-
-// ========== 进程内安装互斥：避免并发安装竞争同一 plugins 目录 ==========
-
-let installChain: Promise<unknown> = Promise.resolve();
-
-function withInstallLock<T>(fn: () => Promise<T>): Promise<T> {
-  const run = installChain.then(fn, fn);
-  installChain = run.then(
-    () => undefined,
-    () => undefined
-  );
-  return run;
-}
-
-// ========== 跨进程安装锁（D4：多副本共享 storage root 的并发防护） ==========
-
-const INSTALL_LOCK_STALE_MS = 120_000;
-const INSTALL_LOCK_WAIT_MAX_MS = 180_000;
-const INSTALL_LOCK_POLL_MS = 250;
-
-/**
- * plugins 目录级跨进程锁：O_EXCL 创建 + 轮询等待 + 陈旧抢占。
- * 进程内互斥仍由 withInstallLock 承担；此锁防「多副本共享 storage root 时
- * 并发写同一目录」（两次安装会争用同一批 staging/目录）。
- * 锁文件带 pid + 时间戳，持有者暴毙超过陈旧阈值后可被安全抢占。
- */
-/**
- * plugins 目录跨进程互斥（导出给种子预装器复用：预装与 npm 安装写的是同一棵
- * 目录树与同一个 package.json，必须共用同一把锁，否则 rm/rename 与 npm reify
- * 交叠会随机失败）。
- */
-export async function withPluginsDirLock<T>(fn: () => Promise<T>): Promise<T> {
-  const pluginsDir = await ensurePluginsDir();
-  const lockPath = path.join(pluginsDir, ".install-lock");
-  const startedAt = Date.now();
-
-  let handle: fs.FileHandle | undefined;
-  for (;;) {
-    handle = await fs.open(lockPath, "wx").catch(() => undefined);
-    if (handle) break;
-    if (Date.now() - startedAt > INSTALL_LOCK_WAIT_MAX_MS) {
-      throw new Error("安装锁等待超时（另一安装进程长时间持锁）");
-    }
-    const stamp = await fs
-      .readFile(lockPath, "utf-8")
-      .then((s) => Number(s.split(" ")[1] ?? 0))
-      .catch(() => 0);
-    if (stamp > 0 && Date.now() - stamp > INSTALL_LOCK_STALE_MS) {
-      await fs.rm(lockPath, { force: true }).catch(() => {});
-      continue;
-    }
-    await new Promise((r) => setTimeout(r, INSTALL_LOCK_POLL_MS));
-  }
-  try {
-    await handle.write(`${process.pid} ${Date.now()}`);
-  } catch {
-    /* 写时间戳失败不影响锁语义 */
-  }
-
-  try {
-    return await fn();
-  } finally {
-    await handle.close().catch(() => {});
-    await fs.rm(lockPath, { force: true }).catch(() => {});
-  }
 }
 
 /**
@@ -137,76 +86,6 @@ function adaptLifecycleHealthCheck(
     ...pkg,
     server: { ...pkg.server, healthCheck: (ctx) => legacy(ctx) },
   };
-}
-
-/** 安装期环境校验超时守卫：探测逻辑归应用，执行守卫归底座 */
-const ENV_CHECK_TIMEOUT_MS = 30_000;
-
-/**
- * 执行应用的 `server.checkEnvironment`（应用侧写探测逻辑，底座执行）。
- *
- * - 未实现 → undefined（零回归，安装流程行为不变）；
- * - 超时/抛错 → **非阻断降级**为 degraded 单项报告（安装可继续，问题可见）；
- * - 结果附 `meta.durationMs`，供安装面板展示耗时。
- */
-export async function runEnvironmentCheck(
-  pkg: AppPackageDefinition,
-  configDir: string,
-  timeoutMs: number = ENV_CHECK_TIMEOUT_MS
-): Promise<EnvCheckReport | undefined> {
-  const probe = pkg.server.checkEnvironment;
-  if (typeof probe !== "function") return undefined;
-  const startedAt = Date.now();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    const report = await Promise.race([
-      probe({ configDir }),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () =>
-            reject(
-              new Error(`环境校验超时（>${timeoutMs}ms，探测未在时限内返回）`)
-            ),
-          timeoutMs
-        );
-      }),
-    ]);
-    return {
-      ...report,
-      meta: { ...report.meta, durationMs: Date.now() - startedAt },
-    };
-  } catch (err: unknown) {
-    console.warn(
-      `[packageManager] 应用 [${pkg.manifest.id}] checkEnvironment 异常（降级为 degraded）:`,
-      err instanceof Error ? err.message : String(err)
-    );
-    return buildEnvCheckReport([
-      {
-        id: "env-check",
-        title: "环境校验执行",
-        status: "degraded",
-        required: false,
-        detail: err instanceof Error ? err.message : String(err),
-        remediationGuide: "安装后可经应用健康状态重试探测",
-      },
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
-
-/** required+missing 阻断项的人读摘要（envWarning） */
-function summarizeEnvBlockers(
-  report: EnvCheckReport
-): string | undefined {
-  if (report.status !== "missing_deps") return undefined;
-  const blockers = report.items.filter(
-    (i) => i.status === "missing" && i.required
-  );
-  if (blockers.length === 0) return undefined;
-  return blockers
-    .map((i) => `${i.title}${i.remediationGuide ? `（${i.remediationGuide}）` : ""}`)
-    .join("；");
 }
 
 export class AppPackageManager {
@@ -443,216 +322,359 @@ export class AppPackageManager {
 
       // D4：跨进程锁——多副本共享 storage root 时防止并发写同一 plugins 目录
       return withPluginsDirLock(async () => {
-        let loadedApp: AppPackageDefinition | undefined = options?.mockPackage;
-        let packageName = spec.packageName ?? "";
+        // ===== 共享后置：envCheck → onInstall → register → 配置落盘 =====
+        // （三条路径——mock / legacy / staged——握手全部通过后汇入此处）
+        const finalize = async (
+          loadedApp: AppPackageDefinition,
+          packageName: string,
+          installSource: "registry" | "tarball",
+          precomputed?: { envCheck?: EnvCheckReport; envWarning?: string },
+        ): Promise<InstallResult> => {
+          const appId = loadedApp.manifest.id;
+          const envCheck =
+            precomputed?.envCheck ?? (await runEnvironmentCheck(loadedApp, configDir));
+          const envWarning =
+            precomputed?.envWarning ??
+            (envCheck ? summarizeEnvBlockers(envCheck) : undefined);
+          if (envWarning) {
+            console.warn(
+              `[packageManager] 应用 [${appId}] 环境校验存在阻断项（不拦截安装）：${envWarning}`
+            );
+          }
 
-      if (!loadedApp) {
-        // 平台独占 plugins 树的唯一安装路径（取物 → 解包 → 原子换入 → 闭包供给）：
-        // npm 只负责把 spec 解析成 tarball，不参与建树（见 pluginTree 模块注释）。
-        const outcome = await installAppPackage({
+          // onInstall（全部握手与物理落地完成后）
+          if (typeof loadedApp.manifest.lifecycle?.onInstall === "function") {
+            try {
+              const installVerdict = await loadedApp.manifest.lifecycle.onInstall({
+                workspaceDir,
+                configDir,
+                pluginsDir,
+              });
+              if (installVerdict && installVerdict.success === false) {
+                return {
+                  success: false,
+                  appId,
+                  code: "install_failed",
+                  message: `应用 onInstall 初始化未通过: ${installVerdict.message || ""}`,
+                };
+              }
+            } catch (err: unknown) {
+              return {
+                success: false,
+                appId,
+                code: "install_failed",
+                message: `应用 onInstall 执行异常: ${err instanceof Error ? err.message : String(err)}`,
+              };
+            }
+          }
+
+          const isEnabled = options?.enableImmediately !== false;
+          appRegistry.register(loadedApp, { enabled: isEnabled });
+
+          await mutateAppsConfig((config) => {
+            const existingIndex = config.apps.findIndex((a) => a.id === appId);
+            const newEntry = {
+              id: appId,
+              name: loadedApp?.manifest.name,
+              package: packageName || spec.spec,
+              enabled: isEnabled,
+              builtin: false,
+              // 留痕：安装来源（W3-L1c 审计/展示用；npm 裸名=registry，file:/http=tarball）
+              installSource,
+              // 留痕：确认过的权限集合（审计用）
+              ...(loadedApp?.manifest.permissions
+                ? { permissions: [...loadedApp.manifest.permissions] }
+                : {}),
+              // 留痕：安装期环境校验快照（审计用，不参与运行时判定）
+              ...(envCheck
+                ? {
+                    envCheckSnapshot: {
+                      status: envCheck.status,
+                      checkedAt: new Date().toISOString(),
+                      items: envCheck.items,
+                    },
+                  }
+                : {}),
+            };
+
+            if (existingIndex >= 0) {
+              config.apps[existingIndex] = newEntry;
+            } else {
+              config.apps.push(newEntry);
+            }
+          });
+
+          return {
+            success: true,
+            appId,
+            name: loadedApp.manifest.name,
+            message: `应用 [${loadedApp.manifest.name}] 安装成功并已激活`,
+            ...(envCheck ? { envCheck } : {}),
+            ...(envWarning ? { envWarning } : {}),
+          };
+        };
+
+        // ===== mockPackage 通道（测试/离线注入；不经插件树物理安装）=====
+        const mocked = options?.mockPackage;
+        if (mocked) {
+          if (!mocked?.manifest?.id) {
+            return {
+              success: false,
+              code: "install_failed",
+              message: "非法的 Ginkgo 应用包：未找到有效的 manifest.id",
+            };
+          }
+          const config = await loadAppsConfig();
+          // mock 通道定义已载入（无「握手前执行包代码」信任边界），先跑 envCheck
+          // 以便 409 与成功响应都能附带报告（保持既有语义）。
+          const envCheck = await runEnvironmentCheck(mocked, configDir);
+          const envWarning = envCheck ? summarizeEnvBlockers(envCheck) : undefined;
+          if (envWarning) {
+            console.warn(
+              `[packageManager] 应用 [${mocked.manifest.id}] 环境校验存在阻断项（不拦截安装）：${envWarning}`
+            );
+          }
+          const verdict = assertAppHandshake(
+            {
+              id: mocked.manifest.id,
+              name: mocked.manifest.name,
+              version: mocked.manifest.version,
+              package: mocked.manifest.package,
+              permissions: mocked.manifest.permissions as string[] | undefined,
+              engines: mocked.manifest.engines as { platform?: string } | undefined,
+              clientAbi: mocked.manifest.clientAbi,
+            },
+            config,
+            {
+              acknowledgedPermissions: options?.acknowledgedPermissions,
+              acknowledgedFullAccess: options?.acknowledgedFullAccess,
+              expectedPackageName: spec.packageName ?? undefined,
+            }
+          );
+          if (!verdict.ok) {
+            return {
+              success: false,
+              appId: verdict.appId,
+              ...(verdict.name ? { name: verdict.name } : {}),
+              code: verdict.code,
+              ...(verdict.requiredPermissions ? { requiredPermissions: verdict.requiredPermissions } : {}),
+              ...(envCheck ? { envCheck } : {}),
+              ...(envWarning ? { envWarning } : {}),
+              message: verdict.message,
+            };
+          }
+          return finalize(
+            mocked,
+            spec.packageName ?? "",
+            spec.kind === "npm" ? "registry" : "tarball",
+            { envCheck, envWarning }
+          );
+        }
+
+        // ===== 真实路径：stage → 握手前置（纯数据，盘上零写入）→ commit =====
+        const stagedOutcome = await stageAppPackage({
           pluginsDir,
           spec: spec.spec,
           runtimeNm: resolveRuntimeNodeModules(),
           expectedPackageName: spec.packageName,
         });
-        if (!outcome.ok) {
+        if (!stagedOutcome.ok) {
           return {
             success: false,
             code: "install_failed" as const,
-            message: outcome.message,
+            message: stagedOutcome.message,
           };
         }
-        packageName = outcome.installed.packageName;
-
+        const staged = stagedOutcome.staged;
         try {
-          loadedApp = await this.resolveInstalledPackage(packageName);
-        } catch (err: unknown) {
-          return {
-            success: false,
-            code: "install_failed" as const,
-            message: `应用包载入失败: ${err instanceof Error ? err.message : String(err)}`,
-          };
-        }
-      }
-
-      if (!loadedApp?.manifest?.id) {
-        return {
-          success: false,
-          code: "install_failed",
-          message: "非法的 Ginkgo 应用包：未找到有效的 manifest.id",
-        };
-      }
-
-      const appId = loadedApp.manifest.id;
-
-      // 安装预检（W1）：不兼容 → 回滚刚装的应用目录并返回 incompatible_app
-      //（路由映射 409）。必须在写 apps.json / 注册之前完成——半兼容状态不能留盘。
-      {
-        const compat = checkAppCompatibility(
-          loadedApp.manifest,
-          currentHostRuntime()
-        );
-        if (!compat.ok) {
-          if (!options?.mockPackage && packageName) {
-            await removeAppPackage(pluginsDir, packageName).catch(() => {});
+          const manifestData = staged.manifest;
+          if (!manifestData) {
+            // ===== legacy（旧构建缺 manifestMeta.js 纯数据面）=====
+            // 后置握手（旧单段流水线语义）：包先落地，再载入定义判定。区别于旧实现，
+            // 这里用 beginAppTreeTransaction 备份旧树——握手/载入失败时 rollback
+            // **还原旧版**，而非 removeAppPackage 整树删除（后者会覆盖掉既有可用版本，
+            // 不兼容升级时直接丢应用）。新构建一律走上方 staged 握手前置路径
+            // （409 盘上零变化）。
+            const legacyTx = await beginAppTreeTransaction(pluginsDir, staged.packed.name);
+            const outcome = await commitStagedPackage(staged);
+            if (!outcome.ok) {
+              await legacyTx.rollback().catch(() => {});
+              return { success: false, code: "install_failed" as const, message: outcome.message };
+            }
+            const packageName = outcome.installed.packageName;
+            let legacyApp: AppPackageDefinition | undefined;
+            try {
+              legacyApp = await this.loadFreshInstalledPackage(packageName);
+            } catch (err: unknown) {
+              await legacyTx.rollback().catch(() => {});
+              return {
+                success: false,
+                code: "install_failed" as const,
+                message: `应用包载入失败（已还原旧版）: ${err instanceof Error ? err.message : String(err)}`,
+              };
+            }
+            if (!legacyApp?.manifest?.id) {
+              await legacyTx.rollback().catch(() => {});
+              return {
+                success: false,
+                code: "install_failed",
+                message: "非法的 Ginkgo 应用包：未找到有效的 manifest.id（已还原旧版）",
+              };
+            }
+            const legacyConfig = await loadAppsConfig();
+            const legacyVerdict = assertAppHandshake(
+              {
+                id: legacyApp.manifest.id,
+                name: legacyApp.manifest.name,
+                version: legacyApp.manifest.version,
+                package: legacyApp.manifest.package,
+                permissions: legacyApp.manifest.permissions as string[] | undefined,
+                engines: legacyApp.manifest.engines as { platform?: string } | undefined,
+                clientAbi: legacyApp.manifest.clientAbi,
+              },
+              legacyConfig,
+              {
+                acknowledgedPermissions: options?.acknowledgedPermissions,
+                acknowledgedFullAccess: options?.acknowledgedFullAccess,
+                expectedPackageName: packageName,
+              }
+            );
+            if (!legacyVerdict.ok) {
+              await legacyTx.rollback().catch(() => {});
+              return {
+                success: false,
+                appId: legacyVerdict.appId,
+                ...(legacyVerdict.name ? { name: legacyVerdict.name } : {}),
+                code: legacyVerdict.code,
+                ...(legacyVerdict.requiredPermissions
+                  ? { requiredPermissions: legacyVerdict.requiredPermissions }
+                  : {}),
+                message: legacyVerdict.message,
+              };
+            }
+            const legacyEnvCheck = await runEnvironmentCheck(legacyApp, configDir);
+            const legacyEnvWarning = legacyEnvCheck
+              ? summarizeEnvBlockers(legacyEnvCheck)
+              : undefined;
+            await legacyTx.commit().catch(() => {});
+            return finalize(
+              legacyApp,
+              packageName,
+              spec.kind === "npm" ? "registry" : "tarball",
+              { envCheck: legacyEnvCheck, envWarning: legacyEnvWarning }
+            );
           }
-          return {
-            success: false,
-            appId,
-            code: "incompatible_app",
-            message: compat.detail,
-          };
-        }
-        if (compat.unverified) {
-          console.warn(
-            `[packageManager] 应用 [${appId}] 未声明 engines/clientAbi（兼容性未验证），已安装；` +
-              "0.4 起未声明的包将被拒绝安装。"
+
+          // ===== 握手前置（staged.manifest 纯数据；任何 409 只需 dispose staging，盘上零变化）=====
+          const config = await loadAppsConfig();
+          const verdict = assertAppHandshake(
+            manifestData,
+            config,
+            {
+              acknowledgedPermissions: options?.acknowledgedPermissions,
+              acknowledgedFullAccess: options?.acknowledgedFullAccess,
+              expectedPackageName: staged.packed.name,
+            }
           );
-        }
-      }
-
-      // 平台种子应用不可被动态覆盖（防「装 A 冒名 B」覆盖平台自带能力；
-      // 种子的升级走 CLI 版本升级 + 首启幂等预装，不走动态安装）
-      const config = await loadAppsConfig();
-      const existingEntry = config.apps.find((item) => item.id === appId);
-      if (existingEntry && isSeededEntry(existingEntry)) {
-        return {
-          success: false,
-          appId,
-          code: "install_failed",
-          message: `应用 id [${appId}] 属于平台种子应用，不允许被动态包覆盖`,
-        };
-      }
-
-      // 全权确认握手（W3-L1）：未声明 permissions 的第三方应用 = 本机完整访问权
-      // （服务端同进程、客户端同源）。平台种子豁免（信任自有应用）。用户未确认 →
-      // 409 + fullAccess 标记，前端渲染"完整访问权"警告面板后带确认重试。
-      if (
-        !isSeededEntry(config.apps.find((item) => item.id === appId) ?? { id: appId }) &&
-        !(loadedApp.manifest.permissions?.length) &&
-        options?.acknowledgedFullAccess !== true
-      ) {
-        return {
-          success: false,
-          appId,
-          code: "full_access_required",
-          message:
-            "该应用未声明权限清单：安装即授予本机完整访问权（服务端代码执行与文件/网络访问）。请确认后重试。",
-        };
-      }
-
-      // 包名与 manifest.id 交叉校验（tarball/改名包防冒名）
-      if (packageName && loadedApp.manifest.package && loadedApp.manifest.package !== packageName) {
-        return {
-          success: false,
-          appId,
-          code: "install_failed",
-          message: `manifest.package (${loadedApp.manifest.package}) 与实际安装包 (${packageName}) 不一致`,
-        };
-      }
-
-      // 环境校验（应用侧写、底座执行，非阻断）：放在权限握手**之前**运行，
-      // 409 响应即可携带矩阵、与权限清单一并确认；超时/异常降级为 degraded。
-      const envCheck = await runEnvironmentCheck(loadedApp, configDir);
-      const envWarning = envCheck ? summarizeEnvBlockers(envCheck) : undefined;
-      if (envWarning) {
-        console.warn(
-          `[packageManager] 应用 [${appId}] 环境校验存在阻断项（不拦截安装）：${envWarning}`
-        );
-      }
-
-      // 权限握手：声明了 permissions 且未确认 → 不注册、不启用
-      const unacknowledged = diffUnacknowledgedPermissions(
-        loadedApp.manifest.permissions,
-        options?.acknowledgedPermissions
-      );
-      if (unacknowledged.length > 0) {
-        return {
-          success: false,
-          appId,
-          name: loadedApp.manifest.name,
-          code: "permissions_required",
-          requiredPermissions: unacknowledged,
-          ...(envCheck ? { envCheck } : {}),
-          ...(envWarning ? { envWarning } : {}),
-          message: `应用 [${loadedApp.manifest.name}] 申请了 ${unacknowledged.length} 项权限，需确认后才会启用`,
-        };
-      }
-
-      // 执行应用自定义的 onInstall 生命周期钩子（在权限确认之后）
-      if (typeof loadedApp.manifest.lifecycle?.onInstall === "function") {
-        try {
-          const installVerdict = await loadedApp.manifest.lifecycle.onInstall({
-            workspaceDir,
-            configDir,
-            pluginsDir,
-          });
-          if (installVerdict && installVerdict.success === false) {
+          if (!verdict.ok) {
+            // 409 不携带 envCheck 矩阵：握手前不执行包代码（信任边界优先，计划 §3 原则 3）；
+            // 用户确认后重试，envCheck 随成功响应返回（安装面板二次渲染）。
             return {
               success: false,
-              appId,
-              code: "install_failed",
-              message: `应用 onInstall 初始化未通过: ${installVerdict.message || ""}`,
+              appId: verdict.appId,
+              ...(verdict.name ? { name: verdict.name } : {}),
+              code: verdict.code,
+              ...(verdict.requiredPermissions ? { requiredPermissions: verdict.requiredPermissions } : {}),
+              message: verdict.message,
             };
           }
-        } catch (err: unknown) {
-          return {
-            success: false,
-            appId,
-            code: "install_failed",
-            message: `应用 onInstall 执行异常: ${err instanceof Error ? err.message : String(err)}`,
-          };
+
+          // ===== 全部握手通过 → 物理落地 =====
+          const outcome = await commitStagedPackage(staged);
+          if (!outcome.ok) {
+            return { success: false, code: "install_failed" as const, message: outcome.message };
+          }
+          const packageName = outcome.installed.packageName;
+          let loadedApp: AppPackageDefinition;
+          try {
+            loadedApp = await this.loadFreshInstalledPackage(packageName);
+          } catch (err: unknown) {
+            return {
+              success: false,
+              code: "install_failed" as const,
+              message: `应用包载入失败: ${err instanceof Error ? err.message : String(err)}`,
+            };
+          }
+          if (!loadedApp?.manifest?.id) {
+            return {
+              success: false,
+              code: "install_failed" as const,
+              message: "非法的 Ginkgo 应用包：未找到有效的 manifest.id",
+            };
+          }
+          return finalize(loadedApp, packageName, spec.kind === "npm" ? "registry" : "tarball");
+        } finally {
+          await disposeStagedAppPackage(staged);
         }
-      }
-
-      const isEnabled = options?.enableImmediately !== false;
-      appRegistry.register(loadedApp, { enabled: isEnabled });
-
-      await mutateAppsConfig((config) => {
-        const existingIndex = config.apps.findIndex((a) => a.id === appId);
-        const newEntry = {
-          id: appId,
-          name: loadedApp?.manifest.name,
-          package: packageName || spec.spec,
-          enabled: isEnabled,
-          builtin: false,
-          // 留痕：安装来源（W3-L1c 审计/展示用；npm 裸名=registry，file:/http=tarball）
-          installSource: (spec.kind === "npm" ? "registry" : "tarball") as
-            | "registry"
-            | "tarball",
-          // 留痕：确认过的权限集合（审计用）
-          ...(loadedApp?.manifest.permissions
-            ? { permissions: [...loadedApp.manifest.permissions] }
-            : {}),
-          // 留痕：安装期环境校验快照（审计用，不参与运行时判定）
-          ...(envCheck
-            ? {
-                envCheckSnapshot: {
-                  status: envCheck.status,
-                  checkedAt: new Date().toISOString(),
-                  items: envCheck.items,
-                },
-              }
-            : {}),
-        };
-
-        if (existingIndex >= 0) {
-          config.apps[existingIndex] = newEntry;
-        } else {
-          config.apps.push(newEntry);
-        }
-      });
-
-      return {
-        success: true,
-        appId,
-        name: loadedApp.manifest.name,
-        message: `应用 [${loadedApp.manifest.name}] 安装成功并已激活`,
-        ...(envCheck ? { envCheck } : {}),
-        ...(envWarning ? { envWarning } : {}),
-      };
       });
     });
+  }
+
+  /**
+   * 绕开 ESM 缓存的已安装包载入（install 通道专用）。
+   *
+   * installPackage 对同一包路径重装/升级时，resolveInstalledPackage 会命中
+   * Node ESM 缓存（路径未变）→ finalize 注册的是**旧定义**（「re-register
+   * 是假的」——appSpec 同款问题在 install 侧的形态）。
+   *
+   * 破缓存手段是**真实拷贝**：符号链接方案实测无效——模块解析器（Node CJS
+   * resolve 与 vite-node 均如此）会把 symlink realpath 折叠回插件树原路径，
+   * 缓存照样命中。拷贝产生全新真实路径，缓存必不命中；外置依赖闭包以
+   * symlink 供入（依赖不经宿主注册，其缓存命中无碍）。
+   */
+  static async loadFreshInstalledPackage(
+    packageName: string
+  ): Promise<AppPackageDefinition> {
+    const pluginsDir = await this.ensurePluginsDir();
+    const pkgDir = appPackageDir(pluginsDir, packageName);
+    const appNm = path.dirname(pkgDir);
+    const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "ginkgo-fresh-load-"));
+    try {
+      const nm = path.join(tmpRoot, "node_modules");
+      // 本体真实拷贝（见上方注释：symlink 会被 realpath 折叠，必须真拷贝）
+      await fs.cp(pkgDir, path.join(nm, packageName), { recursive: true });
+      // 外置依赖闭包：appNm 兄弟包 symlink 供入（@scope 展开一层）
+      const entries = await fs.readdir(appNm, { withFileTypes: true }).catch(() => []);
+      for (const entry of entries) {
+        const src = path.join(appNm, entry.name);
+        if (path.resolve(src) === path.resolve(pkgDir)) continue;
+        if (entry.isDirectory() && entry.name.startsWith("@")) {
+          const children = await fs.readdir(src, { withFileTypes: true }).catch(() => []);
+          for (const child of children) {
+            const childSrc = path.join(src, child.name);
+            if (path.resolve(childSrc) === path.resolve(pkgDir)) continue;
+            const link = path.join(nm, entry.name, child.name);
+            await fs.mkdir(path.dirname(link), { recursive: true });
+            await fs.symlink(childSrc, link, "dir").catch(() => {});
+          }
+        } else if (entry.isDirectory()) {
+          const link = path.join(nm, entry.name);
+          await fs.mkdir(path.dirname(link), { recursive: true });
+          await fs.symlink(src, link, "dir").catch(() => {});
+        }
+      }
+      // 入口解析走拷贝副本（exports/main 与本体同构）→ 副本内唯一路径
+      const entry = createRequire(
+        path.join(nm, packageName, "package.json")
+      ).resolve(packageName);
+      const imported = await loadModuleFromFile(entry, packageName);
+      if (!imported) {
+        throw new Error(`包 "${packageName}" 未导出任何内容`);
+      }
+      return (imported.default ?? imported) as AppPackageDefinition;
+    } finally {
+      await fs.rm(tmpRoot, { recursive: true, force: true }).catch(() => {});
+    }
   }
 
   /**
@@ -723,6 +745,18 @@ export class AppPackageManager {
     return { success: true, message: `应用 [${appId}] 已成功卸载` };
   }
 
+  /**
+   * 更新已安装应用（实现在 appUpdater.executeUpdatePackage；此处仅保留
+   * AppPackageManager 门面——调用方零改动，领域逻辑随模块拆分收敛到
+   * appUpdater（docs/app-update-plan.md §4.3）。
+   */
+  static updatePackage(
+    appId: string,
+    options?: UpdateOptions
+  ): Promise<UpdateResult> {
+    return executeUpdatePackage(appId, options);
+  }
+
   /** 启停应用 */
   static async toggleApp(
     appId: string,
@@ -756,6 +790,32 @@ export class AppPackageManager {
     }
     return { success: true };
   }
+}
+
+/**
+ * pendingRestart 派生（docs/app-update-plan.md §4.4）：注册表内存版本 ≠
+ * 盘上版本 = 「已更新未重启」。**零持久化状态**——纯派生，无漂移面；
+ * GET /api/apps 据此透出「x.y.z → a.b.c，重启生效」徽标。
+ */
+export async function collectPendingRestartApps(): Promise<
+  Array<{ appId: string; diskVersion: string }>
+> {
+  const pluginsDir = await AppPackageManager.ensurePluginsDir();
+  const config = await loadAppsConfig();
+  const out: Array<{ appId: string; diskVersion: string }> = [];
+  for (const entry of config.apps) {
+    if (!entry.package || isSeededEntry(entry)) continue;
+    // dev-link 覆盖中：注册表版本来自 dev 源（非盘上安装树），版本比对无意义
+    // （update 路由本身也拒绝 dev-link 应用，这里不应报「待重启」假徽标）。
+    if (isDevAppsEnabled() && getDevLinkByAppId(entry.id)) continue;
+    const app = appRegistry.get(entry.id);
+    if (!app?.manifest.version) continue;
+    const disk = await readInstalledAppVersion(pluginsDir, entry.package);
+    if (disk && disk !== app.manifest.version) {
+      out.push({ appId: entry.id, diskVersion: disk });
+    }
+  }
+  return out;
 }
 
 /** 供诊断：读取原始配置（损坏时抛出，调用方决定降级策略） */

@@ -2,31 +2,17 @@ import { NextResponse } from "next/server";
 import { AppPackageManager } from "@/lib/apps/packageManager";
 import { validatePackageSpec } from "@/lib/apps/appSpec";
 import { isDevAppsEnabled, listDevLinks } from "@/lib/apps/devLinks";
+import { assertAppInstallGate } from "@/lib/apps/appInstallGate";
 import type { AppPermission } from "@ginkgolab/app-sdk";
 
 /**
  * 动态安装应用包（高危：取 npm tarball 落地 + 模块求值 = 任意代码执行）。
  *
- * 三重闸门（缺一不可）：
+ * 三重闸门（缺一不可，与 update 路由共用 appInstallGate；架构守卫强制断言）：
  *   1. `GINKGO_ALLOW_APP_INSTALL=1` 显式开启，默认关闭；
  *   2. 配置了 `GINKGO_APP_INSTALL_TOKEN` 时必须匹配 `x-ginkgo-install-token`；
  *   3. spec 白名单校验（appSpec.validatePackageSpec）。
- *
- * 为什么单独一道闸：全局 `GINKGO_API_AUTH_TOKEN` 默认不配置（本地单机形态），
- * 而安装的爆炸半径（主机被接管）远高于其它 `/api` 写入，不能共用同一把默认闸门。
  */
-const INSTALL_DISABLED_MESSAGE =
-  "应用安装功能未开启。这是高危能力（会执行安装包中的代码）：如需启用，请设置环境变量 GINKGO_ALLOW_APP_INSTALL=1，" +
-  "并建议同时设置 GINKGO_APP_INSTALL_TOKEN 作为该接口的独立令牌。";
-
-function checkInstallToken(
-  req: Request
-): { ok: true; tokenUnset: boolean } | { ok: false } {
-  const expected = process.env.GINKGO_APP_INSTALL_TOKEN?.trim();
-  if (!expected) return { ok: true, tokenUnset: true };
-  const provided = req.headers.get("x-ginkgo-install-token");
-  return provided === expected ? { ok: true, tokenUnset: false } : { ok: false };
-}
 
 interface InstallBody {
   packageSpec?: unknown;
@@ -38,20 +24,10 @@ interface InstallBody {
 }
 
 export async function POST(req: Request) {
-  // 1. 能力开关
-  if (process.env.GINKGO_ALLOW_APP_INSTALL !== "1") {
-    return NextResponse.json({ error: INSTALL_DISABLED_MESSAGE }, { status: 403 });
-  }
-
-  // 2. 独立令牌
-  const tokenCheck = checkInstallToken(req);
-  if (!tokenCheck.ok) {
-    return NextResponse.json(
-      { error: "安装令牌无效（x-ginkgo-install-token 与 GINKGO_APP_INSTALL_TOKEN 不匹配）" },
-      { status: 401 }
-    );
-  }
-  if (tokenCheck.tokenUnset) {
+  // 1+2. 能力开关 + 独立令牌（共享闸门）
+  const gate = assertAppInstallGate(req);
+  if (!gate.ok) return gate.response;
+  if (gate.tokenUnset) {
     console.warn(
       "[apps] 安装功能已开启但未配置 GINKGO_APP_INSTALL_TOKEN：共享/公网环境请务必配置该令牌"
     );
