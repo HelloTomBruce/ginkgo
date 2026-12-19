@@ -453,6 +453,31 @@ server: {
 
 **为什么 `healthCheck` 放在 `server` 而不是 `manifest`**：manifest 会被客户端组件链引用，而 CLI 探测依赖 `node:child_process`；放进 manifest 会把 Node 内置模块拖进浏览器包。服务端入口才是它的归属。
 
+#### 生命周期钩子的执行语义
+
+- **onInstall**：安装时触发（权限握手通过、包物理落地之后）；可否决安装（返回 `{ success: false }`）。
+- **onUninstall**：卸载时触发；失败不阻断卸载（宿主吞错留痕）。
+- **onUpdate**：动态更新与种子升级两个通道都会触发，签名 `(ctx, fromVersion, toVersion)`。
+  **幂等义务（契约级）**：更新链路在任何失败时回滚**代码树**，数据迁移不可回滚——
+  `onUpdate` 必须可重入（重复执行不产生重复副作用），否则失败重试会产生脏数据。
+  动态更新流程（`POST /api/apps/[appId]/update`）：stage（零插件树写入）→ 版本闸/兼容/
+  权限差量握手（任何 409 盘上零变化）→ rename 事务备份旧树 → 以 **staging 新代码**执行
+  `onUpdate` → 物理落地 → 提交事务。注册表在重启前保持旧定义（`GET /api/apps` 的
+  `pendingRestart` 徽标即「内存 ≠ 盘上」派生）。种子升级通道在首启幂等预装的重装路径
+  触发同一契约（失败不阻断预装，下次升级重试）。
+- **onHealthCheck**：运行期探针（宿主缓存 30s）。
+
+#### 更新与检查更新（平台侧）
+
+- `ginkgo capabilities` 查询可注入能力；`ginkgo app validate <目录>` 发布前静态预检。
+- `POST /api/apps/[appId]/update`（与安装同源三重闸门）：registry 源 `@latest`/`@version`
+  自动解析；本地 tarball 源显式 `packageSpec`；新增权限走差量握手（带「旧集合 ∪ 新增」
+  重试）；移除权限清单视同升级为本机完整访问权（`acknowledgedFullAccess` 确认）；
+  `force: true` 显式降级。
+- `GET /api/apps/[appId]/update-check` / `POST /api/apps/updates/check`：只读检查
+  （并发上限 + TTL 缓存 + 离线降级）。**无自动更新**——检查可自动化，更新动作永远
+  由用户发起（与安装安全模型一致）。
+
 - 宿主只判定**平台自身提供**的能力（`PLATFORM_PROVIDED_CAPABILITIES`：sandbox/filesystem/bash/browser/sql_query/chart_spec/methodology/duckdb）；
 - 其余能力（外部 CLI/服务）宿主一律委托 `server.healthCheck`；若应用声明了非平台能力却没实现探测，`GET /api/apps` 会显示 `degraded` 并提示补齐——**不会由平台编造安装命令**；
 - 第三方应用也支持在 `manifest.lifecycle.onHealthCheck` 实现，注册时会被适配到 `server.healthCheck`（运行时只有一条调用路径）；

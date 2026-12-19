@@ -498,6 +498,39 @@ client component chain, while CLI probing depends on `node:child_process`; putti
 manifest would drag Node built-in modules into the browser bundle. The server entry is where it
 belongs.
 
+#### Lifecycle Hook Execution Semantics
+
+- **onInstall**: runs on install (after the permission handshake passes and the package is
+  physically placed); may veto the install by returning `{ success: false }`.
+- **onUninstall**: runs on uninstall; failures do not block uninstall (the host swallows and logs).
+- **onUpdate**: fired by both the dynamic-update and seed-upgrade channels with signature
+  `(ctx, fromVersion, toVersion)`. **Idempotency obligation (contract level)**: the update
+  pipeline rolls back the **code tree** on any failure — data migrations are not rolled back —
+  so `onUpdate` must be re-entrant (repeat executions must not produce duplicate side effects),
+  otherwise a failed retry writes dirty data. Dynamic update flow
+  (`POST /api/apps/[appId]/update`): stage (zero plugin-tree writes) → version gate /
+  compatibility / permission-delta handshake (any 409 leaves the disk untouched) → rename
+  transaction backing up the old tree → run `onUpdate` with the **staged new code** → physical
+  placement → transaction commit. The registry keeps the old definition until restart (the
+  `pendingRestart` badge on `GET /api/apps` is derived from "in-memory ≠ on-disk"). The seed
+  upgrade channel fires the same contract on the reinstall path of first-boot idempotent
+  preinstall (failures do not block preinstall; retried on the next upgrade).
+- **onHealthCheck**: runtime probe (host caches 30s).
+
+#### Update & Update Check (Platform Side)
+
+- `ginkgo capabilities` queries injectable capabilities; `ginkgo app validate <dir>` is the
+  pre-publish static precheck.
+- `POST /api/apps/[appId]/update` (same triple gate as install): registry-source apps resolve
+  `@latest`/`@version` automatically; local-tarball-source apps take an explicit `packageSpec`;
+  added permissions go through the delta handshake (retry with "old set ∪ added"); removing the
+  permission list is treated as escalating to full local-machine access (confirm via
+  `acknowledgedFullAccess`); `force: true` performs an explicit downgrade.
+- `GET /api/apps/[appId]/update-check` / `POST /api/apps/updates/check`: read-only checks
+  (concurrency cap + TTL cache + offline degradation). **No automatic updates** — checking may
+  be automated, but the update action is always user-initiated (consistent with the install
+  security model).
+
 - The host only judges capabilities **provided by the platform itself**
   (`PLATFORM_PROVIDED_CAPABILITIES`: sandbox/filesystem/bash/browser/sql_query/chart_spec/methodology/duckdb);
 - All other capabilities (external CLIs/services) are delegated to `server.healthCheck`; if an app
