@@ -644,6 +644,7 @@ const PERMISSION_INFO: Record<AppPermission, { summary: string }> = {
   "shell.execute": { summary: "执行终端命令" },
   "network.outbound": { summary: "发起出站网络请求" },
   "mcp.access": { summary: "访问 MCP 连接与工具" },
+  "app.storage": { summary: "持久化应用私有数据（平台存储区）" },
 };
 
 const PERMISSION_ENTRIES: readonly CapabilityCatalogEntry[] = (

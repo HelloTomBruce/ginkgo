@@ -18,3 +18,10 @@ export {
 } from "./compatibility";
 export * from "./outputLocale";
 export { defineApp } from "./define";
+export {
+  validateAppDefinition,
+  assertValidAppDefinition,
+  isKnownAppPermission,
+  type ValidationProfile,
+  type ValidationResult,
+} from "./validate";

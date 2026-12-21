@@ -15,3 +15,6 @@ export * from "./contracts/server";
 export * from "./contracts/workspace";
 export * from "./contracts/artifacts";
 export * from "./contracts/turn";
+export * from "./contracts/kit";
+export * from "./contracts/storage";
+export * from "./contracts/mcp";

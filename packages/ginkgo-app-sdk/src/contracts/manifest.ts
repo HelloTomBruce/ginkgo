@@ -21,7 +21,9 @@ export type AppPermission =
   | "workspace.write"
   | "shell.execute"
   | "network.outbound"
-  | "mcp.access";
+  | "mcp.access"
+  /** 应用私有持久化（平台存储区 data/apps/<appId>/，S2；ctx.storage 注入门） */
+  | "app.storage";
 
 export interface AppInstallContext {
   workspaceDir: string;

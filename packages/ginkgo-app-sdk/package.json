@@ -7,7 +7,10 @@
   "exports": {
     ".": "./src/index.ts",
     "./secrets": "./src/secrets.ts",
-    "./package-resolution": "./src/packageResolution.ts"
+    "./package-resolution": "./src/packageResolution.ts",
+    "./storage": "./src/storage.ts",
+    "./logger": "./src/logger.ts",
+    "./testing": "./src/testing.ts"
   },
   "publishConfig": {
     "access": "public",
@@ -25,6 +28,18 @@
       "./package-resolution": {
         "types": "./dist/packageResolution.d.ts",
         "import": "./dist/packageResolution.js"
+      },
+      "./storage": {
+        "types": "./dist/storage.d.ts",
+        "import": "./dist/storage.js"
+      },
+      "./logger": {
+        "types": "./dist/logger.d.ts",
+        "import": "./dist/logger.js"
+      },
+      "./testing": {
+        "types": "./dist/testing.d.ts",
+        "import": "./dist/testing.js"
       }
     }
   },
@@ -33,7 +48,7 @@
     "README.md"
   ],
   "scripts": {
-    "build": "tsup src/index.ts src/secrets.ts src/packageResolution.ts --format esm --dts --clean",
+    "build": "tsup src/index.ts src/secrets.ts src/packageResolution.ts src/storage.ts src/logger.ts src/testing.ts --format esm --dts --clean",
     "prepublishOnly": "pnpm build",
     "test": "vitest run"
   },

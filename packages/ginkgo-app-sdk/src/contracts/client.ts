@@ -180,10 +180,16 @@ export interface AppMessages {
 export type AppMessagesByLocale = Partial<Record<string, AppMessages>>;
 
 /**
- * 客户端扩展插槽（Slots）与交互契约
- * 外层宿主只负责暴露 Slot，业务特有组件由应用包自己提供并挂载
+ * 客户端契约的**数据面**（D1 投影建模，docs/architecture-debt-remediation-plan.md §2）：
+ * 可 JSON 序列化的声明字段——`GET /api/apps` 投影、npm 安装形态、seeds 清单都能
+ * 完整承载的面。新增字段必须同时登记 `APP_CLIENT_DATA_KEYS`（编译期强制：
+ * satisfies Record<keyof AppClientData, true>），漏登记 = 投影静默丢失。
+ *
+ * 历史背景：协议此前未区分数据面/运行时面，各应用被迫手写 `Pick<AppClientContract>`
+ * 切片（general 的 clientContract、analytics 的 manifestMeta 双文件模式），手工切片
+ * 已产生过一次静默缺口（toolRenderers 导出丢失）。本类型把「面」一等公民化。
  */
-export interface AppClientContract {
+export interface AppClientData {
   /** 新会话默认欢迎语 */
   welcomeMessage: string;
   /** 新会话默认标题（未声明时宿主兜底为「新建会话」） */
@@ -200,52 +206,12 @@ export interface AppClientContract {
    * （如 video=方案卡、analytics=看板），禁止宿主按 appId 猜。
    */
   streamingHint?: string;
-
-  // ===== 核心组件插槽 (Component Slots) =====
-  /**
-   * 应用专属工作台插槽组件（Workspace Slot Component）。
-   * 数据分析包提供其内部的 AnalysisCanvas；
-   * 文档写作包提供其内部的 DocumentEditor；
-   * 通用助手包为 undefined（宿主自然不渲染右侧栏，纯对话居中）。
-   */
-  WorkspaceComponent?: ComponentType<AppWorkspaceProps>;
-
-  /**
-   * 输入框辅助挂件插槽组件（Input Accessory Slot Component）。
-   * 数据分析包提供其内部的 SourcePicker；
-   * 通用助手包为 undefined（输入框保持极简纯净）。
-   */
-  InputAccessoryComponent?: ComponentType<AppInputAccessoryProps>;
-
   /** 是否开启工作区支持（标志位，方便快速判定） */
   hasWorkspace?: boolean;
   /** 工作台标题 */
   workspaceTitle?: string;
   /** 是否开启输入栏辅助挂件支持（标志位，如数据源选择器） */
   hasInputAccessory?: boolean;
-
-  /** 侧边栏扩展 Tab 列表 */
-  sidebarTabs?: AppSidebarTabSpec[];
-
-  /** 侧边栏底部操作列表 */
-  sidebarQuickActions?: AppSidebarQuickActionSpec[];
-
-  /**
-   * 设置中心应用分区插槽：宿主在平台 tab（模型/数据源/…）之后按声明追加，
-   * 仅渲染当前应用声明的分区。平台级、跨应用共享的配置（模型、数据源、MCP）
-   * 归宿主与能力包，不在此声明；应用领域自有配置（如跨源映射）经此提供界面。
-   */
-  settingsSections?: AppSettingsSectionSpec[];
-
-  /**
-   * 应用自治的 UiSpec 看板组件库声明（应用看板能力扩展点）：
-   * 只有声明了此项的应用才具备看板能力。
-   * - analytics: 声明其 24 个数据分析图表/布局/指标组件库（analyticsLibrary）
-   * - 未声明（如 general 通用助手）：宿主完全关闭看板提取与渲染，所有代码块按 Markdown 正文显示
-   * - 其他应用：可自持并声明专属组件库（类型兼容 @openuidev/react-lang 的 Library 实例）
-   */
-  dashboardLibrary?: unknown;
-
   /**
    * 消息内看板区块的工具条能力声明（能力注入）：
    * 未声明的应用不渲染任何操作按钮（钉选/收藏/导出 PDF 均按需开启），
@@ -261,30 +227,72 @@ export interface AppClientContract {
     /** 浏览器打印 / 另存为 PDF */
     exportPdf?: boolean;
   };
-
   /**
    * 工作区视图语义：canvas=分析画布（canvas-only 模式需先有钉选看板，
    * 文案为「画布」）；files=文件产物工作台（缺省，文案为「全屏」）。
    */
   workspaceView?: "canvas" | "files";
-
   /** 会话支持挂载本地文件夹为工作区（侧栏「选择文件夹」按钮的渲染开关） */
   workspaceMount?: boolean;
-
   /** 消息区扩展声明（兜底卡/确认按钮/过渡文案），宿主零应用语义渲染 */
   messageExtensions?: AppMessageExtensions;
-
   /**
-   * 工具调用展示渲染器映射：声明特定工具调用使用高级通用组件渲染
-   * （如 edit_file 走 diff，run_command 走 terminal）；未声明则回退轻量徽标
-   */
-  toolRenderers?: AppToolRendererSpec[];
-
-  /**
-   * 人机协同审批规则：声明需要人工确认的高危操作（如高危终端命令、核心文件覆写）
+   * 人机协同审批规则：声明需要人工确认的高危操作（如高危终端命令、核心文件覆写）。
+   * **权威面在数据面**（argsMatch 可序列化形态跨安装/种子/投影完整存活）；
+   * `condition` 函数形态仅 workspace 源码形态可用（见类型注释）。
    */
   approvalRules?: AppToolApprovalRule[];
+}
 
+/**
+ * 客户端契约的**运行时面**：组件与函数引用，无法 JSON 序列化——
+ * dev 源码形态随 index 定义直接引用；npm 安装形态经 `manifest.clientEntry`
+ * IIFE（`AppClientRuntimeExports`）下发后由宿主合并层按 key 补齐。
+ *
+ * 形状与 IIFE 导出合同一一对应：**改形状 = 破坏 ABI，必须 bump
+ * CLIENT_RUNTIME_ABI_VERSION**（只增不减）；只增可选字段 = 兼容演进不 bump。
+ */
+export interface AppClientRuntime {
+  /**
+   * 应用专属工作台插槽组件（Workspace Slot Component）。
+   * 数据分析包提供其内部的 AnalysisCanvas；
+   * 文档写作包提供其内部的 DocumentEditor；
+   * 通用助手包为 undefined（宿主自然不渲染右侧栏，纯对话居中）。
+   */
+  WorkspaceComponent?: ComponentType<AppWorkspaceProps>;
+  /**
+   * 输入框辅助挂件插槽组件（Input Accessory Slot Component）。
+   * 数据分析包提供其内部的 SourcePicker；
+   * 通用助手包为 undefined（输入框保持极简纯净）。
+   */
+  InputAccessoryComponent?: ComponentType<AppInputAccessoryProps>;
+  /** 侧边栏扩展 Tab 列表（spec 可携带自治 Component） */
+  sidebarTabs?: AppSidebarTabSpec[];
+  /** 侧边栏底部操作列表（spec 可携带 onClick/Component） */
+  sidebarQuickActions?: AppSidebarQuickActionSpec[];
+  /**
+   * 设置中心应用分区插槽：宿主在平台 tab（模型/数据源/…）之后按声明追加，
+   * 仅渲染当前应用声明的分区。平台级、跨应用共享的配置（模型、数据源、MCP）
+   * 归宿主与能力包，不在此声明；应用领域自有配置（如跨源映射）经此提供界面。
+   */
+  settingsSections?: AppSettingsSectionSpec[];
+  /**
+   * 应用自治的 UiSpec 看板组件库声明（应用看板能力扩展点）：
+   * 只有声明了此项的应用才具备看板能力。
+   * - analytics: 声明其 24 个数据分析图表/布局/指标组件库（analyticsLibrary）
+   * - 未声明（如 general 通用助手）：宿主完全关闭看板提取与渲染，所有代码块按 Markdown 正文显示
+   * - 其他应用：可自持并声明专属组件库（类型兼容 @openuidev/react-lang 的 Library 实例）
+   */
+  dashboardLibrary?: unknown;
+  /**
+   * 工具调用展示渲染器映射：声明特定工具调用使用高级通用组件渲染
+   * （如 edit_file 走 diff，run_command 走 terminal）；未声明则回退轻量徽标。
+   * 内置渲染器（builtin 字面量）条目可下沉数据面随投影下发（app-general 先例）；
+   * 含组件 renderer 的条目必须走本面。
+   */
+  toolRenderers?: AppToolRendererSpec[];
+  /** abi 兼容保留键：权威面在 AppClientData.approvalRules（合并层 base ?? runtime 语义不变） */
+  approvalRules?: AppToolApprovalRule[];
   /**
    * 推荐列表运行时解析插槽（如方法卡内置 + /api 合并卡集）。
    * 提供时宿主以其 resolved 结果为推荐列表唯一来源；缺省用静态 presetQueries。
@@ -295,19 +303,50 @@ export interface AppClientContract {
 }
 
 /**
+ * 客户端扩展插槽（Slots）与交互契约 = 数据面 & 运行时面。
+ * 外层宿主只负责暴露 Slot，业务特有组件由应用包自己提供并挂载。
+ * 类型名与字段集合不变——所有既有 import 零改动（D1 步骤 1 纯类型重排）。
+ */
+export type AppClientContract = AppClientData & AppClientRuntime;
+
+/**
+ * 数据面键清单（pickClientData 的白名单实现表）：`AppClientData` 新增字段漏登记
+ * → 本表 satisfies 编译期报错（替代「加字段忘了投影」的手工漏项）。
+ */
+export const APP_CLIENT_DATA_KEYS = {
+  welcomeMessage: true,
+  presetQueries: true,
+  defaultSessionTitle: true,
+  messages: true,
+  defaultInteractionMode: true,
+  streamingHint: true,
+  hasWorkspace: true,
+  workspaceTitle: true,
+  hasInputAccessory: true,
+  dashboardToolbar: true,
+  workspaceView: true,
+  workspaceMount: true,
+  messageExtensions: true,
+  approvalRules: true,
+} as const satisfies Record<keyof AppClientData, true>;
+
+/**
+ * 唯一数据面切片出口（替代各应用手写 `Pick<AppClientContract, ...>`）：
+ * 白名单遍历——AppClientData 新字段未登记 APP_CLIENT_DATA_KEYS 时编译期红。
+ */
+export function pickClientData(contract: AppClientContract): AppClientData {
+  const out = {} as Record<keyof AppClientData, unknown>;
+  const source = contract as unknown as Record<string, unknown>;
+  for (const key of Object.keys(APP_CLIENT_DATA_KEYS) as Array<keyof AppClientData>) {
+    const value = source[key];
+    if (value !== undefined) out[key] = value;
+  }
+  return out as AppClientData;
+}
+
+/**
  * 第三方应用客户端入口（`manifest.clientEntry` IIFE 包）可导出的运行期插槽集合。
  * 宿主加载后与 `GET /api/apps` 的纯数据投影（`clientProjection`）合并，使第三方包
  * 具备与内置应用同等的客户端插槽渲染能力。
  */
-export type AppClientRuntimeExports = Pick<
-  AppClientContract,
-  | "WorkspaceComponent"
-  | "InputAccessoryComponent"
-  | "dashboardLibrary"
-  | "sidebarTabs"
-  | "sidebarQuickActions"
-  | "settingsSections"
-  | "toolRenderers"
-  | "approvalRules"
-  | "resolvePresetQueries"
->;
+export type AppClientRuntimeExports = AppClientRuntime;

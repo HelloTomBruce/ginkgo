@@ -17,6 +17,8 @@ import type {
   AppSessionContextChannel,
   AppWorkspaceContext,
 } from "./workspace";
+import type { AppStorageChannel } from "./storage";
+import type { AppMcpChannel } from "./mcp";
 import type { AppTaskFinishEvent, TurnMode } from "./turn";
 
 export interface AppServerContext {
@@ -67,6 +69,17 @@ export interface AppServerContext {
   enabledSources?: string[];
   /** 会话上下文读写通道（可选；应用编排状态如 pendingPlan 的持久化） */
   sessions?: AppSessionContextChannel;
+  /**
+   * 应用私有存储通道（可选，S2）：仅当 manifest.permissions 声明 "app.storage" 时
+   * 由宿主注入（default deny——未声明 = 通道缺席）。路径监狱 data/apps/<appId>/。
+   */
+  storage?: AppStorageChannel;
+  /**
+   * MCP 只读目录通道（可选，S5）：仅当 manifest.permissions 声明 "mcp.access" 时注入。
+   * 只提供已配置源的**工具元数据**（listTools），不提供连接句柄（连接池归 harness-core，
+   * 句柄级合并不在契约内）。错误向上传播，由应用处置。
+   */
+  mcp?: AppMcpChannel;
 }
 
 /**
@@ -103,6 +116,10 @@ export interface AppActionContext {
   principal?: string;
   /** 租户 ID（可选） */
   tenantId?: string;
+  /** 应用私有存储通道（可选，S2；注入语义同 AppServerContext.storage） */
+  storage?: AppStorageChannel;
+  /** MCP 只读目录通道（可选，S5；注入语义同 AppServerContext.mcp） */
+  mcp?: AppMcpChannel;
 }
 
 export interface AppServerContract {

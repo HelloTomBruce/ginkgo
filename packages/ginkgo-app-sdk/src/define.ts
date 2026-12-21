@@ -1,8 +1,10 @@
 import type { AppPackageDefinition } from "./types";
+import { assertValidAppDefinition } from "./validate";
 
 /**
- * 应用包定义助手：提供字段级类型补全与唯一性/形态预留校验挂点。
- * 纯标识函数（返回入参原对象），零运行时开销。
+ * 应用包定义助手：提供字段级类型补全 + **runtime 档验证**（三档收敛，validate.ts）。
+ * errors（结构必填缺失）抛出；warnings（未知能力/权限词汇）console.warn 不拦截
+ * （前向兼容第三方）。规则唯一声明在 validate.ts——本函数不再手写校验。
  *
  * @example
  * ```ts
@@ -14,16 +16,9 @@ import type { AppPackageDefinition } from "./types";
  * ```
  */
 export function defineApp(config: AppPackageDefinition): AppPackageDefinition {
-  if (!config.manifest?.id || typeof config.manifest.id !== "string") {
-    throw new Error("[defineApp] manifest.id 必填（小写字母数字与 - _，如 \"analytics\"）");
-  }
-  if (!/^[a-z0-9_-]{1,64}$/.test(config.manifest.id)) {
-    throw new Error(
-      `[defineApp] manifest.id 非法（需匹配 /^[a-z0-9_-]{1,64}$/）: ${config.manifest.id}`
-    );
-  }
-  if (!config.client?.welcomeMessage) {
-    throw new Error("[defineApp] client.welcomeMessage 必填（新会话默认欢迎语）");
+  const { warnings } = assertValidAppDefinition(config, "runtime");
+  for (const warning of warnings) {
+    console.warn(`[defineApp] ${warning}`);
   }
   return config;
 }
