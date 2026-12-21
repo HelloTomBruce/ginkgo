@@ -8,6 +8,7 @@ import { appNodeModulesDir } from "./pluginTree";
 import { runEnvironmentCheck } from "./envCheckRunner";
 import { appRegistry } from "./registry";
 import { loadAppsConfig } from "./appConfigServer";
+import { loadAppsState } from "./appStateStore";
 import { resetStorageRootCacheForTesting } from "@/lib/storagePaths";
 import { resetAppsBootstrapForTesting } from "./bootstrap";
 import type { AppPackageDefinition } from "@ginkgolab/app-sdk";
@@ -195,9 +196,9 @@ describe("AppPackageManager 运行时包管理器", () => {
     expect(result.success).toBe(true);
     expect(appRegistry.isAppEnabled("permy")).toBe(true);
 
-    const config = await loadAppsConfig();
-    const entry = config.apps.find((a) => a.id === "permy");
-    expect(entry?.permissions).toEqual(["datasources.read", "shell.execute"]);
+    // D2：确认过的权限留痕在 data/apps-state.json（config 只剩声明面）
+    const state = await loadAppsState();
+    expect(state.apps.permy?.permissions).toEqual(["datasources.read", "shell.execute"]);
   });
 
   it("toggleApp 落盘并区分不存在（404）", async () => {
@@ -298,11 +299,14 @@ describe("AppPackageManager 运行时包管理器", () => {
         mockPackage: makeApp({ id: "fullaccess_app" }),
       });
       expect(result.success, result.message).toBe(true);
+      // D2：来源留痕在 data/apps-state.json（config 只剩声明面）
+      const state = await loadAppsState();
+      expect(state.apps.fullaccess_app?.installSource).toBe("registry");
       const config = JSON.parse(
         await fs.readFile(path.join(tmpHome, "config", "apps.json"), "utf-8")
       );
       const entry = config.apps.find((a: { id: string }) => a.id === "fullaccess_app");
-      expect(entry?.installSource).toBe("registry");
+      expect(entry?.installSource).toBeUndefined();
     });
 
     it("声明了 permissions 的应用走既有权限握手（不被全权握手拦截）", async () => {
@@ -428,11 +432,12 @@ describe("AppPackageManager 运行时包管理器", () => {
       expect(result.envCheck?.meta?.durationMs).toBeGreaterThanOrEqual(0);
       expect(result.envWarning).toBeUndefined();
 
-      const config = await loadAppsConfig();
-      const entry = config.apps.find((a) => a.id === "env_check_app");
-      expect(entry?.envCheckSnapshot?.status).toBe("degraded");
-      expect(entry?.envCheckSnapshot?.items).toHaveLength(2);
-      expect(entry?.envCheckSnapshot?.checkedAt).toBeTruthy();
+      // D2：envCheck 快照留痕在 data/apps-state.json（config 只剩声明面）
+      const state = await loadAppsState();
+      const snapshot = state.apps.env_check_app?.envCheckSnapshot;
+      expect(snapshot?.status).toBe("degraded");
+      expect(snapshot?.items).toHaveLength(2);
+      expect(snapshot?.checkedAt).toBeTruthy();
     });
 
     it("未实现 checkEnvironment 的应用零回归（envCheck 为 undefined）", async () => {

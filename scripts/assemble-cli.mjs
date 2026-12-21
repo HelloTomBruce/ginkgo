@@ -18,7 +18,7 @@
  * 的形态。版本从店内 package.json 逐包读取精确固定，避免重新解析漂移。
  */
 import fs from "node:fs/promises";
-import { stripRuntimeFields } from "./seed-projection.mjs";
+import { projectSeedsAppsConfig } from "./seed-projection.mjs";
 import os from "node:os";
 import fssync from "node:fs";
 import path from "node:path";
@@ -750,12 +750,9 @@ async function main() {
     console.log(`   - 重投影种子应用清单（只保留 seeded 条目）...`);
     const cfg = await readJsonSafe(path.join(CONFIG_DIR, "apps.json"));
     if (cfg && Array.isArray(cfg.apps)) {
-      const seededOnly = {
-        ...cfg,
-        apps: cfg.apps
-          .filter((a) => a.seeded === true || a.builtin === true)
-          .map(stripRuntimeFields),
-      };
+      // 白名单投影（D2）：只带种子条目的声明字段——运行态在 data/apps-state.json，
+      // 本就不在 config 上；投影函数见 scripts/seed-projection.mjs（守卫同源）
+      const seededOnly = projectSeedsAppsConfig(cfg);
       await fs.mkdir(CLI_SEEDS_DIR, { recursive: true });
       await fs.writeFile(
         path.join(CLI_SEEDS_DIR, "apps.json"),

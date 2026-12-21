@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppPackageManager } from "./packageManager";
 import { appPackageDir, appRootDir } from "./pluginTree";
 import { loadAppsConfig } from "./appConfigServer";
+import { loadAppsState } from "./appStateStore";
 import { resetStorageRootCacheForTesting } from "@/lib/storagePaths";
 import { resetAppsBootstrapForTesting } from "./bootstrap";
 
@@ -150,11 +151,11 @@ describe("安装流握手前置（staged 路径集成）", () => {
       // 物理落地在位
       const pluginsDir = await AppPackageManager.ensurePluginsDir();
       expect(fssync.existsSync(appRootDir(pluginsDir, APP_PKG))).toBe(true);
-      // 权限留痕（审计）
-      const config = await loadAppsConfig();
-      const entry = config.apps.find((a) => a.id === APP_ID);
-      expect(entry?.permissions).toContain("datasources.read");
-      expect(entry?.installSource).toBe("tarball");
+      // 权限留痕（审计）——D2 起运行态在 data/apps-state.json（config 只剩声明面）
+      const state = await loadAppsState();
+      const entryState = state.apps[APP_ID];
+      expect(entryState?.permissions).toContain("datasources.read");
+      expect(entryState?.installSource).toBe("tarball");
     }
   );
 

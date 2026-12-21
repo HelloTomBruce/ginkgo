@@ -12,6 +12,7 @@ import {
 import { AppPackageManager } from "./packageManager";
 import { appPackageDir } from "./pluginTree";
 import { mutateAppsConfig } from "./appConfigServer";
+import { upsertAppState } from "./appStateStore";
 import { resetStorageRootCacheForTesting } from "@/lib/storagePaths";
 import { resetAppsBootstrapForTesting } from "./bootstrap";
 import type { AppPackageDefinition } from "@ginkgolab/app-sdk";
@@ -180,10 +181,11 @@ describe("updateCheck（检查更新，只读）", () => {
     await mutateAppsConfig((cfg) => {
       const entry = cfg.apps.find((a) => a.id === "tar_app");
       if (entry) {
-        entry.installSource = "tarball";
         entry.package = "@test/tar-src";
       }
     });
+    // D2：安装来源是运行态（install 时 mock 通道已写 registry → 显式改 tarball）
+    await upsertAppState("tar_app", { installSource: "tarball" });
 
     const results = await checkAllAppUpdates();
     // config 首条为种子 general（缺省配置）→ skipped 而非查询

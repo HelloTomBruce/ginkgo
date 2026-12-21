@@ -6,7 +6,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { preinstallSeedApps } from "./seedInstaller";
-import { loadAppsConfig, mutateAppsConfig } from "./appConfigServer";
+import { mutateAppsConfig } from "./appConfigServer";
+import { loadAppsState } from "./appStateStore";
 import { resetStorageRootCacheForTesting } from "@/lib/storagePaths";
 import { resetAppsBootstrapForTesting } from "./bootstrap";
 
@@ -165,9 +166,9 @@ describe("seedInstaller onUpdate（种子升级通道）", () => {
         .catch(() => null);
       expect(marker).toBe("1.0.0->1.1.0");
 
-      // seedVersion 推进（幂等判定的依据）
-      const config = await loadAppsConfig();
-      expect(config.apps.find((a) => a.id === SEED_ID)?.seedVersion).toBe("1.1.0");
+      // seedVersion 推进（幂等判定的依据）——D2 起游标在 data/apps-state.json
+      const state = await loadAppsState();
+      expect(state.apps[SEED_ID]?.seedVersion).toBe("1.1.0");
 
       // 幂等：再次预装跳过（不再触发 onUpdate——marker 不变）
       const markerBefore = marker;

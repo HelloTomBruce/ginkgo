@@ -13,7 +13,7 @@ import {
 } from "./appUpdater";
 import { appNodeModulesDir, appPackageDir } from "./pluginTree";
 import { appRegistry } from "./registry";
-import { loadAppsConfig } from "./appConfigServer";
+import { loadAppsState } from "./appStateStore";
 import { resetStorageRootCacheForTesting } from "@/lib/storagePaths";
 import { resetAppsBootstrapForTesting } from "./bootstrap";
 
@@ -190,8 +190,9 @@ describe("updatePackage（两阶段更新集成）", () => {
       // 盘上零变化
       expect(await diskVersion()).toBe("1.0.0");
       expect(fssync.existsSync(path.join(tmpHome, "config", MARKER))).toBe(false);
-      const config = await loadAppsConfig();
-      expect(config.apps.find((a) => a.id === APP_ID)?.permissions).toEqual(["workspace.read"]);
+      // D2：权限留痕在 data/apps-state.json（config 只剩声明面）
+      const state = await loadAppsState();
+      expect(state.apps[APP_ID]?.permissions).toEqual(["workspace.read"]);
     }
   );
 
@@ -221,10 +222,12 @@ describe("updatePackage（两阶段更新集成）", () => {
       // 「重启」= 进程内存清空 → 徽标消失（动作驱动免疫版本来源漂移）
       resetPendingRestartForTesting();
       expect(await collectPendingRestartApps()).toEqual([]);
-      // 权限留痕合并（旧 ∪ 本次确认）
-      const config = await loadAppsConfig();
-      const entry = config.apps.find((a) => a.id === APP_ID);
-      expect(entry?.permissions).toEqual(["workspace.read", "datasources.read"]);
+      // 权限留痕合并（旧 ∪ 本次确认）——D2 起在 data/apps-state.json
+      const mergedState = await loadAppsState();
+      expect(mergedState.apps[APP_ID]?.permissions).toEqual([
+        "workspace.read",
+        "datasources.read",
+      ]);
       // 备份已随事务 commit 清除
       const appsEntries = await fs.readdir(path.join(pluginsDir, "apps"));
       expect(appsEntries.filter((n) => n.startsWith(".update-backup-"))).toEqual([]);

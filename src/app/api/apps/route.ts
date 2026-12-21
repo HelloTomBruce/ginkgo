@@ -10,6 +10,7 @@ import {
 } from "@/lib/apps/bootstrap";
 import { checkAppHealth } from "@/lib/apps/capabilityNegotiator";
 import { collectPendingRestartApps } from "@/lib/apps/appUpdater";
+import { mergeAppStateIntoEntries } from "@/lib/apps/appStateStore";
 import { buildClientProjection } from "@/lib/apps/clientProjection";
 import {
   isDevAppsEnabled,
@@ -37,6 +38,12 @@ export async function GET() {
   await bootstrapApps();
 
   const { config, warning } = await loadAppsConfigWithFallback();
+  // 运行态展示字段（installSource 等）在 data/apps-state.json（D2 分离）——
+  // 合并后保持响应形状不变，UI 零改动（state 优先，config 残留兜底）
+  const configWithState = {
+    ...config,
+    apps: await mergeAppStateIntoEntries(config.apps),
+  };
   const report = getAppsBootstrapReport();
   const devEnabled = isDevAppsEnabled();
   const devRecords = devEnabled ? listDevLinks() : [];
@@ -107,7 +114,7 @@ export async function GET() {
       };
   };
 
-  const items = await Promise.all(config.apps.map(buildItem));
+  const items = await Promise.all(configWithState.apps.map(buildItem));
 
   // 待重启集合（动作驱动，docs/app-update-plan.md §4.4 演进）：更新 commit
   // 成功才标记、重启自然清零——UI 据此显示「x.y.z · 待重启」徽标
@@ -125,7 +132,7 @@ export async function GET() {
   // dev-link 合并：链接成功的 appId 若不在 config/apps.json（纯本地开发、
   // 从未安装），按链接定义追加条目；已覆盖配置条目的在上面的循环里已带上
   // devLinked 标记。写操作（安装/卸载/启停）对 linked app 由各自路由拒绝。
-  const configIds = new Set(config.apps.map((entry) => entry.id));
+  const configIds = new Set(configWithState.apps.map((entry) => entry.id));
   for (const record of devRecords) {
     if (record.status !== "ready" || !record.appId || configIds.has(record.appId)) {
       continue;

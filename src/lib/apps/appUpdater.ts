@@ -22,6 +22,7 @@ import {
   stageAppPackage,
 } from "./pluginTree";
 import { loadAppsConfig, mutateAppsConfig } from "./appConfigServer";
+import { getAppRuntimeState, replaceAppState } from "./appStateStore";
 import { isSeededEntry } from "./registry";
 import { getDevLinkByAppId, isDevAppsEnabled } from "./devLinks";
 import { withInstallLock, withPluginsDirLock } from "./appTreeLocks";
@@ -247,9 +248,12 @@ export async function executeUpdatePackage(
   // 守卫后固化（闭包内窄化不保留）
   const installedPackageName: string = entry.package;
 
+  // 安装来源与历史权限留痕在运行态 state（D2 分离）；config 条目残留字段兜底
+  const runtimeState = await getAppRuntimeState(appId, entry);
+
   // 目标 spec：registry 源按版本（缺省 @latest）；tarball 源必须显式给新包
   let targetSpec: string;
-  if (entry.installSource === "tarball") {
+  if ((runtimeState.installSource ?? entry.installSource) === "tarball") {
     if (!options?.packageSpec) {
       return {
         success: false,
@@ -383,7 +387,7 @@ export async function executeUpdatePackage(
         }
 
         // ===== 5. 权限握手（盘上零变化）=====
-        const existingPerms = entry.permissions ?? [];
+        const existingPerms = runtimeState.permissions ?? [];
         const nextPerms = manifestData.permissions ?? [];
         if (
           existingPerms.length > 0 &&
@@ -523,24 +527,32 @@ export async function executeUpdatePackage(
         const mergedPermissions = Array.from(
           new Set([...existingPerms, ...(options?.acknowledgedPermissions ?? [])])
         );
+        // 配置刷新（D2 分离）：config 只更新声明面（name）并清写残留运行态字段；
+        // 权限留痕（旧集合 ∪ 本次确认）与环境快照 → data/apps-state.json
         await mutateAppsConfig((cfg) => {
           const index = cfg.apps.findIndex((item) => item.id === appId);
           if (index < 0) return;
           const base = cfg.apps[index];
-          cfg.apps[index] = {
-            ...base,
-            name: manifestData.name ?? base.name,
-            ...(mergedPermissions.length > 0 ? { permissions: mergedPermissions } : {}),
-            ...(envCheck
-              ? {
-                  envCheckSnapshot: {
-                    status: envCheck.status,
-                    checkedAt: new Date().toISOString(),
-                    items: envCheck.items,
-                  },
-                }
-              : {}),
-          };
+          const next = { ...base, name: manifestData.name ?? base.name };
+          delete (next as { permissions?: string[] }).permissions;
+          delete (next as { envCheckSnapshot?: unknown }).envCheckSnapshot;
+          delete (next as { installSource?: string }).installSource;
+          delete (next as { seedVersion?: string }).seedVersion;
+          cfg.apps[index] = next;
+        });
+        // 整体替换（评审 R2）：显式携带既有 installSource，未产出 envCheck 时旧快照随之清除
+        await replaceAppState(appId, {
+          ...(runtimeState.installSource ? { installSource: runtimeState.installSource } : {}),
+          ...(mergedPermissions.length > 0 ? { permissions: mergedPermissions } : {}),
+          ...(envCheck
+            ? {
+                envCheckSnapshot: {
+                  status: envCheck.status,
+                  checkedAt: new Date().toISOString(),
+                  items: envCheck.items,
+                },
+              }
+            : {}),
         });
 
         // ===== 11. 返回（注册表不动；进程内旧定义服务至重启）=====

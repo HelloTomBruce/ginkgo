@@ -2,6 +2,7 @@ import path from "node:path";
 import { appRegistry, isSeededEntry } from "./registry";
 import { isDevWorkspaceSource, resolveWorkspaceInstallDevApp } from "./workspaceAppsInstallDev";
 import { loadAppsConfigWithFallback } from "./appConfigServer";
+import { migrateRuntimeFieldsToState } from "./appStateStore";
 import { AppPackageManager, type InstalledAppLoadFailure } from "./packageManager";
 import { runEnvironmentCheck } from "./envCheckRunner";
 import { withPluginsDirLock } from "./appTreeLocks";
@@ -57,6 +58,24 @@ async function runBootstrap(): Promise<AppsBootstrapReport> {
 
   // 1. 重置注册表（幂等）：只登记顺序与启用态。应用定义注册见下一步。
   appRegistry.initFromConfig(config);
+
+  // 1.2 运行态字段迁移（D2 状态/配置分离，幂等）：历史版本把 seedVersion/
+  //     envCheckSnapshot/installSource/permissions 写在 config 条目上——搬到
+  //     data/apps-state.json 并清洗 config 为纯声明（兼容窗口语义见 appStateStore）。
+  //     非阻断：迁移失败不影响应用载入（兼容读仍在），下次启动重试。
+  try {
+    const migration = await migrateRuntimeFieldsToState();
+    if (migration.migratedApps > 0) {
+      console.log(
+        `[apps] 运行态字段已迁移到 data/apps-state.json（${migration.migratedApps} 个应用 / ${migration.migratedFields} 个字段）`
+      );
+    }
+  } catch (err: unknown) {
+    console.warn(
+      "[apps] 运行态字段迁移失败（兼容读仍在，下次启动重试）:",
+      err instanceof Error ? err.message : String(err)
+    );
+  }
 
   // 1.5 dev 源码通道（bootstrap 服务端专属）：注册 install 合并定义
   //     （全量 server + 纯数据 client——manifestMeta/clientContract 服务端安全

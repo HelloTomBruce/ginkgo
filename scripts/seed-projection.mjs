@@ -1,20 +1,33 @@
 /**
- * seeds/apps.json 投影时需要剥离的**本机运行时字段**（单一事实来源）。
+ * seeds/apps.json 投影（D2 状态/配置分离后的**白名单**语义）。
  *
  * 使用方（两侧必须同规则，否则守卫漂移或分发面污染）：
- *   - scripts/assemble-cli.mjs：seeds 投影（剥离后写 packages/ginkgo-cli/seeds）
- *   - src/lib/packaging-guards.test.ts：守卫比对（同剥离后 deep-equal）
+ *   - scripts/assemble-cli.mjs：seeds 重投影
+ *   - src/lib/packaging-guards.test.ts：守卫比对（同函数输出 deep-equal）
  *
- * 字段清单与 seedInstaller 的 config 写回字段全集对齐（新增回写字段时必须
- * 同步本清单，否则会静默烘进发布包）：
- *   - seedVersion：首启种子预装的幂等判定游标（每次启动推进）
- *   - envCheckSnapshot：安装/启动期环境校验快照留痕
+ * 白名单设计（替代旧「黑名单剥离运行时字段」）：D2 分家后 config/apps.json 本应
+ * 只剩声明字段，但白名单投影把失败模式从「黑名单漏登记 → 静默烘进发布包」反转为
+ * 「少带 → 守卫红」——投影规则收紧永远是安全方向。规则：
+ *   1. 只带种子条目（seeded === true；legacy `builtin: true` 兼容等价）；
+ *   2. 只带声明字段（id/name/package/enabled/seeded）——用户自装的第三方应用
+ *      与任何运行态/审计字段（seedVersion/envCheckSnapshot 等）一律不进分发面。
  */
-export const RUNTIME_ONLY_FIELDS = new Set(["seedVersion", "envCheckSnapshot"]);
 
-/** 剥离单条应用条目上的运行时字段（返回新对象，不改原条目） */
-export function stripRuntimeFields(entry) {
-  return Object.fromEntries(
-    Object.entries(entry).filter(([k]) => !RUNTIME_ONLY_FIELDS.has(k))
-  );
+const SEED_ENTRY_FIELDS = ["id", "name", "package", "enabled", "seeded"];
+
+/** 从 config/apps.json 形状投影出 seeds/apps.json 形状（纯函数，两侧共用） */
+export function projectSeedsAppsConfig(config) {
+  const apps = (Array.isArray(config?.apps) ? config.apps : [])
+    .filter((entry) => entry.seeded === true || entry.builtin === true)
+    .map((entry) => {
+      const projected = {};
+      for (const field of SEED_ENTRY_FIELDS) {
+        if (entry[field] !== undefined) projected[field] = entry[field];
+      }
+      projected.seeded = true; // builtin 兼容条目归一为 seeded
+      projected.enabled = entry.enabled !== false;
+      return projected;
+    });
+  // 保留 config 的其余顶层键（当前只有 apps；未来若有声明性顶层键自动跟随）
+  return { ...config, apps };
 }

@@ -102,6 +102,11 @@ export function getSessionStorageDir(): string {
   return getStoragePath("data", "sessions");
 }
 
+/** 应用运行态状态文件：`<root>/data/apps-state.json`（D2 状态/配置分离，见 appStateStore.ts） */
+export function getAppsStateFile(): string {
+  return getStoragePath("data", "apps-state.json");
+}
+
 /** 看板存储目录：`<root>/data/dashboards` */
 export function getDashboardStorageDir(): string {
   return getStoragePath("data", "dashboards");

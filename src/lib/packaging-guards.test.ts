@@ -4,7 +4,7 @@ import fsSync from "node:fs";
 import path from "node:path";
 import { existsSync } from "node:fs";
 import vitestConfig from "../../vitest.config";
-import { stripRuntimeFields } from "../../scripts/seed-projection.mjs";
+import { projectSeedsAppsConfig } from "../../scripts/seed-projection.mjs";
 
 /**
  * 打包/分发守卫（可执行断言）。
@@ -48,22 +48,13 @@ describe("打包/分发守卫", () => {
       "seeds/apps.json 不存在（跑 pnpm cli:assemble）"
     ).toBe(true);
 
-    // apps.json 语义升级（Phase 4）：种子应用条目（seeded/legacy builtin）是
-    // CLI 随包分发物（首启物理预装）——双方都投影为仅种子条目后做结构比较；
-    // 用户自装的第三方应用是本地运行态，不进 seeds（assemble-cli 同规则投影）。
-    // 运行时字段剥离（单一事实来源 scripts/seed-projection.mjs——与
-    // assemble-cli 投影同规则，本机运行时状态不得烘进分发面）
-    const seededProjection = (src: string) => {
-      const parsed = JSON.parse(src) as {
-        apps?: Array<{ seeded?: boolean; builtin?: boolean }>;
-      } & Record<string, unknown>;
-      return {
-        ...parsed,
-        apps: (parsed.apps ?? [])
-          .filter((a) => a.seeded === true || a.builtin === true)
-          .map(stripRuntimeFields),
-      };
-    };
+    // apps.json 语义升级（Phase 4 + D2 白名单投影）：种子应用条目是 CLI 随包
+    // 分发物（首启物理预装）——双侧经**同一投影函数**（scripts/seed-projection.mjs，
+    // 与 assemble-cli 单源）输出后做结构比较：只带种子条目的声明字段。运行态
+    // （seedVersion/envCheckSnapshot 等）自 D2 起住 data/apps-state.json，本就
+    // 不在 config 上；白名单投影的失败模式是「少带 → 守卫红」，不可能静默多带。
+    const seededProjection = (src: string) =>
+      projectSeedsAppsConfig(JSON.parse(src) as Record<string, unknown>);
     const [configSrc, seedSrc] = await Promise.all([
       fs.readFile(configFile, "utf-8"),
       fs.readFile(seedFile, "utf-8"),
@@ -225,10 +216,24 @@ describe("打包/分发守卫", () => {
         ...Object.keys(manifest.peerDependencies ?? {}),
       ]);
       const devDeclared = new Set(Object.keys(manifest.devDependencies ?? {}));
+      // 构建内联声明（tsup noExternal）：发布的 dist 已把该依赖打进产物，运行期
+      // 无需安装——声明与构建配置同源（单一事实来源在 tsup.config.ts，守卫只读它）。
+      // 场景：@ginkgolab/app-kit 内联私有包 @ginkgolab/browser（其重依赖仍 external）。
+      const tsupPath = path.join(dir, "tsup.config.ts");
+      const buildInlined = new Set<string>();
+      if (fsSync.existsSync(tsupPath)) {
+        const tsupSrc = await fs.readFile(tsupPath, "utf-8");
+        const noExternal = tsupSrc.match(/noExternal:\s*\[([^\]]*)\]/s);
+        if (noExternal) {
+          for (const q of noExternal[1].matchAll(/["']([^"']+)["']/g)) {
+            buildInlined.add(q[1]);
+          }
+        }
+      }
       // 私有包（不发布，构建内联）允许 devDependencies 承载 workspace 依赖
       const allowed = manifest.private
         ? new Set([...runtimeDeclared, ...devDeclared])
-        : runtimeDeclared;
+        : new Set([...runtimeDeclared, ...buildInlined]);
 
       for (const file of await walkSrc(srcDir)) {
         const source = await fs.readFile(file, "utf-8");

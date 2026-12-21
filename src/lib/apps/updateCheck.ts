@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { loadAppsConfig } from "./appConfigServer";
+import { getAppRuntimeState, loadAppsState } from "./appStateStore";
 import { appPackageDir } from "./pluginTree";
 import { isSeededEntry } from "./registry";
 import { getPluginsDir } from "@/lib/storagePaths";
@@ -130,7 +131,9 @@ export async function checkAppUpdate(appId: string): Promise<AppUpdateInfo> {
   if (isSeededEntry(entry)) {
     return { ...base, hasUpdate: false, skipped: "种子应用随 CLI 版本升级（首启幂等预装）" };
   }
-  if (entry.installSource === "tarball") {
+  // 安装来源在运行态 state（D2 分离）；config 条目残留字段兜底（迁移窗口）
+  const { installSource } = await getAppRuntimeState(appId, entry);
+  if (installSource === "tarball") {
     return {
       ...base,
       hasUpdate: false,
@@ -190,11 +193,13 @@ export async function checkAppUpdate(appId: string): Promise<AppUpdateInfo> {
 /** 批量检查（registry 源应用；并发上限，互不阻断） */
 export async function checkAllAppUpdates(): Promise<AppUpdateInfo[]> {
   const config = await loadAppsConfig();
+  const state = await loadAppsState();
   const targets = config.apps.filter(
     (entry) =>
       entry.package &&
       !isSeededEntry(entry) &&
-      entry.installSource !== "tarball"
+      // 安装来源在运行态 state（D2 分离）；config 条目残留字段兜底（迁移窗口）
+      (state.apps[entry.id]?.installSource ?? entry.installSource) !== "tarball"
   );
 
   const results: AppUpdateInfo[] = [];
@@ -212,17 +217,22 @@ export async function checkAllAppUpdates(): Promise<AppUpdateInfo[]> {
 
   // 稳定输出顺序（按 config 顺序；未进 targets 的应用补 skipped 条目）
   const byId = new Map(results.map((r) => [r.appId, r]));
-  return config.apps.map(
-    (entry) =>
-      byId.get(entry.id) ?? {
-        appId: entry.id,
-        packageName: entry.package ?? "",
-        hasUpdate: false,
-        skipped: entry.package
-          ? isSeededEntry(entry)
-            ? "种子应用随 CLI 版本升级（首启幂等预装）"
-            : "本地 tarball 安装不支持自动检查——更新请显式提供新包路径"
-          : "应用未声明 package（无法定位更新源）",
-      }
-  );
+  return config.apps.map((entry) => {
+    const found = byId.get(entry.id);
+    if (found) return found;
+    // D2：安装来源在 state（config 残留兜底）
+    const installSource = state.apps[entry.id]?.installSource ?? entry.installSource;
+    return {
+      appId: entry.id,
+      packageName: entry.package ?? "",
+      hasUpdate: false,
+      skipped: entry.package
+        ? isSeededEntry(entry)
+          ? "种子应用随 CLI 版本升级（首启幂等预装）"
+          : installSource === "tarball"
+            ? "本地 tarball 安装不支持自动检查——更新请显式提供新包路径"
+            : "应用未声明 package（无法定位更新源）"
+        : "应用未声明 package（无法定位更新源）",
+    };
+  });
 }

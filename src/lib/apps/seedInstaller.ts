@@ -3,12 +3,18 @@ import fs from "node:fs/promises";
 import { createRequire } from "node:module";
 import fssync from "node:fs";
 import path from "node:path";
-import { ensurePluginsDir } from "./appSpec";
+import { ensurePluginsDir, loadAppDefinitionFromDir } from "./appSpec";
 import { mutateAppsConfig, loadAppsConfig } from "./appConfigServer";
+import {
+  loadAppsState,
+  upsertAppState,
+  type AppRuntimeStateEntry,
+} from "./appStateStore";
 import { AppPackageManager } from "./packageManager";
 import { withPluginsDirLock } from "./appTreeLocks";
 import { runEnvironmentCheck } from "./envCheckRunner";
 import { isSeededEntry, type AppConfigEntry } from "./registry";
+import { validateAppDefinition } from "@ginkgolab/app-sdk";
 import { upgradeClosureLinks } from "./closureProvision";
 import { migrateLegacyPluginTree } from "./pluginsMigration";
 import {
@@ -110,12 +116,16 @@ export function getSeedAppsDir(): string | null {
 async function isSeedCurrent(
   pluginsDir: string,
   seed: SeedAppManifestEntry,
-  entries: AppConfigEntry[]
+  entries: AppConfigEntry[],
+  stateApps: Record<string, AppRuntimeStateEntry>
 ): Promise<boolean> {
   const target = appPackageDir(pluginsDir, seed.package);
   if (!fssync.existsSync(target)) return false;
   const entry = entries.find((item) => item.id === seed.id);
-  if (!(entry && isSeededEntry(entry) && entry.seedVersion === seed.version)) {
+  if (!entry || !isSeededEntry(entry)) return false;
+  // 幂等游标在运行态 state（D2 分离）；config 条目残留字段兜底（迁移前首启窗口）
+  const seedVersion = stateApps[seed.id]?.seedVersion ?? entry.seedVersion;
+  if (seedVersion !== seed.version) {
     return false;
   }
   // 兼容性形态检查：读已装包的 manifestMeta（纯 manifest 数据，零重依赖，
@@ -200,7 +210,6 @@ export async function preinstallSeedApps(): Promise<SeedPreinstallReport | null>
 
   const pluginsDir = await ensurePluginsDir();
   const runtimeNm = resolveRuntimeNodeModules();
-  const config = await loadAppsConfig();
   const report: SeedPreinstallReport = {
     seedsDir,
     installed: [],
@@ -210,8 +219,11 @@ export async function preinstallSeedApps(): Promise<SeedPreinstallReport | null>
 
   // 预装与 npm 安装写同一棵目录树与同一个 package.json——共用 plugins 目录锁
   // （plan §6「种子信任通道…仍走物理安装与锁」）。整段持锁，避免 rm/rename 与
-  // 并发的 npm reify 交叠。
+  // 并发的 npm reify 交叠。config/state 快照在**锁内**读取（评审 O1）：锁外
+  // 快照会让等锁副本看不到对端刚写入的新 seedVersion → 幂等判定失效。
   await withPluginsDirLock(async () => {
+  const config = await loadAppsConfig();
+  const seedState = await loadAppsState();
   // 前置 A：清理 npm 时代遗留的 lock。npm 已不再 reify 这棵树，残留的
   // package-lock.json 只会让人（或手动 npm install）按旧语义改写插件树。
   await dropLegacyNpmArtifacts(pluginsDir);
@@ -304,7 +316,7 @@ export async function preinstallSeedApps(): Promise<SeedPreinstallReport | null>
       const invalid = validateSeedEntry(seed);
       if (invalid) throw new Error(invalid);
 
-      if (await isSeedCurrent(pluginsDir, seed, config.apps)) {
+      if (await isSeedCurrent(pluginsDir, seed, config.apps, seedState.apps)) {
         report.skipped.push({ id: seed.id, reason: "已安装且版本一致" });
         continue;
       }
@@ -334,6 +346,15 @@ export async function preinstallSeedApps(): Promise<SeedPreinstallReport | null>
         if (identity.version !== seed.version) {
           throw new Error(
             `种子 ${seed.id} 版本不符：manifest=${seed.version}，tarball=${identity.version ?? "(缺 version)"}`
+          );
+        }
+        // install 档验证（D4 收敛）**前移到物理换入之前**（评审 Required）：换入后
+        // 拒装会留下「每次启动重装→再失败」循环；staging 是全新路径，def 加载零缓存混淆
+        const extractedDef = await loadAppDefinitionFromDir(extracted, seed.package);
+        const seedValidation = validateAppDefinition(extractedDef, "install");
+        if (seedValidation.errors.length > 0) {
+          throw new Error(
+            `应用定义校验失败:\n  - ${seedValidation.errors.join("\n  - ")}`
           );
         }
         await installPackageDirectory(pluginsDir, seed.package, extracted);
@@ -369,7 +390,8 @@ export async function preinstallSeedApps(): Promise<SeedPreinstallReport | null>
         // （失败不阻断预装——种子升级不因此卡启动，留痕后下次升级重试）。
         // 首装（无旧 seedVersion）不触发；仅升级路径（旧 seedVersion ≠ 新版）触发。
         const previousSeedEntry = config.apps.find((item) => item.id === seed.id);
-        const fromSeedVersion = previousSeedEntry?.seedVersion;
+        const fromSeedVersion =
+          seedState.apps[seed.id]?.seedVersion ?? previousSeedEntry?.seedVersion;
         if (fromSeedVersion && fromSeedVersion !== seed.version) {
           try {
             const seedPkg = await AppPackageManager.resolveInstalledPackage(seed.package);
@@ -395,7 +417,8 @@ export async function preinstallSeedApps(): Promise<SeedPreinstallReport | null>
           }
         }
 
-        // 4. envCheck 快照照记（种子信任通道：跳过交互握手，非阻断降级）
+        // 4. envCheck 快照照记（种子信任通道：跳过交互握手，非阻断降级）。
+        //    install 档定义验证已在步骤 2 前移（物理换入前）
         let envCheckSnapshot: AppConfigEntry["envCheckSnapshot"];
         try {
           const pkg = await AppPackageManager.resolveInstalledPackage(seed.package);
@@ -419,7 +442,10 @@ export async function preinstallSeedApps(): Promise<SeedPreinstallReport | null>
           );
         }
 
-        // 5. apps.json 写入 seeded 条目（legacy builtin 就地迁移）
+        // 5. 配置写回（D2 状态/配置分离）：
+        //    - config/apps.json 只写声明面（id/name/package/enabled/seeded），
+        //      并顺手清洗该条目上可能残留的运行态字段与 legacy builtin；
+        //    - seedVersion 幂等游标与 envCheckSnapshot 审计快照 → data/apps-state.json。
         await mutateAppsConfig((cfg) => {
           const index = cfg.apps.findIndex((item) => item.id === seed.id);
           const base: AppConfigEntry = index >= 0 ? { ...cfg.apps[index] } : {
@@ -434,15 +460,22 @@ export async function preinstallSeedApps(): Promise<SeedPreinstallReport | null>
             package: seed.package,
             enabled: base.enabled !== false,
             seeded: true,
-            seedVersion: seed.version,
-            ...(envCheckSnapshot ? { envCheckSnapshot } : {}),
           };
-          delete (next as { builtin?: boolean }).builtin;
+          // 清写运行态字段（迁移前窗口：旧字段可能还在 config 上）
+          delete (next as { builtin?: boolean; seedVersion?: string }).builtin;
+          delete (next as { seedVersion?: string }).seedVersion;
+          delete (next as { envCheckSnapshot?: unknown }).envCheckSnapshot;
+          delete (next as { installSource?: string }).installSource;
+          delete (next as { permissions?: string[] }).permissions;
           if (index >= 0) {
             cfg.apps[index] = next;
           } else {
             cfg.apps.push(next);
           }
+        });
+        await upsertAppState(seed.id, {
+          seedVersion: seed.version,
+          ...(envCheckSnapshot ? { envCheckSnapshot } : {}),
         });
 
         report.installed.push({ id: seed.id, package: seed.package, version: seed.version });

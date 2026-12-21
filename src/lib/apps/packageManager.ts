@@ -5,11 +5,12 @@ import type {
   AppPackageDefinition,
   EnvCheckReport,
 } from "@ginkgolab/app-sdk";
-import { checkAppCompatibility, currentHostRuntime } from "@ginkgolab/app-sdk";
+import { checkAppCompatibility, currentHostRuntime, validateAppDefinition } from "@ginkgolab/app-sdk";
 import { getPluginsDir, getConfigDir, getStoragePath } from "@/lib/storagePaths";
 import { appRegistry, isSeededEntry } from "./registry";
 import type { AppConfigFile } from "./registry";
 import { loadAppsConfig, mutateAppsConfig } from "./appConfigServer";
+import { replaceAppState, removeAppState, upsertAppState } from "./appStateStore";
 import { assertAppHandshake } from "./appHandshake";
 import {
   ensurePluginsDir,
@@ -365,8 +366,37 @@ export class AppPackageManager {
           }
 
           const isEnabled = options?.enableImmediately !== false;
+
+          // install 档验证（D4 收敛，规则唯一声明在 app-sdk validate.ts）：
+          // 权限/工具权限词汇必须平台已知（握手矩阵需展示名），errors → 拒装。
+          // **时机注记**：不可信包代码只能在物理落地后加载（握手前的信任边界），
+          // 因此本验证必然后置于 commit——拒装时必须尽力移除刚落地的树，
+          // 否则 plugins 根会留下「已安装但未注册」的孤儿（R10 回归实测发现）。
+          const validation = validateAppDefinition(loadedApp, "install");
+          if (validation.errors.length > 0) {
+            try {
+              await removeAppPackage(pluginsDir, packageName);
+            } catch (cleanupErr: unknown) {
+              console.warn(
+                `[packageManager] 拒装后的树移除失败（孤儿待启动清扫/手动卸载）:`,
+                cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr)
+              );
+            }
+            return {
+              success: false,
+              appId,
+              code: "install_failed",
+              message: `应用定义校验失败:\n  - ${validation.errors.join("\n  - ")}`,
+            };
+          }
+          for (const warning of validation.warnings) {
+            console.warn(`[packageManager] ${warning}`);
+          }
+
           appRegistry.register(loadedApp, { enabled: isEnabled });
 
+          // 配置写回（D2 状态/配置分离）：config 只写声明面；审计/运行态
+          // （installSource / permissions / envCheckSnapshot）→ data/apps-state.json
           await mutateAppsConfig((config) => {
             const existingIndex = config.apps.findIndex((a) => a.id === appId);
             const newEntry = {
@@ -374,23 +404,6 @@ export class AppPackageManager {
               name: loadedApp?.manifest.name,
               package: packageName || spec.spec,
               enabled: isEnabled,
-              builtin: false,
-              // 留痕：安装来源（W3-L1c 审计/展示用；npm 裸名=registry，file:/http=tarball）
-              installSource,
-              // 留痕：确认过的权限集合（审计用）
-              ...(loadedApp?.manifest.permissions
-                ? { permissions: [...loadedApp.manifest.permissions] }
-                : {}),
-              // 留痕：安装期环境校验快照（审计用，不参与运行时判定）
-              ...(envCheck
-                ? {
-                    envCheckSnapshot: {
-                      status: envCheck.status,
-                      checkedAt: new Date().toISOString(),
-                      items: envCheck.items,
-                    },
-                  }
-                : {}),
             };
 
             if (existingIndex >= 0) {
@@ -398,6 +411,26 @@ export class AppPackageManager {
             } else {
               config.apps.push(newEntry);
             }
+          });
+          // 整体替换（评审 R2）：安装是审计面的全新一代——上一版本的旧快照/
+          // 旧权限不得经 merge 语义残留
+          await replaceAppState(appId, {
+            // 留痕：安装来源（W3-L1c 审计/展示用；npm 裸名=registry，file:/http=tarball）
+            installSource,
+            // 留痕：确认过的权限集合（审计用）
+            ...(loadedApp?.manifest.permissions
+              ? { permissions: [...loadedApp.manifest.permissions] }
+              : {}),
+            // 留痕：安装期环境校验快照（审计用，不参与运行时判定）
+            ...(envCheck
+              ? {
+                  envCheckSnapshot: {
+                    status: envCheck.status,
+                    checkedAt: new Date().toISOString(),
+                    items: envCheck.items,
+                  },
+                }
+              : {}),
           });
 
           return {
@@ -695,6 +728,8 @@ export class AppPackageManager {
     await mutateAppsConfig((cfg) => {
       cfg.apps = cfg.apps.filter((item) => item.id !== appId);
     });
+    // 运行态审计一并清除（评审 R2）：卸载留孤儿条目会让同 id 重装继承旧留痕
+    await removeAppState(appId);
 
     clearPendingRestart(appId);
     return { success: true, message: `应用 [${appId}] 已成功卸载` };
