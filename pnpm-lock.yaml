@@ -278,6 +278,9 @@ importers:
 
   packages/apps/app-general:
     dependencies:
+      '@ginkgolab/app-kit':
+        specifier: workspace:*
+        version: link:../../ginkgo-app-kit
       '@ginkgolab/app-sdk':
         specifier: workspace:*
         version: link:../../ginkgo-app-sdk
@@ -333,6 +336,49 @@ importers:
       tsup:
         specifier: '>=8'
         version: 9.0.0(jiti@2.7.0)(postcss@8.5.33)(typescript@5.9.3)
+
+  packages/ginkgo-app-kit:
+    dependencies:
+      '@ginkgolab/app-sdk':
+        specifier: workspace:*
+        version: link:../ginkgo-app-sdk
+      '@ginkgolab/diagram':
+        specifier: workspace:*
+        version: link:../ginkgo-diagram
+      '@ginkgolab/sandbox':
+        specifier: workspace:*
+        version: link:../ginkgo-sandbox
+      '@ginkgolab/web':
+        specifier: workspace:*
+        version: link:../ginkgo-web
+      ai:
+        specifier: 5.0.299
+        version: 5.0.299(zod@4.6.7)
+      dsh-browser-view:
+        specifier: ^0.13.0
+        version: 0.13.0(supports-color@7.2.0)(zod@4.6.7)
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@ginkgolab/browser':
+        specifier: workspace:*
+        version: link:../ginkgo-browser
+      '@ginkgolab/harness-core':
+        specifier: workspace:*
+        version: link:../ginkgo-harness-core
+      '@types/node':
+        specifier: ^22
+        version: 22.20.5
+      tsup:
+        specifier: ^9.0.0
+        version: 9.0.0(jiti@2.7.0)(postcss@8.5.33)(typescript@5.9.3)
+      typescript:
+        specifier: ^5
+        version: 5.9.3
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@opentelemetry/api@1.9.0)(@types/node@22.20.5)(@vitest/coverage-v8@5.1.0)(jsdom@30.1.3)(vite@8.3.4(@types/node@22.20.5)(esbuild@0.28.2)(jiti@2.7.0))
 
   packages/ginkgo-app-sdk:
     dependencies:

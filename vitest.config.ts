@@ -14,6 +14,7 @@ export default defineConfig({
       ".",
       "packages/ginkgo-app-sdk",
       "packages/ginkgo-app-build",
+      "packages/ginkgo-app-kit",
       "packages/ginkgo-browser",
       "packages/ginkgo-chart-spec",
       "packages/ginkgo-components",

@@ -24,6 +24,8 @@ export const PUBLISH_LAYERS = [
     "packages/ginkgo-web",
   ],
   [
+    // L2 聚合位（S1）：依赖第 3 层 sandbox/web/diagram（browser 内联，见其 tsup.config）
+    "packages/ginkgo-app-kit",
   ],
   ["packages/ginkgo-cli"],
 ];

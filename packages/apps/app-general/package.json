@@ -52,6 +52,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@ginkgolab/app-kit": "workspace:*",
     "@ginkgolab/app-sdk": "workspace:*",
     "@ginkgolab/components": "workspace:*",
     "@ginkgolab/diagram": "workspace:*",
