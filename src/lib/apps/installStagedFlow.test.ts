@@ -4,12 +4,15 @@ import fs from "node:fs/promises";
 import fssync from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppPackageManager } from "./packageManager";
 import { appPackageDir, appRootDir } from "./pluginTree";
 import { loadAppsConfig } from "./appConfigServer";
 import { resetStorageRootCacheForTesting } from "@/lib/storagePaths";
 import { resetAppsBootstrapForTesting } from "./bootstrap";
+
+// 全文件用例含真实 npm pack（并行高压下 >5s 属常态）：统一 30s 超时
+vi.setConfig({ testTimeout: 30_000 });
 
 /**
  * 安装流握手前置（stage → 409 盘上零写入 → commit）的集成回归。

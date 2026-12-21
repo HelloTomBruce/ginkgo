@@ -805,8 +805,7 @@ export function AppStoreModal({
               {t("appStore.empty")}
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3">
               {filteredApps.map((app) => (
                 <AppStoreCard
                   key={app.id}
@@ -820,7 +819,6 @@ export function AppStoreModal({
                   onRemediate={setRemediationTarget}
                 />
               ))}
-            </div>
             </div>
           )}
         </div>

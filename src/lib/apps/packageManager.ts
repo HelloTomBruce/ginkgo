@@ -1,6 +1,4 @@
 import fs from "node:fs/promises";
-import os from "node:os";
-import { createRequire } from "node:module";
 import path from "node:path";
 import type {
   AppPermission,
@@ -13,15 +11,13 @@ import { appRegistry, isSeededEntry } from "./registry";
 import type { AppConfigFile } from "./registry";
 import { loadAppsConfig, mutateAppsConfig } from "./appConfigServer";
 import { assertAppHandshake } from "./appHandshake";
-import { getDevLinkByAppId, isDevAppsEnabled } from "./devLinks";
 import {
   ensurePluginsDir,
-  loadModuleFromFile,
+  loadInstalledDefinitionFresh,
   resolveInstalledPackage,
   validatePackageSpec,
 } from "./appSpec";
 import {
-  appPackageDir,
   appRootDir,
   beginAppTreeTransaction,
   commitStagedPackage,
@@ -32,8 +28,8 @@ import {
   stageAppPackage,
 } from "./pluginTree";
 import {
+  clearPendingRestart,
   executeUpdatePackage,
-  readInstalledAppVersion,
   type UpdateOptions,
   type UpdateResult,
 } from "./appUpdater";
@@ -463,6 +459,7 @@ export class AppPackageManager {
               message: verdict.message,
             };
           }
+          clearPendingRestart(mocked.manifest.id);
           return finalize(
             mocked,
             spec.packageName ?? "",
@@ -557,6 +554,7 @@ export class AppPackageManager {
               ? summarizeEnvBlockers(legacyEnvCheck)
               : undefined;
             await legacyTx.commit().catch(() => {});
+            clearPendingRestart(legacyApp.manifest.id);
             return finalize(
               legacyApp,
               packageName,
@@ -612,6 +610,7 @@ export class AppPackageManager {
               message: "非法的 Ginkgo 应用包：未找到有效的 manifest.id",
             };
           }
+          clearPendingRestart(loadedApp.manifest.id);
           return finalize(loadedApp, packageName, spec.kind === "npm" ? "registry" : "tarball");
         } finally {
           await disposeStagedAppPackage(staged);
@@ -621,60 +620,15 @@ export class AppPackageManager {
   }
 
   /**
-   * 绕开 ESM 缓存的已安装包载入（install 通道专用）。
-   *
-   * installPackage 对同一包路径重装/升级时，resolveInstalledPackage 会命中
-   * Node ESM 缓存（路径未变）→ finalize 注册的是**旧定义**（「re-register
-   * 是假的」——appSpec 同款问题在 install 侧的形态）。
-   *
-   * 破缓存手段是**真实拷贝**：符号链接方案实测无效——模块解析器（Node CJS
-   * resolve 与 vite-node 均如此）会把 symlink realpath 折叠回插件树原路径，
-   * 缓存照样命中。拷贝产生全新真实路径，缓存必不命中；外置依赖闭包以
-   * symlink 供入（依赖不经宿主注册，其缓存命中无碍）。
+   * 以全新模块身份载入已安装包定义（绕过 ESM 缓存——同路径重装/升级时
+   * resolveInstalledPackage 会命中旧模块）。实现已收敛为 appSpec 共享原语
+   * loadInstalledDefinitionFresh（闭包布局语义单一来源；布局契约与
+   * hyperframes/scoped 层两起回归的完整说明见该原语头注）。
    */
   static async loadFreshInstalledPackage(
     packageName: string
   ): Promise<AppPackageDefinition> {
-    const pluginsDir = await this.ensurePluginsDir();
-    const pkgDir = appPackageDir(pluginsDir, packageName);
-    const appNm = path.dirname(pkgDir);
-    const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "ginkgo-fresh-load-"));
-    try {
-      const nm = path.join(tmpRoot, "node_modules");
-      // 本体真实拷贝（见上方注释：symlink 会被 realpath 折叠，必须真拷贝）
-      await fs.cp(pkgDir, path.join(nm, packageName), { recursive: true });
-      // 外置依赖闭包：appNm 兄弟包 symlink 供入（@scope 展开一层）
-      const entries = await fs.readdir(appNm, { withFileTypes: true }).catch(() => []);
-      for (const entry of entries) {
-        const src = path.join(appNm, entry.name);
-        if (path.resolve(src) === path.resolve(pkgDir)) continue;
-        if (entry.isDirectory() && entry.name.startsWith("@")) {
-          const children = await fs.readdir(src, { withFileTypes: true }).catch(() => []);
-          for (const child of children) {
-            const childSrc = path.join(src, child.name);
-            if (path.resolve(childSrc) === path.resolve(pkgDir)) continue;
-            const link = path.join(nm, entry.name, child.name);
-            await fs.mkdir(path.dirname(link), { recursive: true });
-            await fs.symlink(childSrc, link, "dir").catch(() => {});
-          }
-        } else if (entry.isDirectory()) {
-          const link = path.join(nm, entry.name);
-          await fs.mkdir(path.dirname(link), { recursive: true });
-          await fs.symlink(src, link, "dir").catch(() => {});
-        }
-      }
-      // 入口解析走拷贝副本（exports/main 与本体同构）→ 副本内唯一路径
-      const entry = createRequire(
-        path.join(nm, packageName, "package.json")
-      ).resolve(packageName);
-      const imported = await loadModuleFromFile(entry, packageName);
-      if (!imported) {
-        throw new Error(`包 "${packageName}" 未导出任何内容`);
-      }
-      return (imported.default ?? imported) as AppPackageDefinition;
-    } finally {
-      await fs.rm(tmpRoot, { recursive: true, force: true }).catch(() => {});
-    }
+    return loadInstalledDefinitionFresh(packageName);
   }
 
   /**
@@ -742,6 +696,7 @@ export class AppPackageManager {
       cfg.apps = cfg.apps.filter((item) => item.id !== appId);
     });
 
+    clearPendingRestart(appId);
     return { success: true, message: `应用 [${appId}] 已成功卸载` };
   }
 
@@ -792,31 +747,8 @@ export class AppPackageManager {
   }
 }
 
-/**
- * pendingRestart 派生（docs/app-update-plan.md §4.4）：注册表内存版本 ≠
- * 盘上版本 = 「已更新未重启」。**零持久化状态**——纯派生，无漂移面；
- * GET /api/apps 据此透出「x.y.z → a.b.c，重启生效」徽标。
- */
-export async function collectPendingRestartApps(): Promise<
-  Array<{ appId: string; diskVersion: string }>
-> {
-  const pluginsDir = await AppPackageManager.ensurePluginsDir();
-  const config = await loadAppsConfig();
-  const out: Array<{ appId: string; diskVersion: string }> = [];
-  for (const entry of config.apps) {
-    if (!entry.package || isSeededEntry(entry)) continue;
-    // dev-link 覆盖中：注册表版本来自 dev 源（非盘上安装树），版本比对无意义
-    // （update 路由本身也拒绝 dev-link 应用，这里不应报「待重启」假徽标）。
-    if (isDevAppsEnabled() && getDevLinkByAppId(entry.id)) continue;
-    const app = appRegistry.get(entry.id);
-    if (!app?.manifest.version) continue;
-    const disk = await readInstalledAppVersion(pluginsDir, entry.package);
-    if (disk && disk !== app.manifest.version) {
-      out.push({ appId: entry.id, diskVersion: disk });
-    }
-  }
-  return out;
-}
+// collectPendingRestartApps 已收敛到 appUpdater（动作驱动进程内集合，
+// 取代「注册表版本 ≠ 盘上版本」的来源不同构比对——见 appUpdater 头注）。
 
 /** 供诊断：读取原始配置（损坏时抛出，调用方决定降级策略） */
 export async function readRawAppsConfig(): Promise<AppConfigFile> {

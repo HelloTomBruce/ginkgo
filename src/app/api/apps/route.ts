@@ -9,7 +9,7 @@ import {
   getAppsBootstrapReport,
 } from "@/lib/apps/bootstrap";
 import { checkAppHealth } from "@/lib/apps/capabilityNegotiator";
-import { collectPendingRestartApps } from "@/lib/apps/packageManager";
+import { collectPendingRestartApps } from "@/lib/apps/appUpdater";
 import { buildClientProjection } from "@/lib/apps/clientProjection";
 import {
   isDevAppsEnabled,
@@ -109,9 +109,9 @@ export async function GET() {
 
   const items = await Promise.all(config.apps.map(buildItem));
 
-  // pendingRestart 派生（docs/app-update-plan.md §4.4）：更新成功后注册表
-  // 内存版本 ≠ 盘上版本 = 「已更新未重启」——UI 据此显示「x.y.z → a.b.c，
-  // 重启生效」徽标（非阻断，派生失败按无更新处理）
+  // 待重启集合（动作驱动，docs/app-update-plan.md §4.4 演进）：更新 commit
+  // 成功才标记、重启自然清零——UI 据此显示「x.y.z · 待重启」徽标
+  // （非阻断，失败按无徽标处理）
   let pendingRestartMap: Map<string, string> | undefined;
   try {
     const pending = await collectPendingRestartApps();

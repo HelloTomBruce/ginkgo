@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { AppPackageManager } from "./packageManager";
+import { appNodeModulesDir } from "./pluginTree";
 import { runEnvironmentCheck } from "./envCheckRunner";
 import { appRegistry } from "./registry";
 import { loadAppsConfig } from "./appConfigServer";
@@ -516,5 +517,68 @@ describe("AppPackageManager 运行时包管理器", () => {
       expect(report?.status).toBe("degraded");
       expect(report?.items[0]?.detail).toContain("超时");
     });
+  });
+
+  it("loadFreshInstalledPackage：symlink 形态的兄弟依赖闭包必须供入（hyperframes 安装回归）", async () => {
+    // 布局复刻闭包供给的真实形态：依赖以 **symlink**（→ runtime 共享树）挂在
+    // appNm 兄弟位。Dirent.isDirectory() 对 symlink 为 false——walker 若只认
+    // isDirectory 会漏掉全部外置依赖（app-video 安装实测）。
+    const pluginsDir = await AppPackageManager.ensurePluginsDir();
+    const appNm = appNodeModulesDir(pluginsDir, "@test/fresh-app");
+    const pkgDir = path.join(appNm, "@test", "fresh-app");
+    // 依赖真实体放别处（模拟 runtime 共享树）
+    const depReal = path.join(pluginsDir, "..", "dep-real-tree", "fresh-dep");
+    await fs.mkdir(path.join(depReal), { recursive: true });
+    await fs.writeFile(
+      path.join(depReal, "package.json"),
+      JSON.stringify({ name: "fresh-dep", version: "1.0.0", type: "module", main: "index.mjs" })
+    );
+    await fs.writeFile(path.join(depReal, "index.mjs"), "export const depMarker = 'ok';");
+
+    // 应用本体（真实目录）：install.mjs 顶部静态 import 外置依赖
+    await fs.mkdir(path.join(pkgDir, "dist"), { recursive: true });
+    await fs.writeFile(
+      path.join(pkgDir, "package.json"),
+      JSON.stringify({
+        name: "@test/fresh-app",
+        version: "1.0.0",
+        type: "module",
+        exports: { ".": { import: "./dist/install.mjs", default: "./dist/install.mjs" } },
+      })
+    );
+    // scoped 依赖真实体（walker 的 @scope 展开供入分支）
+    const scopedReal = path.join(pluginsDir, "..", "dep-real-tree", "fresh-scope");
+    await fs.mkdir(path.join(scopedReal), { recursive: true });
+    await fs.writeFile(
+      path.join(scopedReal, "package.json"),
+      JSON.stringify({ name: "@test/fresh-dep", version: "1.0.0", type: "module", main: "index.mjs" })
+    );
+    await fs.writeFile(path.join(scopedReal, "index.mjs"), "export const scopeMarker = 'scoped-ok';");
+
+    await fs.writeFile(
+      path.join(pkgDir, "dist", "install.mjs"),
+      [
+        'import { depMarker } from "fresh-dep";',
+        'import { scopeMarker } from "@test/fresh-dep";',
+        "const manifest = {",
+        '  id: "fresh_app",',
+        '  version: "1.0.0",',
+        '  package: "@test/fresh-app",',
+        "};",
+        "export default { manifest, client: { welcomeMessage: 'hi' }, server: {}, depMarker, scopeMarker };",
+      ].join("\n")
+    );
+    // 两种形态都挂 appNm（闭包供给 linked 模式的产物）：
+    // - fresh-dep：顶层 symlink
+    // - @test/fresh-dep：@scope 层内的 symlink（walker 展开供入分支）
+    await fs.mkdir(path.join(appNm, "@test"), { recursive: true });
+    await fs.symlink(depReal, path.join(appNm, "fresh-dep"), "dir");
+    await fs.symlink(scopedReal, path.join(appNm, "@test", "fresh-dep"), "dir");
+
+    // fresh 载入成功 = 两种形态的闭包都被供入临时根（外置 import 可解析）
+    const loaded = await AppPackageManager.loadFreshInstalledPackage("@test/fresh-app");
+    expect(loaded.manifest.id).toBe("fresh_app");
+    expect((loaded as unknown as Record<string, unknown>).depMarker).toBe("ok");
+    expect((loaded as unknown as Record<string, unknown>).scopeMarker).toBe("scoped-ok");
   });
 });

@@ -6,7 +6,7 @@ import fs from "node:fs/promises";
 import fssync from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   assertSafeTarballEntries,
   beginAppTreeTransaction,
@@ -29,6 +29,9 @@ import {
   appRootDir,
   declareAppDependencies,
 } from "./pluginTree";
+
+// 全文件用例含真实 npm pack（并行高压下 >5s 属常态）：统一 30s 超时
+vi.setConfig({ testTimeout: 30_000 });
 
 /**
  * plugins 树唯一所有者（pluginTree）的回归：

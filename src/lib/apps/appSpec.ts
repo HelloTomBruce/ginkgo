@@ -4,7 +4,8 @@ import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import type { AppPackageDefinition } from "@ginkgolab/app-sdk";
 import { getPluginsDir } from "@/lib/storagePaths";
-import { appRootDir } from "./pluginTree";
+import { appNodeModulesDir, appPackageDir, appRootDir } from "./pluginTree";
+import os from "node:os";
 
 /**
  * 应用包 spec 的校验与模块解析（单一实现）。
@@ -255,3 +256,77 @@ export async function loadAppDefinitionFromDir(
   return (imported.default ?? imported) as AppPackageDefinition;
 }
 
+/**
+ * 以**全新模块身份**载入一个已安装包的定义（绕过 Node/vite 的 ESM 模块缓存）。
+ *
+ * 为什么存在：模块缓存按**路径**索引，而应用重装/更新时包路径不变——
+ * 直接 resolveInstalledPackage 会命中旧模块，「re-register 是假的」。
+ * install 通道 finalize（AppPackageManager）与任何「同路径换内容后需要
+ * 新代码」的场景共用本原语；更新通道另有 staging 版（loadAppDefinitionFromDir
+ * + 全新临时路径），两条通道解决的是同一个问题，闭包布局语义必须经由本
+ * 文件与 pluginTree 的官方助手，禁止旁路手搓枚举。
+ *
+ * 机制与布局契约（布局事实唯一来源是 pluginTree 的 appPackageDir /
+ * appNodeModulesDir / provisionContractClosure，见其注释）：
+ * 1. **本体真实拷贝**到临时根——符号链接方案实测无效（Node CJS resolve 与
+ *    vite-node 均将 symlink realpath 折叠回插件树原路径，缓存照样命中）；
+ * 2. **兄弟依赖闭包 symlink 供入**：遍历 appNodeModulesDir（node_modules
+ *    **根**——scoped 包的 dirname(pkgDir) 是 @scope 层，取错层 = 顶层外置
+ *    依赖整体落空，app-video/hyperframes 安装回归实测）；依赖多为 **symlink
+ *    形态**（provisionContractClosure linked 模式 → runtime 共享树），Dirent
+ *    isDirectory() 对 symlink 为 false，必须 isSymbolicLink() 一并算目录；
+ *    @scope 目录展开一层取 scoped 兄弟（跳过本体自身）；
+ * 3. 入口解析走拷贝副本（require.resolve 基于副本 package.json，exports/main
+ *    与本体同构）→ 副本内唯一路径 → 模块缓存必不命中；副本内 bare import
+ *    经 symlink 链命中既有闭包（依赖不经宿主注册，其缓存命中无碍）。
+ */
+export async function loadInstalledDefinitionFresh(
+  packageName: string
+): Promise<AppPackageDefinition> {
+  const pluginsDir = getPluginsDir();
+  const pkgDir = appPackageDir(pluginsDir, packageName);
+  const appNm = appNodeModulesDir(pluginsDir, packageName);
+  const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "ginkgo-fresh-load-"));
+  try {
+    const nm = path.join(tmpRoot, "node_modules");
+    await fs.cp(pkgDir, path.join(nm, packageName), { recursive: true });
+    const dirLike = (d: { isDirectory(): boolean; isSymbolicLink(): boolean }) =>
+      d.isDirectory() || d.isSymbolicLink();
+    const entries = await fs.readdir(appNm, { withFileTypes: true }).catch(() => []);
+    for (const entry of entries) {
+      const src = path.join(appNm, entry.name);
+      if (path.resolve(src) === path.resolve(pkgDir)) continue;
+      if (dirLike(entry) && entry.name.startsWith("@")) {
+        const children = await fs.readdir(src, { withFileTypes: true }).catch(() => []);
+        for (const child of children) {
+          const childSrc = path.join(src, child.name);
+          if (path.resolve(childSrc) === path.resolve(pkgDir)) continue;
+          if (!dirLike(child)) continue;
+          const link = path.join(nm, entry.name, child.name);
+          await fs.mkdir(path.dirname(link), { recursive: true });
+          await fs.symlink(childSrc, link, "dir").catch((err: unknown) => {
+            // win32 无开发者模式时 symlink EPERM——静默吞掉会让副本的外置
+            // import MODULE_NOT_FOUND 且无从排查
+            console.warn(`[appSpec] 闭包 symlink 供入失败（${entry.name}/${child.name}）:`, err instanceof Error ? err.message : err);
+          });
+        }
+      } else if (dirLike(entry)) {
+        const link = path.join(nm, entry.name);
+        await fs.mkdir(path.dirname(link), { recursive: true });
+        await fs.symlink(src, link, "dir").catch((err: unknown) => {
+          console.warn(`[appSpec] 闭包 symlink 供入失败（${entry.name}）:`, err instanceof Error ? err.message : err);
+        });
+      }
+    }
+    const entry = createRequire(
+      path.join(nm, packageName, "package.json")
+    ).resolve(packageName);
+    const imported = await loadModuleFromFile(entry, packageName);
+    if (!imported) {
+      throw new Error(`包 "${packageName}" 未导出任何内容`);
+    }
+    return (imported.default ?? imported) as AppPackageDefinition;
+  } finally {
+    await fs.rm(tmpRoot, { recursive: true, force: true }).catch(() => {});
+  }
+}

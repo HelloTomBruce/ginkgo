@@ -40,6 +40,51 @@ import {
  * 服务至重启，pendingRestart 由「内存 vs 盘上」版本派生）。
  */
 
+/**
+ * 「待重启」进程内集合（**取代 docs/app-update-plan.md §4.4 的版本比对派生
+ * 方案**——演进记录见 plan 该节）：
+ * 更新 commit 成功才标记，进程重启（内存清空）自然消失；卸载/重装即清除。
+ *
+ * 为什么不用「注册表版本 ≠ 盘上版本」比对：两个值的来源不同构——注册表
+ * manifest.version 来自构建产物（dist/manifestMeta.js），盘上 package.json
+ * 来自 pack 实时版本，dev-install-apps / 构建滞后的应用两者恒不等，
+ * 「待重启」会永久误报（重启也不消）。动作驱动免疫一切来源漂移。
+ */
+const pendingRestartAppIds = new Set<string>();
+
+/** 更新 commit 成功后标记（appUpdater 成功路径调用） */
+export function markPendingRestart(appId: string): void {
+  pendingRestartAppIds.add(appId);
+}
+
+/** 卸载 / 重装（重装即生效）后清除 */
+export function clearPendingRestart(appId: string): void {
+  pendingRestartAppIds.delete(appId);
+}
+
+/** 测试专用：清空集合（模拟进程重启） */
+export function resetPendingRestartForTesting(): void {
+  pendingRestartAppIds.clear();
+}
+
+/** 收集「已更新未重启」应用（GET /api/apps 徽标数据源） */
+export async function collectPendingRestartApps(): Promise<
+  Array<{ appId: string; diskVersion: string }>
+> {
+  if (pendingRestartAppIds.size === 0) return []; // 高频 GET /api/apps 空态零 IO
+  const pluginsDir = await ensurePluginsDir();
+  const config = await loadAppsConfig(); // 循环外加载一次（集合通常 0-2 项）
+  const out: Array<{ appId: string; diskVersion: string }> = [];
+  for (const appId of pendingRestartAppIds) {
+    const entry = config.apps.find((item) => item.id === appId);
+    // dev-link 覆盖中：注册表版本来自 dev 源，徽标语义不适用（更新路由同款拒绝）
+    if (!entry?.package || (isDevAppsEnabled() && getDevLinkByAppId(entry.id))) continue;
+    const disk = await readInstalledAppVersion(pluginsDir, entry.package);
+    if (disk) out.push({ appId, diskVersion: disk });
+  }
+  return out;
+}
+
 export interface UpdateResult {
   success: boolean;
   appId?: string;
@@ -499,6 +544,7 @@ export async function executeUpdatePackage(
         });
 
         // ===== 11. 返回（注册表不动；进程内旧定义服务至重启）=====
+        markPendingRestart(appId);
         return {
           success: true,
           appId,

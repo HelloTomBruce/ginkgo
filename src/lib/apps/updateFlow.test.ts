@@ -4,14 +4,21 @@ import fs from "node:fs/promises";
 import fssync from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { AppPackageManager, collectPendingRestartApps } from "./packageManager";
-import { compareAppVersions } from "./appUpdater";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AppPackageManager } from "./packageManager";
+import {
+  collectPendingRestartApps,
+  compareAppVersions,
+  resetPendingRestartForTesting,
+} from "./appUpdater";
 import { appNodeModulesDir, appPackageDir } from "./pluginTree";
 import { appRegistry } from "./registry";
 import { loadAppsConfig } from "./appConfigServer";
 import { resetStorageRootCacheForTesting } from "@/lib/storagePaths";
 import { resetAppsBootstrapForTesting } from "./bootstrap";
+
+// 全文件用例含真实 npm pack（并行高压下 >5s 属常态）：统一 30s 超时
+vi.setConfig({ testTimeout: 30_000 });
 
 /**
  * updatePackage 集成回归（docs/app-update-plan.md §4.3 v2 流程）：
@@ -142,6 +149,7 @@ describe("updatePackage（两阶段更新集成）", () => {
     process.env.npm_config_cache = path.join(tmpFixture, "npm-cache");
     resetStorageRootCacheForTesting();
     resetAppsBootstrapForTesting();
+    resetPendingRestartForTesting(); // 待重启集合跨用例隔离（模拟每个用例新进程）
 
     versions = {
       v090: await packVersion("0.9.0", ["workspace.read"]),
@@ -207,9 +215,12 @@ describe("updatePackage（两阶段更新集成）", () => {
       expect(marker).toBe("1.0.0->1.1.0");
       // 注册表不动（进程内旧定义服务至重启——pendingRestart 语义的根基）
       expect(appRegistry.get(APP_ID)?.manifest.version).toBe("1.0.0");
-      // pendingRestart 派生：内存 1.0.0 ≠ 盘上 1.1.0 → 命中（GET /api/apps 徽标数据源）
+      // 待重启集合：更新 commit 成功即标记（动作驱动，非版本比对）
       const pending = await collectPendingRestartApps();
       expect(pending.find((p) => p.appId === APP_ID)?.diskVersion).toBe("1.1.0");
+      // 「重启」= 进程内存清空 → 徽标消失（动作驱动免疫版本来源漂移）
+      resetPendingRestartForTesting();
+      expect(await collectPendingRestartApps()).toEqual([]);
       // 权限留痕合并（旧 ∪ 本次确认）
       const config = await loadAppsConfig();
       const entry = config.apps.find((a) => a.id === APP_ID);

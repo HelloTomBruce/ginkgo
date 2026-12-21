@@ -4,11 +4,14 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { preinstallSeedApps } from "./seedInstaller";
 import { loadAppsConfig, mutateAppsConfig } from "./appConfigServer";
 import { resetStorageRootCacheForTesting } from "@/lib/storagePaths";
 import { resetAppsBootstrapForTesting } from "./bootstrap";
+
+// 全文件用例含真实 npm pack（并行高压下 >5s 属常态）：统一 30s 超时
+vi.setConfig({ testTimeout: 30_000 });
 
 /**
  * 种子升级通道 onUpdate 回归（docs/app-update-plan.md §7）：
