@@ -1,5 +1,5 @@
 import {
-  KNOWN_APP_CAPABILITIES,
+  validateAppDefinition,
   type AppPackageDefinition,
   type EnvCheckItem,
   type EnvCheckReport,
@@ -23,15 +23,29 @@ export interface AppConfigEntry {
    * 首启物理预装进 plugins（跳过交互式权限握手，信任自有应用）。
    */
   seeded?: boolean;
-  /** 种子版本（首启幂等预装的新鲜度判定，随 seeds manifest 回写） */
+  /**
+   * 种子版本（首启幂等预装的新鲜度判定游标）。
+   * @deprecated D2 状态/配置分离：运行态迁至 `data/apps-state.json`
+   * （appStateStore.ts）。本字段仅为**迁移期兼容读取**保留（展示投影 / 窗口兜底），
+   * 写路径一律走 `upsertAppState`，禁止写回 config。
+   */
   seedVersion?: string;
   /** @deprecated legacy 字段（兼容读取一个版本）：`builtin: true` 等价 `seeded: true` */
   builtin?: boolean;
-  /** 安装时用户确认过的权限集合（审计留痕，不参与运行时判定） */
+  /**
+   * 安装时用户确认过的权限集合（审计留痕，不参与运行时判定）。
+   * @deprecated D2 分离：同 seedVersion，运行态在 appStateStore，写路径禁写 config。
+   */
   permissions?: string[];
-  /** 安装来源（W3-L1c 审计/展示）：registry 裸名安装 / tarball 本地包安装 */
+  /**
+   * 安装来源（W3-L1c 审计/展示）：registry 裸名安装 / tarball 本地包安装。
+   * @deprecated D2 分离：同 seedVersion，运行态在 appStateStore，写路径禁写 config。
+   */
   installSource?: "registry" | "tarball";
-  /** 安装期环境校验快照（审计留痕，不参与运行时判定） */
+  /**
+   * 安装期环境校验快照（审计留痕，不参与运行时判定）。
+   * @deprecated D2 分离：同 seedVersion，运行态在 appStateStore，写路径禁写 config。
+   */
   envCheckSnapshot?: {
     status: EnvCheckReport["status"];
     checkedAt: string;
@@ -139,13 +153,11 @@ export class AppRegistry {
       }
     }
 
-    for (const cap of app.server.requiredCapabilities ?? []) {
-      if (!(KNOWN_APP_CAPABILITIES as readonly string[]).includes(cap)) {
-        console.warn(
-          `[registry] 应用 [${id}] 声明了平台未知的底层能力 "${cap}"，` +
-            `请检查拼写或在 @ginkgolab/app-sdk 的 KNOWN_APP_CAPABILITIES 中扩充词汇表`
-        );
-      }
+    // runtime 档验证（规则唯一声明在 app-sdk validate.ts，D4 收敛）：
+    // 结构问题在 defineApp 已抛出；此处只消费词汇告警（前向兼容第三方）
+    const { warnings } = validateAppDefinition(app, "runtime");
+    for (const warning of warnings) {
+      console.warn(`[registry] ${warning}`);
     }
   }
 
@@ -215,7 +227,8 @@ export class AppRegistry {
   }
 
   /**
-   * 获取指定应用，不存在或已禁用则兜底返回默认应用（analytics）
+   * 获取指定应用，不存在或已禁用则兜底返回默认应用（DEFAULT_APP_ID = general，
+   * 注册表为空时再退中性兜底包 NEUTRAL_FALLBACK_PACKAGE）
    */
   getOrDefault(id?: string | null): AppPackageDefinition {
     if (id && this.apps.has(id) && this.isAppEnabled(id)) {

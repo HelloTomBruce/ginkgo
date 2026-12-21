@@ -3,6 +3,7 @@ import { appRegistry } from "@/lib/apps/registry";
 import { resolveRuntimeServer } from "@/lib/apps/runtimeServers";
 import { sessionStore } from "@/lib/sessionStore";
 import { resolveWorkspaceForSession } from "@/lib/workspaceResolver";
+import { channelsFor } from "@/lib/apps/appContextChannels";
 
 interface ActionRequestBody {
   action?: string;
@@ -76,10 +77,8 @@ export async function POST(
       );
     }
 
-    // 4. 解析受信工作区沙箱物理路径 (Platform Verified Workspace)
-    const wsCtx = await resolveWorkspaceForSession(appId, sessionId);
-
-    // 5. 组合根运行时契约解析
+    // 4. 组合根运行时契约解析（评审 N1：前置于工作区解析——501 路径不再
+    //    物化空沙箱目录）
     const runtimeServer = resolveRuntimeServer(appId);
     if (!runtimeServer?.dispatchAction) {
       return NextResponse.json(
@@ -88,11 +87,16 @@ export async function POST(
       );
     }
 
-    // 6. 委托执行
+    // 5. 解析受信工作区沙箱物理路径 (Platform Verified Workspace)
+    const wsCtx = await resolveWorkspaceForSession(appId, sessionId);
+
+    // 6. 委托执行（S2/S5：按声明注入可选通道——storage / mcp 只读目录；
+    //    default deny，未声明 = 通道缺席，与 /api/analyze 装配语义一致）
     const result = await runtimeServer.dispatchAction(action, payload, {
       appId,
       sessionId,
       workspaceDir: wsCtx.sandboxDir,
+      ...channelsFor(appId),
     });
 
     return NextResponse.json(result ?? { success: true });

@@ -56,6 +56,67 @@ export interface GinkgoClientRuntime {
    * 编译时的假设；旧宿主未暴露时为 undefined（= ABI 0 时代的宿主）。
    */
   readonly abiVersion?: number;
+  /**
+   * 类型化宿主调用客户端（S3，探测式使用）：`api(appId, sessionId)` 返回动作
+   * RPC 客户端（POST /api/apps/<appId>/action，宿主网关做会话归属校验——
+   * sessionId **必填**，网关无会话即 400）。结果为**归一 envelope**
+   * （`{ok:true,data}` / `{ok:false,code,message}`），不抛异常，插件侧免
+   * try/catch。旧宿主未暴露时本字段为 undefined——使用前必须探测：
+   * `typeof __GINKGO_RUNTIME__?.api === "function"`。
+   *
+   * shim 演进纪律（S3）：只增字段 = 兼容演进不 bump ABI；改形状/删字段 = 破坏性
+   * 变更，必须 bump CLIENT_RUNTIME_ABI_VERSION。
+   */
+  api?(appId: string, sessionId: string): GinkgoAppApiClient;
+}
+
+/** 动作 RPC 归一结果（成功携带 data；失败携带机器码 + 可展示 message） */
+export type GinkgoAppApiResult<T = unknown> =
+  | { ok: true; data: T }
+  | { ok: false; code: "network" | "http"; status?: number; message: string };
+
+/** 应用侧宿主调用客户端（绑定 appId + sessionId 后的动作 RPC 面） */
+export interface GinkgoAppApiClient {
+  action(
+    name: string,
+    payload?: Record<string, unknown>
+  ): Promise<GinkgoAppApiResult>;
+}
+
+/** 归一动作 RPC 客户端（导出即可测） */
+export function createAppApiClient(appId: string, sessionId: string): GinkgoAppApiClient {
+  return {
+    async action(name, payload) {
+      try {
+        const res = await fetch(`/api/apps/${encodeURIComponent(appId)}/action`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: name,
+            ...(payload !== undefined ? { payload } : {}),
+            sessionId,
+          }),
+        });
+        if (!res.ok) {
+          const detail = await res.json().catch(() => ({}));
+          return {
+            ok: false,
+            code: "http",
+            status: res.status,
+            message:
+              (detail as { error?: string }).error ?? `动作请求失败（HTTP ${res.status}）`,
+          };
+        }
+        return { ok: true, data: await res.json() };
+      } catch (err) {
+        return {
+          ok: false,
+          code: "network",
+          message: err instanceof Error ? err.message : String(err),
+        };
+      }
+    },
+  };
 }
 
 /** 插件 IIFE 的约定全局名（tsup globalName） */
@@ -88,5 +149,8 @@ if (typeof window !== "undefined") {
     get: () => CLIENT_RUNTIME_ABI_VERSION,
     enumerable: true,
   });
+  // S3 类型化宿主调用客户端（只增字段，不 bump ABI；插件侧探测式使用）
+  runtime.api = (appId: string, sessionId: string) =>
+    createAppApiClient(appId, sessionId);
   window.__GINKGO_RUNTIME__ = runtime;
 }

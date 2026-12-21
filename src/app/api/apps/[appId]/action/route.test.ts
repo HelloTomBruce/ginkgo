@@ -9,6 +9,8 @@ vi.mock("@/lib/apps/registry", () => ({
     has: (id: string) => id === "test-app" || id === "design" || id === "disabled-app",
     // 启用态门禁：停用应用必须与「不存在」可区分（403 vs 404）
     isAppEnabled: (id: string) => id === "test-app" || id === "design",
+    // S2：action 网关按声明权限注入 ctx.storage——本 fixture 未声明 → 通道缺席
+    getEnabled: () => undefined,
   },
 }));
 

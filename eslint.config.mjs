@@ -2,6 +2,128 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
 
+// ── 架构边界机械化（K1/K2，docs/architecture-debt-remediation-plan.md §4）────────
+// warn 档过渡：落地时存量已清零（实测零违例），转 error 前观察一个 minor
+// （iteration-plan-v0.5.md §2 D3）。覆盖完整性由 src/lib/kernel-boundary.test.ts
+// （K4 元守卫）断言——新增 ginkgo-* 包必须显式归入本节或 K4 豁免表，否则测试红。
+// 契约/元数据包（人人可用）：@ginkgolab/app-sdk、@ginkgolab/models、@ginkgolab/chart-spec；
+// 能力包合法消费 @ginkgolab/harness-core（zodTool 等跨包基建，判据见其 README）。
+const BOUNDARY_CAPABILITY_PKGS = ["sandbox", "browser", "web", "datasources", "components", "diagram"];
+const pkgImportPatterns = (names) =>
+  names.flatMap((n) => [`@ginkgolab/${n}`, `@ginkgolab/${n}/*`]);
+const K1_K2_MESSAGE =
+  "架构边界（K1/K2，remediation-plan §4）：内核/能力包依赖方向受限——契约包 {app-sdk, models, chart-spec} 与 harness-core 基建白名单可用";
+
+// K1a 内核方向：harness-core 禁 import llm / 应用包 / 能力包 / 宿主
+const harnessCoreBoundary = {
+  files: ["packages/ginkgo-harness-core/**/*.{ts,tsx,mts}"],
+  rules: {
+    "no-restricted-imports": [
+      "warn",
+      {
+        patterns: [
+          {
+            group: [
+              "@ginkgolab/llm",
+              "@ginkgolab/llm/*",
+              "@ginkgolab/app-*",
+              "!@ginkgolab/app-sdk",
+              "!@ginkgolab/app-sdk/*",
+              ...pkgImportPatterns(BOUNDARY_CAPABILITY_PKGS),
+              "@/**",
+            ],
+            message: K1_K2_MESSAGE,
+          },
+        ],
+      },
+    ],
+  },
+};
+
+// K1b 内核方向：llm 仅允许 {harness-core, app-sdk, models, ai}（四接缝编排层）
+const llmBoundary = {
+  files: ["packages/ginkgo-llm/**/*.{ts,tsx,mts}"],
+  rules: {
+    "no-restricted-imports": [
+      "warn",
+      {
+        patterns: [
+          {
+            group: [
+              "@ginkgolab/app-*",
+              "!@ginkgolab/app-sdk",
+              "!@ginkgolab/app-sdk/*",
+              ...pkgImportPatterns(BOUNDARY_CAPABILITY_PKGS),
+              "@ginkgolab/cli",
+              "@ginkgolab/cli/*",
+              "@/**",
+            ],
+            message: K1_K2_MESSAGE,
+          },
+        ],
+      },
+    ],
+  },
+};
+
+// K2 能力互斥：能力包互不 import（self 除外）；llm/cli/应用包/宿主一律禁
+const capabilityBoundaries = BOUNDARY_CAPABILITY_PKGS.map((pkg) => ({
+  files: [`packages/ginkgo-${pkg}/**/*.{ts,tsx,mts}`],
+  rules: {
+    "no-restricted-imports": [
+      "warn",
+      {
+        patterns: [
+          {
+            group: [
+              ...pkgImportPatterns(BOUNDARY_CAPABILITY_PKGS.filter((c) => c !== pkg)),
+              "@ginkgolab/llm",
+              "@ginkgolab/llm/*",
+              "@ginkgolab/cli",
+              "@ginkgolab/cli/*",
+              "@ginkgolab/app-*",
+              "!@ginkgolab/app-sdk",
+              "!@ginkgolab/app-sdk/*",
+              "@/**",
+            ],
+            message: K1_K2_MESSAGE,
+          },
+        ],
+      },
+    ],
+  },
+}));
+
+// K2 例外位：app-kit 是唯一聚合包（可 import 能力包），但仍禁 llm/cli/应用包/宿主
+const appKitBoundary = {
+  files: ["packages/ginkgo-app-kit/**/*.{ts,tsx,mts}"],
+  rules: {
+    "no-restricted-imports": [
+      "warn",
+      {
+        patterns: [
+          {
+            group: [
+              "@ginkgolab/llm",
+              "@ginkgolab/llm/*",
+              "@ginkgolab/cli",
+              "@ginkgolab/cli/*",
+              "@ginkgolab/app-*",
+              "!@ginkgolab/app-sdk",
+              "!@ginkgolab/app-sdk/*",
+              "@/**",
+            ],
+            message:
+              "app-kit 聚合位边界（S1/remediation §4 K2 白名单单向）：可聚合能力包，禁 llm/cli/应用包/宿主",
+          },
+        ],
+      },
+    ],
+  },
+};
+
+// eslint-plugin-boundaries 级别的方向约束由以上 overrides + K4 元守卫承载。
+
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
@@ -48,6 +170,11 @@ const eslintConfig = defineConfig([
       ],
     },
   },
+  // 架构边界机械化（K1/K2，warn 档；remediation-plan §4）
+  harnessCoreBoundary,
+  llmBoundary,
+  ...capabilityBoundaries,
+  appKitBoundary,
 ]);
 
 export default eslintConfig;

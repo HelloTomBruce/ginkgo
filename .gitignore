@@ -44,6 +44,7 @@ graphify-out
 /config
 /data/
 /plugins/
+/logs/
 .worktrees/
 .pnpm-store/
 
