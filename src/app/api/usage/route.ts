@@ -1,5 +1,5 @@
 import { io } from "next/cache";
-import { POST as analyzePOST } from "../analyze/route";
+import { analyzePOST } from "@/lib/chat/analyzeRuntime";
 
 /**
  * 用量出口（WS-11）：读 harness 的成本台账，供设置页用量面板供数。

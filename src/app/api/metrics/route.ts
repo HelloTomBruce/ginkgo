@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { metrics, POST as analyzePOST } from "../analyze/route";
+import { analyzeMetrics as metrics, analyzePOST } from "@/lib/chat/analyzeRuntime";
 
 /**
  * Prometheus 刮擦出口（WS-13）：进程内聚合 sink 的文本导出。
