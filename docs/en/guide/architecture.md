@@ -13,12 +13,10 @@ Ginkgo is an **agent-application platform** (not a single bespoke product). Laye
                ▼
 ┌────────────────────────────────────────────────────────────────┐
 │ L3 App packages packages/apps/* (contract: ginkgo-app-sdk)     │
-│  app-analytics: three-mode prompts / data-source & cross-source│
-│                 tools / method cards / dashboard artifact domain│
-│                 (favorites · materialize · replay · templates) │
-│  app-analytics/ppt/video: migrated to the ginkgo-apps repo     │
 │  app-general: sandbox + browser automation tools /             │
 │               ArtifactViewer multi-view workbench              │
+│  app-analytics / app-design / app-ppt / app-video: migrated    │
+│  to the ginkgo-apps repo (npm-install form / CLI seed preinstall)│
 ├────────────────────────────────────────────────────────────────┤
 │ L2 Capability packages packages/ginkgo-*                       │
 │  sandbox (atomic tools + permission scopes) · datasources      │
@@ -26,10 +24,12 @@ Ginkgo is an **agent-application platform** (not a single bespoke product). Laye
 │  browser (Playwright automation + scopes + session isolation)  │
 │  components (dashboard library + rendering infra + UI          │
 │  primitives) · chart-spec (spec contract)                      │
-│  methodology (method-card assets) · harness-core (generic      │
+│  web (lightweight web capability) · harness-core (generic      │
 │  agent base)                                                   │
 │  models (zero-dep isomorphic model & provider contract +       │
 │  metadata)                                                     │
+│  diagram (diagram authoring) · app-kit (capability composer,   │
+│  the single aggregation point)                                 │
 ├────────────────────────────────────────────────────────────────┤
 │ L1 Orchestration ginkgo-llm (domain-neutral)                   │
 │  streamText + model-chain resilience + StreamHub relay +       │
@@ -49,11 +49,11 @@ Ginkgo is an **agent-application platform** (not a single bespoke product). Laye
 | Package | Facade | Responsibility |
 | --- | --- | --- |
 | `packages/ginkgo-app-sdk` | `defineApp` / `AppPackageDefinition` | **L0 contract layer**: manifest, client slots, server contract, artifact protocol, message-area extensions |
-| `packages/apps/app-analytics` | `createAnalyticsServer` | Data Analyst app (deep app): three-mode prompts, schema summaries, method cards, cross-source mapping, data-source tools, fully self-owned dashboard artifact domain |
+| `ginkgo-apps/apps/analytics` (migrated, see [ginkgo-apps](https://github.com/HelloTomBruce/ginkgo-apps)) | `createAnalyticsServer` | Data Analyst app (deep app): three-mode prompts, schema summaries, method cards, cross-source mapping, data-source tools, fully self-owned dashboard artifact domain |
 | [`ginkgo-apps/apps/design`](https://github.com/HelloTomBruce/ginkgo-apps) | `getDesignTools` | Design Studio app (migrated out of the platform repo): multi-viewport responsive visual boards (iframe), design-system token board, style compliance audits |
 | `packages/apps/app-general` | `getGeneralTools` | General Assistant app: sandbox atomic tools (ginkgo-sandbox) + browser automation (ginkgo-browser), ArtifactViewer multi-view workbench (files / Git / terminal / browser tabs) |
-| `packages/apps/app-ppt` | `pptAppPackage` | Presentation Studio app: presentation projects, layout, and export |
-| `packages/apps/app-video` | `videoAppPackage` | Video Studio app: HyperFrames projects, keyframe storyboards, and video rendering |
+| `ginkgo-apps/apps/ppt` (migrated, see [ginkgo-apps](https://github.com/HelloTomBruce/ginkgo-apps)) | `pptAppPackage` | Presentation Studio app: presentation projects, layout, and export |
+| `ginkgo-apps/apps/video` (migrated, see [ginkgo-apps](https://github.com/HelloTomBruce/ginkgo-apps)) | `videoAppPackage` | Video Studio app: HyperFrames projects, keyframe storyboards, and video rendering |
 | `packages/ginkgo-sandbox` | `createSandboxTools` | Sandbox workspace capability package: four atomic tools (read/edit/write/bash) + explorer read-only enhancement preset, full/readonly permission scopes, run_command env whitelist |
 | `packages/ginkgo-browser` | `createBrowserTools` / `buildBrowserPromptSection` | Browser automation capability package: dsh-browser-view (Playwright) → AI SDK Tool adapter, full/readonly permission scopes (allowlist pruning at wiring), core/all toolsets, session-scope isolation, prompt derived from the same source |
 | `packages/ginkgo-models` | `isReasoningModel` / `resolveContextWindow` / `findPreset` | **L2 contracts & metadata**: zero-dependency isomorphic model package. Provider preset catalog, model parameter normalization, reasoning detection, dynamic models.dev catalog merge & cache, context-window specs |
@@ -62,6 +62,10 @@ Ginkgo is an **agent-application platform** (not a single bespoke product). Laye
 | `packages/ginkgo-datasources` | `createDatasourceManager` / `QueryGateway` | Structured data-source direct connections + QueryGateway safe gateway + read-only guard pipeline + Schema Card + Certified Queries semantic layer |
 | `packages/ginkgo-components` | `analyticsLibrary` | Dashboard presentation component library (24 components) + rendering infra (UiSpecRenderer / DSL validator / FilterBus) + shared UI primitives |
 | `packages/ginkgo-llm` | `createAnalyzeHandler` | **Domain-neutral** LLM orchestration: model-chain resilience, StreamHub relay, three-dimensional circuit breaking, context projection governance, four seams |
+| `packages/ginkgo-web` | `createWebTools` | Lightweight web capability: web_fetch / web_search (self-built search backends via the adapter contract), literal SSRF guards |
+| `packages/ginkgo-app-build` | `createRuntimeShimPlugin` / `serverInstallBuild` | App build toolchain (zero-dep): IIFE shims, tsup presets, bundledDeps assertion, `ginkgo create` template master |
+| `packages/ginkgo-app-kit` | `composeCapabilityTools` | **L2 aggregation point**: sandbox/browser/web/diagram wired in one call (session scoping / permission levels / prompt sections / toolPermissions suggestions); apps must wire multi-capability sets through the kit |
+| `packages/ginkgo-cli` | `ginkgo` (bin) | CLI launcher + standalone distribution: start/dev/create/capabilities/link/doctor, seed first-boot idempotent preinstall |
 
 The host `src/` keeps only: composition-root assembly (registry / bootstrap / app installation and seed preinstall), the shared UI framework (session flow / message timeline / settings center / App Center), and thin API routes (`/api/analyze`, `/api/apps/[appId]/action`, `/api/apps/[appId]/[...path]`, `/api/datasources/*`, `/api/cross-source`, `sessions`, `workspace`, etc. are all package-forwarding; the former `/api/dashboards/*` and `/api/methodology` now live in analytics' `httpHandlers`).
 
@@ -75,7 +79,7 @@ Apps **declare** client slots (the host renders per declaration), **implement** 
 
 **Server seams** (`AppServerContract`): `buildSystemPrompt` / `getTools` / `dispatchAction` / `httpHandlers` / `healthCheck` / `checkEnvironment` / `listArtifacts` / `refreshArtifact` / `onSessionEnd`, plus the `deliverable` / `onTaskFinish` wrap-up contracts; `ctx.mode` (direct/plan/execute) flows through prompts and tool wiring — plan mode collapses the sandbox to the read-only scope automatically.
 
-**Capability consumption**: sandbox tools (`@ginkgolab/sandbox`), browser automation (`@ginkgolab/browser`), the data-source gateway (datasources), dashboard rendering (components + chart-spec), method cards (methodology), and base facilities like `zodTool` (harness-core). Capability packages never import apps or the host — they decouple via protocol-layer types.
+**Capability consumption**: sandbox tools (`@ginkgolab/sandbox`), browser automation (`@ginkgolab/browser`), lightweight web (`@ginkgolab/web`), the data-source gateway (datasources), dashboard rendering (components + chart-spec), diagram authoring (diagram), the capability tool composer (`@ginkgolab/app-kit`, the single aggregation point for multi-capability wiring), and base facilities like `zodTool` (harness-core). Capability packages never import apps or the host — they decouple via protocol-layer types.
 
 ## Rendering Pipeline
 

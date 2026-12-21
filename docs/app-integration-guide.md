@@ -13,7 +13,6 @@
 `ginkgo capabilities` / `ginkgo capabilities <条目id>` / `--json` 可在终端查询同一份数据）。
 
 <!-- CAPABILITY-MATRIX:START（由 CAPABILITY_CATALOG 生成；守卫测试比对漂移，勿手改本区） -->
-
 | 条目 id | 类别 | 说明 | 规范 |
 | --- | --- | --- | --- |
 | `client.welcomeMessage` | 客户端插槽 | 新会话默认欢迎语（必填，宿主兜底欢迎语仅防 registry 异常形态） | 指南 §3 |
@@ -94,6 +93,7 @@
 | `perm.shell.execute` | 权限 | 执行终端命令 | 指南 §4.9 |
 | `perm.network.outbound` | 权限 | 发起出站网络请求 | 指南 §4.9 |
 | `perm.mcp.access` | 权限 | 访问 MCP 连接与工具 | 指南 §4.9 |
+| `perm.app.storage` | 权限 | 持久化应用私有数据（平台存储区） | 指南 §4.9 |
 | `runtime.__GINKGO_RUNTIME__` | 运行时注入 | 宿主注入的客户端运行时（React 同一实例/locale；IIFE 经构建期 shim 消费，禁止自带第二份 React） | 指南 §3.0（IIFE 通道） |
 | `runtime.AppServerContext` | 运行时注入 | 服务端契约入参（workspace/mode/confirm/locale/outputLocale/enabledSources/sessions/activeSources/schemaDigestText 等，随请求透传） | 指南 §4.1（字段全景） |
 | `runtime.AppInstallContext` | 运行时注入 | 生命周期钩子入参（workspaceDir/configDir/pluginsDir） | 指南 §4.8 |
@@ -346,6 +346,23 @@ return `${basePrompt}${outputLanguageInstruction(ctx)}`;
 ```
 
 内置五应用（analytics / general / design / ppt / video）已按此接入，可作为参照。
+
+#### 运行时通道与应用套件（0.5 起，可选）
+
+`ctx` 上的可选通道按 `manifest.permissions` 声明注入（**default deny**：未声明 = 通道缺席）：
+
+| 通道 | 所需权限 | 用途 |
+| --- | --- | --- |
+| `ctx.storage` | `app.storage` | 应用私有持久化（`data/apps/<appId>/<collection>.json`，原子写；`@ginkgolab/app-sdk/storage` 的 `createAppStorage` 也可在 httpHandlers 模块顶自建） |
+| `ctx.mcp` | `mcp.access` | MCP **只读目录**：`listTools(sourceId)` 返回工具元数据（prompt 精确渲染用）；不含连接句柄 |
+| `ctx.logger`（随 `@ginkgolab/app-sdk/logger` 提供） | 无需声明 | NDJSON 应用日志（`logs/apps/<appId>.log`，10MB×5 轮转） |
+
+配套套件：
+
+- **`@ginkgolab/app-kit`**：能力工具组合器——`composeCapabilityTools(ctx, spec)` 一次装配 sandbox/browser/web/diagram（会话作用域、权限档、prompt 段与 toolPermissions 建议全部预接线）。能力包之间互不依赖；应用装配多能力包**必须经 kit**。
+- **`@ginkgolab/app-sdk/testing`**：`createMockServerContext` / `createMockActionContext` 测试桩（脚手架示例测试同款）。
+- **客户端数据面**：`AppClientData` 类型 + `pickClientData()`——应用纯数据切片不再手写 `Pick`（新增数据字段由协议白名单 `APP_CLIENT_DATA_KEYS` 编译期强制表态）。
+- **宿主调用客户端**（IIFE 插件）：`window.__GINKGO_RUNTIME__.api(appId, sessionId).action(name, payload)`——归一 envelope，旧宿主探测式降级。
 
 ### 4.2 四接缝（平台编排层 → 应用）
 

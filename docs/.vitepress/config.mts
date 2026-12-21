@@ -31,6 +31,7 @@ export default defineConfig({
           {
             text: "深度文档",
             items: [
+              { text: "架构能力地图", link: "/architecture-map" },
               { text: "应用接入规范", link: "/app-integration-guide" },
               { text: "应用设计模式", link: "/app-design-patterns" },
               { text: "UiSpec 渲染规范", link: "/ui-spec-rendering-spec" },
@@ -57,6 +58,7 @@ export default defineConfig({
             items: [
               { text: "快速开始", link: "/guide/getting-started" },
               { text: "底座架构", link: "/guide/architecture" },
+              { text: "架构能力地图（AI 导航）", link: "/architecture-map" },
               { text: "五条底座原则", link: "/guide/principles" },
               { text: "环境变量", link: "/guide/environment-variables" },
               { text: "新应用接入质量准入清单", link: "/guide/quality-checklist" },

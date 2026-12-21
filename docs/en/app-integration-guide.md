@@ -17,7 +17,6 @@ Entry ids are the canonical interface; descriptions are kept in Chinese as the s
 source wording.
 
 <!-- CAPABILITY-MATRIX:START（由 CAPABILITY_CATALOG 生成；守卫测试比对漂移，勿手改本区） -->
-
 | 条目 id | 类别 | 说明 | 规范 |
 | --- | --- | --- | --- |
 | `client.welcomeMessage` | 客户端插槽 | 新会话默认欢迎语（必填，宿主兜底欢迎语仅防 registry 异常形态） | 指南 §3 |
@@ -98,6 +97,7 @@ source wording.
 | `perm.shell.execute` | 权限 | 执行终端命令 | 指南 §4.9 |
 | `perm.network.outbound` | 权限 | 发起出站网络请求 | 指南 §4.9 |
 | `perm.mcp.access` | 权限 | 访问 MCP 连接与工具 | 指南 §4.9 |
+| `perm.app.storage` | 权限 | 持久化应用私有数据（平台存储区） | 指南 §4.9 |
 | `runtime.__GINKGO_RUNTIME__` | 运行时注入 | 宿主注入的客户端运行时（React 同一实例/locale；IIFE 经构建期 shim 消费，禁止自带第二份 React） | 指南 §3.0（IIFE 通道） |
 | `runtime.AppServerContext` | 运行时注入 | 服务端契约入参（workspace/mode/confirm/locale/outputLocale/enabledSources/sessions/activeSources/schemaDigestText 等，随请求透传） | 指南 §4.1（字段全景） |
 | `runtime.AppInstallContext` | 运行时注入 | 生命周期钩子入参（workspaceDir/configDir/pluginsDir） | 指南 §4.8 |
@@ -366,6 +366,24 @@ return `${basePrompt}${outputLanguageInstruction(ctx)}`;
 ```
 
 The five built-in apps (analytics / general / design / ppt / video) are wired this way and can serve as references.
+
+#### Runtime Channels and App Kit (0.5+, optional)
+
+Optional channels on `ctx` are injected according to `manifest.permissions` (**default deny**:
+undeclared = channel absent):
+
+| Channel | Required permission | Purpose |
+| --- | --- | --- |
+| `ctx.storage` | `app.storage` | App-private persistence (`data/apps/<appId>/<collection>.json`, atomic writes; `createAppStorage` from `@ginkgolab/app-sdk/storage` can also be self-constructed at module top of httpHandlers) |
+| `ctx.mcp` | `mcp.access` | MCP **read-only catalog**: `listTools(sourceId)` returns tool metadata (for precise prompt rendering); no connection handles |
+| `ctx.logger` (via `@ginkgolab/app-sdk/logger`) | none | NDJSON app log (`logs/apps/<appId>.log`, 10MB×5 rotation) |
+
+Companion kit:
+
+- **`@ginkgolab/app-kit`**: capability tool composer — `composeCapabilityTools(ctx, spec)` assembles sandbox/browser/web/diagram in one call (session scoping, permission levels, prompt sections and toolPermissions suggestions all pre-wired). Capability packages never depend on each other; apps assembling multiple capability packages **must go through the kit**.
+- **`@ginkgolab/app-sdk/testing`**: `createMockServerContext` / `createMockActionContext` test stubs (same helpers as the scaffold's sample tests).
+- **Client data face**: the `AppClientData` type + `pickClientData()` — no more hand-written `Pick` slices for app data (new data fields must be declared in the protocol whitelist `APP_CLIENT_DATA_KEYS`, enforced at compile time).
+- **Host call client** (IIFE plugins): `window.__GINKGO_RUNTIME__.api(appId, sessionId).action(name, payload)` — normalized envelope; degrade gracefully via feature detection on older hosts.
 
 ### 4.2 The Four Seams (Platform Orchestration Layer → App)
 

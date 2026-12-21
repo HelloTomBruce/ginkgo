@@ -5,7 +5,7 @@
 - 本项目是 **Ginkgo 智能体应用平台**（不是单一定制产品）。分层与依赖方向（单向，禁止逆向/跨层）：
   - **L4 宿主壳 `src/`**：装配（组合根）+ 通用 UI 框架（会话流/消息时间线/设置中心）+ API 薄壳——零应用领域语义；
   - **L3 应用包 `packages/apps/*`**：领域语义全自持（prompt/工具/交付物/客户端插槽组件/声明）；
-  - **L2 能力包 `packages/ginkgo-*`**：`llm`（领域中立编排）/ `sandbox`（沙箱原子工具）/ `datasources` / `components` / `chart-spec` / `methodology` / `app-sdk`（L0 协议层：契约唯一事实来源）。内核双包（`harness-core` / `llm`）的代码放置判据见两个包 README 首屏「代码放置判据」小节：跨请求复用的基础设施与状态机归 harness-core，单请求轮次编排归 llm。
+  - **L2 能力包 `packages/ginkgo-*`**：`llm`（领域中立编排）/ `harness-core`（跨请求执行底座）/ `sandbox`（沙箱原子工具）/ `browser`（浏览器自动化）/ `web`（轻量网页）/ `datasources`（数据源直连+只读网关）/ `components`（UiSpec 渲染+UI 原语+主题 token）/ `chart-spec`（spec 契约）/ `models`（模型/Provider 契约与元数据）/ `diagram`（图表能力）/ `app-kit`（**L2 聚合位**：应用侧唯一能力组合器）/ `app-build`（应用构建工具链）/ `app-sdk`（L0 协议层：契约唯一事实来源）。内核双包（`harness-core` / `llm`）的代码放置判据见两个包 README 首屏「代码放置判据」小节：跨请求复用的基础设施与状态机归 harness-core，单请求轮次编排归 llm。
 - **五条底座原则**（裁决一切新代码）：
   1. **契约先行**：一切扩展点在 app-sdk 声明——client 声明 UI 能力（`dashboardToolbar`/`workspaceView`/`workspaceMount`/`messageExtensions`/`resolvePresetQueries`/快捷动作 `Component`），server 声明运行时能力（`buildSystemPrompt`/`getTools`/`needsWorkspace`/`listArtifacts`/`refreshArtifact`）；
   2. **组合根唯一**：应用注册只发生在 bootstrap（dev 源码通道 / 安装解析）与 CLI 种子预装器（`seedInstaller.ts`）；`runtimeServers.ts` 是注册表透传（**零 appId 字面量**，守卫断言固化）；宿主其余代码禁止 appId 比较、缺省值散布（一律 import registry 的 `DEFAULT_APP_ID`/`getOrDefault`）；
@@ -14,6 +14,8 @@
   5. **依赖单向**：壳→应用→能力→协议；应用间、能力间互不 import（经协议层类型）。
 - 领域中立红线：`packages/ginkgo-llm` 禁止任何应用领域语义——prompt/工具/交付物文案一律经 `resolveAppPrompt`/`resolveAppTools`/`deliverable`/`onTaskFinish` 四接缝由应用包注入。
 - 新应用接入（manifest/插槽/服务端契约/产物协议/注册）唯一规范：[docs/app-integration-guide.md](docs/app-integration-guide.md)；平台能力包扩展与第三方应用分发路线：[docs/platform-ecosystem-roadmap.md](docs/platform-ecosystem-roadmap.md)。
+- **架构能力地图**（面向 AI agent 的导航图：快速定位速查表 / 数据流 / API 路由全表 / defineApp 契约索引 / 守卫清单 / 存储布局）：[docs/architecture-map.md](docs/architecture-map.md)。本图是**索引不是事实来源**——与代码或本文件冲突时以后者为准。
+- **应用运行时通道与套件（0.5 起）**：`ctx.storage`（需声明 `app.storage`）与 `ctx.mcp`（只读目录，需声明 `mcp.access`）按权限声明注入（default deny）；应用装配多能力包**必须经 `@ginkgolab/app-kit`**（全仓唯一聚合位，能力包互不依赖 + K2 白名单单向）；客户端数据面切片用 L0 `pickClientData`（禁手写 Pick）；测试桩用 `@ginkgolab/app-sdk/testing`。契约与用法详见接入指南 §4.1.1。
 - 应用包**禁止**穿透宿主：tsconfig 不得配置 `@/*` 指向宿主 `src/`；需要的共享渲染/UI 基建从 `@ginkgolab/components` 取或包内自持（**全部 UI 原语已下沉组件包**——宿主不再保留 `src/components/ui/`，宿主与应用包一律直连 `@ginkgolab/components/ui/*`；`select-radix`/`tabs-radix` 为 Radix compound 形态、不可用于插件 IIFE，自绘版 `select`/`tabs` 面向插件场景，模态插件场景用 `dialog-plain`（零 Radix，内置焦点陷阱/滚动锁），宿主用 `dialog`）。**后续新增可复用 UI 组件统一在 `@ginkgolab/components` 维护**（实现 + 测试 + `exports`/`publishConfig.exports`/tsup entry 出口三件套同步登记），宿主与应用包不得自持同名实现或拷贝。
 - 宿主组合根：`src/lib/apps/registry.ts`（注册表与 DEFAULT_APP_ID 唯一定义，**零应用包导入**）、`src/lib/apps/runtimeServers.ts`（注册表透传，零 appId 分支——守卫断言）、`src/lib/apps/seedInstaller.ts`（CLI 种子首启幂等预装）、`src/app/api/analyze|apps/[appId]/[...path]|datasources/*|cross-source/route.ts`（API 薄壳 / catch-all 挂载）——宿主装配链不得静态 import 应用包（唯一白名单：dev 源码通道 `workspaceAppsClientDev` / `workspaceAppsInstallDev`）。
 
