@@ -25,7 +25,9 @@ pnpm dev        # http://localhost:3006
 
 ## 内置应用
 
-仓库开发模式（`config/apps.json`）默认列出五款应用，在侧边栏顶部切换；CLI 首启种子预装 `analytics` / `general`，`design` / `ppt` / `video` 可在应用中心安装：
+仓库开发模式（`config/apps.json`）默认列出五款应用，在侧边栏顶部切换；CLI 首启种子预装 `analytics` / `general`，`design` / `ppt` / `video` 可在应用中心安装。
+
+> 应用中心「安装/更新」默认关闭（高危能力，会执行包内代码）：仓库内开发在**仓库根 `.env.local`** 写 `GINKGO_ALLOW_APP_INSTALL=1`（本地路径安装再加 `GINKGO_ALLOW_LOCAL_APP_PACKAGE=1`），CLI 形态写 `~/.ginkgo/.env`，重启服务生效。
 
 | 应用 | 能力 |
 | --- | --- |

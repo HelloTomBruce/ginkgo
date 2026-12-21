@@ -18,6 +18,7 @@
  * 的形态。版本从店内 package.json 逐包读取精确固定，避免重新解析漂移。
  */
 import fs from "node:fs/promises";
+import { stripRuntimeFields } from "./seed-projection.mjs";
 import os from "node:os";
 import fssync from "node:fs";
 import path from "node:path";
@@ -751,7 +752,9 @@ async function main() {
     if (cfg && Array.isArray(cfg.apps)) {
       const seededOnly = {
         ...cfg,
-        apps: cfg.apps.filter((a) => a.seeded === true || a.builtin === true),
+        apps: cfg.apps
+          .filter((a) => a.seeded === true || a.builtin === true)
+          .map(stripRuntimeFields),
       };
       await fs.mkdir(CLI_SEEDS_DIR, { recursive: true });
       await fs.writeFile(

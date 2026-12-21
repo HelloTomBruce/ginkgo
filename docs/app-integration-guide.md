@@ -463,12 +463,18 @@ server: {
   动态更新流程（`POST /api/apps/[appId]/update`）：stage（零插件树写入）→ 版本闸/兼容/
   权限差量握手（任何 409 盘上零变化）→ rename 事务备份旧树 → 以 **staging 新代码**执行
   `onUpdate` → 物理落地 → 提交事务。注册表在重启前保持旧定义（`GET /api/apps` 的
-  `pendingRestart` 徽标即「内存 ≠ 盘上」派生）。种子升级通道在首启幂等预装的重装路径
-  触发同一契约（失败不阻断预装，下次升级重试）。
+  `pendingRestart` 徽标由**动作驱动进程内集合**派生：更新 commit 成功才标记、卸载/
+  重装清除、进程重启自然消失——不依赖版本比对，免疫「构建产物版本 vs pack 实时版本」
+  的来源漂移）。种子升级通道在首启幂等预装的重装路径触发同一契约（失败不阻断预装，
+  下次升级重试）。
 - **onHealthCheck**：运行期探针（宿主缓存 30s）。
 
 #### 更新与检查更新（平台侧）
 
+- **安装/更新受三重闸门保护**（默认关闭）：`GINKGO_ALLOW_APP_INSTALL=1` 开启；
+  本地路径/tarball 安装另需 `GINKGO_ALLOW_LOCAL_APP_PACKAGE=1`。CLI 形态写入
+  `~/.ginkgo/.env`，仓库内开发（`pnpm dev`）写入仓库根 `.env.local`（Next dev
+  自动加载），改完重启服务生效。
 - `ginkgo capabilities` 查询可注入能力；`ginkgo app validate <目录>` 发布前静态预检。
 - `POST /api/apps/[appId]/update`（与安装同源三重闸门）：registry 源 `@latest`/`@version`
   自动解析；本地 tarball 源显式 `packageSpec`；新增权限走差量握手（带「旧集合 ∪ 新增」

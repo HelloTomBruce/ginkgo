@@ -4,6 +4,7 @@ import fsSync from "node:fs";
 import path from "node:path";
 import { existsSync } from "node:fs";
 import vitestConfig from "../../vitest.config";
+import { stripRuntimeFields } from "../../scripts/seed-projection.mjs";
 
 /**
  * 打包/分发守卫（可执行断言）。
@@ -50,15 +51,17 @@ describe("打包/分发守卫", () => {
     // apps.json 语义升级（Phase 4）：种子应用条目（seeded/legacy builtin）是
     // CLI 随包分发物（首启物理预装）——双方都投影为仅种子条目后做结构比较；
     // 用户自装的第三方应用是本地运行态，不进 seeds（assemble-cli 同规则投影）。
+    // 运行时字段剥离（单一事实来源 scripts/seed-projection.mjs——与
+    // assemble-cli 投影同规则，本机运行时状态不得烘进分发面）
     const seededProjection = (src: string) => {
       const parsed = JSON.parse(src) as {
         apps?: Array<{ seeded?: boolean; builtin?: boolean }>;
       } & Record<string, unknown>;
       return {
         ...parsed,
-        apps: (parsed.apps ?? []).filter(
-          (a) => a.seeded === true || a.builtin === true
-        ),
+        apps: (parsed.apps ?? [])
+          .filter((a) => a.seeded === true || a.builtin === true)
+          .map(stripRuntimeFields),
       };
     };
     const [configSrc, seedSrc] = await Promise.all([

@@ -139,9 +139,13 @@ updatePackage(appId, { version?, packageSpec?, force?,
 
 ### 4.4 pendingRestart 派生与混合窗口消除
 
-- `GET /api/apps` 对每个已注册应用比较「内存 manifest.version」与
-  「盘上 package.json version」→ 不一致即 `pendingRestart: true`，
-  UI 显示「x.y.z → a.b.c，重启生效」徽标。
+- ~~`GET /api/apps` 对每个已注册应用比较「内存 manifest.version」与
+  「盘上 package.json version」→ 不一致即 `pendingRestart: true`~~
+  **演进（0.4.5 后实测修订）**：版本比对在 dev-install / 构建滞后形态下
+  **恒误报**（注册表版本来自构建产物 `dist/manifestMeta.js`、盘上版本来自
+  pack 实时 `package.json`，来源不同构）——改为**动作驱动进程内集合**：
+  更新 commit 成功才标记、卸载/重装清除、进程重启（内存清空）自然消失。
+  UI 显示「x.y.z · 待重启」徽标。实现见 appUpdater 头注。
 - **client-entry 进程内钉住**：bootstrap 首次读取后按 appId 缓存 IIFE 内容，
   重启前一直服务旧版客户端——杀掉「新客户端 + 旧服务端」混合窗口。
 

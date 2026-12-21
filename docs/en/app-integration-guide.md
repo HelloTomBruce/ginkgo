@@ -512,13 +512,20 @@ belongs.
   compatibility / permission-delta handshake (any 409 leaves the disk untouched) → rename
   transaction backing up the old tree → run `onUpdate` with the **staged new code** → physical
   placement → transaction commit. The registry keeps the old definition until restart (the
-  `pendingRestart` badge on `GET /api/apps` is derived from "in-memory ≠ on-disk"). The seed
-  upgrade channel fires the same contract on the reinstall path of first-boot idempotent
-  preinstall (failures do not block preinstall; retried on the next upgrade).
+  `pendingRestart` badge on `GET /api/apps` is driven by an **action-based in-process set**:
+  marked only on a successful update commit, cleared on uninstall/reinstall, and gone
+  naturally after a process restart — no version comparison, immune to "built manifest vs
+  packed package.json" source drift). The seed upgrade channel fires the same contract on
+  the reinstall path of first-boot idempotent preinstall (failures do not block preinstall;
+  retried on the next upgrade).
 - **onHealthCheck**: runtime probe (host caches 30s).
 
 #### Update & Update Check (Platform Side)
 
+- **Install/update sit behind a triple gate (off by default)**: set `GINKGO_ALLOW_APP_INSTALL=1`
+  to enable; local path/tarball installs additionally require `GINKGO_ALLOW_LOCAL_APP_PACKAGE=1`.
+  For CLI runs put it in `~/.ginkgo/.env`; for in-repo development (`pnpm dev`) put it in
+  the repo-root `.env.local` (loaded automatically by Next dev), then restart.
 - `ginkgo capabilities` queries injectable capabilities; `ginkgo app validate <dir>` is the
   pre-publish static precheck.
 - `POST /api/apps/[appId]/update` (same triple gate as install): registry-source apps resolve

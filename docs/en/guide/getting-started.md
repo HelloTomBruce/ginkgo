@@ -25,7 +25,9 @@ You can also pre-provision credentials via environment variables (see [Environme
 
 ## Built-in Apps
 
-In repository development mode (`config/apps.json`), five apps are listed by default and switchable at the top of the sidebar. The CLI preinstalls the `analytics` / `general` seeds on first launch; `design` / `ppt` / `video` can be installed from the App Center:
+In repository development mode (`config/apps.json`), five apps are listed by default and switchable at the top of the sidebar. The CLI preinstalls the `analytics` / `general` seeds on first launch; `design` / `ppt` / `video` can be installed from the App Center.
+
+> App Center install/update is **off by default** (high-risk capability: it executes code from the package). For in-repo development, write `GINKGO_ALLOW_APP_INSTALL=1` into the **repo-root `.env.local`** (add `GINKGO_ALLOW_LOCAL_APP_PACKAGE=1` for local-path installs); for CLI runs use `~/.ginkgo/.env`, then restart the service.
 
 | App | Capabilities |
 | --- | --- |
