@@ -1,12 +1,16 @@
 import path from "node:path";
 import fs from "node:fs/promises";
 import { toolFailure, type AppActionContext, type AppServerContext } from "@ginkgolab/app-sdk";
-import { createSandboxTools, permissionForMode } from "@ginkgolab/sandbox";
+import { createAppLogger } from "@ginkgolab/app-sdk/logger";
+import { composeCapabilityTools } from "@ginkgolab/app-kit";
 import { createBrowserTools } from "@ginkgolab/browser";
 import type { BrowserToolsPackage } from "@ginkgolab/browser";
-import { createDiagramTools, checkDiagramHealth, type DiagramToolsPackage } from "@ginkgolab/diagram";
-import { createWebTools, type WebSearchConfig } from "@ginkgolab/web";
+import { checkDiagramHealth } from "@ginkgolab/diagram";
+import type { WebSearchConfig } from "@ginkgolab/web";
 import type { AppHealthCheckResult } from "@ginkgolab/app-sdk";
+
+/** S4 应用日志（NDJSON → logs/apps/general.log，10MB×5 轮转）：健康降级与动作分发留痕 */
+const logger = createAppLogger({ appId: "general" });
 
 /**
  * 通用助手的沙箱与浏览器工具装配（运行时实现，仅服务端经 `@ginkgolab/app-general/server`
@@ -40,8 +44,10 @@ function resolveWorkspaceRoot(appDir: string): string {
  * web 搜索后端配置（config/web.json，端点全配置驱动——数据源零硬编码红线；
  * 文件缺省不存在 → 只装配 web_fetch）。凭据不落文件：配置里只给 apiKeyEnv
  * 环境变量名，执行期从宿主环境读取（@ginkgolab/web 适配契约见其 README）。
+ * 供 getGeneralTools（工具面）与 install 接缝（prompt 面的 hasSearch 同源）
+ * 两处消费——评审 O2 同源化后「prompt 宣称的能力 = 实际装配的工具」。
  */
-async function loadWebSearchConfig(): Promise<WebSearchConfig | undefined> {
+export async function loadWebSearchConfig(): Promise<WebSearchConfig | undefined> {
   const explicit = process.env.GINKGO_HOME?.trim() || process.env.GINKGO_DATA_DIR?.trim();
   const resolved = process.env.GINKGO_RESOLVED_HOME?.trim();
   const roots = [explicit, resolved, process.cwd()].filter(Boolean) as string[];
@@ -60,57 +66,28 @@ async function loadWebSearchConfig(): Promise<WebSearchConfig | undefined> {
   return undefined;
 }
 
+/**
+ * 工具集规格（S1 app-kit 切换）：与 prompt.ts 的能力段声明保持同一组合
+ * （sandbox/browser/web/diagram 全开；权限档跟随会话模式，kit 内 permissionForMode）。
+ * prompt.ts 是 client-safe 面（不 import kit），同源性由「同一 spec 常量语义 +
+ * 同一批包 prompt 构建器」保障；web_search 可用性经 install 接缝注入
+ * prompt（评审 O2 同源化——本函数的 extras 与 prompt 的 hasSearch 同一来源）。
+ */
 export async function getGeneralTools(ctx: AppServerContext) {
-  const sandboxDir =
-    ctx.workspace?.sandboxDir ||
-    path.join(resolveWorkspaceRoot("general"), ctx.sessionId || "default");
-  const permission = permissionForMode(ctx.mode);
-
-  const sandboxTools = createSandboxTools({
-    sandboxDir,
-    permission,
-  });
-
-  const browserPkg = createBrowserTools({
-    sessionId: ctx.sessionId || "default",
-    workspaceDir: sandboxDir,
-    permissionLevel: permission,
-    toolset: "core",
-    headless: true,
-  });
-
-  // 出版级图表能力包（L2 @ginkgolab/diagram）：核心校验/导出链路零 Python；
-  // diagram_import 为可选增强，工厂内部探测 python3 决定是否装配。
-  let diagramPkg: DiagramToolsPackage | null = null;
-  try {
-    diagramPkg = await createDiagramTools({
-      workspaceDir: sandboxDir,
-      sessionId: ctx.sessionId,
-      appId: "general",
-      permissionLevel: permission,
-    });
-  } catch (err: unknown) {
-    // 资产缺失等装配异常不应拖垮整个工具面：仅失去 diagram_* 能力。
-    // 但必须留痕——编程错误（schema 笔误、options 形态错）也会走到这里，
-    // 静默吞掉会让工具无声消失而 health 仍报 ready（评审 R1）。
-    console.warn(
-      "[app-general] diagram 工具装配失败，本会话无 diagram_* 能力：",
-      err instanceof Error ? err.message : err
-    );
-    diagramPkg = null;
-  }
-
-  const webSearchConfig = await loadWebSearchConfig();
-  const webTools = createWebTools(
-    webSearchConfig ? { search: webSearchConfig } : {}
-  );
-
-  return {
-    ...sandboxTools,
-    ...browserPkg.tools,
-    ...(diagramPkg?.tools ?? {}),
-    ...webTools,
+  // 沙箱兜底（ctx.workspace 缺失时降级进程内默认沙箱——kit 会校验 spec/声明失配，
+  // 兜底保证历史行为不回退）
+  const workspace = ctx.workspace ?? {
+    appId: ctx.appId ?? "general",
+    sessionId: ctx.sessionId,
+    sandboxDir: path.join(resolveWorkspaceRoot("general"), ctx.sessionId || "default"),
   };
+  const webSearchConfig = await loadWebSearchConfig();
+  const kit = await composeCapabilityTools(
+    { ...ctx, workspace },
+    { sandbox: "full", browser: "core", web: true, diagram: true },
+    webSearchConfig ? { webSearch: webSearchConfig } : {}
+  );
+  return { ...kit.tools };
 }
 
 /**
@@ -123,6 +100,7 @@ export async function getGeneralTools(ctx: AppServerContext) {
 export async function checkGeneralHealth(): Promise<AppHealthCheckResult> {
   const health = await checkDiagramHealth();
   if (!health.ok) {
+    logger.warn("diagram 能力缺失", { detail: health.detail ?? null });
     return {
       healthy: false,
       status: "missing_deps",
@@ -137,9 +115,13 @@ export async function checkGeneralHealth(): Promise<AppHealthCheckResult> {
   if (!health.pngRasterizer) {
     notes.push("未检测到 sharp：PNG 导出不可用，可先导出 SVG");
   }
+  const status = notes.length > 0 ? "degraded" : "ready";
+  if (status === "degraded") {
+    logger.info("健康降级", { notes });
+  }
   return {
     healthy: true,
-    status: notes.length > 0 ? "degraded" : "ready",
+    status,
     message: notes.length > 0 ? notes.join("；") : undefined,
   };
 }
@@ -201,6 +183,7 @@ export async function dispatchGeneralAction(
   ctx: AppActionContext
 ): Promise<unknown> {
   const workspaceDir = ctx.workspaceDir;
+  logger.info("action", { action, sessionId: ctx.sessionId });
 
   if (action === "browser_status") {
     const screenshotsDir = path.join(workspaceDir, "screenshots");
@@ -283,6 +266,9 @@ export async function dispatchGeneralAction(
         },
       };
     } catch (err) {
+      logger.error("browser_capture_screenshot 失败", {
+        message: err instanceof Error ? err.message : String(err),
+      });
       return toolFailure(null, err instanceof Error ? err.message : String(err));
     }
   }

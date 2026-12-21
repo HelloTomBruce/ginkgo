@@ -16,10 +16,19 @@ import { webToolsPromptSection } from "@ginkgolab/web/prompt";
  * 3. 完美适配 Plan（先出方案规划）与 Build（直接构建交付）双模式。
  * 工具说明段由 ginkgo-sandbox 和 ginkgo-browser 能力包供给，
  * preset/permission 与 getTools 装配同源判定（plan → readonly 只读档，build → full）。
+ *
+ * @param opts.hasSearch web_search 可用性（评审 O2 同源化）：服务端接缝
+ *   （install 定义）按 loadWebSearchConfig 实际装配结果传入；缺省 true 仅为
+ *   纯函数独立调用（如测试）的兼容缺省——**生产路径必经 install 接缝**，
+ *   未配置搜索后端时 prompt 不再宣称不存在的工具。
  */
-export function buildGeneralSystemPrompt(ctx?: AppServerContext): string {
+export function buildGeneralSystemPrompt(
+  ctx?: AppServerContext,
+  opts?: { hasSearch?: boolean }
+): string {
   const mode = ctx?.mode ?? "build";
   const permission = permissionForMode(mode);
+  const hasSearch = opts?.hasSearch ?? true;
   const base = `你是一位专业、严谨且富有洞察力的通用智能助手。
 你擅长软件工程架构、代码设计与重构、网页浏览与自动化操作、业务方案撰写以及多领域知识问答。
 
@@ -35,7 +44,7 @@ ${buildBrowserPromptSection(permission)}
 
 ${buildDiagramPromptSection({ permissionLevel: permission, brandPreset: "ginkgo" })}
 
-${webToolsPromptSection({ hasSearch: true })}`;
+${webToolsPromptSection({ hasSearch })}`;
 
   if (mode === "plan") {
     return `${base}

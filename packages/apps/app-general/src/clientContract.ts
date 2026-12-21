@@ -1,29 +1,21 @@
-import type { AppClientContract } from "@ginkgolab/app-sdk";
+import type { AppClientContract, AppClientData } from "@ginkgolab/app-sdk";
 
 /**
  * general 客户端契约的纯数据部分（不含组件与函数引用，服务端/安装入口安全）。
  *
- * 与 ./manifest.ts（完整客户端契约，仅多出 WorkspaceComponent / toolRenderers
- * 组件渲染器）分离——npm 安装形态下本文件随 install
- * 定义交付（`GET /api/apps` 的 JSON 序列化投影可承载），组件类字段由宿主
- * 通用文件产物工作台（FilesWorkbenchPanel）兜底，待 client-runtime IIFE
- * 通道接入后与运行期组件合并（app-ppt 同款双通道）。
+ * D1 投影建模：数据面权威类型是 L0 的 `AppClientData`（不再手写全字段 Pick——
+ * 新增数据字段由协议白名单编译期强制）；本类型在此之上仅附加 general 特有的
+ * 两个**应用级可序列化**字段：sidebarTabs（本应用 spec 无组件）与 toolRenderers
+ * （仅 builtin 字面量条目，组件渲染器在 ./clientRuntime.ts 运行时面）。
+ * DataSpec 化（sidebarTabs 剥组件的键控双列表）留给 ABI-2 候选（remediation §10）。
+ *
+ * 与 ./manifest.ts（完整客户端契约，运行时面：WorkspaceComponent / 组件渲染器）
+ * 分离——npm 安装形态下本文件随 install 定义交付（`GET /api/apps` 的 JSON 序列化
+ * 投影可承载），组件类字段由宿主通用文件产物工作台（FilesWorkbenchPanel）兜底，
+ * client-runtime IIFE 通道接入后与运行期组件合并（app-ppt 同款双通道）。
  */
-export const generalClientData: Pick<
-  AppClientContract,
-  | "welcomeMessage"
-  | "presetQueries"
-  | "defaultInteractionMode"
-  | "workspaceView"
-  | "workspaceMount"
-  | "workspaceTitle"
-  | "hasWorkspace"
-  | "hasInputAccessory"
-  | "sidebarTabs"
-  | "messageExtensions"
-  | "approvalRules"
-
-  | "messages"> = {
+export const generalClientData: AppClientData &
+  Pick<AppClientContract, "sidebarTabs" | "toolRenderers"> = {
   welcomeMessage:
     "你好！我是通用智能助手。我可以协助你编写代码、撰写方案、自动化浏览与操作网页、解答技术与业务问题。有什么我可以帮你的？",
   presetQueries: [
@@ -64,6 +56,29 @@ export const generalClientData: Pick<
       label: "推荐",
       icon: "Compass",
       description: "常用指令与探索场景",
+    },
+  ],
+  // 工具渲染器**数据面**：内置渲染器（builtin 字面量，可 JSON 投影）随安装/种子
+  // 形态直接生效；组件渲染器（diagram 预览/导出）是运行时面，见 ./clientRuntime.ts
+  // （IIFE 通道，按 toolName 合并、runtime 追加）。修复历史缺口：此前 install
+  // 形态连 builtin 元数据都拿不到（渲染降级为宿主通用卡片）。
+  toolRenderers: [
+    {
+      toolName: "edit_file",
+      renderer: "diff",
+      defaultOpen: true,
+      title: "代码变更审阅",
+    },
+    {
+      toolName: "write_file",
+      renderer: "diff",
+      defaultOpen: true,
+      title: "文件变更",
+    },
+    {
+      toolName: "run_command",
+      renderer: "terminal",
+      defaultOpen: false,
     },
   ],
   // 人机协同审批（Human-in-the-Loop）：**可序列化声明**，workspace 与安装/种子

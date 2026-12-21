@@ -7,6 +7,7 @@ import {
   dispatchGeneralAction,
   onSessionEnd,
   checkGeneralHealth,
+  loadWebSearchConfig,
 } from "./server";
 
 /**
@@ -34,7 +35,12 @@ export const generalInstallPackage: AppPackageDefinition = defineApp({
   },
   client: generalClientData,
   server: {
-    buildSystemPrompt: buildGeneralSystemPrompt,
+    // 评审 O2 同源化：web_search 可用性按 loadWebSearchConfig 实际装配结果
+    // 传入 prompt（未配置搜索后端 → prompt 不再宣称不存在的工具）
+    buildSystemPrompt: async (ctx) => {
+      const search = await loadWebSearchConfig();
+      return buildGeneralSystemPrompt(ctx, { hasSearch: Boolean(search) });
+    },
     getTools: getGeneralTools,
     dispatchAction: dispatchGeneralAction,
     // 会话终止钩子：释放该会话的浏览器工具装配缓存（dsh 空闲驱逐兜底）
