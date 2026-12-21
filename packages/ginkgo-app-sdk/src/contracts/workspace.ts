@@ -69,6 +69,12 @@ export interface AppWorkspaceProps {
   sessionId?: string;
   /** 当前应用 ID */
   appId?: string;
+  /**
+   * 当前界面语言（BCP-47，i18n 双轴的界面轴）：宿主随语言切换更新本 prop，
+   * 供非 hook 上下文的插件 UI 选字典；hook 上下文优先用
+   * `__GINKGO_RUNTIME__.useLocale()`（切换即重渲染）。
+   */
+  locale?: string;
   /** 宿主统一注入的工作区上下文 */
   workspace?: AppWorkspaceContextInfo;
   /** 对话历史消息（包含正在流式生成的最新消息与工具调用） */

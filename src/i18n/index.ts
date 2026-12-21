@@ -36,15 +36,19 @@ export function getOutputLocale(): LocaleCode | null {
   }
 }
 
-/** 设置/清除 AI 输出语言覆盖（null = 清除，恢复跟随界面语言） */
+/** 设置/清除 AI 输出语言覆盖（null = 清除，恢复跟随界面语言）。变更会通知订阅者（评审 R1：匹配轴响应式） */
 export function setOutputLocale(locale: LocaleCode | null): void {
-  if (typeof window === "undefined") return;
-  try {
-    if (locale === null) window.localStorage.removeItem(OUTPUT_LOCALE_STORAGE_KEY);
-    else window.localStorage.setItem(OUTPUT_LOCALE_STORAGE_KEY, locale);
-  } catch {
-    // 忽略：无存储时仅当前会话生效
+  if (typeof window !== "undefined") {
+    try {
+      if (locale === null) window.localStorage.removeItem(OUTPUT_LOCALE_STORAGE_KEY);
+      else window.localStorage.setItem(OUTPUT_LOCALE_STORAGE_KEY, locale);
+    } catch {
+      // 忽略：无存储时仅当前会话生效
+    }
   }
+  // 变更通知订阅者（评审 R1）：planConfirm 匹配轴依赖输出语言，需随切换重新
+  // 解析——宿主 useLocale 订阅者收到通知后 snapshot 未变则不重渲染，无额外开销
+  for (const listener of listeners) listener();
 }
 
 const DICTS: Record<LocaleCode, Messages> = { "zh-CN": zh, "en-US": en };
@@ -108,6 +112,15 @@ function subscribe(listener: () => void): () => void {
   return () => {
     listeners.delete(listener);
   };
+}
+
+/**
+ * 语言变化订阅（插件侧响应式入口：宿主 shim 经 `useSyncExternalStore` 绑定
+ * 本函数与 `getLocale`，供 `__GINKGO_RUNTIME__.useLocale()` 过桥——评审 i18n
+ * 缺口 1：插件自绘组件随基座切换重渲染的机制面）。
+ */
+export function subscribeLocale(listener: () => void): () => void {
+  return subscribe(listener);
 }
 
 /**

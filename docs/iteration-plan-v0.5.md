@@ -206,6 +206,7 @@ interface AppMcpChannel {
 | 定时/延迟任务 | 平台自身无调度器 | 出现真实应用需求并评审 |
 | MCP 句柄级工具合并 | 只读目录已满足 prompt 渲染 | 应用声明真实需求 |
 | datasources 进 kit v1 | requiresDataTools 应用装配是深域逻辑 | 第二个数据类应用出现且装配形状收敛 |
+| planConfirm 结构化标记协议（语言无关 marker，patterns 回落） | prose 子串匹配天然随输出语言漂移；已修渲染期无响应式（usePlanConfirmPatterns 订阅），但「发送后切语言」的请求时/渲染时轴错位仍固有——过渡可选消息级轴值（请求时 outputLocale 随消息落盘），根治靠 marker | messageExtensions 消费方 ≥2 或跨语言确认失效事故时 |
 | storage 配额/加密 | v1 路径监狱 + 轮转已控风险 | 多租户硬需求出现 |
 | 水平扩展接缝 / dependency-cruiser / pluginTree lockfile | 继承 remediation §10（同理由） | 同 remediation |
 | env 双词族（`HARNESS_*`/`LLM_*`）收敛 | `LLM_*` 是兼容承诺，envLoader 单点清单已控漂移 | 1.0 大版本窗口退役别名 |

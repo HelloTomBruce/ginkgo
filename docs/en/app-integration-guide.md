@@ -385,6 +385,36 @@ Companion kit:
 - **Client data face**: the `AppClientData` type + `pickClientData()` — no more hand-written `Pick` slices for app data (new data fields must be declared in the protocol whitelist `APP_CLIENT_DATA_KEYS`, enforced at compile time).
 - **Host call client** (IIFE plugins): `window.__GINKGO_RUNTIME__.api(appId, sessionId).action(name, payload)` — normalized envelope; degrade gracefully via feature detection on older hosts.
 
+#### App i18n: Following the Host Language (three layers, each in its place)
+
+| App strings | Mechanism |
+| --- | --- |
+| Host-rendered declared fields | `client.messages` overlay (**UI-language axis**): `messages[locale]?.field ?? flat field`; covers welcomeMessage / presetQueries / sidebarTabs / sidebarQuickActions / toolRenderers titles / approvalRules titles & reject feedback / `dashboardToolbarTitle` / messageExtensions copy (labels, actionPrompt, toolSettledHint, etc.) |
+| planConfirm trigger phrases | **Output-language axis**: `patternsByOutputLocale[outputLocale]`, resolved live at match time by the host via `resolveOutputLocale` (not render-time localize); the prompt must instruct the model to end plans with the matching phrase (app-general is the reference implementation) |
+| Plugin self-drawn component copy | Self-hosted dictionaries + `__GINKGO_RUNTIME__.useLocale()` / `useT(dicts)` (re-renders on switch; feature-detect fallback to Chinese on older hosts); `AppWorkspaceProps.locale` for non-hook contexts |
+
+```ts
+// Plugin self-drawn component pattern (i18n-plan §4.3). The IIFE only ever runs
+// after the host shim (guaranteed by clientAbi), so app hooks may call the shim
+// unconditionally — satisfying rules-of-hooks. Extremely old hosts: do the
+// feature detection at module top, never as a conditional hook call.
+const runtime = window.__GINKGO_RUNTIME__;
+const DICTS = {
+  "zh-CN": { empty: "工作区为空" },
+  "en-US": { empty: "Workspace is empty" },
+};
+
+// App-side hook: call inside components; re-renders on language switch
+function useAppText(): (key: string) => string {
+  const { locale } = runtime.useLocale();
+  return (key: string) => DICTS[locale]?.[key] ?? DICTS["zh-CN"]?.[key] ?? key;
+}
+```
+
+Evolution item: planConfirm's prose substring matching is planned to evolve into a
+**language-neutral structured marker** (model outputs a marker token first, patterns
+as fallback), fully decoupling the output-language axis.
+
 ### 4.2 The Four Seams (Platform Orchestration Layer → App)
 
 | Seam | Timing | App responsibility |

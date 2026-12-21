@@ -10,7 +10,7 @@ import { getPluginsDir, getConfigDir, getStoragePath } from "@/lib/storagePaths"
 import { appRegistry, isSeededEntry } from "./registry";
 import type { AppConfigFile } from "./registry";
 import { loadAppsConfig, mutateAppsConfig } from "./appConfigServer";
-import { replaceAppState, removeAppState, upsertAppState } from "./appStateStore";
+import { replaceAppState, removeAppState } from "./appStateStore";
 import { assertAppHandshake } from "./appHandshake";
 import {
   ensurePluginsDir,

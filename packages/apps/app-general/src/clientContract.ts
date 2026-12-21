@@ -39,6 +39,16 @@ export const generalClientData: AppClientData &
         "explain-2pc-tcc":
           "Explain the core differences between 2PC and TCC in distributed transactions",
       },
+      // i18n 试点（评审 D1）：宿主渲染的消息区扩展文案随界面语言覆盖
+      messageExtensions: {
+        planConfirm: {
+          label: "Confirm plan & start building",
+          actionPrompt:
+            "The plan is confirmed. Follow the approved plan strictly to build the code and deliverables.",
+        },
+        toolSettledHint:
+          "Sandbox file operations and commands are done; the model is composing the response...",
+      },
     },
   },
   // 声明通用助手的工作区插槽（组件侧由宿主 FilesWorkbenchPanel 兜底）
@@ -98,10 +108,20 @@ export const generalClientData: AppClientData &
         "用户拒绝执行该高危终端命令，请尝试使用更安全或非破坏性的替代方案。",
     },
   ],
-  // 消息流扩展：Plan 规划模式快捷确认与工具执行过渡
+  // 消息流扩展：Plan 规划模式快捷确认与工具执行过渡。
+  // patterns 属输出语言轴（评审 i18n D1）：默认中文短语 + en-US 输出覆盖
+  // （patternsByOutputLocale 由宿主在匹配点按当前输出语言解析）；en 短语与
+  // prompt.ts 的输出语言指令配套（模型被要求以对应短语收尾规划）。
   messageExtensions: {
     planConfirm: {
       patterns: ["请确认", "是否按此方案", "确认方案", "分步实施计划", "若认可上述方案"],
+      patternsByOutputLocale: {
+        "en-US": [
+          "Please confirm",
+          "please confirm the plan",
+          "confirm before we start building",
+        ],
+      },
       label: "确认方案并开始构建",
       actionPrompt: "方案已确认，请严格按照上述规划执行落地构建代码与产物。",
     },

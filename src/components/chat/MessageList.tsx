@@ -9,6 +9,7 @@ import type {
   RendererAction,
 } from "@ginkgolab/app-sdk";
 import { PLAN_CONFIRM_ACTION_TYPE } from "@ginkgolab/app-sdk";
+import { usePlanConfirmPatterns } from "@/lib/chat/planConfirmPatterns";
 import { ToolInvocationCard } from "./ToolInvocationCard";
 import { ArrowDown, ArrowUp, Loader2, Sparkles, Printer, Star, GitFork, RotateCcw, Square, Play, Brain, ListOrdered, X, Pin, CheckCircle2, AlertTriangle } from "lucide-react";
 import { HumanInputCard, type HumanInputRequestedAnnotation } from "./HumanInputCard";
@@ -306,6 +307,10 @@ const MessageItem = React.memo(function MessageItem({
   onRewindMessage,
 }: MessageItemProps) {
   const { t } = useLocale();
+  // planConfirm patterns（输出语言轴，评审 R1）：经 useSyncExternalStore 订阅
+  // i18n 双轴——UI locale / outputLocale 任一切换都触发本组件重渲染并重新解析，
+  // 修「渲染期读 localStorage 不响应」的静默失效
+  const planPatterns = usePlanConfirmPatterns(messageExtensions?.planConfirm);
   const rawContent = msg.content;
   const rawMsg = msg as unknown as {
     parts?: UIPart[];
@@ -638,10 +643,11 @@ const MessageItem = React.memo(function MessageItem({
               ) : null}
 
               {/* 规划确认兜底（应用声明 messageExtensions.planConfirm）：模型输出文字规划但遗漏
-                  PlanReviewCard DSL 时渲染确认按钮，patterns 为应用 prompt 对输出话术的硬性要求 */}
+                  PlanReviewCard DSL 时渲染确认按钮。patterns 属输出语言轴：在匹配点按当前
+                  输出语言实时解析（patternsByOutputLocale 覆盖 → patterns 回落） */}
               {!block.uiSpecPart && !isStreaming && block.isLast &&
                 messageExtensions?.planConfirm &&
-                messageExtensions.planConfirm.patterns.some((p) => rawContent.includes(p)) && (
+                planPatterns.some((p) => rawContent.includes(p)) && (
                 <div className="no-print mt-3 pt-3 border-t border-border flex items-center justify-between">
                   <span className="text-xs text-foreground-subtle">
                     {t("chat.planConfirmHint")}

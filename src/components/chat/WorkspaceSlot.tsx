@@ -44,11 +44,13 @@ export function WorkspaceSlot({
   isExpanded,
   onToggleExpand,
 }: WorkspaceSlotProps) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const slotProps: AppWorkspaceProps = {
     data,
     sessionId,
     appId,
+    // 界面语言（i18n 评审 D4）：随基座切换更新，插件非 hook 上下文选字典用
+    locale,
     workspace,
     ...(request ? { request } : {}),
     messages,

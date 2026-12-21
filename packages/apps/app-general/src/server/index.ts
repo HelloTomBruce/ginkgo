@@ -46,11 +46,19 @@ function resolveWorkspaceRoot(appDir: string): string {
  * 环境变量名，执行期从宿主环境读取（@ginkgolab/web 适配契约见其 README）。
  * 供 getGeneralTools（工具面）与 install 接缝（prompt 面的 hasSearch 同源）
  * 两处消费——评审 O2 同源化后「prompt 宣称的能力 = 实际装配的工具」。
+ * 30s TTL memo：同请求内 prompt+tools 各读一次、多请求扇出不重复打盘；
+ * 配置改动最迟 30s 生效（本就是可选态，不强求即时）。
  */
+let webSearchMemo: { at: number; value: WebSearchConfig | undefined } | null = null;
+
 export async function loadWebSearchConfig(): Promise<WebSearchConfig | undefined> {
+  if (webSearchMemo && Date.now() - webSearchMemo.at < 30_000) {
+    return webSearchMemo.value;
+  }
   const explicit = process.env.GINKGO_HOME?.trim() || process.env.GINKGO_DATA_DIR?.trim();
   const resolved = process.env.GINKGO_RESOLVED_HOME?.trim();
   const roots = [explicit, resolved, process.cwd()].filter(Boolean) as string[];
+  let result: WebSearchConfig | undefined;
   for (const root of roots) {
     try {
       const raw = await fs.readFile(
@@ -58,12 +66,16 @@ export async function loadWebSearchConfig(): Promise<WebSearchConfig | undefined
         "utf-8"
       );
       const parsed = JSON.parse(raw) as { search?: WebSearchConfig };
-      if (parsed?.search?.endpoint) return parsed.search;
+      if (parsed?.search?.endpoint) {
+        result = parsed.search;
+        break;
+      }
     } catch {
       // 文件不存在/解析失败 → 视为未配置搜索后端（不静默吞错误日志：本就是可选态）
     }
   }
-  return undefined;
+  webSearchMemo = { at: Date.now(), value: result };
+  return result;
 }
 
 /**

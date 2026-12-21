@@ -364,6 +364,33 @@ return `${basePrompt}${outputLanguageInstruction(ctx)}`;
 - **客户端数据面**：`AppClientData` 类型 + `pickClientData()`——应用纯数据切片不再手写 `Pick`（新增数据字段由协议白名单 `APP_CLIENT_DATA_KEYS` 编译期强制表态）。
 - **宿主调用客户端**（IIFE 插件）：`window.__GINKGO_RUNTIME__.api(appId, sessionId).action(name, payload)`——归一 envelope，旧宿主探测式降级。
 
+#### 应用 i18n：随基座切换（三层各归其位）
+
+| 应用字符串 | 机制 |
+| --- | --- |
+| 宿主替渲染的声明字段 | `client.messages` 覆盖层（**界面语言轴**）：`messages[locale]?.field ?? 扁平字段`；可覆盖 welcomeMessage / presetQueries / sidebarTabs / sidebarQuickActions / toolRenderers 标题 / approvalRules 标题与拒绝反馈 / `dashboardToolbarTitle` / messageExtensions 文案（label、actionPrompt、toolSettledHint 等） |
+| planConfirm 触发短语 | **输出语言轴**：`patternsByOutputLocale[输出语言]`，宿主在匹配点按 `resolveOutputLocale` 实时解析（不经渲染期 localize）；prompt 需指示模型以对应短语收尾（app-general 为参照实现） |
+| 插件自绘组件文案 | 自持字典 + `__GINKGO_RUNTIME__.useLocale()` / `useT(dicts)`（切换即重渲染；旧宿主探测式降级回落中文）；`AppWorkspaceProps.locale` 供非 hook 上下文 |
+
+```ts
+// 插件自绘组件模式（i18n-plan §4.3）。IIFE 仅在宿主 shim 之后运行（clientAbi
+// 保证 runtime 在场），因此应用侧 hook 内可**无条件**调用——满足 rules-of-hooks；
+// 极旧宿主的探测放在模块顶层，不在组件内做条件 hook 调用。
+const runtime = window.__GINKGO_RUNTIME__;
+const DICTS = {
+  "zh-CN": { empty: "工作区为空" },
+  "en-US": { empty: "Workspace is empty" },
+};
+
+// 应用侧 hook：组件内调用，语言切换即重渲染
+function useAppText(): (key: string) => string {
+  const { locale } = runtime.useLocale();
+  return (key: string) => DICTS[locale]?.[key] ?? DICTS["zh-CN"]?.[key] ?? key;
+}
+```
+
+演进项：planConfirm 的 prose 子串匹配计划演进为**语言无关的结构化标记**（模型输出 marker 优先、patterns 回落），彻底解耦输出语言轴。
+
 ### 4.2 四接缝（平台编排层 → 应用）
 
 | 接缝 | 时机 | 应用职责 |

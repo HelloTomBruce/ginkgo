@@ -124,11 +124,21 @@ export interface AppMessageExtensions {
    * pattern（子串匹配）时渲染确认按钮，点击发送 actionPrompt。
    */
   planConfirm?: {
-    /** 触发短语（子串匹配，来自应用 prompt 对模型输出话术的硬性要求） */
+    /**
+     * 触发短语（子串匹配，来自应用 prompt 对模型输出话术的硬性要求）。
+     * **语言轴 = AI 输出语言**（resolveOutputLocale，非界面语言）：patterns
+     * 匹配的是模型输出文本。多语言输出覆盖用 `patternsByOutputLocale`，
+     * 由宿主在**匹配点**按当前输出语言实时解析（非渲染期 localize）。
+     */
     patterns: string[];
-    /** 确认按钮文案 */
+    /**
+     * 按输出语言的 patterns 覆盖（i18n 双轴拆分，评审 D1）：键为 BCP-47
+     * 输出语言；匹配点解析顺序 `patternsByOutputLocale[输出语言] ?? patterns`；**空数组 = 显式关闭该语言匹配**（nullish 语义，不回落默认 patterns）。
+     */
+    patternsByOutputLocale?: Record<string, string[]>;
+    /** 确认按钮文案（界面语言轴，可经 client.messages 覆盖） */
     label: string;
-    /** 点击后作为用户消息发送的执行指令 */
+    /** 点击后作为用户消息发送的执行指令（界面语言轴，可经 client.messages 覆盖） */
     actionPrompt: string;
   };
   /**
@@ -172,8 +182,28 @@ export interface AppMessages {
   streamingHint?: string;
   /** 按 presetQuery id 覆盖推荐卡标题（仅对声明了 id 的条目生效） */
   presetQueries?: Record<string, string>;
-  /** 按 sidebarTab key 覆盖 tab 标签 */
+  /** 按 tab key 覆盖 tab 标签 */
   sidebarTabs?: Record<string, string>;
+  /**
+   * 以下均为**界面语言轴**覆盖（宿主替应用渲染的字符串）。插件自绘组件的
+   * 文案不经此处——用 `__GINKGO_RUNTIME__.useLocale()` + 自持字典
+   * （i18n-plan §4.3）。planConfirm.patterns 属**输出语言轴**，
+   * 见 `AppMessageExtensions.planConfirm.patternsByOutputLocale`。
+   */
+  /** 按 sidebarQuickActions key 覆盖 label */
+  sidebarQuickActions?: Record<string, string>;
+  /** 按 toolName 覆盖工具卡自定义标题 */
+  toolRenderers?: Record<string, string>;
+  /** 按 toolName 覆盖审批卡标题与拒绝反馈文案（可为原无 title 的规则物化字段——与 toolRenderers「仅已声明 title 才覆盖」的语义刻意不同） */
+  approvalRules?: Record<string, { title?: string; defaultRejectFeedback?: string }>;
+  /** 覆盖看板工具条标题 */
+  dashboardToolbarTitle?: string;
+  /** 消息区扩展文案（label/按钮/过渡提示；patterns 属输出语言轴不在此覆盖） */
+  messageExtensions?: {
+    planConfirm?: { label?: string; actionPrompt?: string };
+    completion?: { title?: string; buttonLabel?: string; actionPrompt?: string };
+    toolSettledHint?: string;
+  };
 }
 
 /** 多语言覆盖表：语言标签 → 覆盖层 */

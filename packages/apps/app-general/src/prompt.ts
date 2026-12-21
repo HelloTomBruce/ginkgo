@@ -1,5 +1,6 @@
 import type { AppServerContext } from "@ginkgolab/app-sdk";
-import { outputLanguageInstruction } from "@ginkgolab/app-sdk";
+import { outputLanguageInstruction, resolveOutputLocale } from "@ginkgolab/app-sdk";
+import { generalClientData } from "./clientContract";
 // 子入口 import：主入口 re-export 了含 Node 内置模块的 tools，会污染客户端 bundle
 import { sandboxToolsPromptSection } from "@ginkgolab/sandbox/prompt";
 import { permissionForMode } from "@ginkgolab/sandbox/permission";
@@ -47,6 +48,14 @@ ${buildDiagramPromptSection({ permissionLevel: permission, brandPreset: "ginkgo"
 ${webToolsPromptSection({ hasSearch })}`;
 
   if (mode === "plan") {
+    // planConfirm.patterns 配套指令（i18n 评审 D1 输出语言轴 + O3）：收尾短语
+    // 指令由 patternsByOutputLocale 键集驱动——扩语言 = patterns 键 + 本分支
+    // 成对添加，保证「prompt 要求的话术 = 匹配的 patterns」永不漂移
+    const out = resolveOutputLocale(ctx ?? {});
+    const enPatterns = generalClientData.messageExtensions?.planConfirm?.patternsByOutputLocale?.["en-US"];
+    const planTail = enPatterns?.length
+      ? `End the plan with a closing line containing "${enPatterns[0]}."`
+      : "规划结尾必须以「请确认」或「是否按此方案」短语收尾，提示用户确认。";
     return `${base}
 
 ## 当前模式：Plan 规划模式
@@ -55,7 +64,7 @@ ${webToolsPromptSection({ hasSearch })}`;
 2. **方案设计与技术选型**：阐明拟采用的架构路径、核心组件或设计模式，指出关键权衡。
 3. **分步实施计划**：梳理 2-4 个具体的交付步骤。
 4. **关键决策点**：明确指出需要用户确认的关键口径或技术分歧。
-提示用户确认方案或提出修改意见，确认后将在下一轮进入 Build 阶段全量落地。` + outputLanguageInstruction(ctx ?? {});
+提示用户确认方案或提出修改意见，确认后将在下一轮进入 Build 阶段全量落地。${planTail}` + outputLanguageInstruction(ctx ?? {});
   }
 
   if (mode === "build" && ctx?.confirm === true) {

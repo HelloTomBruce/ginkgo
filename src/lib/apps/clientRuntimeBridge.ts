@@ -18,7 +18,7 @@ import {
   Renderer,
 } from "@openuidev/react-lang";
 import { CLIENT_RUNTIME_ABI_VERSION } from "@ginkgolab/app-sdk";
-import { getLocale } from "@/i18n";
+import { getLocale, subscribeLocale } from "@/i18n";
 
 export interface GinkgoClientRuntime {
   React: typeof React;
@@ -68,6 +68,20 @@ export interface GinkgoClientRuntime {
    * 变更，必须 bump CLIENT_RUNTIME_ABI_VERSION。
    */
   api?(appId: string, sessionId: string): GinkgoAppApiClient;
+  /**
+   * 界面语言响应式 hook（i18n 评审 D2）：语言切换**触发重渲染**——插件自绘
+   * 组件用它取当前语言并联动自持字典（`useT`），替代「mount 时读 locale
+   * getter 缓存后不更新」的旧模式。旧宿主未暴露时 undefined——探测式降级
+   * `typeof runtime.useLocale === "function"`（降级语义 = 不随切换刷新）。
+   */
+  useLocale?(): { locale: string };
+  /**
+   * 自持字典翻译 hook（i18n 评审 D2，`useLocale` 的伴生便利）：传入
+   * `Record<locale, Record<key, 文案>>`，返回绑定当前语言、切换即刷新的
+   * `t(key)`——解析顺序 `dicts[locale]?.[key] ?? dicts["zh-CN"]?.[key] ?? key`。
+   * 降级语义同 `useLocale`。
+   */
+  useT?(dictionaries: Record<string, Record<string, string>>): (key: string) => string;
 }
 
 /** 动作 RPC 归一结果（成功携带 data；失败携带机器码 + 可展示 message） */
@@ -129,6 +143,25 @@ declare global {
   }
 }
 
+// i18n 评审 D2：界面语言响应式 hook 与自持字典翻译（具名 use* 声明满足
+// rules-of-hooks；挂载到 runtime 对象后即插件可用的 shim 出口）
+function useGinkgoLocale(): { locale: string } {
+  const locale = React.useSyncExternalStore(
+    subscribeLocale,
+    getLocale,
+    () => "zh-CN"
+  );
+  return { locale };
+}
+
+function useGinkgoT(
+  dictionaries: Record<string, Record<string, string>>
+): (key: string) => string {
+  const { locale } = useGinkgoLocale();
+  return (key: string) =>
+    dictionaries[locale]?.[key] ?? dictionaries["zh-CN"]?.[key] ?? key;
+}
+
 if (typeof window !== "undefined") {
   const runtime: GinkgoClientRuntime = {
     React,
@@ -139,6 +172,8 @@ if (typeof window !== "undefined") {
     useSetFieldValue,
     Renderer,
   };
+  runtime.useLocale = useGinkgoLocale;
+  runtime.useT = useGinkgoT;
   // locale 以 getter 挂载：语言切换（setLocale）后插件无需重新注册即可读到新值
   Object.defineProperty(runtime, "locale", {
     get: () => getLocale(),
