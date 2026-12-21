@@ -31,7 +31,7 @@ ginkgo
 # 查看路径 / 已加载变量 / 模板
 ginkgo config
 
-echo 'GINKGO_ALLOW_APP_INSTALL=1' >> ~/.ginkgo/.env
+echo 'GINKGO_ALLOW_APP_INSTALL=1' >> ~/.ginkgo/.env   # 仓库内开发（pnpm dev）放仓库根 .env.local
 ```
 
 - 默认路径 `<存储根>/.env`（随 `--home` / `GINKGO_HOME` 变化）；权限宽于 `0600` 时启动会自动收紧并告警
@@ -52,6 +52,14 @@ ginkgo start -H 0.0.0.0
 
 # 无头模式（服务器/后台运行，不自动唤起浏览器）
 ginkgo start --no-open
+
+# 后台运行（detached：CLI 退出后服务独立存活；日志在 <存储根>/ginkgo-daemon.log）
+ginkgo start --daemon
+# 关闭后台服务（SIGTERM 优雅关，8s 超时后 SIGKILL 兜底）
+ginkgo stop
+# stop 与 start 的存储根解析一致：--home / --local / GINKGO_HOME /
+# GINKGO_DATA_DIR / GINKGO_LOCAL_STORAGE 任一组合都能对齐找到 PID 文件
+# 注意：dev 监听模式（ginkgo dev）需要前台 supervisor，不支持 --daemon
 
 # 指定数据与配置存储目录（默认存放在 ~/.ginkgo）
 ginkgo start --home /data/ginkgo-storage

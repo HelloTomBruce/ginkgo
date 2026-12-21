@@ -33,13 +33,18 @@ export async function resolveStartOptions(args) {
     : process.env.GINKGO_DATA_DIR
       ? "GINKGO_DATA_DIR"
       : "默认 ~/.ginkgo";
+  // 缺省序与宿主 storagePaths.resolveGinkgoHomeDir 规范一致（含
+  // GINKGO_LOCAL_STORAGE=cwd——此前只有 --local flag 认它，env 形态下
+  // start/stop 各自解析会失配）
   let homeDir =
     process.env.GINKGO_HOME ||
     process.env.GINKGO_DATA_DIR ||
+    (process.env.GINKGO_LOCAL_STORAGE === "1" ? process.cwd() : null) ||
     path.join(os.homedir(), ".ginkgo");
   let autoOpen = true;
   let envFileArg = null;
   let localStorage = false;
+  let daemon = false;
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
@@ -57,6 +62,9 @@ export async function resolveStartOptions(args) {
       homeSource = "--local";
     } else if (arg === "--no-open") {
       autoOpen = false;
+    } else if (arg === "--daemon") {
+      // 后台运行：写 PID 文件（<存储根>/ginkgo.pid），`ginkgo stop` 关闭
+      daemon = true;
     } else if (arg === "--env") {
       envFileArg = args[++i];
     }
@@ -110,7 +118,7 @@ export async function resolveStartOptions(args) {
     console.log(`\x1b[90m   环境变量文件: ${envFilePath}（${fileEnv.count} 项）\x1b[0m`);
   }
 
-  return { port, host, homeDir, autoOpen, envFileArg, fileEnv };
+  return { port, host, homeDir, autoOpen, envFileArg, fileEnv, daemon };
 }
 
 /**
@@ -124,6 +132,251 @@ export async function resolveStartOptions(args) {
  * - NODE_ENV 保持 production（dev 通道由独立门禁控制，不依赖 NODE_ENV）。
  */
 
+/**
+ * 组装 server 子进程环境（launchPlatform 与 launchDaemon 共用——两处必须
+ * 同构，否则前台/后台行为漂移）。种子目录与 dev-link 门禁的显式赋值/删除
+ * 语义见各注释。
+ */
+export function buildServerChildEnv({ fileEnv, port, host, homeDir, devMode = false, currentDevPaths = [] }) {
+  const env = {
+    ...fileEnv.values,
+    ...process.env,
+    NODE_ENV: "production",
+    PORT: String(port),
+    HOSTNAME: host,
+    GINKGO_HOME: homeDir,
+    GINKGO_RESOLVED_HOME: homeDir,
+  };
+  // 种子应用 tarball 目录（单一应用模型 Phase 4）：宿主首启预装器据此幂等安装
+  // seeded 应用。**始终显式赋值或删除**——若仅在存在时覆盖，继承来的
+  // GINKGO_SEEDS_DIR（shell env / 用户 .env）会漏进来，让预装器信任一个任意
+  // 目录里的 tarball 作为"平台种子"。
+  const seedsAppsDir = path.join(SEEDS_DIR, "apps");
+  if (fssync.existsSync(seedsAppsDir)) {
+    env.GINKGO_SEEDS_DIR = seedsAppsDir;
+  } else {
+    delete env.GINKGO_SEEDS_DIR;
+  }
+  // dev-link 门禁：链接路径显式下发（saved-links 模式也走 env，与宿主的
+  // 「env 优先于持久配置」语义一致，重启后新链接立即生效）
+  if (devMode) {
+    env.GINKGO_DEV_APPS = "1";
+    env.GINKGO_DEV_APP_PATHS = JSON.stringify(currentDevPaths);
+  }
+  return env;
+}
+
+// ---------- 后台运行（ginkgo start --daemon / ginkgo stop） ----------
+
+const DAEMON_PID_FILE = "ginkgo.pid";
+const DAEMON_LOG_FILE = "ginkgo-daemon.log";
+
+function pidFilePath(homeDir) {
+  return path.join(homeDir, DAEMON_PID_FILE);
+}
+
+function readPidFile(homeDir) {
+  try {
+    const parsed = JSON.parse(fssync.readFileSync(pidFilePath(homeDir), "utf-8"));
+    const pid = Number(parsed.pid);
+    // 畸形防护：NaN/0 会让 kill(pid, 0) 归零到进程组 0（误探活整组进程）
+    if (!Number.isFinite(pid) || pid <= 0) return null;
+    return {
+      pid,
+      port: Number(parsed.port),
+      host: typeof parsed.host === "string" ? parsed.host : "localhost",
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** 进程探活（kill(pid, 0)：无副作用，仅权限/存在性检查） */
+function isAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    // ESRCH = 进程不存在（真死）；EPERM = 活但无权限（不得当死处理）
+    return err?.code !== "ESRCH";
+  }
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * 后台启动：detached spawn server 子进程（脱离终端进程组，CLI 退出后独立
+ * 存活），输出重定向到 <存储根>/ginkgo-daemon.log（追加），PID 写
+ * <存储根>/ginkgo.pid，就绪探测通过后 CLI 即退出。
+ *
+ * dev 监听 / --build-cmd 需要前台 supervisor 语义，明确不支持后台化。
+ * PID 复用的残余风险（旧 PID 被无关新进程占用）：stop 侧以「进程活 + 端口
+ * 健康探测」双重确认后再杀，误杀概率可忽略。
+ */
+export async function launchDaemon({ port, host, homeDir, autoOpen, fileEnv }) {
+  const existing = readPidFile(homeDir);
+  if (existing && isAlive(existing.pid)) {
+    // 占用判定与 stop 同款双重确认：进程活 + 端口有响应才是真「在运行」；
+    // 端口无响应 = 陈旧记录（PID 复用/上次启动失败残留）→ 清理后正常启动
+    const probeHost = existing.host === "0.0.0.0" ? "localhost" : existing.host;
+    const httpAlive = await fetch(`http://${probeHost}:${existing.port}/`, {
+      signal: AbortSignal.timeout(2000),
+    })
+      .then(() => true)
+      .catch(() => false);
+    if (httpAlive) {
+      console.log(`\x1b[33m服务已在后台运行（PID ${existing.pid}，端口 ${existing.port}）。关闭：ginkgo stop\x1b[0m`);
+      return;
+    }
+    console.log(`\x1b[33mPID 文件指向的进程存活但端口 ${existing.port} 无服务响应（陈旧记录），重新启动...\x1b[0m`);
+  }
+  if (existing) {
+    fssync.rmSync(pidFilePath(homeDir), { force: true }); // 陈旧 PID 文件
+  }
+  await ensureGinkgoHome(homeDir);
+
+  const logPath = path.join(homeDir, DAEMON_LOG_FILE);
+  const logFd = fssync.openSync(logPath, "a");
+  // 用 spawn 而非 fork：fork 的 IPC 通道会把父进程事件循环挂住
+  // （unref 不够，实测 CLI 不退出）——server 无需 IPC，spawn + detached
+  // + unref 后父进程探测完就绪即退出。
+  const child = spawn(process.execPath, [SERVER_ENTRY], {
+    cwd: RUNTIME_DIR,
+    env: buildServerChildEnv({ fileEnv, port, host, homeDir }),
+    stdio: ["ignore", logFd, logFd, "ignore"],
+    detached: true,
+  });
+  child.unref();
+  // flag "wx"：并发 start --daemon 的竞态保护——第二个写入者立即失败退出，
+  // 不覆盖第一个服务的 PID（否则 stop 会丢失真实 PID；其自身子进程随后被
+  // 端口占用冲突自然终结）
+  try {
+    fssync.writeFileSync(
+      pidFilePath(homeDir),
+      JSON.stringify({ pid: child.pid, port, host, startedAt: new Date().toISOString() }, null, 2),
+      { flag: "wx" }
+    );
+  } catch {
+    try {
+      child.kill("SIGKILL");
+    } catch {
+      // 忽略
+    }
+    console.error(`\x1b[33m服务正在启动中（PID 文件已存在）。稍后可用 ginkgo stop 关闭。\x1b[0m`);
+    process.exit(1);
+  }
+
+  const displayHost = host === "0.0.0.0" ? "localhost" : host;
+  const accessUrl = `http://${displayHost}:${port}`;
+  const ready = await waitForHttpReady(accessUrl, 25000);
+  if (!ready) {
+    try {
+      child.kill("SIGKILL");
+    } catch {
+      // 忽略
+    }
+    fssync.rmSync(pidFilePath(homeDir), { force: true });
+    console.error(`\x1b[31m[daemon] 后台启动失败（25s 内未就绪），日志: ${logPath}\x1b[0m`);
+    process.exit(1);
+  }
+  console.log(`\x1b[1m\x1b[36m✨ Ginkgo 平台已在后台启动！\x1b[0m`);
+  console.log(`\x1b[1m👉 访问地址: \x1b[4m\x1b[34m${accessUrl}\x1b[0m`);
+  console.log(`   日志: ${logPath}`);
+  console.log(`   关闭: \x1b[4mginkgo stop\x1b[0m\n`);
+  if (autoOpen) {
+    openBrowser(accessUrl);
+  }
+  fssync.closeSync(logFd); // 子进程持有自身句柄；父进程句柄即刻回收
+}
+
+/**
+ * 优雅关闭后台服务：SIGTERM（server 有信号处理，正常收尾）→ 轮询 8s →
+ * 仍活 SIGKILL → 清理 PID 文件。
+ */
+export async function handleStop(args) {
+  // 存储根解析与 start/宿主规范序完全一致（resolveGinkgoHomeDir 同序）：
+  // 显式 --home > GINKGO_HOME > GINKGO_DATA_DIR > --local/GINKGO_LOCAL_STORAGE
+  // （→ cwd）> ~/.ginkgo——任一组合失配都会让 stop 找不到 start 写的 PID 文件
+  let homeDir = null;
+  let localStorage = false;
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--home") homeDir = path.resolve(process.cwd(), args[++i]);
+    if (args[i] === "--local") localStorage = true;
+  }
+  if (!homeDir) homeDir = process.env.GINKGO_HOME || null;
+  if (!homeDir) homeDir = process.env.GINKGO_DATA_DIR || null;
+  if (!homeDir && (localStorage || process.env.GINKGO_LOCAL_STORAGE === "1")) {
+    homeDir = process.cwd();
+  }
+  if (!homeDir) homeDir = path.join(os.homedir(), ".ginkgo");
+
+  const existing = readPidFile(homeDir);
+  if (!existing) {
+    console.log(
+      fssync.existsSync(pidFilePath(homeDir))
+        ? `PID 文件存在但无法读取（内容损坏）：${pidFilePath(homeDir)}。按无服务处理（可删除该文件后重试）。`
+        : `未找到后台服务（${pidFilePath(homeDir)} 不存在）。前台运行的服务直接在终端 Ctrl+C 关闭。`
+    );
+    return;
+  }
+  if (!isAlive(existing.pid)) {
+    // 并发保护：若文件已被并发 start 换入新 PID，不得误删新服务的记录
+    if (readPidFile(homeDir)?.pid === existing.pid) {
+      fssync.rmSync(pidFilePath(homeDir), { force: true });
+    }
+    console.log(`服务已不在运行（清理陈旧 PID 文件）。`);
+    return;
+  }
+  // 双重确认（PID 复用防护）：进程活但端口已非本服务（HTTP 不通）→ 视为
+  // 陈旧记录，只清文件不杀进程（杀错无关进程是不可逆伤害）
+  const probeHost = existing.host === "0.0.0.0" ? "localhost" : existing.host;
+  const httpAlive = await fetch(`http://${probeHost}:${existing.port}/`, {
+    signal: AbortSignal.timeout(2000),
+  })
+    .then(() => true)
+    .catch(() => false);
+  if (!httpAlive) {
+    if (readPidFile(homeDir)?.pid === existing.pid) {
+      fssync.rmSync(pidFilePath(homeDir), { force: true });
+    }
+    console.log(`PID ${existing.pid} 存活但其端口 ${existing.port} 无服务响应（疑似 PID 复用）：仅清理 PID 文件，不终止该进程。`);
+    return;
+  }
+
+  console.log(`正在关闭后台服务（PID ${existing.pid}，端口 ${existing.port}）...`);
+  try {
+    process.kill(existing.pid, "SIGTERM");
+  } catch {
+    // 忽略
+  }
+  // 清理前重读 PID 文件：并发 start --daemon 可能已写入新服务的 PID——
+  // 删掉会让新 daemon 变孤儿（stop 杀的是旧 pid，新服务失去管理入口）
+  const pidUnchanged = () => readPidFile(homeDir)?.pid === existing.pid;
+  const cleanup = () => {
+    if (pidUnchanged()) fssync.rmSync(pidFilePath(homeDir), { force: true });
+  };
+  const deadline = Date.now() + 8000;
+  while (Date.now() < deadline) {
+    if (!isAlive(existing.pid)) {
+      cleanup();
+      console.log(`\x1b[32m✅ 服务已关闭\x1b[0m`);
+      return;
+    }
+    await sleep(250);
+  }
+  try {
+    process.kill(existing.pid, "SIGKILL");
+  } catch {
+    // 忽略
+  }
+  cleanup();
+  console.log(
+    isAlive(existing.pid)
+      ? `服务未响应 SIGTERM，SIGKILL 后仍存活（可能权限不足，如跨用户进程）；已清理 PID 文件。`
+      : `服务未响应 SIGTERM，已 SIGKILL 强制关闭。`
+  );
+}
+
 export async function launchPlatform({ port, host, homeDir, autoOpen, fileEnv, devMode = false, devDirs = [], buildCmd = null }) {
   // dev 可变状态：saved-links 模式下随 dev-apps.json 变化更新（P2-3）
   const savedLinksMode = devMode && devDirs.length === 0;
@@ -133,34 +386,8 @@ export async function launchPlatform({ port, host, homeDir, autoOpen, fileEnv, d
   let configWatcher = null;
   const buildChildren = [];
 
-  const buildChildEnv = () => {
-    const env = {
-      ...fileEnv.values,
-      ...process.env,
-      NODE_ENV: "production",
-      PORT: String(port),
-      HOSTNAME: host,
-      GINKGO_HOME: homeDir,
-      GINKGO_RESOLVED_HOME: homeDir,
-    };
-    // 种子应用 tarball 目录（单一应用模型 Phase 4）：宿主首启预装器据此幂等安装
-    // seeded 应用。**始终显式赋值或删除**——若仅在存在时覆盖，继承来的
-    // GINKGO_SEEDS_DIR（shell env / 用户 .env）会漏进来，让预装器信任一个任意
-    // 目录里的 tarball 作为"平台种子"。
-    const seedsAppsDir = path.join(SEEDS_DIR, "apps");
-    if (fssync.existsSync(seedsAppsDir)) {
-      env.GINKGO_SEEDS_DIR = seedsAppsDir;
-    } else {
-      delete env.GINKGO_SEEDS_DIR;
-    }
-    // dev-link 门禁：链接路径显式下发（saved-links 模式也走 env，与宿主的
-    // 「env 优先于持久配置」语义一致，重启后新链接立即生效）
-    if (devMode) {
-      env.GINKGO_DEV_APPS = "1";
-      env.GINKGO_DEV_APP_PATHS = JSON.stringify(currentDevPaths);
-    }
-    return env;
-  };
+  const buildChildEnv = () =>
+    buildServerChildEnv({ fileEnv, port, host, homeDir, devMode, currentDevPaths });
 
   /** 汇总链接目录的监听目标（构建输出目录 + server 入口文件） */
   const computeWatchState = async (paths) => {
@@ -421,11 +648,19 @@ export async function handleStart(args) {
     process.exit(1);
   }
   const opts = await resolveStartOptions(args);
+  if (opts.daemon) {
+    await launchDaemon(opts);
+    return;
+  }
   await launchPlatform(opts);
 }
 
 
 export async function handleDev(args) {
+  if (args.includes("--daemon")) {
+    console.error(`\x1b[31m[错误] dev 模式需要前台 supervisor（监听构建产物自动重启），不支持 --daemon。\x1b[0m`);
+    process.exit(1);
+  }
   if (!fssync.existsSync(SERVER_ENTRY)) {
     console.error(`\x1b[31m[错误] 未找到 Ginkgo 独立运行时 (${SERVER_ENTRY})\x1b[0m`);
     console.error(`请确认 @ginkgolab/cli 安装完整，或在仓库内先执行 pnpm build && node scripts/assemble-cli.mjs`);

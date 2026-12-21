@@ -8,7 +8,7 @@ import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { readEnvFile, ENV_FILE_TEMPLATE } from "../lib/env-file.mjs";
 import { pkgVersion, resolveEnvFilePath } from "../lib/cli/shared.mjs";
-import { handleStart, handleDev } from "../lib/cli/start.mjs";
+import { handleStart, handleDev, handleStop } from "../lib/cli/start.mjs";
 import { handleLink, handleUnlink, handleLinks } from "../lib/cli/links.mjs";
 import { resolveDoctorHome, handleDoctor } from "../lib/cli/doctor.mjs";
 import { handleCreate } from "../lib/cli/create.mjs";
@@ -40,6 +40,7 @@ function printHelp() {
   link <目录>            把应用目录保存为长期开发链接（配合 "ginkgo dev" 使用）
   unlink <目录>          移除保存的开发链接
   links                  列出保存的开发链接
+  stop [--home <path>]   关闭后台服务（配合 "ginkgo start --daemon"；默认 SIGTERM 优雅关）
   config                 查看当前存储目录与配置信息
   doctor [--dry-run]     存储体检：占用统计 + 保留策略清理计划（--dry-run 只看不做）
   version, -v, --version 打印版本号
@@ -50,6 +51,7 @@ function printHelp() {
   -H, --host <string>    服务监听地址 (默认: localhost, 环境变量: GINKGO_HOST; 局域网访问用 0.0.0.0)
       --home <path>      指定数据与配置存储根目录 (默认: ~/.ginkgo, 环境变量: GINKGO_HOME)
       --no-open          启动完成后不自动打开浏览器
+      --daemon           后台运行（写 PID 文件与日志，ginkgo stop 关闭；dev 模式不支持）
       --env <path>       指定环境变量文件 (默认: <存储根>/.env, 环境变量: GINKGO_ENV_FILE)
 
 环境变量文件:
@@ -127,6 +129,8 @@ async function main() {
     await handleLinks(rawArgs.slice(1));
   } else if (first === "doctor") {
     await handleDoctor(rawArgs.slice(1), { homeDir: resolveDoctorHome(rawArgs.slice(1)) });
+  } else if (first === "stop") {
+    await handleStop(rawArgs.slice(1));
   } else if (first === "config") {
     await handleConfig();
   } else {
