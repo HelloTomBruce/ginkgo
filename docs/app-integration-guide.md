@@ -29,14 +29,13 @@
 | `client.sidebarTabs` | 客户端插槽 | 侧边栏扩展 Tab 列表 | 指南 §3 |
 | `client.sidebarQuickActions` | 客户端插槽 | 侧边栏底部操作列表 | 指南 §3 |
 | `client.settingsSections` | 客户端插槽 | 设置中心应用分区（领域自有配置界面；平台级配置不在此声明） | 指南 §3 |
-| `client.dashboardLibrary` | 客户端插槽 | UiSpec 看板组件库声明（声明才具备看板能力；未声明则代码块按 Markdown 正文渲染） | 指南 §3 / §3.1（UiSpec 围栏） |
-| `client.dashboardToolbar` | 客户端插槽 | 消息内看板区块工具条（钉选/收藏/导出 PDF 按需开启） | 指南 §3 |
-| `client.workspaceView` | 客户端插槽 | 工作区视图语义（canvas 分析画布 / files 文件产物工作台，缺省 files） | 指南 §3 |
+| `client.uiSpecLibrary` | 客户端插槽 | UiSpec 组件库声明（声明才启用围栏块渲染；未声明则代码块按 Markdown 正文渲染） | 指南 §3 / §3.1（UiSpec 围栏） |
 | `client.workspaceMount` | 客户端插槽 | 会话挂载本地文件夹为工作区（侧栏「选择文件夹」渲染开关） | 指南 §3 |
 | `client.messageExtensions` | 客户端插槽 | 消息区扩展（规划确认兜底/终态闭环卡/过渡文案），宿主零应用语义渲染 | 指南 §3 |
 | `client.toolRenderers` | 客户端插槽 | 工具调用展示渲染器映射（diff/terminal/approval/json 内置或自定义组件） | 指南 §3 |
 | `client.approvalRules` | 客户端插槽 | 人机协同审批规则（HITL；argsMatch 声明式条件可在安装形态存活） | 指南 §3 |
 | `client.resolvePresetQueries` | 客户端插槽 | 推荐列表运行时解析插槽（异步 resolver，宿主按应用条件调用） | 指南 §3 |
+| `client.MessageBlockExtension` | 客户端插槽 | 消息内容块扩展组件（ginkgo 围栏旁挂槽位；需与 uiSpecLibrary 联合声明，普通代码块/文本块不进槽位） | 指南 §3 |
 | `server.buildSystemPrompt` | 服务端接缝 | 领域 System Prompt 生成器（应用自治；平台只追加注入防御段） | 指南 §4.2（四接缝） |
 | `server.noApiKeyMessage` | 服务端接缝 | 无 API Key 降级流文案（缺省由编排层供给中立引导） | 指南 §4 |
 | `server.summaryPromptBuilder` | 服务端接缝 | 会话摘要提示词构造器（结构子集类型，零 ai 依赖） | 指南 §4 |
@@ -79,7 +78,7 @@
 | `cap.browser` | 平台能力 | 浏览器自动化（宿主内置） | 指南 §4.6 |
 | `cap.diagram` | 平台能力 | 架构/图表绘制（可选 python3 增强；完整边界由应用 healthCheck 探测） | 指南 §4.6 |
 | `cap.sql_query` | 平台能力 | SQL 查询（数据源探查）（宿主内置） | 指南 §4.6 |
-| `cap.chart_spec` | 平台能力 | 图表规格（chart-spec 契约）（宿主内置） | 指南 §4.6 |
+| `cap.chart_spec` | 平台能力 | 图表规格（ChartSpec DSL 契约）（宿主内置） | 指南 §4.6 |
 | `cap.methodology` | 平台能力 | 方法论卡片（分析套路库）（宿主内置） | 指南 §4.6 |
 | `cap.claude_design` | 平台能力 | 设计画布技能（Design canvas） | 指南 §4.6 |
 | `cap.claude_design_system` | 平台能力 | 设计系统技能（Design System） | 指南 §4.6 |
@@ -101,7 +100,6 @@
 | `runtime.httpMount` | 运行时注入 | /api/apps/[appId]/[...path]——httpHandlers 的宿主 catch-all 挂载命名空间 | 指南 §4.13 |
 | `runtime.clientEntryRoute` | 运行时注入 | GET /api/apps/[appId]/client-entry——客户端 IIFE 下发通道（manifest.clientEntry 指向的产物） | 指南 §3.0 |
 | `runtime.artifactPanel` | 运行时注入 | 产物面板与徽章计数（消费 listArtifacts/refreshArtifact 投影） | 指南 §6 |
-
 <!-- CAPABILITY-MATRIX:END -->
 
 ## 1. 平台架构总览
@@ -175,14 +173,13 @@ packages/apps/app-`<id>`/
 | `resolvePresetQueries` | | 推荐列表运行时解析插槽（`async () => AppPresetQuery[]`，如方法卡合并集）；宿主在 effect 中按应用条件调用 |
 | `defaultInteractionMode` | | `"plan"`（先出思路，默认）/ `"build"`（直出） |
 | `WorkspaceComponent` | | 右侧工作台插槽组件（不提供则纯对话布局） |
-| `workspaceView` | | 工作区视图语义：`"canvas"`（分析画布，canvas-only 需先钉选看板）/ `"files"`（文件产物，缺省） |
 | `workspaceMount` | | 会话支持挂载本地文件夹（侧栏「选择文件夹」按钮渲染开关） |
 | `InputAccessoryComponent` | | 输入栏挂件插槽（如 analytics 的数据源选择器） |
-| `sidebarTabs` | | 侧栏扩展 Tab；不提供 `Component` 时按 key 借用宿主内置面板（`dashboards` 收藏库 / `presets` 推荐），提供则应用完全自治渲染 |
+| `sidebarTabs` | | 侧栏扩展 Tab；`presets` key 不提供 `Component` 时借用宿主内置推荐面板，其余 key 须提供 `Component` 完全自治渲染。面板组件收到 `appId` / `onSelectPrompt` + 宿主签发的带鉴权 `request` 与 `notify`（toast），应用自有 REST 一律经 `request` 发起 |
 | `sidebarQuickActions` | | 侧栏底部快捷操作：`onClick` 应用自治；**`Component` 弹层插槽**（`{ open, onClose }`，宿主统一管理 open 状态——方法论查看器等）；内置能力 key `component-catalog` 保持宿主解析 |
 | `settingsSections` | | 设置中心应用分区：宿主在平台 tab（模型/数据源/…）之后按声明追加，仅渲染当前应用的分区；Props 为 `AppSettingsSectionProps`（`appId` + 宿主签发的带鉴权 `request`），内容与持久化应用自治（即时保存语义，不经宿主底部「保存配置」）。平台级、跨应用共享的配置（模型/数据源/MCP）归宿主与能力包，不在此声明 |
-| `dashboardToolbar` | | 消息内看板区块工具条能力声明（`title`/`pin`/`favorite`/`exportPdf`）；未声明的应用不渲染操作按钮 |
-| `dashboardLibrary` | | **UiSpec 组件库实例**（`createLibrary()` 产物）——声明后宿主对该应用开启 ` ```ginkgo ` 围栏的提取与渲染，并用该库解析组件。未声明则所有代码块按 Markdown 正文显示。npm 分发应用请**不要**在这里声明（运行时对象无法经 JSON 投影下发），改由 `clientEntry` 的 IIFE 导出，见 §3.1 |
+| `uiSpecLibrary` | | **UiSpec 组件库实例**（`createLibrary()` 产物）——声明后宿主对该应用开启 ` ```ginkgo ` 围栏的提取与渲染，并用该库解析组件。未声明则所有代码块按 Markdown 正文显示。npm 分发应用请**不要**在这里声明（运行时对象无法经 JSON 投影下发），改由 `clientEntry` 的 IIFE 导出，见 §3.1（v0.5 自 `dashboardLibrary` 改名，见 ui-spec-rendering-spec） |
+| `MessageBlockExtension` | | 消息内容块扩展组件（ginkgo 围栏旁挂槽位）：宿主在每个 ` ```ginkgo ` 围栏块旁渲染该组件，应用按 `kind`/`language` 自行决定挂载什么（如 analytics 的收藏/导出工具条）。**P1 触发边界**：仅提取显式 ` ```ginkgo ` 围栏，且需与 `uiSpecLibrary` 联合声明（普通代码块与纯文本块不进槽位；`kind: "text"` 为预留枚举）。Props 为 `MessageBlockExtensionProps`（块内容 + `request`/`notify`/`onPrint` + 会话上下文），宿主零应用语义；未声明则不渲染 |
 | `clientEntry` | | **npm 分发应用专用**：客户端组件入口（包内相对路径，如 `dist/client-runtime.global.js`）——宿主经 `GET /api/apps/[appId]/client-entry` 下发该 IIFE，浏览器加载后取回插槽组件。构建约定：IIFE + globalName `__GINKGO_PLUGIN__`，`react`/`react/jsx-runtime` 走 `window.__GINKGO_RUNTIME__`（宿主注入的同一实例），其余依赖内联；未声明则工作台回落宿主通用文件产物视图 |
 | `messageExtensions` | | 消息区扩展声明：`planConfirm`（patterns 子串匹配 → 确认按钮；全应用统一语义——方案就绪后**键入回复保持 Plan**（修订意见不是确认），确认按钮是唯一升级 Execute 的路径） / `completion`（finish_task 后无看板代码的总结卡）/ `toolSettledHint`（工具完成过渡文案）；未声明的应用全部中性渲染 |
 | `messages` | | 界面文案多语言覆盖层（`Partial<Record<语言标签, AppMessages>>`，i18n-plan §4）：宿主按当前界面语言以 `messages[locale]?.[field] ?? 扁平字段` 解析 `welcomeMessage` / `defaultSessionTitle` / `workspaceTitle` / `streamingHint`，并按 id/key 覆盖 `presetQueries[].text` 与 `sidebarTabs[].label`；**覆盖层不是替换**——扁平字段照旧必填，不声明 messages 即维持现状 |
@@ -226,10 +223,12 @@ manifest 可声明两个兼容字段（`AppManifest`）：
 pattern），禁止在宿主组件里写 appId 比较、话术正则或硬编码文案。新交互扩展一律
 先加契约字段、再让宿主按声明渲染。
 
-插槽组件 Props 契约见 `AppWorkspaceProps` / `AppInputAccessoryProps` / `AppSidebarTabProps`；
-画布钉选载荷类型为协议层 `AppCanvasData`。渲染基建（`UiSpecRenderer`、
-`DashboardScopeProvider`、`filterBus`、组件 Def）统一从 `@ginkgolab/components`
-取——客户端本地工具经宿主挂载的 `<UiSpecToolProvider>` 自动生效，无需逐层透传。
+插槽组件 Props 契约见 `AppWorkspaceProps` / `AppInputAccessoryProps` / `AppSidebarTabProps` /
+`MessageBlockExtensionProps`。渲染基建（`UiSpecRenderer`、`DashboardScopeProvider`、
+`filterBus`、组件 Def）统一从 `@ginkgolab/components` 取——客户端本地工具经宿主挂载的
+`<UiSpecToolProvider>` 自动生效，无需逐层透传。（v2 归账：`DashboardScopeProvider`/
+`filterBus`/图表组件随 analytics 域自持于应用包 `dashboard-lib`，通用 UiSpec 渲染基建
+仍归本包；基座内置看板外壳/钉选/收藏面板已移除。）
 
 ### 3.1 对话内渲染 UiSpec 组件（` ```ginkgo ` 围栏）
 
@@ -243,11 +242,12 @@ pattern），禁止在宿主组件里写 appId 比较、话术正则或硬编码
 
 | 形态 | 组件库来源 | 声明位置 |
 | --- | --- | --- |
-| 内置（registry 注册） | 应用包内 `createLibrary()` 实例（须含 `Root`） | `manifest.client.dashboardLibrary` |
-| npm 分发 | 客户端 IIFE 导出 | `clientRuntime` 导出同名 `dashboardLibrary` |
+| 内置（registry 注册） | 应用包内 `createLibrary()` 实例（须含 `Root`） | `manifest.client.uiSpecLibrary` |
+| npm 分发 | 客户端 IIFE 导出 | `clientRuntime` 导出同名 `uiSpecLibrary` |
 
-npm 分发应用不能在此声明：`dashboardLibrary` 是含函数的运行时对象，`GET /api/apps`
-投影时会丢弃，只能随 `clientEntry` 的 bundle 送达。另需把 `@openuidev/react-lang`
+npm 分发应用不能在此声明：`uiSpecLibrary` 是含函数的运行时对象，`GET /api/apps`
+投影时会丢弃，只能随 `clientEntry` 的 bundle 送达。（历史名 `dashboardLibrary` 已随
+v0.5 契约改名——字段语义不变，都是「应用自持 UiSpec 组件库」。）另需把 `@openuidev/react-lang`
 shim 到 `window.__GINKGO_RUNTIME__`（详见规范文档 §6.1 的两条必做及原因）。
 
 **接入时最容易犯的三个错**
@@ -368,7 +368,7 @@ return `${basePrompt}${outputLanguageInstruction(ctx)}`;
 
 | 应用字符串 | 机制 |
 | --- | --- |
-| 宿主替渲染的声明字段 | `client.messages` 覆盖层（**界面语言轴**）：`messages[locale]?.field ?? 扁平字段`；可覆盖 welcomeMessage / presetQueries / sidebarTabs / sidebarQuickActions / toolRenderers 标题 / approvalRules 标题与拒绝反馈 / `dashboardToolbarTitle` / messageExtensions 文案（label、actionPrompt、toolSettledHint 等） |
+| 宿主替渲染的声明字段 | `client.messages` 覆盖层（**界面语言轴**）：`messages[locale]?.field ?? 扁平字段`；可覆盖 welcomeMessage / presetQueries / sidebarTabs / sidebarQuickActions / toolRenderers 标题 / approvalRules 标题与拒绝反馈 / messageExtensions 文案（label、actionPrompt、toolSettledHint 等） |
 | planConfirm 触发短语 | **输出语言轴**：`patternsByOutputLocale[输出语言]`，宿主在匹配点按 `resolveOutputLocale` 实时解析（不经渲染期 localize）；prompt 需指示模型以对应短语收尾（app-general 为参照实现） |
 | 插件自绘组件文案 | 自持字典 + `__GINKGO_RUNTIME__.useLocale()` / `useT(dicts)`（切换即重渲染；旧宿主探测式降级回落中文）；`AppWorkspaceProps.locale` 供非 hook 上下文 |
 
@@ -777,8 +777,8 @@ interface AppHttpHandler {
       非阻断降级；与 healthCheck 同源复用，见 §4.8.1）
 - [ ] 需要数据/沙箱/命令能力 → `manifest.permissions` + `server.toolPermissions` 成对声明
 - [ ] 需要在对话内渲染 UiSpec 组件 → 自持 `createLibrary()` 组件库（须含 Root）；
-      内置应用声明 `client.dashboardLibrary`，npm 分发应用改由 `clientRuntime` 导出
-      `dashboardLibrary` 并 shim `@openuidev/react-lang`（详见 §3.1）
+      内置应用声明 `client.uiSpecLibrary`，npm 分发应用改由 `clientRuntime` 导出
+      `uiSpecLibrary` 并 shim `@openuidev/react-lang`（详见 §3.1）
 - [ ] （可选但推荐）多语言：`client.messages` 提供 en 词条覆盖（首屏文案优先）+
       System Prompt 末尾追加 `outputLanguageInstruction(ctx)`（i18n-plan §4/§5）
 - [ ] 服务端依赖/资产定位使用 `@ginkgolab/app-sdk/package-resolution`，不写 `createRequire(import.meta.url)`

@@ -6,13 +6,15 @@
  * 重复内联（体积从 ~2MB 降到仅组件代码），也保证解析器/渲染器同源。
  *
  * 符号面 = analytics 客户端 + @ginkgolab/components 全部 react-lang 消费的并集
- * （Renderer / createLibrary / defineComponent / useSetFieldValue /
- * useTriggerAction）。新增消费符号时宿主 clientRuntimeBridge 与本 shim
- * 必须双端同步补出口（G2a 模式，缺一端 IIFE 构建即失败，不会静默漂移）。
+ * （Renderer / createLibrary / createParser / defineComponent /
+ * useSetFieldValue / useTriggerAction）。新增消费符号时宿主
+ * clientRuntimeBridge 与本 shim 必须双端同步补出口（G2a 模式，缺一端 IIFE
+ * 构建即失败，不会静默漂移）。
  */
 const rt = (globalThis as unknown as {
   __GINKGO_RUNTIME__?: {
     createLibrary?: unknown;
+    createParser?: unknown;
     defineComponent?: unknown;
     Renderer?: unknown;
     useTriggerAction?: unknown;
@@ -27,6 +29,14 @@ if (!rt?.createLibrary || !rt?.defineComponent || !rt?.Renderer) {
 }
 
 export const createLibrary = rt.createLibrary as (...args: never[]) => unknown;
+/**
+ * UiSpec DSL 解析器（可选读取）：analytics 活看板捕获（captureDashboardQueries）
+ * 用。旧宿主未暴露时为 undefined——消费方在调用点容错（捕获降级为纯快照），
+ * 不做模块级硬校验（否则旧宿主下整份插件 IIFE 载入失败）。
+ */
+export const createParser = rt.createParser as
+  | ((...args: never[]) => unknown)
+  | undefined;
 export const defineComponent = rt.defineComponent as never;
 export const Renderer = rt.Renderer as never;
 

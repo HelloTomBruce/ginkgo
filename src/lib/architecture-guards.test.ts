@@ -180,7 +180,6 @@ describe("架构守卫", () => {
       "packages/ginkgo-sandbox/src",
       "packages/ginkgo-browser/src",
       "packages/ginkgo-diagram/src",
-      "packages/ginkgo-chart-spec/src",
       "packages/ginkgo-components/src",
       "packages/ginkgo-models/src",
       "packages/apps/app-general/src",

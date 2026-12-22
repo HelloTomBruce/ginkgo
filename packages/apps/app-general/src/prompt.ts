@@ -1,5 +1,5 @@
 import type { AppServerContext } from "@ginkgolab/app-sdk";
-import { outputLanguageInstruction, resolveOutputLocale } from "@ginkgolab/app-sdk";
+import { outputLanguageInstruction } from "@ginkgolab/app-sdk";
 import { generalClientData } from "./clientContract";
 // 子入口 import：主入口 re-export 了含 Node 内置模块的 tools，会污染客户端 bundle
 import { sandboxToolsPromptSection } from "@ginkgolab/sandbox/prompt";
@@ -51,11 +51,12 @@ ${webToolsPromptSection({ hasSearch })}`;
     // planConfirm.patterns 配套指令（i18n 评审 D1 输出语言轴 + O3）：收尾短语
     // 指令由 patternsByOutputLocale 键集驱动——扩语言 = patterns 键 + 本分支
     // 成对添加，保证「prompt 要求的话术 = 匹配的 patterns」永不漂移
-    const out = resolveOutputLocale(ctx ?? {});
     const enPatterns = generalClientData.messageExtensions?.planConfirm?.patternsByOutputLocale?.["en-US"];
+    // 收尾征询句与 clientContract.planConfirm.patterns 同源（征询式短语，禁止泛化动词短语）
     const planTail = enPatterns?.length
-      ? `End the plan with a closing line containing "${enPatterns[0]}."`
-      : "规划结尾必须以「请确认」或「是否按此方案」短语收尾，提示用户确认。";
+      ? `End the plan with a closing line containing "${enPatterns[0]}."
+For greetings / small talk / non-task input: reply conversationally instead — do NOT restate the plan-mode explanation and do NOT ask for plan confirmation.`
+      : "规划结尾必须以「是否按此方案……」或「若认可上述方案……」的征询句收尾，明确请用户确认或提出修改意见。寒暄、闲聊等非任务输入：直接正常对话回应，不要复述规划模式说明，也不要征询确认。";
     return `${base}
 
 ## 当前模式：Plan 规划模式

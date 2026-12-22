@@ -5,7 +5,7 @@ Ginkgo 平台的**轻应用**范例：知识问答、方案撰写、代码审查
 
 ## 包结构
 
-- `src/manifest.ts` — manifest + 客户端插槽声明：ArtifactViewer 工作台（`workspaceView: "files"`）/ `workspaceMount: true`（本地文件夹挂载）/ 推荐 presetQueries（无输入挂件）
+- `src/manifest.ts` — manifest + 客户端插槽声明：ArtifactViewer 工作台 / `workspaceMount: true`（本地文件夹挂载）/ 推荐 presetQueries（无输入挂件、无 uiSpecLibrary——围栏按 Markdown 正文渲染）
 - `src/index.ts` — 静态包定义：`server.buildSystemPrompt` + `server.needsWorkspace: true`（宿主注入 `ctx.workspace`）
 - `src/prompt.ts` — 按 mode（direct/plan/build）分支的 System Prompt；工具说明段由 `sandboxToolsPromptSection("atomic", mode === "plan" ? "readonly" : "full")` 与工具装配同源拼接
 - `src/server/index.ts` — **沙箱工具装配**（运行时实现，仅服务端经 `./server` 子入口消费——宿主组合根 runtimeServers 注入；不进主入口，否则 Node 内置模块泄漏进客户端 bundle）：消费 `@ginkgolab/sandbox` 能力包 `createSandboxTools({ sandboxDir, preset: "atomic", permission: ctx.mode === "plan" ? "readonly" : "full" })`

@@ -22,20 +22,6 @@ export interface AppPresetQuery {
 }
 
 /**
- * 画布钉选载荷（平台渲染基建概念）：宿主把消息内看板区块钉选到右侧
- * 工作台时传递的数据，由应用的工作台插槽组件消费。
- */
-export interface AppCanvasData {
-  /** 来源消息 id（钉选唯一键） */
-  id: string;
-  title?: string;
-  /** 看板 DSL 全文 */
-  dsl: string;
-  /** 是否为活看板（携带可重放查询，支持零 LLM 刷新） */
-  isLive?: boolean;
-}
-
-/**
  * 平台内置的通用展示渲染器类型
  * - "diff": 代码/文本差异比对视图（支持 unified / split 切换、折叠、高亮）
  * - "terminal": 终端命令执行与输出卡片（仿终端样式、命令回显、退出码、输出折叠）
@@ -196,8 +182,6 @@ export interface AppMessages {
   toolRenderers?: Record<string, string>;
   /** 按 toolName 覆盖审批卡标题与拒绝反馈文案（可为原无 title 的规则物化字段——与 toolRenderers「仅已声明 title 才覆盖」的语义刻意不同） */
   approvalRules?: Record<string, { title?: string; defaultRejectFeedback?: string }>;
-  /** 覆盖看板工具条标题 */
-  dashboardToolbarTitle?: string;
   /** 消息区扩展文案（label/按钮/过渡提示；patterns 属输出语言轴不在此覆盖） */
   messageExtensions?: {
     planConfirm?: { label?: string; actionPrompt?: string };
@@ -242,26 +226,6 @@ export interface AppClientData {
   workspaceTitle?: string;
   /** 是否开启输入栏辅助挂件支持（标志位，如数据源选择器） */
   hasInputAccessory?: boolean;
-  /**
-   * 消息内看板区块的工具条能力声明（能力注入）：
-   * 未声明的应用不渲染任何操作按钮（钉选/收藏/导出 PDF 均按需开启），
-   * 工具条标题也可由应用定制。
-   */
-  dashboardToolbar?: {
-    /** 工具条标题文案，缺省「动态看板」 */
-    title?: string;
-    /** 钉选到右侧画布协同查看 */
-    pin?: boolean;
-    /** 收藏到看板收藏库（需配合 sidebarTabs 的 dashboards tab 完整体验） */
-    favorite?: boolean;
-    /** 浏览器打印 / 另存为 PDF */
-    exportPdf?: boolean;
-  };
-  /**
-   * 工作区视图语义：canvas=分析画布（canvas-only 模式需先有钉选看板，
-   * 文案为「画布」）；files=文件产物工作台（缺省，文案为「全屏」）。
-   */
-  workspaceView?: "canvas" | "files";
   /** 会话支持挂载本地文件夹为工作区（侧栏「选择文件夹」按钮的渲染开关） */
   workspaceMount?: boolean;
   /** 消息区扩展声明（兜底卡/确认按钮/过渡文案），宿主零应用语义渲染 */
@@ -272,6 +236,53 @@ export interface AppClientData {
    * `condition` 函数形态仅 workspace 源码形态可用（见类型注释）。
    */
   approvalRules?: AppToolApprovalRule[];
+}
+
+/**
+ * 消息内容块扩展槽位（领域中立，2026-12-21）：
+ * 宿主在 ```ginkgo 代码围栏旁渲染应用自绘的挂载组件——应用按 kind/language
+ * 自行决定显示什么（如围栏块的操作条），宿主零业务语义。
+ *
+ * **P1 触发边界（契约即事实来源，与宿主行为一致）**：
+ * - 仅提取显式 ```ginkgo 围栏（普通 ```sql / ```json 等代码块与纯文本块不进槽位）；
+ * - 需与 `client.uiSpecLibrary` 联合声明——宿主只在应用声明了组件库时才提取围栏，
+ *   只声明本槽不声明组件库的应用收不到任何回调；
+ * - `kind: "text"` 为向前预留的枚举值（P1 无触发路径），应用侧不得依赖收到该值。
+ */
+export interface MessageBlockExtensionProps {
+  /** 内容块类型：fenced=带语言标注的代码围栏（P1 唯一触发形态）；text=普通文本块（预留，未触发） */
+  kind: "fenced" | "text";
+  /** 围栏语言（kind=fenced 时存在；P1 恒为 `ginkgo`） */
+  language?: string;
+  /** 块源码全文 */
+  raw: string;
+  /** 所在消息 id */
+  messageId: string;
+  /** 当前会话 id */
+  sessionId?: string;
+  /** 所在消息是否仍在流式输出（禁用半成品操作） */
+  isStreaming: boolean;
+  /**
+   * 宿主签发的带鉴权请求函数（语义同 AppSettingsSectionProps.request）：
+   * 应用自有 REST（经它自己的 httpHandlers）一律经此发起。
+   */
+  request: (path: string, init?: RequestInit) => Promise<Response>;
+  /** 交互反馈（宿主 toast） */
+  notify?: (message: string, tone?: "success" | "error" | "info") => void;
+  /** 打印/导出当前块的宿主机制回调（浏览器打印链路） */
+  onPrint?: () => void;
+  /** 该消息之前最近一条用户提问（通用对话上下文） */
+  precedingPrompt?: string;
+  /** 当前会话启用的数据源列表（通用会话上下文） */
+  activeSources?: Array<{ id: string; name: string }>;
+  /** 该消息自身的工具调用记录（AI SDK ToolInvocation 结构子集） */
+  toolCalls?: Array<{
+    toolName: string;
+    args?: Record<string, unknown>;
+    result?: unknown;
+  }>;
+  /** 其它扩展 props */
+  [key: string]: unknown;
 }
 
 /**
@@ -307,13 +318,13 @@ export interface AppClientRuntime {
    */
   settingsSections?: AppSettingsSectionSpec[];
   /**
-   * 应用自治的 UiSpec 看板组件库声明（应用看板能力扩展点）：
-   * 只有声明了此项的应用才具备看板能力。
-   * - analytics: 声明其 24 个数据分析图表/布局/指标组件库（analyticsLibrary）
-   * - 未声明（如 general 通用助手）：宿主完全关闭看板提取与渲染，所有代码块按 Markdown 正文显示
-   * - 其他应用：可自持并声明专属组件库（类型兼容 @openuidev/react-lang 的 Library 实例）
+   * 应用自治的 UiSpec 组件库声明（应用渲染能力扩展点）：
+   * 声明后宿主才启用 ```ginkgo 围栏的流式渲染；组件库实例类型兼容
+   * @openuidev/react-lang 的 Library。
+   * - analytics / ppt / video：各自声明自己的 UiSpec 组件库
+   * - 未声明（如 general）：宿主关闭围栏渲染，内容按 Markdown 正文显示
    */
-  dashboardLibrary?: unknown;
+  uiSpecLibrary?: unknown;
   /**
    * 工具调用展示渲染器映射：声明特定工具调用使用高级通用组件渲染
    * （如 edit_file 走 diff，run_command 走 terminal）；未声明则回退轻量徽标。
@@ -330,6 +341,12 @@ export interface AppClientRuntime {
    * 避免「应用是否声明」造成的条件 hook 调用违规。
    */
   resolvePresetQueries?: () => Promise<AppPresetQuery[]>;
+  /**
+   * 消息内容块扩展组件（领域中立通用槽位）：声明后宿主在每个可扩展内容块旁
+   * 渲染该组件（props 见 MessageBlockExtensionProps）；未声明 = 不渲染。
+   * 应用按 kind/language 自行决定挂载什么（如代码围栏的操作条）。
+   */
+  MessageBlockExtension?: ComponentType<MessageBlockExtensionProps>;
 }
 
 /**
@@ -353,8 +370,6 @@ export const APP_CLIENT_DATA_KEYS = {
   hasWorkspace: true,
   workspaceTitle: true,
   hasInputAccessory: true,
-  dashboardToolbar: true,
-  workspaceView: true,
   workspaceMount: true,
   messageExtensions: true,
   approvalRules: true,

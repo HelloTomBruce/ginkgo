@@ -46,7 +46,8 @@ export async function resolveAppSdk(cliPkgRoot, { requireSymbols = [] } = {}) {
 // ========== 平台契约静态回退（唯一登记处；守卫测试与 app-sdk 常量对齐） ==========
 
 export const FALLBACK_PLATFORM_VERSION = "0.3.0";
-export const FALLBACK_CLIENT_ABI = 1;
+// 与 app-sdk CLIENT_RUNTIME_ABI_VERSION 对齐（0.5 契约换形起 = 2）
+export const FALLBACK_CLIENT_ABI = 2;
 
 /**
  * 平台契约读取（create 盖章 / validate 兼容判定共用）。

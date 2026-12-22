@@ -37,7 +37,6 @@ function renderModal(props: Partial<SettingsModalProps> = {}) {
       baseURL="https://api.openai.com/v1"
       model="gpt-4o-mini"
       accessToken=""
-      temperature="0.2"
       maxTokens=""
       protocol="openai"
       onProviderChange={vi.fn()}
@@ -45,7 +44,6 @@ function renderModal(props: Partial<SettingsModalProps> = {}) {
       onBaseURLChange={vi.fn()}
       onModelChange={vi.fn()}
       onAccessTokenChange={vi.fn()}
-      onTemperatureChange={vi.fn()}
       onMaxTokensChange={vi.fn()}
       onProtocolChange={vi.fn()}
       onSave={vi.fn()}
@@ -262,12 +260,6 @@ describe("SettingsModal 协议类型", () => {
       "placeholder",
       "https://api.kimi.com/coding"
     );
-  });
-
-  it("非思考模型展示采样温度（Temperature）滑块", () => {
-    renderModal({ model: "gpt-4o-mini", temperature: "0.2" });
-    expect(screen.getByText("采样温度（Temperature）")).toBeInTheDocument();
-    expect(screen.getByText("0.2")).toBeInTheDocument();
   });
 
   it("当选择思考模型（如 o3-mini/deepseek-reasoner）时，动态切换为展示推理等级（Reasoning Effort）单选卡", () => {
@@ -522,24 +514,24 @@ describe("SettingsModal 多 Provider 管理能力（参考 dsh）", () => {
       onSaveProvider,
     });
 
-    // 1. 在设置区域，展示已下沉提示，不展示全局重复输入
-    expect(
-      screen.getByText(/上下文容量与最大输出可在上方「模型目录」/)
-    ).toBeInTheDocument();
-
-    // 2. 点击编辑 DeepSeek
+    // 1. 点击编辑 DeepSeek
     const editBtn = screen.getByRole("button", { name: "编辑" });
     fireEvent.click(editBtn);
 
     // 展开自定义设置
     fireEvent.click(screen.getByText(/自定义设置/));
 
-    // 3. 验证模型徽章展示（两个模型均配置了 128k 上下文）
+    // 1.5 模型目录列表上方展示「按模型独立配置」的下沉提示
+    expect(
+      screen.getByText(/上下文容量与最大输出可在「模型目录」/)
+    ).toBeInTheDocument();
+
+    // 2. 验证模型徽章展示（两个模型均配置了 128k 上下文）
     expect(screen.getAllByText("128k 窗口")).toHaveLength(2);
     expect(screen.getByText("8k 输出")).toBeInTheDocument();
     expect(screen.getByText("64k 输出")).toBeInTheDocument();
 
-    // 4. 点击配置第一个模型 deepseek-chat
+    // 3. 点击配置第一个模型 deepseek-chat
     const configBtn = screen.getByRole("button", { name: "配置模型 deepseek-chat" });
     fireEvent.click(configBtn);
 

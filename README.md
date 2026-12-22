@@ -37,7 +37,7 @@
 │  sandbox（沙箱原子工具+权限档）· datasources（直连+只读网关）    │
 │  browser（Playwright 浏览器自动化+权限档+会话作用域）            │
 │  web（轻量网页能力）· components（看板组件库+UI 原语+主题 token）│
-│  chart-spec（spec 契约）· harness-core（通用 Agent 底座）        │
+│  harness-core（通用 Agent 底座）                                │
 │  models（零依赖同构模型与 Provider 规范契约+元数据）            │
 │  diagram（架构图能力：规范/模板/提取脚本+渲染，资产随 runtime） │
 │  app-kit（能力工具组合器：应用侧唯一聚合位）                     │
@@ -73,7 +73,6 @@
 | `packages/ginkgo-sandbox` | `createSandboxTools` | 沙箱工作区能力包：四原子工具（read/edit/write/bash）+ explorer 只读增强预设、full/readonly 权限档、run_command env 白名单、prompt 片段 |
 | `packages/ginkgo-browser` | `createBrowserTools` / `buildBrowserPromptSection` | 浏览器自动化能力包：dsh-browser-view（Playwright）→ AI SDK Tool 适配、full/readonly 权限档（装配层 allowlist 裁剪）、core/all 工具集、会话作用域隔离、prompt 同源派生 |
 | `packages/ginkgo-models` | `isReasoningModel` / `resolveContextWindow` / `findPreset` | **L2 契约与元数据**：零外部依赖同构模型包。统一 Provider 预设目录、模型参数归一化、深度思考/推理判定、动态 models.dev 目录合并与本地缓存、上下文容量规范 |
-| `packages/ginkgo-chart-spec` | `parseDashboardSpec` / `applyJsonPatch` | DashboardSpec 2.0 声明式状态树 + RFC 6902 JSON Patch 引擎（zod-only） |
 | `packages/ginkgo-harness-core` | `ContextEngine` / `createTerminationTool` / `MCPClientManager` | 通用 Agent Harness：上下文裁剪压缩、洋葱模型工具切面、任务生命周期断言、三维预算防跑飞、MCP 连接池、FinOps 台账 |
 | `packages/ginkgo-datasources` | `createDatasourceManager` / `QueryGateway` | 结构化数据源直连 + QueryGateway 安全网关 + 只读守卫管线 + Schema Card + Certified Queries 语义层 |
 | `packages/ginkgo-components` | `analyticsLibrary` | 看板规范展示组件库（24 组件）+ 渲染基建（serverLibrary schema 面 / UiSpecRenderer / DSL 校验器 / FilterBus）+ **全部**共享 UI 原语（button/dialog/dialog-plain/select/tabs/hint 等 16 个出口，宿主已不再保留 `src/components/ui/`；新增可复用 UI 组件统一在此维护）+ **看板收藏库 headless 钩子**（`dashboard-library` 子出口：`useDashboardLibrary` 依赖注入形态，宿主只做组合根胶水；声明 dashboardToolbar 的应用直接复用） |
@@ -89,9 +88,9 @@
 
 **服务端接缝**（`AppServerContract`）：`buildSystemPrompt` / `getTools` / `needsWorkspace`（会话沙箱注入）/ `requiresDataTools` / `listArtifacts` / `refreshArtifact` / `dispatchAction`（应用自治动作网关）/ `onSessionEnd`（会话终止钩子）；`requiredCapabilities` 按 `KNOWN_APP_CAPABILITIES` 词汇表在组合根校验（未知告警不拦截）；`ctx.mode`（direct/plan/execute）贯穿 prompt 与工具装配——如 plan 模式沙箱与浏览器自动收敛为只读档。
 
-**能力消费**：沙箱工具（`@ginkgolab/sandbox`）、浏览器自动化（`@ginkgolab/browser`）、轻量网页（`@ginkgolab/web`）、数据源网关（datasources）、看板渲染（components + chart-spec）、架构图（diagram）、**能力工具组合器（app-kit——应用侧唯一聚合位）**、`zodTool` 等底座设施（harness-core）。能力包不 import 应用与宿主，经协议层类型解耦；多能力包装配必须经 app-kit。
+**能力消费**：沙箱工具（`@ginkgolab/sandbox`）、浏览器自动化（`@ginkgolab/browser`）、轻量网页（`@ginkgolab/web`）、数据源网关（datasources）、看板渲染（components；ChartSpec 规范随 analytics 自持于外仓）、架构图（diagram）、**能力工具组合器（app-kit——应用侧唯一聚合位）**、`zodTool` 等底座设施（harness-core）。能力包不 import 应用与宿主，经协议层类型解耦；多能力包装配必须经 app-kit。
 
-**Tier 供给格局**（0.4 起）：应用 dist 只内联**纯函数/纯 UI 包**（app-sdk/chart-spec/models/components/web + diagram 客户端件）；一切**有状态能力**（datasources/harness-core/sandbox/llm）对外部化，由 CLI runtime 镜像供给（零下载）——杜绝"每个应用一份能力实现"的双实例分裂。第三方应用需在 manifest 声明 `engines.platform`（平台版本范围）与 `clientAbi`（客户端 ABI）：不兼容 → 不注册；未声明 → 放行但标记"未验证"（0.4 收紧为拒绝）。
+**Tier 供给格局**（0.4 起）：应用 dist 只内联**纯函数/纯 UI 包**（app-sdk/models/components/web + diagram 客户端件）；一切**有状态能力**（datasources/harness-core/sandbox/llm）对外部化，由 CLI runtime 镜像供给（零下载）——杜绝"每个应用一份能力实现"的双实例分裂。第三方应用需在 manifest 声明 `engines.platform`（平台版本范围）与 `clientAbi`（客户端 ABI）：不兼容 → 不注册；未声明 → 放行但标记"未验证"（0.4 收紧为拒绝）。
 
 ## 新应用接入质量准入清单（Checklist）
 
@@ -264,7 +263,7 @@ pnpm docs:build   # 文档站构建（产物 docs/.vitepress/dist）
 
 | 层 | 包 |
 | --- | --- |
-| 1 · 协议与基础 | `@ginkgolab/app-sdk` · `@ginkgolab/app-build` · `@ginkgolab/models` · `@ginkgolab/chart-spec` · `@ginkgolab/datasources` |
+| 1 · 协议与基础 | `@ginkgolab/app-sdk` · `@ginkgolab/app-build` · `@ginkgolab/models` · `@ginkgolab/datasources` |
 | 2 · 基建 | `@ginkgolab/components` · `@ginkgolab/harness-core` |
 | 3 · 能力 | `@ginkgolab/sandbox` · `@ginkgolab/llm` · `@ginkgolab/diagram` · `@ginkgolab/web` |
 | 4 · 聚合 | `@ginkgolab/app-kit` |

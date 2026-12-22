@@ -10,15 +10,15 @@ Everything uses the **`@ginkgolab`** scope. Packages form a dependency DAG with 
 
 ```
 Layer 1 (no internal dependencies)
-  @ginkgolab/app-sdk      @ginkgolab/models      @ginkgolab/chart-spec      @ginkgolab/datasources
+  @ginkgolab/app-sdk      @ginkgolab/models      @ginkgolab/datasources
         │                    │                                          │
-Layer 2 ├─ @ginkgolab/components (depends on chart-spec)                        │
+Layer 2 ├─ @ginkgolab/components                                        │
         └─ @ginkgolab/harness-core (depends on models)                          │
 Layer 3    @ginkgolab/sandbox (depends on harness-core)                         │
            @ginkgolab/llm (depends on app-sdk + harness-core)                   │
            @ginkgolab/diagram (depends on app-sdk / harness-core / ai / zod)    │
            @ginkgolab/web (web fetching & browsing, used by General Assistant)  │
-Layer 4    @ginkgolab/app-analytics (depends on app-sdk / chart-spec / components / datasources)
+Layer 4    @ginkgolab/app-analytics (depends on app-sdk / components / datasources; ChartSpec is bundled in-app)
            @ginkgolab/app-design (depends on app-sdk / harness-core / sandbox)
            @ginkgolab/app-ppt (depends on app-sdk / components / diagram / harness-core / sandbox / pptxgenjs / zod;
              npm distribution sample: root export "." is the install definition, clientEntry points to the IIFE plugin entry)
@@ -96,7 +96,7 @@ and workflow):
 ## 3. Release: CI Is the Main Path (tag it)
 
 ```bash
-# 1) Bump versions in lockstep (15 packages must share one version; the tag must match it)
+# 1) Bump versions in lockstep (14 packages must share one version; the tag must match it)
 pnpm pkg:bump patch          # or minor / major / an explicit version like 0.1.2
 #    The script: asserts versions are consistent → batch-writes → reads back to verify
 #    If a previous batch-write was interrupted (half old, half new), it refuses and suggests:
@@ -151,7 +151,6 @@ The smoke must cover 5 things: every package on the chain is importable, every s
 # Layer 1 (parallelizable)
 pnpm --filter @ginkgolab/app-sdk  publish --access public --no-git-checks
 pnpm --filter @ginkgolab/models     publish --access public --no-git-checks
-pnpm --filter @ginkgolab/chart-spec publish --access public --no-git-checks
 pnpm --filter @ginkgolab/datasources publish --access public --no-git-checks
 
 # Layer 2
@@ -175,7 +174,7 @@ pnpm --filter @ginkgolab/app-design    publish --access public --no-git-checks
 2. **No root entry published**: an app package's root entry inlines client slot components, so it can only be a client artifact; the release form exposes explicit subpaths only, preventing consumers from triggering RSC boundary errors via accidental server-side imports.
 3. **`node:sqlite` is experimental**: Node 22 prints an ExperimentalWarning — expected.
 4. **`./definition` is a client artifact**: it contains slot components with the `"use client"` banner. When a server only needs the manifest/runtime capabilities, use `./manifest` / `./server` — never import `./definition`.
-5. **Versions must move in lockstep**: 15 packages share one version number; `release-version.mjs` enforces it. The single source of truth for the manifest is `scripts/published-packages.mjs` (shared by bump / release validation / packaging check / publishing; the flat order derives from the DAG layers) — **adding a published package changes only this one file**. We once missed app-ppt because four scripts each hardcoded their own list, letting a version drift silently pass the CI tag gate. Moving to changesets later would allow independent versions, but requires adjusting the script and pipeline together.
+5. **Versions must move in lockstep**: 14 packages share one version number; `release-version.mjs` enforces it. The single source of truth for the manifest is `scripts/published-packages.mjs` (shared by bump / release validation / packaging check / publishing; the flat order derives from the DAG layers) — **adding a published package changes only this one file**. We once missed app-ppt because four scripts each hardcoded their own list, letting a version drift silently pass the CI tag gate. Moving to changesets later would allow independent versions, but requires adjusting the script and pipeline together.
 6. **Plugin-form artifacts must self-contain critical runtime dependencies**: tsup makes package.json `dependencies` **auto-external** (removing entries from the `external` array alone has no effect; set `noExternal` explicitly). npm-install-form apps (like app-ppt) inline schema-construction dependencies (zod) and UI runtimes without exception — the consumer's plugins-directory dependency tree may drift from the manifest (e.g. zod@3 installed), and external deps would resolve to the old version at runtime and crash module-top-level registration (openui's assertV4Schema refuses to load). Rule of thumb: **data crossing bundles is consumed duck-typed → inline; runtimes explicitly injected by the host (react etc.) → external + shim**.
 
 ## 6. License: MIT (landed)
@@ -183,7 +182,7 @@ pnpm --filter @ginkgolab/app-design    publish --access public --no-git-checks
 The repo root and all 10 published package directories each carry a `LICENSE` (MIT, `Copyright (c) 2026 Ginkgo contributors`); every package's `license` field is `"MIT"`, and the README ends with a licensing note.
 
 - Tarballs include `LICENSE` (npm/pnpm automatically include a LICENSE in the package directory — no `files` whitelist entry needed);
-- To change the copyright holder or year, edit the root `LICENSE` and sync it into the 15 package directories (`cp LICENSE <pkg>/`);
+- To change the copyright holder or year, edit the root `LICENSE` and sync it into the 14 package directories (`cp LICENSE <pkg>/`);
 - MIT requires "including the copyright and permission notice in all copies of the software" — shipping `LICENSE` in each package exists for exactly that.
 
 ## 7. After Publishing

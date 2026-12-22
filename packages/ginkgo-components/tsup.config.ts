@@ -5,7 +5,6 @@ import { defineConfig } from "tsup";
  * 仅编译本包源码。开发期仍由消费方直接吃 `src`（见 package.json exports）。
  */
 const external = [
-    "@ginkgolab/chart-spec",
     "@openuidev/lang-core",
     "@openuidev/react-lang",
     "class-variance-authority",
@@ -48,23 +47,12 @@ export default defineConfig([
       "ui/select-radix": "./src/ui/select-radix.tsx",
       "ui/skeleton": "./src/ui/skeleton.tsx",
       "ui/slider": "./src/ui/slider.tsx",
-      // app-ppt 客户端直接引用的子路径（历史遗漏：源码引用了但发布清单没有）
       "layout/Root": "./src/layout/Root.tsx",
       "primitives/SlideThumbnails": "./src/primitives/SlideThumbnails.tsx",
       "primitives/slideThumbnailsProps": "./src/primitives/slideThumbnailsProps.ts",
       "primitives/slideThumbnailsServer": "./src/primitives/slideThumbnailsServer.ts",
     },
     banner: { js: '"use client";' },
-  },
-  {
-    // 看板 isomorphic 域：零 node/零 React（dashboard）与依赖 react-lang 解析器
-    // 的 capture 独立子出口——server 链安全引用，不加 "use client" banner
-    ...shared,
-    entry: {
-      "dashboard": "./src/dashboard/index.ts",
-      "dashboard-capture": "./src/dashboard/dashboardCapture.ts",
-      "dashboard-library": "./src/dashboard/useDashboardLibrary.ts",
-    },
   },
   {
     ...shared,

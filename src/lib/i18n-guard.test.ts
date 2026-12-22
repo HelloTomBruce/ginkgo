@@ -17,9 +17,9 @@ import path from "node:path";
  *
  * 失败时输出「文件:行号 + 原文」，修复方式是把文案搬进词条表并改用 t()。
  *
- * **范围（重要）**：只扫 src/components 下的 .tsx 文件。hook 层的用户可见文案（如
- * `src/hooks/useDashboardActions.ts` 的 40 条 `toast("…")`）**不在本守卫内**，英文界面
- * 下仍是中文——那是 P1 欠账（docs/i18n-plan.md §7.3）。本用例通过 ≠ 全站双语。
+ * **范围（重要）**：只扫 src/components 下的 .tsx 文件。hook 层的用户可见文案
+ * （`src/hooks/**` 里的 `toast("…")` 等）**不在本守卫内**，英文界面下仍是中文——
+ * 那是 P1 欠账（docs/i18n-plan.md §7.3）。本用例通过 ≠ 全站双语。
  */
 
 const COMPONENTS_DIR = path.resolve(__dirname, "../components");

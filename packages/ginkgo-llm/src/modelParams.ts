@@ -130,13 +130,14 @@ export async function resolveTurnParams(deps: ResolveTurnParamsDeps): Promise<Tu
     typeof clientSupportsVision === "boolean"
       ? clientSupportsVision
       : isVisionModel(model);
-  // 温度由客户端设置页透传，钳制在 0–2，默认 0.2；思考模型（o1, o3, R1）锁定温度
+  // 温度设置项已移除（2026-12-22）：缺省**不传**（交给 provider 自身默认）；
+  // 仅当调用方显式携带时透传并钳制在 0–2；思考模型（o1, o3, R1）始终锁定温度
   const parsedTemp = Number(clientTemperature);
   const temperature = isReasoning
     ? undefined
     : Number.isFinite(parsedTemp) && clientTemperature !== undefined && clientTemperature !== ""
     ? Math.min(Math.max(parsedTemp, 0), 2)
-    : 0.2;
+    : undefined;
   const reasoningEffort = isReasoning
     ? ["low", "medium", "high"].includes(String(clientReasoningEffort))
       ? (clientReasoningEffort as "low" | "medium" | "high")

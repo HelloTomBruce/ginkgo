@@ -90,7 +90,6 @@
     "@exodus/bytes",
     "@fastify/busboy",
     "@ginkgolab/app-sdk",
-    "@ginkgolab/chart-spec",
     "@ginkgolab/datasources",
     "@ginkgolab/harness-core",
     "@ginkgolab/llm",

@@ -1,8 +1,7 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor, act } from "@testing-library/react";
+import { describe, it, expect, afterEach, vi } from "vitest";
+import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import type { ViewModelMessage } from "@/lib/uiMessage";
 import { extractUiSpec } from "@/lib/extractUiSpec";
-import { toast } from "@/lib/toast";
 import { MessageList } from "./MessageList";
 
 /** analytics 应用声明样例（与 manifest.ts 的 messageExtensions 同构） */
@@ -15,7 +14,6 @@ const ANALYTICS_EXTENSIONS = {
   },
   toolSettledHint: "数据查询已完成，大模型正在组织分析洞察并构建视觉看板...",
 };
-import type { FavoriteResult } from "@/hooks/useDashboards";
 
 vi.mock("@/lib/extractUiSpec", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/extractUiSpec")>();
@@ -110,7 +108,7 @@ describe("MessageList 流式重渲染治理", () => {
       messages: [] as ViewModelMessage[],
       status: "ready",
       error: undefined,
-      dashboardLibrary: {},
+      uiSpecLibrary: {},
       onRendererAction: vi.fn(),
       onReload: vi.fn(),
       emptyState: <div data-testid="welcome-empty">欢迎空态</div>,
@@ -127,7 +125,7 @@ describe("MessageList 流式重渲染治理", () => {
       messages: [userMsg, aiMsg],
       status: "ready",
       error: undefined,
-      dashboardLibrary: {},
+      uiSpecLibrary: {},
       onRendererAction: vi.fn(),
       onReload: vi.fn(),
     };
@@ -146,7 +144,7 @@ describe("MessageList 流式重渲染治理", () => {
       messages: [userMsg, aiMsg],
       status: "ready",
       error: undefined,
-      dashboardLibrary: {},
+      uiSpecLibrary: {},
       onRendererAction: vi.fn(),
       onReload: vi.fn(),
     };
@@ -283,429 +281,11 @@ describe("MessageList 快捷滚动操作", () => {
   });
 });
 
-describe("看板打印导出", () => {
-  const dashboardMsg: ViewModelMessage = {
-    id: "d1",
-    role: "assistant",
-    content: '结论如下\n```ginkgo\n{"type":"Stack","children":[]}\n```',
-  };
-
-  const baseProps = {
-    status: "ready" as const,
-    error: undefined,
-    activeSources: undefined,
-    dashboardLibrary: {},
-    onRendererAction: vi.fn(),
-    onReload: vi.fn(),
-    // 能力注入：本组用例模拟声明了导出能力的应用（如 analytics）
-    dashboardExportEnabled: true,
-  };
-
-  let printSpy: ReturnType<typeof vi.fn<() => void>>;
-
-  beforeEach(() => {
-    printSpy = vi.fn<() => void>();
-    window.print = printSpy;
-  });
-
-  afterEach(() => {
-    cleanup();
-    document.body.classList.remove("print-mode");
-    vi.clearAllMocks();
-  });
-
-  it("就绪看板显示导出按钮；点击后进入打印模式并调用 window.print", async () => {
-    const { container } = render(
-      <MessageList {...baseProps} messages={[userMsg, dashboardMsg]} />
-    );
-
-    const btn = screen.getByRole("button", { name: /导出 PDF/ });
-    expect(btn).not.toBeDisabled();
-    fireEvent.click(btn);
-
-    // 目标消息标记 + body 打印模式
-    expect(document.body.classList.contains("print-mode")).toBe(true);
-    const target = container.querySelector(".print-target");
-    expect(target).not.toBeNull();
-    expect(target?.className).toContain("print-message");
-
-    // rAF 后触发浏览器打印
-    await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1));
-  });
-
-  it("afterprint 后清理标记还原页面", async () => {
-    const { container } = render(
-      <MessageList {...baseProps} messages={[dashboardMsg]} />
-    );
-    fireEvent.click(screen.getByRole("button", { name: /导出 PDF/ }));
-    expect(document.body.classList.contains("print-mode")).toBe(true);
-
-    fireEvent(window, new Event("afterprint"));
-
-    await waitFor(() => {
-      expect(document.body.classList.contains("print-mode")).toBe(false);
-      expect(container.querySelector(".print-target")).toBeNull();
-    });
-  });
-
-  it("流式中的看板导出按钮禁用", () => {
-    render(
-      <MessageList
-        {...baseProps}
-        status="streaming"
-        messages={[userMsg, dashboardMsg]}
-      />
-    );
-    expect(screen.getByRole("button", { name: /导出 PDF/ })).toBeDisabled();
-  });
-
-  it("无看板的消息不显示导出按钮", () => {
-    render(<MessageList {...baseProps} messages={[userMsg, aiMsg]} />);
-    expect(
-      screen.queryByRole("button", { name: /导出 PDF/ })
-    ).not.toBeInTheDocument();
-  });
-
-  it("能力注入：未声明导出能力的应用不渲染导出按钮", () => {
-    render(
-      <MessageList
-        {...baseProps}
-        dashboardExportEnabled={false}
-        messages={[userMsg, dashboardMsg]}
-      />
-    );
-    // 看板本体与工具条仍渲染，仅操作按钮按能力声明隐藏
-    expect(
-      screen.queryByRole("button", { name: /导出 PDF/ })
-    ).not.toBeInTheDocument();
-  });
-
-  it("能力注入：工具条标题由应用声明注入", () => {
-    render(
-      <MessageList
-        {...baseProps}
-        dashboardTitle="自定义看板标题"
-        messages={[userMsg, dashboardMsg]}
-      />
-    );
-    expect(screen.getByText("自定义看板标题")).toBeInTheDocument();
-    expect(screen.queryByText("UiSpec 动态看板")).not.toBeInTheDocument();
-  });
-
-  it("执行步骤与分析文字标记 no-print，仅看板本体导出", () => {
-    const msgWithTools = {
-      ...dashboardMsg,
-      toolInvocations: [
-        {
-          toolCallId: "call-1",
-          toolName: "pg_execute_sql",
-          args: { sql: "SELECT 1" },
-          state: "result",
-          result: {},
-        },
-      ],
-    } as unknown as ViewModelMessage;
-    render(<MessageList {...baseProps} messages={[msgWithTools]} />);
-
-    // 执行步骤（工具调用指示器）与分析文字均排除在打印范围外
-    const toolBadge = screen
-      .getByText(/工具调用: pg_execute_sql/)
-      .closest(".no-print");
-    expect(toolBadge).not.toBeNull();
-    const thinking = screen.getByText("结论如下").closest(".no-print");
-    expect(thinking).not.toBeNull();
-    // 看板本体（渲染器）不在 no-print 容器内
-    expect(screen.getByTestId("renderer").closest(".no-print")).toBeNull();
-  });
-});
-
-describe("看板收藏", () => {
-  const boardMsg: ViewModelMessage = {
-    id: "b1",
-    role: "assistant",
-    content: "分析结论\n```ginkgo\nroot = Root([table])\n```",
-  };
-
-  const baseProps = {
-    status: "ready" as const,
-    error: undefined,
-    activeSources: undefined,
-    dashboardLibrary: {},
-    onRendererAction: vi.fn(),
-    onReload: vi.fn(),
-  };
-
-  afterEach(() => {
-    cleanup();
-    vi.clearAllMocks();
-  });
-
-  it("就绪看板显示收藏按钮；点击组装完整载荷（dsl/前文 prompt/origin.messageId）并成功 toast", async () => {
-    const onFavorite = vi.fn<() => Promise<FavoriteResult>>(
-      () => Promise.resolve({ ok: true })
-    );
-    render(
-      <MessageList
-        {...baseProps}
-        messages={[userMsg, boardMsg]}
-        onFavoriteDashboard={onFavorite}
-      />
-    );
-
-    const btn = screen.getByRole("button", { name: /收藏看板（消息 b1）/ });
-    expect(btn).not.toBeDisabled();
-
-    await act(async () => {
-      fireEvent.click(btn);
-    });
-
-    expect(onFavorite).toHaveBeenCalledWith({
-      dsl: "root = Root([table])",
-      prompt: "分析营收",
-      sourceNames: undefined,
-      origin: { messageId: "b1" },
-    });
-    expect(toast).toHaveBeenCalledWith("已收藏到看板库", "success");
-  });
-
-  it("活看板捕获（P2-A）：execute 轮工具调用 + 直取数组件 → 载荷携带 queries/bindings", async () => {
-    // execute 轮记录挂在看板消息自身（AI SDK data stream 附加）
-    const liveMsg = {
-      ...boardMsg,
-      content:
-        "分析结论\n```ginkgo\nroot = Root([chart, table])\nchart = AnalyticsChart(\"bar\", \"t\", \"s\", \"channel\", [{\"channel\":\"TikTok Ads\",\"deals\":186},{\"channel\":\"Google Ads\",\"deals\":152}], [])\ntable = DataTable(\"明细\", [], [{\"channel\":\"TikTok Ads\",\"deals\":186},{\"channel\":\"Google Ads\",\"deals\":152}])\n```",
-      toolInvocations: [
-        {
-          toolCallId: "call-1",
-          toolName: "pg1_execute_sql",
-          args: { sql: "SELECT channel, deals FROM deals" },
-          state: "result",
-          result: {
-            rows: [
-              { channel: "TikTok Ads", deals: 186 },
-              { channel: "Google Ads", deals: 152 },
-            ],
-          },
-        },
-      ],
-    } as unknown as ViewModelMessage;
-    const onFavorite = vi.fn<
-      (input: import("@/hooks/useDashboards").FavoriteDashboardInput) => Promise<FavoriteResult>
-    >(() => Promise.resolve({ ok: true }));
-    render(
-      <MessageList
-        {...baseProps}
-        messages={[userMsg, liveMsg]}
-        activeSources={[{ id: "pg1", name: "营销库" }]}
-        onFavoriteDashboard={onFavorite}
-      />
-    );
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /收藏看板（消息 b1）/ }));
-    });
-
-    expect(onFavorite).toHaveBeenCalledTimes(1);
-    const payload = onFavorite.mock.calls[0][0];
-    expect(payload.dsl).toContain("root = Root([chart, table])");
-    expect(payload.sourceNames).toEqual(["营销库"]);
-    // 直取数组件绑定；q_ 前缀 id 与 sql payload 原文
-    expect(payload.queries).toHaveLength(1);
-    const [captured] = payload.queries ?? [];
-    expect(captured).toMatchObject({
-      sourceId: "pg1",
-      kind: "sql",
-      payload: "SELECT channel, deals FROM deals",
-    });
-    expect(captured.id).toMatch(/^q_[0-9a-z]+$/);
-    expect(payload.bindings).toEqual({
-      chart: captured.id,
-      table: captured.id,
-    });
-  });
-
-  it("活看板捕获（P2-A）：derived 组件（计算列）不进 bindings，载荷不携带活看板字段", async () => {
-    const derivedMsg = {
-      ...boardMsg,
-      content:
-        "分析结论\n```ginkgo\nroot = Root([derived])\nderived = AnalyticsChart(\"bar\", \"t\", \"s\", \"channel\", [{\"channel\":\"TikTok Ads\",\"cac\":16.2},{\"channel\":\"Google Ads\",\"cac\":19.5}], [])\n```",
-      toolInvocations: [
-        {
-          toolCallId: "call-1",
-          toolName: "pg1_execute_sql",
-          args: { sql: "SELECT channel, leads, deals FROM deals" },
-          state: "result",
-          result: {
-            rows: [
-              { channel: "TikTok Ads", leads: 4200, deals: 186 },
-              { channel: "Google Ads", leads: 3800, deals: 152 },
-            ],
-          },
-        },
-      ],
-    } as unknown as ViewModelMessage;
-    const onFavorite = vi.fn<
-      (input: import("@/hooks/useDashboards").FavoriteDashboardInput) => Promise<FavoriteResult>
-    >(() => Promise.resolve({ ok: true }));
-    render(
-      <MessageList
-        {...baseProps}
-        messages={[userMsg, derivedMsg]}
-        activeSources={[{ id: "pg1", name: "营销库" }]}
-        onFavoriteDashboard={onFavorite}
-      />
-    );
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /收藏看板（消息 b1）/ }));
-    });
-
-    const payload = onFavorite.mock.calls[0][0];
-    expect(payload.queries).toBeUndefined();
-    expect(payload.bindings).toBeUndefined();
-  });
-
-  it("已收藏（按 favoritedMessageIds 判定）显示实心态「已收藏」；再点仍调用（覆盖更新语义）", async () => {
-    const onFavorite = vi.fn<() => Promise<FavoriteResult>>(
-      () => Promise.resolve({ ok: true })
-    );
-    render(
-      <MessageList
-        {...baseProps}
-        messages={[userMsg, boardMsg]}
-        favoritedMessageIds={new Set(["b1"])}
-        onFavoriteDashboard={onFavorite}
-      />
-    );
-
-    const btn = screen.getByRole("button", { name: /已收藏，点击覆盖更新/ });
-    expect(btn).not.toBeDisabled();
-
-    await act(async () => {
-      fireEvent.click(btn);
-    });
-    expect(onFavorite).toHaveBeenCalledTimes(1);
-    expect(toast).toHaveBeenCalledWith("收藏已更新", "success");
-  });
-
-  it("收藏失败（如 413）→ toast 错误文案", async () => {
-    const onFavorite = vi.fn<() => Promise<FavoriteResult>>(() =>
-      Promise.resolve({ ok: false, error: "dsl 超过 2097152 字符上限（2MB）" })
-    );
-    render(
-      <MessageList
-        {...baseProps}
-        messages={[userMsg, boardMsg]}
-        onFavoriteDashboard={onFavorite}
-      />
-    );
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /收藏看板（消息 b1）/ }));
-    });
-    expect(toast).toHaveBeenCalledWith(
-      "dsl 超过 2097152 字符上限（2MB）",
-      "error"
-    );
-  });
-
-  it("流式中的收藏按钮禁用", () => {
-    render(
-      <MessageList
-        {...baseProps}
-        status="streaming"
-        messages={[userMsg, boardMsg]}
-        onFavoriteDashboard={vi.fn()}
-      />
-    );
-    expect(
-      screen.getByRole("button", { name: /收藏看板（消息 b1）/ })
-    ).toBeDisabled();
-  });
-
-  it("收藏进行中按钮禁用；完成后恢复并 toast", async () => {
-    let resolveFavorite!: (v: FavoriteResult) => void;
-    const deferred = new Promise<FavoriteResult>((r) => {
-      resolveFavorite = r;
-    });
-    const onFavorite = vi.fn(() => deferred);
-    render(
-      <MessageList
-        {...baseProps}
-        messages={[userMsg, boardMsg]}
-        onFavoriteDashboard={onFavorite}
-      />
-    );
-
-    const btn = screen.getByRole("button", { name: /收藏看板（消息 b1）/ });
-    await act(async () => {
-      fireEvent.click(btn);
-    });
-
-    // 进行中：禁用（loading 态）
-    await waitFor(() => expect(btn).toBeDisabled());
-
-    await act(async () => {
-      resolveFavorite({ ok: true });
-    });
-    await waitFor(() => expect(btn).not.toBeDisabled());
-    expect(toast).toHaveBeenCalledWith("已收藏到看板库", "success");
-  });
-
-  it("未提供收藏回调时不显示收藏按钮", () => {
-    render(<MessageList {...baseProps} messages={[userMsg, boardMsg]} />);
-    expect(
-      screen.queryByRole("button", { name: /收藏/ })
-    ).not.toBeInTheDocument();
-  });
-
-  it("sourceNames 归档当前启用源名称", async () => {
-    const onFavorite = vi.fn<() => Promise<FavoriteResult>>(
-      () => Promise.resolve({ ok: true })
-    );
-    render(
-      <MessageList
-        {...baseProps}
-        activeSources={[
-          { id: "gitlab", name: "GitLab" },
-          { id: "zentao", name: "禅道" },
-        ]}
-        messages={[userMsg, boardMsg]}
-        onFavoriteDashboard={onFavorite}
-      />
-    );
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /收藏看板（消息 b1）/ }));
-    });
-    expect(onFavorite).toHaveBeenCalledWith(
-      expect.objectContaining({ sourceNames: ["GitLab", "禅道"] })
-    );
-  });
-
-  it("Thinking 卡片渲染停止响应按钮，点击触发 onStop", () => {
-    const onStop = vi.fn();
-    render(
-      <MessageList
-        {...baseProps}
-        messages={[userMsg]}
-        status="submitted"
-        onStop={onStop}
-      />
-    );
-
-    const stopBtn = screen.getByRole("button", { name: /停止响应/ });
-    expect(stopBtn).toBeInTheDocument();
-    fireEvent.click(stopBtn);
-    expect(onStop).toHaveBeenCalledTimes(1);
-  });
-});
-
 describe("消息内容与工具执行按顺序交错渲染", () => {
   const baseProps = {
     status: "ready" as const,
     error: undefined,
-    dashboardLibrary: {},
+    uiSpecLibrary: {},
     activeSources: [
       { id: "gitlab", name: "GitLab" },
     ],
@@ -979,26 +559,6 @@ describe("消息内容与工具执行按顺序交错渲染", () => {
     });
   });
 
-  it("就绪看板提供钉选画布按钮，点击触发 onPinDashboard 回调", () => {
-    const onPinDashboard = vi.fn();
-    const pinBoardMsg = {
-      id: "pin-1",
-      role: "assistant",
-      content: "分析报告\n```ginkgo\nroot = Root([MetricCard(\"销售\", 100)])\n```",
-    } as unknown as ViewModelMessage;
-    render(
-      <MessageList
-        {...baseProps}
-        messages={[userMsg, pinBoardMsg]}
-        onPinDashboard={onPinDashboard}
-      />
-    );
-    const pinBtn = screen.getByRole("button", { name: /钉选看板/ });
-    expect(pinBtn).toBeInTheDocument();
-    fireEvent.click(pinBtn);
-    expect(onPinDashboard).toHaveBeenCalledWith("pin-1", expect.stringContaining("root = Root"));
-  });
-
   it("当模型调用 finish_task 但未产出 ginkgo 看板时，展示取数完成卡片与立即生成报告按钮并可点击触发", () => {
     const onRendererAction = vi.fn();
     const finishTaskMsg = {
@@ -1069,7 +629,7 @@ describe("消息内容与工具执行按顺序交错渲染", () => {
       screen.getByText("动态看板代码由于达到模型单次输出上限中途截断，未完整闭合")
     ).toBeInTheDocument();
 
-    const resumeBtn = screen.getByRole("button", { name: "继续生成完整看板" });
+    const resumeBtn = screen.getByRole("button", { name: "继续生成完整内容" });
     expect(resumeBtn).toBeInTheDocument();
     fireEvent.click(resumeBtn);
     expect(onRendererAction).toHaveBeenCalledWith({
@@ -1113,10 +673,8 @@ describe("消息内容与工具执行按顺序交错渲染", () => {
       />
     );
 
-    // 看板标题栏仅出现 1 次，绝不重复出现 2 个看板
-    const uiSpecHeaders = screen.getAllByText("动态看板");
-    expect(uiSpecHeaders).toHaveLength(1);
-    expect(screen.getByText("已就绪")).toBeInTheDocument();
+    // 去重后仅渲染单个看板（UiSpecRenderer 调用一次）
+    expect(screen.getAllByTestId("renderer")).toHaveLength(1);
   });
 
   it("当消息包含 finops_cost 注解时，在消息底部渲染耗时、tokens 与费用微标", () => {
@@ -1264,7 +822,7 @@ describe("控制面工具与应用能力注入", () => {
   const baseProps = {
     status: "ready" as const,
     error: undefined,
-    dashboardLibrary: {},
+    uiSpecLibrary: {},
     onRendererAction: vi.fn(),
     onReload: vi.fn(),
   };
@@ -1342,14 +900,14 @@ describe("控制面工具与应用能力注入", () => {
     expect(screen.getByRole("button", { name: /立即生成报告与看板/ })).toBeInTheDocument();
   });
 
-  describe("应用自持看板组件库契约 (dashboardLibrary)", () => {
+  describe("应用自持 UiSpec 组件库契约 (uiSpecLibrary)", () => {
     const mixedMsg: ViewModelMessage = {
       id: "a-mixed",
       role: "assistant",
       content: "代码如下：\n```\nM .env.production\nM package.json\n```\n还有看板：\n```ginkgo\nroot = Root([card])\n```",
     };
 
-    it("未声明 dashboardLibrary 的应用（如通用助手）：关闭看板提取，所有代码块作为正文渲染，绝不触发 UiSpecRenderer", () => {
+    it("未声明 uiSpecLibrary 的应用（如通用助手）：关闭 ginkgo 围栏提取，所有代码块作为正文渲染，绝不触发 UiSpecRenderer", () => {
       render(
         <MessageList
           status="ready"
@@ -1360,31 +918,48 @@ describe("控制面工具与应用能力注入", () => {
         />
       );
 
-      // 绝不渲染看板容器、标题与渲染器
-      expect(screen.queryByText("动态看板")).not.toBeInTheDocument();
+      // 绝不渲染渲染器
       expect(screen.queryByTestId("renderer")).not.toBeInTheDocument();
       // 正文完整保留
       expect(screen.getByText(/M \.env\.production/)).toBeInTheDocument();
     });
 
-    it("声明了 dashboardLibrary 的应用（如数据分析）：仅提取显式 ginkgo 围栏渲染看板，裸代码块留在正文", () => {
+    it("声明了 uiSpecLibrary 的应用：仅提取显式 ginkgo 围栏渲染，裸代码块留在正文", () => {
       render(
         <MessageList
           status="ready"
           error={undefined}
-          dashboardLibrary={{ custom: true }}
+          uiSpecLibrary={{ custom: true }}
           onRendererAction={vi.fn()}
           onReload={vi.fn()}
           messages={[userMsg, mixedMsg]}
         />
       );
 
-      // 渲染动态看板
-      expect(screen.getByText("动态看板")).toBeInTheDocument();
+      // 渲染围栏块（UiSpecRenderer）
       expect(screen.getByTestId("renderer")).toBeInTheDocument();
       // 裸代码块仍在正文展示
       expect(screen.getByText(/M \.env\.production/)).toBeInTheDocument();
     });
+  });
+
+  // 回归锁：停止响应按钮是通用聊天功能（非看板域）——曾随「看板收藏」describe
+  // 整块删除导致零覆盖，此处独立补回
+  it("Thinking 卡片渲染停止响应按钮，点击触发 onStop", () => {
+    const onStop = vi.fn();
+    render(
+      <MessageList
+        {...baseProps}
+        messages={[userMsg]}
+        status="submitted"
+        onStop={onStop}
+      />
+    );
+
+    const stopBtn = screen.getByRole("button", { name: /停止响应/ });
+    expect(stopBtn).toBeInTheDocument();
+    fireEvent.click(stopBtn);
+    expect(onStop).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -1407,7 +982,7 @@ describe("streamingHint 声明链（T0-1 回归锁）", () => {
         messages={[userMsg, ginkgoMsg]}
         status="streaming"
         error={undefined}
-        dashboardLibrary={{}}
+        uiSpecLibrary={{}}
         streamingHint="正在渲染视频…"
         onRendererAction={vi.fn()}
         onReload={vi.fn()}
@@ -1425,7 +1000,7 @@ describe("hidden control-plane 工具流式与任务截断可见性", () => {
   const baseProps = {
     status: "ready" as const,
     error: undefined,
-    dashboardLibrary: {},
+    uiSpecLibrary: {},
     onRendererAction: vi.fn(),
     onReload: vi.fn(),
   };

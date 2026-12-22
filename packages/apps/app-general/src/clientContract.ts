@@ -53,8 +53,6 @@ export const generalClientData: AppClientData &
   },
   // 声明通用助手的工作区插槽（组件侧由宿主 FilesWorkbenchPanel 兜底）
   hasWorkspace: true,
-  // 工作区视图语义：文件产物工作台（canvas-only 不依赖钉选看板）
-  workspaceView: "files",
   // 支持挂载本地文件夹为会话工作区（侧栏「选择文件夹」按钮）
   workspaceMount: true,
   workspaceTitle: "工作区产物",
@@ -114,13 +112,12 @@ export const generalClientData: AppClientData &
   // prompt.ts 的输出语言指令配套（模型被要求以对应短语收尾规划）。
   messageExtensions: {
     planConfirm: {
-      patterns: ["请确认", "是否按此方案", "确认方案", "分步实施计划", "若认可上述方案"],
+      // 锚点必须是「征询式短语」（模型请求确认的固定话术）：禁止「请确认」「确认方案」
+      // 等通用短语——Plan 模式开场白复述模式说明时会命中，造成没有任何规划也渲染
+      // 确认按钮（2026-12-22 dev 实测）。与 prompt.ts plan 段的收尾征询句要求同源。
+      patterns: ["是否按此方案", "若认可上述方案"],
       patternsByOutputLocale: {
-        "en-US": [
-          "Please confirm",
-          "please confirm the plan",
-          "confirm before we start building",
-        ],
+        "en-US": ["If you approve this plan", "please confirm the plan"],
       },
       label: "确认方案并开始构建",
       actionPrompt: "方案已确认，请严格按照上述规划执行落地构建代码与产物。",

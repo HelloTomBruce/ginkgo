@@ -25,15 +25,17 @@ UiSpec 机制让模型在回复里写一段受约束的 DSL，平台把它渲染
 ① 提取  extractUiSpec()            宿主：src/lib/extractUiSpec.ts
      │   仅认 ```ginkgo；取最后一个块；从正文彻底剥离；识别围栏是否闭合
      │
-② 门控  supportsDashboard = Boolean(dashboardLibrary)
+② 门控  supportsUiSpec = Boolean(uiSpecLibrary)
      │   应用未声明组件库 → 提取完全跳过，代码块按 Markdown 正文渲染
      │
 ③ 渲染  <UiSpecRenderer library>   底座：@ginkgolab/components
      │   流式节流 / 错误边界自愈 / 客户端工具注入
+     │   应用可在块旁自绘操作条（MessageBlockExtension 槽位，v0.5：
+     │   旧宿主看板工具条 dashboardToolbar 已移除，收藏/导出等归应用自持）
      │
 ④ 组件库 应用自持 createLibrary() 实例
-         内置应用 ← manifest.client.dashboardLibrary
-         npm 分发 ← clientEntry 的 IIFE 导出 dashboardLibrary
+         内置应用 ← manifest.client.uiSpecLibrary
+         npm 分发 ← clientEntry 的 IIFE 导出 uiSpecLibrary
 ```
 
 ### 2.1 职责边界
@@ -288,10 +290,10 @@ validator.validate(content);   // 预检 ```ginkgo 块是否符合 AST Schema
 
 | 形态 | 组件库声明位置 | 额外要求 |
 | --- | --- | --- |
-| **内置**（registry 注册） | `manifest.client.dashboardLibrary = yourLibrary` | 无 |
+| **内置**（registry 注册） | `manifest.client.uiSpecLibrary = yourLibrary` | 无 |
 | **npm 分发** | 不可用（见下） | 两条必做，见 §6.1 |
 
-`dashboardLibrary` 是**含函数的运行时对象**，`buildClientProjection` 在
+`uiSpecLibrary`（v0.5 前名 `dashboardLibrary`）是**含函数的运行时对象**，`buildClientProjection` 在
 `GET /api/apps` 投影时会丢弃它——npm 分发应用**必须**走客户端 bundle。
 
 ### 6.1 npm 分发应用的两条必做
@@ -301,7 +303,7 @@ validator.validate(content);   // 预检 ```ginkgo 块是否符合 AST Schema
 ```ts
 // src/clientRuntime.ts
 export { YourWorkspace as WorkspaceComponent } from "./client/YourWorkspace";
-export { yourLibrary as dashboardLibrary } from "./client/yourLibrary";
+export { yourLibrary as uiSpecLibrary } from "./client/yourLibrary";
 ```
 
 **② 构建期 shim UI 运行时**
@@ -314,10 +316,12 @@ build.onResolve({ filter: /^@openuidev\/react-lang$/ }, () => ({
 ```
 
 ```ts
-// src/shims/reactLang.ts
+// src/shims/reactLang.ts（官方分发版 = @ginkgolab/app-build/shims，勿自持副本）
 const rt = (globalThis as any).__GINKGO_RUNTIME__;
 export const createLibrary = rt.createLibrary;
 export const defineComponent = rt.defineComponent;
+// 同文件还带可选拓展导出（旧宿主 undefined，消费方需容错）：
+// useTriggerAction / useSetFieldValue / createParser（活看板捕获解析用）
 ```
 
 两个原因，缺一不可：
@@ -338,16 +342,64 @@ export const defineComponent = rt.defineComponent;
 - [ ] 必填/可选区分正确（`z.any()` vs `z.any().optional()`）
 - [ ] 组件体用 `ComponentSafeWrapper` 包裹
 - [ ] 复杂 props 有收敛函数；嵌套数组未误用 `parseArrayProp`
-- [ ] 组件库已声明：内置走 `client.dashboardLibrary`，npm 分发走 `clientRuntime` 导出
+- [ ] 组件库已声明：内置走 `client.uiSpecLibrary`，npm 分发走 `clientRuntime` 导出
 - [ ] （npm 分发）`@openuidev/react-lang` shim 已配置
 - [ ] Prompt 里给了 DSL 正反例，特别是"对象字面量不能作参数"
 - [ ] 有测试覆盖：DSL 可解析 + 生产渲染路径（`<Renderer library>`）能出内容
-- [ ] 区块标题：`dashboardToolbar.title` 已设置（否则显示「动态看板」）
+- [ ] 块旁操作条（收藏/导出等）如需保留：应用声明 `MessageBlockExtension` 自绘（v0.5 起宿主内置看板工具条/标题壳已移除）
 
 ---
 
-## 8. 已知限制与待办
+## 8. Grid 降级原语（P1：容器自适应的确定性兜底）
 
+**背景**：语义模板（ReportLayout/MonitoringLayout 等）各自硬编码响应式网格，
+「模板作者预见所有容器宽度」不可行（MonitoringLayout 400px 侧栏事故复盘）。
+Grid 原语把构图正确性转移到**确定性兜底**：组件声明最小占用（min footprint），
+渲染期任何容器宽度下不破版。
+
+### 8.1 数据模型（零新增节点）
+
+复用 chart-spec 既有 `DashboardLayout`（现随 analytics 自持于外仓 `ginkgo-apps/packages/chart-spec`；columns/gap/rows →
+widgets colSpan）——**不新增 Grid/Row/Col 节点**（契约唯一事实来源）。
+增量：`LayoutGridItem.minPxOverride`（专家逃逸，规则 5）。
+
+### 8.2 min footprint 注册表（`spec/gridLayout.ts`）
+
+| 轨 | 来源 | 例 |
+| --- | --- | --- |
+| 静态 | `componentMinFootprint[type].minPx` | MetricCard 160 / AnalyticsChart 320 / DataTable 480 |
+| 动态 | `derive(widget)`（注册表统一管理） | DataTable ≈ max(320, 列数×90) |
+| 逃逸 | `colSpan` 上的 `minPxOverride` | 可低于默认，**不低于 120px 可读极限** |
+
+未标定类型默认 `minPx: 240`。三轨优先级：**minPx（或 derive）> colSpan**。
+
+### 8.3 降级规则（确定性顺序）
+
+- **第 0 步**：`useLayoutEffect` + ResizeObserver 保证首帧绘制前测得容器宽度；
+  无测量环境（jsdom/极旧宿主）→ **passthrough**（按声明布局渲染，旧行为零破坏）
+- **规则 1**：列宽收缩（列数不变列变窄）
+- **规则 2**：min 侵犯（预估宽 < minPx）→ 该件**独占整行**，同行后续顺延换行
+- **规则 3**：行内累计 span 溢出 → 换行
+- **规则 4**：连锁 min 侵犯 → 各自独占整行堆叠（结构上不可能破版）
+- 声明行 = 硬边界（新 Row 从新线开始）；`data-grid-mode` / `data-grid-degraded`
+  属性供测试与遥测
+
+### 8.4 校验教学（layoutWarnings）
+
+`computeLayoutWarnings(layout, widgets, { containerPx })`（serverLibrary 导出）返回
+`[{ id, widgetType, reason, suggestion }]`——渲染期兜底 + 校验期教育双保险，
+LLM 下一轮自修。例：`DataTable 最小宽 630px > 当前 span 3 预估 289px → 建议
+colSpan 提升至 7 或拆分为独立整行`。
+
+### 8.5 边界
+
+- v1 **禁止嵌套 Grid**（Col 内不再出现 Grid）；
+- 「发送后切输出配置」类时序边界与 prose 匹配无关——Grid 为纯声明计算，
+  无语言轴交互。
+
+---
+
+## 9. 已知限制与待办
 | 项 | 影响 | 建议 |
 | --- | --- | --- |
 | 对象字面量参数**静默失败** | 排查成本极高 | 向上游 `@openuidev/lang-core` 提 issue：解析失败应进 `meta.errors` |
@@ -356,12 +408,12 @@ export const defineComponent = rt.defineComponent;
 
 ---
 
-## 9. 相关文档
+## 10. 相关文档
 
 | 文档 | 内容 |
 | --- | --- |
 | [app-integration-guide.md](./app-integration-guide.md) | 应用接入全景（契约表、服务端接缝、检查清单） |
 | [theme-tokens.md](./theme-tokens.md) | 颜色/动效 token（组件取色规范） |
 | `packages/ginkgo-components/README.md` | 引擎实现细节、共享 UI 原语、`primitives/` 约束 |
-| `packages/ginkgo-app-sdk/README.md` | `dashboardLibrary` / `clientEntry` 契约定义 |
+| `packages/ginkgo-app-sdk/README.md` | `uiSpecLibrary` / `clientEntry` 契约定义 |
 | `packages/apps/app-ppt/README.md` | 首个完整消费案例（版式预览） |

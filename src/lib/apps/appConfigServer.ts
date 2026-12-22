@@ -105,11 +105,12 @@ export function migrateLegacyAppsConfig(config: AppConfigFile): AppConfigFile {
   );
   const apps: AppConfigEntry[] = [];
   for (const entry of config.apps) {
-    const { builtin: _builtin, ...rest } = entry as AppConfigEntry & {
+    const rest = { ...entry } as AppConfigEntry & {
       builtin?: boolean;
       seeded?: boolean;
       seedVersion?: string;
     };
+    delete rest.builtin;
     if (!defaultIds.has(entry.id) && entry.package?.startsWith("@ginkgolab/app-")) {
       rest.seeded = false; // 迁出应用降级为普通条目（不再内置/种子）
       delete rest.seedVersion; // 升级语义失效（版本对齐由外仓发布管理）

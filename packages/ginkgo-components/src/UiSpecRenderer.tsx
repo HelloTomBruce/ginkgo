@@ -3,7 +3,7 @@
 import React, { useRef } from "react";
 import { Renderer } from "@openuidev/react-lang";
 import { normalizeRendererAction, type RendererAction } from "@ginkgolab/app-sdk";
-import { analyticsLibrary, ErrorBoundary } from "./index";
+import { ErrorBoundary } from "./internal/ErrorBoundary";
 import { Activity, CheckCircle2, Loader2 } from "lucide-react";
 
 /** 客户端本地工具集合类型（如宿主的 clientTools） */
@@ -56,8 +56,9 @@ interface UiSpecRendererProps {
   showObservabilityBadge?: boolean;
   /** 覆盖上下文的工具集合（缺省取 UiSpecToolProviderContext） */
   toolProvider?: UiSpecToolMap;
-  /** 应用声明的看板组件库（缺省兜底为 analyticsLibrary） */
-  library?: unknown;
+  /** 应用声明的 UiSpec 组件库（必传——宿主按 uiSpecLibrary 声明注入） */
+  /** 应用声明的 UiSpec 组件库（必传：宿主侧 `uiSpecLibrary ? <UiSpecRenderer/> : null` 门闩保证非空） */
+  library: Parameters<typeof Renderer>[0]["library"];
 }
 
 /**
@@ -151,9 +152,6 @@ export const UiSpecRenderer: React.FC<UiSpecRendererProps> = React.memo(function
 
   if (!renderContent || !renderContent.trim()) return null;
 
-  // 渲染时优先采用应用声明注入的组件库，未指定时兜底 analyticsLibrary
-  const effectiveLibrary = (library as Parameters<typeof Renderer>[0]["library"]) ?? analyticsLibrary;
-
   return (
     // resetKey=renderContent：流式中间态解析失败后，新 token 到达时自动复位重试
     <ErrorBoundary name="UiSpecRenderer" resetKey={renderContent}>
@@ -172,7 +170,7 @@ export const UiSpecRenderer: React.FC<UiSpecRendererProps> = React.memo(function
         )}
 
         <Renderer
-          library={effectiveLibrary}
+          library={library}
           response={renderContent}
           isStreaming={isStreaming}
           toolProvider={tools}

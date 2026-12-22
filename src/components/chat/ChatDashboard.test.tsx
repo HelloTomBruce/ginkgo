@@ -89,14 +89,12 @@ appRegistry.register(
         { id: "explore-metrics", text: "分析核心指标近半年逐月走势如何", category: "探索分析" },
       ],
       hasWorkspace: true,
-      workspaceView: "canvas",
       hasInputAccessory: true, // sources 透传门控（chatBodyWithSources）
       defaultInteractionMode: "plan",
       sidebarTabs: [
         { key: "dashboards", label: "看板", icon: "LayoutGrid" },
         { key: "presets", label: "推荐", icon: "Compass" },
       ],
-      dashboardToolbar: { title: "动态看板", pin: true, favorite: true, exportPdf: true },
       InputAccessoryComponent: StubSourcePicker,
       messageExtensions: {
         planConfirm: {
@@ -828,48 +826,6 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     expect(screen.queryByText(/32\.0k/)).toBeNull();
   });
 
-  it("重新分析切会话后：重连探测不得对已在途提交发起重连（防重复消费同一流）", async () => {
-    const origin = makeSessionRecord({
-      appId: "analytics",
-      title: "原会话",
-      messages: [DEFAULT_WELCOME_MESSAGE],
-    });
-    const current = makeSessionRecord({
-      appId: "analytics",
-      title: "当前会话",
-      messages: [DEFAULT_WELCOME_MESSAGE],
-    });
-    installDashboardMock(origin.id);
-    server.seed([origin, current], current.id);
-
-    // v2：controller 的 append/reload 返回面包装均内部走 sendMessage/regenerate
-    const sendMessage = vi.fn();
-    const regenerate = vi.fn();
-    vi.mocked(useChat).mockImplementation(
-      () => ({ ...defaultUseChatResult(), sendMessage, regenerate }) as never
-    );
-
-    localStorage.setItem("ginkgo_active_app_id", "analytics");
-    render(<ChatDashboard />);
-    const reanalyzeBtn = await openDashboardPreview();
-    fireEvent.click(reanalyzeBtn);
-
-    // 重新分析的 append 已在途后，重连探测（running=true 由 installDashboardMock 的
-    // /api/analyze fallback 提供）必须被「提交在途」守卫拦下
-    await waitFor(() => {
-      expect(sendMessage).toHaveBeenCalledTimes(1);
-    });
-    await waitFor(() => {
-      const probes = vi
-        .mocked(fetch)
-        .mock.calls.filter(([url]) =>
-          String(url).startsWith("/api/analyze?sessionId=")
-        );
-      expect(probes.length).toBeGreaterThan(0);
-    });
-    expect(regenerate).not.toHaveBeenCalled();
-  });
-
   it("删除当前会话：需二次确认，确认后清空流式平台载荷且不影响其他会话（同族串显防御）", async () => {
     const sessionA = makeSessionRecord({
       appId: "analytics",
@@ -1325,206 +1281,7 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
     });
   });
 
-  it("预览弹窗重命名：保存后弹窗标题立即更新（回写预览快照，不停留旧标题）", async () => {
-    // 内存看板库：rename 只刷新列表摘要，预览记录须由 handleRenameDashboard 同步回写
-    const json = (body: unknown, status = 200) =>
-      new Response(JSON.stringify(body), {
-        status,
-        headers: { "content-type": "application/json" },
-      });
-    const record = {
-      id: "dash_ab12cd34",
-      title: "旧标题看板",
-      dsl: "root = Root([])",
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    };
-    const summary = {
-      id: record.id,
-      title: record.title,
-      createdAt: record.createdAt,
-      updatedAt: record.updatedAt,
-    };
-    server = installSessionServer((url, init) => {
-      const method = (init?.method ?? "GET").toUpperCase();
-      if (url.startsWith("/api/apps/analytics/dashboards") && !/\/dashboards\/[^/]+/.test(url) && method === "GET") {
-        return json({ dashboards: [summary] });
-      }
-      if (url === `/api/apps/analytics/dashboards/${record.id}`) {
-        if (method === "GET") return json({ dashboard: record });
-        if (method === "PUT") {
-          const body = JSON.parse(String(init?.body ?? "{}")) as {
-            title?: string;
-          };
-          if (body.title) {
-            record.title = body.title;
-            summary.title = body.title;
-          }
-          return json({ dashboard: summary });
-        }
-      }
-      return json({ error: "not mocked" }, 404);
-    });
 
-    localStorage.setItem("ginkgo_active_app_id", "analytics");
-    render(<ChatDashboard />);
-
-    // 侧栏切到看板库 → 打开预览弹窗
-    fireEvent.click(
-      await screen.findByRole("tab", { name: /看板 \(1\)/ })
-    );
-    fireEvent.click(
-      await screen.findByRole("button", { name: "查看看板 旧标题看板" })
-    );
-    expect(
-      await screen.findByRole("heading", { name: "旧标题看板" })
-    ).toBeInTheDocument();
-
-    // 行内重命名 → 保存
-    fireEvent.click(screen.getByRole("button", { name: "重命名看板" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "看板标题" }), {
-      target: { value: "新标题看板" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "保存标题" }));
-
-    // 弹窗标题立即更新为新值（回归：修复前停留在旧标题直到关闭重开）
-    await waitFor(() => {
-      expect(
-        screen.getByRole("heading", { name: "新标题看板" })
-      ).toBeInTheDocument();
-    });
-  });
-
-  /** 看板库 mock：一条摘要 + 完整记录（origin 指向指定会话） */
-  function installDashboardMock(originSessionId: string | undefined) {
-    const json = (body: unknown, status = 200) =>
-      new Response(JSON.stringify(body), {
-        status,
-        headers: { "content-type": "application/json" },
-      });
-    const record = {
-      id: "dash_re1",
-      title: "可重分析看板",
-      dsl: "root = Root([])",
-      prompt: "原始提问：各渠道 CAC 如何",
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-      ...(originSessionId
-        ? { origin: { sessionId: originSessionId, messageId: "m1" } }
-        : {}),
-    };
-    const summary = { ...record, dsl: undefined };
-    server = installSessionServer((url, init) => {
-      const method = (init?.method ?? "GET").toUpperCase();
-      if (url.startsWith("/api/apps/analytics/dashboards") && !/\/dashboards\/[^/]+/.test(url) && method === "GET") {
-        return json({ dashboards: [summary] });
-      }
-      if (url === `/api/apps/analytics/dashboards/${record.id}` && method === "GET") {
-        return json({ dashboard: record });
-      }
-      // 重连探测端点：仅原会话模拟「服务端有在途任务」（probe 守卫的触发前提）；
-      // 其他会话 running=false，避免 bootstrap 首次探测触发合法重连干扰断言
-      if (url.startsWith("/api/analyze") && method === "GET") {
-        return json({
-          running: originSessionId ? url.includes(originSessionId) : false,
-        });
-      }
-      return json({ error: "not mocked" }, 404);
-    });
-  }
-
-  /** 打开看板库 tab 并进入预览弹窗 */
-  async function openDashboardPreview() {
-    fireEvent.click(
-      await screen.findByRole("tab", { name: /看板 \(1\)/ })
-    );
-    fireEvent.click(
-      await screen.findByRole("button", { name: "查看看板 可重分析看板" })
-    );
-    return screen.findByRole("button", { name: /重新分析/ });
-  }
-
-  it("重新分析：原会话存在但不活跃时切回原会话并以其数据源发送", async () => {
-    const origin = makeSessionRecord({
-      appId: "analytics",
-      title: "原会话",
-      enabledSources: ["psql"],
-      messages: [
-        DEFAULT_WELCOME_MESSAGE,
-        { id: "u1", role: "user", content: "各渠道 CAC" },
-      ],
-    });
-    const current = makeSessionRecord({
-      appId: "analytics",
-      title: "当前会话",
-      enabledSources: ["zentao"],
-      messages: [DEFAULT_WELCOME_MESSAGE],
-    });
-    installDashboardMock(origin.id);
-    server.seed([origin, current], current.id);
-
-    // v2：append 返回面包装内部走 sendMessage；第一参数为 {text} 消息对象，
-    // options 另含 headers，body 用 objectContaining 只锁定 sources/sessionId 域
-    const sendMessage = vi.fn();
-    vi.mocked(useChat).mockImplementation(
-      () => ({ ...defaultUseChatResult(), sendMessage }) as never
-    );
-
-    localStorage.setItem("ginkgo_active_app_id", "analytics");
-    render(<ChatDashboard />);
-    const reanalyzeBtn = await openDashboardPreview();
-    fireEvent.click(reanalyzeBtn);
-
-    await waitFor(() => {
-      expect(sendMessage).toHaveBeenCalledWith(
-        { text: "原始提问：各渠道 CAC 如何" },
-        expect.objectContaining({
-          body: expect.objectContaining({
-            sources: ["psql"],
-            sessionId: origin.id,
-          }),
-        })
-      );
-    });
-  });
-
-  it("重新分析：原会话已删除时提示无法重新分析，不发送也不新建会话", async () => {
-    const current = makeSessionRecord({
-      appId: "analytics",
-      title: "当前会话",
-      enabledSources: ["zentao"],
-      messages: [
-        DEFAULT_WELCOME_MESSAGE,
-        { id: "u1", role: "user", content: "别的分析" },
-      ],
-    });
-    installDashboardMock("sess_gone0000");
-    server.seed([current], current.id);
-
-    const sendMessage = vi.fn();
-    vi.mocked(useChat).mockImplementation(
-      () => ({ ...defaultUseChatResult(), sendMessage }) as never
-    );
-
-    localStorage.setItem("ginkgo_active_app_id", "analytics");
-    render(<ChatDashboard />);
-    const reanalyzeBtn = await openDashboardPreview();
-    fireEvent.click(reanalyzeBtn);
-
-    // 明确报错终止：toast 提示、不发送（v2 发送面是 sendMessage）、不新建会话
-    expect(
-      await screen.findByText("原会话已删除，无法重新分析")
-    ).toBeInTheDocument();
-    expect(sendMessage).not.toHaveBeenCalled();
-    const posts = vi
-      .mocked(fetch)
-      .mock.calls.filter(
-        ([url, init]) =>
-          String(url) === "/api/sessions" &&
-          (init?.method ?? "GET").toUpperCase() === "POST"
-      );
-    expect(posts).toHaveLength(0);
-  });
 
   it("页面挂载时优先从 localStorage 恢复 activeAppId 并拉取对应应用会话", async () => {
     localStorage.setItem("ginkgo_active_app_id", "general");
@@ -1688,7 +1445,6 @@ describe("ChatDashboard 守护测试（重构行为锁定）", () => {
                     welcomeMessage: "欢迎使用外部插件",
                     presetQueries: [],
                     hasWorkspace: true,
-                    workspaceView: "files",
                     hasInputAccessory: true,
                   },
                 },

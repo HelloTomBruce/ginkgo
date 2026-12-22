@@ -3,7 +3,6 @@ import React, { useState, useCallback, useMemo } from "react";
 import { useLlmSettings } from "@/hooks/useLlmSettings";
 import { isVisionModel } from "@/lib/llmProviders";
 import { useSessionManager } from "@/hooks/useSessionManager";
-import { DashboardPreviewModal } from "@/components/chat/DashboardPreviewModal";
 import { ChatSidebar } from "@/components/chat/ChatSidebar";
 import { ChatHeaderBar } from "@/components/chat/ChatHeaderBar";
 import { AppQuickActionModals } from "@/components/chat/AppQuickActionModals";
@@ -17,8 +16,7 @@ import { AppStoreModal } from "@/components/chat/AppStoreModal";
 import { ModelSwitcher } from "@/components/chat/ModelSwitcher";
 import { ReasoningEffortSwitcher } from "@/components/chat/ReasoningEffortSwitcher";
 import { ContextUsageIndicator } from "@/components/chat/ContextUsageIndicator";
-import type { AppCanvasData, AppQuickActionModalProps } from "@ginkgolab/app-sdk";
-import { extractUiSpec } from "@/lib/extractUiSpec";
+import type { AppQuickActionModalProps } from "@ginkgolab/app-sdk";
 import { mergePromptIntoInput } from "@/lib/chat/promptInsertion";
 import { useActiveApp } from "@/hooks/useActiveApp";
 import { useDevAppReload } from "@/hooks/useDevAppReload";
@@ -26,7 +24,6 @@ import { usePresetQueries } from "@/hooks/usePresetQueries";
 import { useAppClientEntry } from "@/hooks/useAppClientEntry";
 import { useWorkspaceContext } from "@/hooks/useWorkspaceContext";
 import { useChatSessionController } from "@/hooks/useChatSessionController";
-import { useDashboardActions } from "@/hooks/useDashboardActions";
 import { mergeClientContractWithRuntime } from "@/lib/apps/clientRuntimeMerge";
 import { localizeClientContract } from "@/lib/apps/localizeClient";
 import { UiSpecToolProvider } from "@ginkgolab/components";
@@ -61,9 +58,8 @@ export default function ChatDashboard() {
 
   // 应用自治弹层（sidebarQuickActions 声明 Component 的快捷动作）：按 key 管理 open
   const [openQuickActionKey, setOpenQuickActionKey] = useState<string | null>(null);
-  // 工作台双栏与分析画布状态（M3 协同工作台）
-  const [rawViewMode, setViewMode] = useState<"chat-only" | "split" | "canvas-only">("chat-only");
-  const [canvasData, setCanvasData] = useState<AppCanvasData | null>(null);
+  // 工作台视图模式：chat-only（单栏对话）/ split（对话 + 工作台双栏）
+  const [rawViewMode, setViewMode] = useState<"chat-only" | "split">("chat-only");
   // 客户端插槽组件：内置应用取本地定义；npm 安装的第三方应用经 manifest.clientEntry
   // 由宿主下发 IIFE 并取回全量运行期插槽，与基础契约合并为 effectiveClient（零应用领域语义）
   const {
@@ -104,8 +100,6 @@ export default function ChatDashboard() {
     !WorkspaceComponent &&
     pluginClientState === "loading";
   const InputAccessoryComponent = effectiveClient.InputAccessoryComponent;
-  // 工作区视图语义（应用声明）：canvas=分析画布 / files=文件产物（缺省）
-  const workspaceView = effectiveClient.workspaceView ?? "files";
   // 当当前应用未开启工作台插槽时，界面纯天然保持单栏对话
   const viewMode = hasWorkspace ? rawViewMode : "chat-only";
   const {
@@ -129,8 +123,6 @@ export default function ChatDashboard() {
     setModel,
     accessToken,
     setAccessToken,
-    temperature,
-    setTemperature,
     reasoningEffort,
     setReasoningEffort,
     maxTokens,
@@ -268,7 +260,6 @@ export default function ChatDashboard() {
     error,
     isLoading,
     reload,
-    append,
     handleChatSubmit,
     attachmentsUploading,
     handleRendererAction,
@@ -280,8 +271,6 @@ export default function ChatDashboard() {
     handleForkMessage,
     handleRewindMessage,
     streamingSessionIdRef,
-    pendingSubmitRef,
-    markStreamStart,
     streamingSessionIds,
     streamingAppIds,
     clearPlatformData,
@@ -344,55 +333,10 @@ export default function ChatDashboard() {
     },
     [input, setInput]
   );
-  // ===== 看板收藏库交互域（列表/预览/画布钉选/模板/重新分析/导入导出，封装见 hook）=====
-  // 能力门控（语义声明驱动）：仅声明了看板能力的应用挂载收藏库状态与请求
-  // （dashboardsBaseUrl 指向看板宿主应用）；未声明的应用（general 等）不产生
-  // 无效的 dashboards 请求（此前每次会话两个 404 噪音）
-  const appHasDashboardCapability = Boolean(
-    effectiveClient.dashboardToolbar ||
-      effectiveClient.sidebarTabs?.some((t) => t.key === "dashboards")
-  );
-  const {
-    dashboardSummaries,
-    favoritedMessageIds,
-    previewDashboard,
-    setPreviewDashboard,
-    handleFavoriteDashboard,
-    handlePinDashboard,
-    handlePreviewDashboard,
-    handleCanvasRefresh,
-    handleCanvasPrint,
-    handleToggleDashboardTemplate,
-    handleCreateDashboardFromTemplate,
-    handleReanalyzeDashboard,
-    handleRenameDashboard,
-    handleRefreshDashboard,
-    handleDeleteDashboard,
-    handleExportDashboard,
-    handleImportDashboard,
-    handlePreviewAction,
-  } = useDashboardActions({
-    enabled: appHasDashboardCapability,
-    appId: activeAppId,
-    currentSessionId,
-    activeSession,
-    sessions,
-    allDatasources,
-    handleSelectSession,
-    stopActiveStream,
-    append,
-    streamingSessionIdRef,
-    pendingSubmitRef,
-    markStreamStart,
-    setInput,
-    canvasData,
-    setCanvasData,
-    setViewMode,
-  });
   // 视图模式切换（统一入口）：工作台/画布依赖「会话沙箱」，欢迎态（无会话）下
   // 打开工作台属于显式动作 → 先落库建会话再展开，否则工作区上下文永远 pending。
   const changeViewMode = useCallback(
-    (mode: "chat-only" | "split" | "canvas-only") => {
+    (mode: "chat-only" | "split") => {
       if (mode === "chat-only" || currentSessionId) {
         setViewMode(mode);
         return;
@@ -404,25 +348,6 @@ export default function ChatDashboard() {
     [currentSessionId, ensureSessionId]
   );
 
-  // 切换双栏协同：无画布数据时从最近一条助手消息提取 UiSpec 看板（工作台域逻辑）
-  const handleSelectSplitView = useCallback(() => {
-    changeViewMode("split");
-    if (!canvasData) {
-      const lastBoard = [...messages]
-        .reverse()
-        .find((m) => m.role === "assistant" && /```ginkgo/i.test(m.content || ""));
-      if (lastBoard) {
-        const extracted = extractUiSpec(lastBoard.content);
-        if (extracted.uiSpecPart) {
-          setCanvasData({
-            id: lastBoard.id,
-            title: t("dashboard.latestTitle"),
-            dsl: extracted.uiSpecPart,
-          });
-        }
-      }
-    }
-  }, [canvasData, changeViewMode, messages, t]);
   const handleOpenSettings = useCallback(() => setShowSettings(true), [setShowSettings]);
   const handleCloseSettings = useCallback(() => setShowSettings(false), [setShowSettings]);
   const handleCancelRename = useCallback(() => setEditingSessionId(null), [setEditingSessionId]);
@@ -470,15 +395,6 @@ export default function ChatDashboard() {
         currentSessionId={currentSessionId}
         editingSessionId={editingSessionId}
         editingTitleText={editingTitleText}
-        dashboards={dashboardSummaries}
-        onPreviewDashboard={handlePreviewDashboard}
-        onReanalyzeDashboard={handleReanalyzeDashboard}
-        onRenameDashboard={handleRenameDashboard}
-        onDeleteDashboard={handleDeleteDashboard}
-        onExportDashboard={handleExportDashboard}
-        onToggleDashboardTemplate={handleToggleDashboardTemplate}
-        onCreateDashboardFromTemplate={handleCreateDashboardFromTemplate}
-        onImportDashboard={handleImportDashboard}
         onCreateNewChat={handleCreateNewChatSafe}
         onSelectSession={handleSelectSessionSafe}
         onStartRename={handleStartRename}
@@ -503,15 +419,13 @@ export default function ChatDashboard() {
           hasWorkspace={hasWorkspace}
           viewMode={viewMode}
           onChangeViewMode={changeViewMode}
-          onSelectSplitView={handleSelectSplitView}
-          workspaceView={workspaceView}
-          hasCanvasData={Boolean(canvasData)}
+          onSelectSplitView={() => changeViewMode("split")}
           onOpenSettings={handleOpenSettings}
         />
         {/* 工作台主体：支持纯对话、双栏协同与纯画布模式 */}
         <div className="flex-1 flex min-h-0 overflow-hidden">
-          {/* 左侧对话工作流：在 canvas-only 模式下隐藏 */}
-          {viewMode !== "canvas-only" && (
+          {/* 左侧对话工作流 */}
+          {(
             <div
               className={`flex flex-col h-full min-w-0 transition-all duration-panel ${
                 viewMode === "split"
@@ -547,38 +461,19 @@ export default function ChatDashboard() {
                   onRendererAction={handleRendererAction}
                   onReload={reload}
                   onStop={handleStop}
-                  // 看板工具条能力注入：操作项与标题由当前应用声明（未声明则全部不出现）
                   messageExtensions={effectiveClient.messageExtensions}
                   toolRenderers={effectiveClient.toolRenderers}
                   approvalRules={effectiveClient.approvalRules}
-                  dashboardTitle={effectiveClient.dashboardToolbar?.title ?? t("dashboard.fallbackTitle")}
-                  dashboardLibrary={effectiveClient.dashboardLibrary}
+                  uiSpecLibrary={effectiveClient.uiSpecLibrary}
+                  MessageBlockExtension={effectiveClient.MessageBlockExtension}
+                  request={authedFetch}
                   streamingHint={effectiveClient.streamingHint}
-                  dashboardExportEnabled={
-                    effectiveClient.dashboardToolbar?.exportPdf ?? false
-                  }
-                  favoritedMessageIds={
-                    effectiveClient.dashboardToolbar?.favorite
-                      ? favoritedMessageIds
-                      : undefined
-                  }
-                  onFavoriteDashboard={
-                    effectiveClient.dashboardToolbar?.favorite
-                      ? handleFavoriteDashboard
-                      : undefined
-                  }
                   onForkMessage={handleForkMessage}
                   onRewindMessage={handleRewindMessage}
-                  pinnedMessageId={canvasData?.id}
-                  onPinDashboard={
-                    effectiveClient.dashboardToolbar?.pin
-                      ? handlePinDashboard
-                      : undefined
-                  }
                 />
               ) : (
                 <div className="flex-1 flex items-center justify-center text-sm text-foreground-faint">
-                  {t("dashboard.loading")}
+                  {t("common.loading")}
                 </div>
               )}
               <ChatInput
@@ -642,17 +537,12 @@ export default function ChatDashboard() {
           {/* 右侧扩展工作台插槽：仅当当前应用声明需要工作台插槽且处于展开态时渲染；
               无 WorkspaceComponent（第三方应用投影形态）回落宿主通用文件产物工作台 */}
           {hasWorkspace && viewMode !== "chat-only" && (
-            <div
-              className={`flex flex-col h-full min-w-0 transition-all duration-panel ${
-                viewMode === "canvas-only" ? "w-full" : "hidden md:flex flex-1"
-              }`}
-            >
+            <div className="flex flex-col h-full min-w-0 transition-all duration-panel hidden md:flex flex-1">
               <WorkspaceSlot
                 appName={activeApp.manifest.name}
                 workspaceComponent={WorkspaceComponent ?? undefined}
                 pluginClientLoading={pluginClientLoading}
                 workspaceTitle={effectiveClient.workspaceTitle}
-                data={canvasData}
                 sessionId={currentSessionId}
                 appId={activeAppId}
                 workspace={workspaceContext}
@@ -661,34 +551,11 @@ export default function ChatDashboard() {
                 isStreaming={isLoading}
                 onClose={() => setViewMode("chat-only")}
                 onAction={handleRendererAction}
-                onRefresh={handleCanvasRefresh}
-                onPrint={handleCanvasPrint}
-                isExpanded={viewMode === "canvas-only"}
-                onToggleExpand={() =>
-                  setViewMode((prev) =>
-                    prev === "canvas-only" ? "split" : "canvas-only"
-                  )
-                }
-                onBoundaryReset={() => {
-                  void handleCanvasRefresh("");
-                }}
               />
             </div>
           )}
         </div>
       </main>
-      {/* 收藏看板只读预览 */}
-      <DashboardPreviewModal
-        dashboard={previewDashboard}
-        dashboardLibrary={effectiveClient.dashboardLibrary}
-        onClose={() => setPreviewDashboard(null)}
-        onReanalyze={handleReanalyzeDashboard}
-        onRename={handleRenameDashboard}
-        onDelete={handleDeleteDashboard}
-        onAction={handlePreviewAction}
-        onRefresh={handleRefreshDashboard}
-        onPinToCanvas={handlePinDashboard}
-      />
       <AppQuickActionModals
         app={effectiveApp}
         openKey={openQuickActionKey}
@@ -715,7 +582,6 @@ export default function ChatDashboard() {
           baseURL={baseURL}
           model={model}
           accessToken={accessToken}
-          temperature={temperature}
           reasoningEffort={reasoningEffort}
           onReasoningEffortChange={setReasoningEffort}
           maxTokens={maxTokens}
@@ -728,7 +594,6 @@ export default function ChatDashboard() {
           onBaseURLChange={setBaseURL}
           onModelChange={setModel}
           onAccessTokenChange={setAccessToken}
-          onTemperatureChange={setTemperature}
           onMaxTokensChange={setMaxTokens}
           onMaxStepsChange={setMaxSteps}
           onContextWindowChange={setContextWindow}

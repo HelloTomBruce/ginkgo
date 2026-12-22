@@ -198,30 +198,12 @@ const CLIENT_SLOT_ENTRIES = [
     stability: "stable",
   },
   {
-    id: "client.dashboardLibrary",
+    id: "client.uiSpecLibrary",
     kind: "client-slot",
-    name: "dashboardLibrary",
-    summary: "UiSpec 看板组件库声明（声明才具备看板能力；未声明则代码块按 Markdown 正文渲染）",
+    name: "uiSpecLibrary",
+    summary: "UiSpec 组件库声明（声明才启用围栏块渲染；未声明则代码块按 Markdown 正文渲染）",
     signature: "unknown（@openuidev/react-lang Library 实例）",
     guideRef: "指南 §3 / §3.1（UiSpec 围栏）",
-    stability: "stable",
-  },
-  {
-    id: "client.dashboardToolbar",
-    kind: "client-slot",
-    name: "dashboardToolbar",
-    summary: "消息内看板区块工具条（钉选/收藏/导出 PDF 按需开启）",
-    signature: "{ title?: string; pin?: boolean; favorite?: boolean; exportPdf?: boolean }",
-    guideRef: "指南 §3",
-    stability: "stable",
-  },
-  {
-    id: "client.workspaceView",
-    kind: "client-slot",
-    name: "workspaceView",
-    summary: "工作区视图语义（canvas 分析画布 / files 文件产物工作台，缺省 files）",
-    signature: "\"canvas\" | \"files\"",
-    guideRef: "指南 §3",
     stability: "stable",
   },
   {
@@ -269,10 +251,20 @@ const CLIENT_SLOT_ENTRIES = [
     guideRef: "指南 §3",
     stability: "stable",
   },
+  {
+    id: "client.MessageBlockExtension",
+    kind: "client-slot",
+    name: "MessageBlockExtension",
+    summary:
+      "消息内容块扩展组件（ginkgo 围栏旁挂槽位；需与 uiSpecLibrary 联合声明，普通代码块/文本块不进槽位）",
+    signature: "ComponentType<MessageBlockExtensionProps>",
+    guideRef: "指南 §3",
+    stability: "stable",
+  },
 ] as const satisfies readonly ClientSlotEntry[];
 
 type ClientSlotNames = (typeof CLIENT_SLOT_ENTRIES)[number]["name"];
-type _ClientSlotsCoverContract = AssertTrue<
+export type _ClientSlotsCoverContract = AssertTrue<
   IsEqual<ClientSlotNames, keyof AppClientContract>
 >;
 
@@ -440,7 +432,7 @@ const SERVER_SEAM_ENTRIES = [
 ] as const satisfies readonly ServerSeamEntry[];
 
 type ServerSeamNames = (typeof SERVER_SEAM_ENTRIES)[number]["name"];
-type _ServerSeamsCoverContract = AssertTrue<
+export type _ServerSeamsCoverContract = AssertTrue<
   IsEqual<ServerSeamNames, keyof AppServerContract>
 >;
 
@@ -491,7 +483,7 @@ const LIFECYCLE_ENTRIES = [
 ] as const satisfies readonly LifecycleEntry[];
 
 type LifecycleNames = (typeof LIFECYCLE_ENTRIES)[number]["name"];
-type _LifecycleCoverContract = AssertTrue<
+export type _LifecycleCoverContract = AssertTrue<
   IsEqual<LifecycleNames, keyof AppLifecycleContract>
 >;
 
@@ -631,7 +623,7 @@ const MANIFEST_FIELD_ENTRIES = [
 ] as const satisfies readonly ManifestFieldEntry[];
 
 type ManifestFieldNames = (typeof MANIFEST_FIELD_ENTRIES)[number]["name"];
-type _ManifestFieldsCoverContract = AssertTrue<
+export type _ManifestFieldsCoverContract = AssertTrue<
   IsEqual<ManifestFieldNames, keyof AppManifest>
 >;
 
@@ -672,7 +664,7 @@ const PLATFORM_CAPABILITY_INFO: Record<
     summary: "架构/图表绘制（可选 python3 增强；完整边界由应用 healthCheck 探测）",
   },
   sql_query: { summary: "SQL 查询（数据源探查）" },
-  chart_spec: { summary: "图表规格（chart-spec 契约）" },
+  chart_spec: { summary: "图表规格（ChartSpec DSL 契约）" },
   methodology: { summary: "方法论卡片（分析套路库）" },
   claude_design: { summary: "设计画布技能（Design canvas）" },
   claude_design_system: { summary: "设计系统技能（Design System）" },

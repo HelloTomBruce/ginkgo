@@ -38,7 +38,7 @@ describe("mergeClientContractWithRuntime 客户端契约与运行期插件合并
     const runtime: AppClientRuntimeExports = {
       WorkspaceComponent: DummyWorkspace,
       InputAccessoryComponent: DummyAccessory,
-      dashboardLibrary: { root: "Root" },
+      uiSpecLibrary: { root: "Root" },
       resolvePresetQueries: runtimeResolver,
       sidebarTabs: [{ key: "presets", label: "推荐", Component: DummyTab }],
       sidebarQuickActions: [
@@ -64,7 +64,7 @@ describe("mergeClientContractWithRuntime 客户端契约与运行期插件合并
     expect(merged.InputAccessoryComponent).toBe(DummyAccessory);
     expect(merged.hasWorkspace).toBe(true);
     expect(merged.hasInputAccessory).toBe(true);
-    expect(merged.dashboardLibrary).toEqual({ root: "Root" });
+    expect(merged.uiSpecLibrary).toEqual({ root: "Root" });
     expect(merged.resolvePresetQueries).toBe(runtimeResolver);
     expect(merged.sidebarTabs).toEqual([
       { key: "presets", label: "推荐", icon: "Compass", Component: DummyTab },

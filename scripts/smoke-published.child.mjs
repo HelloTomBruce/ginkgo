@@ -17,7 +17,6 @@ async function check(label, fn) {
 const ENTRIES = [
   "@ginkgolab/app-sdk",
   "@ginkgolab/models",
-  "@ginkgolab/chart-spec",
   "@ginkgolab/datasources",
   "@ginkgolab/datasources/sqlGuard",
   "@ginkgolab/components/server",

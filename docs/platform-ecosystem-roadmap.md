@@ -81,7 +81,7 @@ factory 级测试 + 接入规范增量章节。
 > "工具装配随定义自带"的第三方形态可行，且**无需** runtimeServers 分支；工厂装配的
 > 配置驱动收敛（本段剩余事项）仍待更多纯配置应用出现后统一处理。
 >
-> 同期补齐了第三方应用**自持 UiSpec 组件库**的通道：`dashboardLibrary` 是运行时对象
+> 同期补齐了第三方应用**自持 UiSpec 组件库**的通道：`dashboardLibrary`（v0.5 起更名 **`uiSpecLibrary`**，语义不变）是运行时对象
 > （含函数），无法经 `GET /api/apps` 的 JSON 投影下发，故改为随 `clientEntry` 的 IIFE
 > 导出、宿主经 `useAppClientEntry` 取回（宿主只搬运、不解释，零领域语义）。为避免插件
 > 重复内联 UI 运行时，`@openuidev/react-lang` 的 `createLibrary`/`defineComponent` 也经

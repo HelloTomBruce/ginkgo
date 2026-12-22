@@ -140,7 +140,7 @@ export interface AppManifest {
    * `GET /api/apps/[appId]/client-entry` 下发该入口（包内相对路径，如
    * `dist/client-runtime.global.js`），浏览器以 IIFE 加载并由宿主从全局注册表取回
    * `AppClientRuntimeExports`（含 `WorkspaceComponent`、`InputAccessoryComponent`、
-   * `dashboardLibrary`、`sidebarTabs`、`sidebarQuickActions`、`settingsSections`、
+   * `uiSpecLibrary`、`sidebarTabs`、`sidebarQuickActions`、`settingsSections`、
    * `toolRenderers`、`approvalRules`、`resolvePresetQueries`）。
    *
    * 约定（构建侧）：入口须打包为 **IIFE + globalName `__GINKGO_PLUGIN__`**，

@@ -363,10 +363,9 @@ export function createAnalyzeHandler(
                     },
                   }),
                   finish_task: finishTaskTool,
-                  // HITL 任务中挂起（plan 档不装配：规划期模型本就以文本提问）
-                  ...(mode !== "plan"
-                    ? { request_human_input: requestHumanInputTool }
-                    : {}),
+                  // HITL 全档装配：执行期缺输入/凭证挂起；规划期用于阻塞性
+                  // 关键决策征询（方案本身的确认仍走结尾征询句 + planConfirm 卡）
+                  request_human_input: requestHumanInputTool,
                   // 坏工具调用兜底：experimental_repairToolCall 的重定向目标
                   [TOOL_CALL_FEEDBACK_NAME]: toolCallFeedbackTool,
                 } as Record<string, LlmTool>,
@@ -376,7 +375,7 @@ export function createAnalyzeHandler(
                 activeTools: [
                   ...Object.keys(loadedTools),
                   "finish_task",
-                  ...(mode !== "plan" ? ["request_human_input"] : []),
+                  "request_human_input",
                 ],
                 // v5：步数预算从 maxSteps 改为 stopWhen 停止条件（stepCountIs）
                 stopWhen: stepCountIs(maxSteps),

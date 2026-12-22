@@ -31,8 +31,8 @@
 
 - [ ] **8. 对话内 UI 渲染（可选能力）**
       需要把结构化结果渲染成 UI（看板/图表/预览）时：自持 `createLibrary()` 组件库
-      （必须含 `Root`），内置应用声明 `client.dashboardLibrary`，npm 分发应用改由
-      `clientRuntime` 导出同名 `dashboardLibrary` 并 shim `@openuidev/react-lang`。
+      （必须含 `Root`），内置应用声明 `client.uiSpecLibrary`，npm 分发应用改由
+      `clientRuntime` 导出同名 `uiSpecLibrary` 并 shim `@openuidev/react-lang`。
       props 建议按**双面**组织（React 面 + Schema 面共用一份 props，见
       `src/props/` 的既有做法），否则 Prompt 组件文档会与实现漂移。
       Prompt 里必须给 DSL 正反例——尤其"对象字面量不能作调用参数"（会静默解析为空）。

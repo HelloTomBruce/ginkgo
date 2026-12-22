@@ -3,7 +3,7 @@
 /**
  * 宿主内置通用文件产物工作台。
  *
- * 兜底渲染位：应用声明了 files 视图工作台（hasWorkspace + workspaceView:"files"）
+ * 兜底渲染位：应用声明了工作台插槽但无 WorkspaceComponent（hasWorkspace + clientEntry
  * 但未提供 WorkspaceComponent 时（典型场景：npm 安装的第三方应用，客户端组件
  * 不可序列化无法投影），由本组件接管——文件列表经 /api/workspace 只读投影，
  * .html 以 iframe srcdoc 放映，二进制走 raw=true 下载通道。

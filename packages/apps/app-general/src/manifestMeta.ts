@@ -14,7 +14,7 @@ export const generalManifest: AppManifest = {
   version: "1.0.0",
   /** 平台版本契约（W1）：针对平台 0.3.x + 客户端 ABI 1 构建与验证 */
   engines: { platform: ">=0.3.0 <0.4.0" },
-  clientAbi: 1,
+  clientAbi: 2,
   /** 客户端插槽组件入口（IIFE，宿主 client-entry 路由下发） */
   clientEntry: "dist/client-runtime.global.js",
   /**

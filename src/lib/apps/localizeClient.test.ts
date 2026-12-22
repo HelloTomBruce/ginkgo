@@ -130,17 +130,6 @@ describe("localizeClientContract", () => {
     expect(next.approvalRules?.[0].defaultRejectFeedback).toBe('Rejected');
   });
 
-  it('dashboardToolbarTitle 覆盖工具条标题', () => {
-    const client: AppClientContract = {
-      ...base,
-      dashboardToolbar: { title: '动态看板', pin: true },
-      messages: { 'en-US': { dashboardToolbarTitle: 'Live dashboard' } },
-    };
-    const next = localizeClientContract(client, 'en-US');
-    expect(next.dashboardToolbar?.title).toBe('Live dashboard');
-    expect(next.dashboardToolbar?.pin).toBe(true);
-  });
-
   it('messageExtensions 覆盖 label/actionPrompt（patterns 不经界面语言轴）', () => {
     const client: AppClientContract = {
       ...base,

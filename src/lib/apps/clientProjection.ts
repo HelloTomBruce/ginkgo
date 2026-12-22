@@ -21,8 +21,6 @@ const FIELD_DISPOSITION = {
   streamingHint: "data",
   workspaceTitle: "data",
   sidebarTabs: "data",
-  dashboardToolbar: "data",
-  workspaceView: "data",
   workspaceMount: "data",
   messageExtensions: "data",
   toolRenderers: "data",
@@ -35,7 +33,8 @@ const FIELD_DISPOSITION = {
   WorkspaceComponent: "drop",
   InputAccessoryComponent: "drop",
   settingsSections: "drop",
-  dashboardLibrary: "drop",
+  uiSpecLibrary: "drop",
+  MessageBlockExtension: "drop",
   resolvePresetQueries: "drop",
 } as const satisfies Record<keyof AppClientContract, "data" | "derived" | "drop">;
 
@@ -54,7 +53,7 @@ const DATA_FIELDS = Object.entries(FIELD_DISPOSITION)
  *
  * 投影规则：
  * - 数据字段原样保留（welcomeMessage/presetQueries/messageExtensions/toolRenderers/
- *   sidebarTabs/dashboardToolbar/streamingHint 等）——宿主对这些字段的渲染是纯数据驱动；
+ *   sidebarTabs/streamingHint 等）——宿主对这些字段的渲染是纯数据驱动；
  * - 组件引用剥离，并按存在性归一 hasWorkspace/hasInputAccessory（宿主渲染工作台
  *   面板要求组件存在，归一避免出现空转切换钮）；
  * - resolvePresetQueries 函数剥离——客户端回落静态 presetQueries（契约既定语义）；
@@ -62,8 +61,8 @@ const DATA_FIELDS = Object.entries(FIELD_DISPOSITION)
  *   人工审批」（声明式语义，client 端无函数执行能力）；
  * - sidebarQuickActions 剥离 onClick/Component——剥离后两者皆无的条目由宿主内置
  *   能力 key 解析，声明了 Component/onClick 的条目整体丢弃（宿主无法渲染）；
- * - settingsSections / dashboardLibrary 整体丢弃——宿主当前无法渲染第三方应用的
- *   客户端组件与组件库实例。
+ * - settingsSections / uiSpecLibrary / MessageBlockExtension 整体丢弃——组件与
+ *   运行时对象不可序列化，由 clientEntry 的 IIFE 经 clientRuntimeMerge 合并补齐。
  */
 export interface ClientProjectionOptions {
   /** 应用声明了 manifest.clientEntry（客户端运行期可由 IIFE 补充组件/函数） */
@@ -79,9 +78,9 @@ export function buildClientProjection(
   const hasClientEntry = Boolean(options?.hasClientEntry);
   const hasWorkspaceComponent = Boolean(client.WorkspaceComponent);
   const hasInputAccessoryComponent = Boolean(client.InputAccessoryComponent);
-  // files 视图可由宿主通用文件产物工作台（FilesWorkbenchPanel）兜底渲染，
-  // 无需应用自带组件；canvas 视图语义强依赖应用插槽组件，仅当存在组件或声明 clientEntry 时保留 true。
-  const filesViewFallback = (client.workspaceView ?? "files") === "files";
+  // 工作台兜底：宿主通用文件产物工作台（FilesWorkbenchPanel）始终可作为兜底
+  // （v0.5 起 workspaceView 语义已移除，hasWorkspace 不再依赖应用自带组件）
+  const filesViewFallback = true;
 
   // 纯数据字段：按登记表派生（新增 data 字段自动透传，无需改本函数）。
   // welcomeMessage/presetQueries 是契约必填，循环一定覆盖（在 DATA_FIELDS 里），

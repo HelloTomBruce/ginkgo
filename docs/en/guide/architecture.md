@@ -23,7 +23,7 @@ Ginkgo is an **agent-application platform** (not a single bespoke product). Laye
 │  (direct connections + read-only gateway)                      │
 │  browser (Playwright automation + scopes + session isolation)  │
 │  components (dashboard library + rendering infra + UI          │
-│  primitives) · chart-spec (spec contract)                      │
+│  primitives)                                                   │
 │  web (lightweight web capability) · harness-core (generic      │
 │  agent base)                                                   │
 │  models (zero-dep isomorphic model & provider contract +       │
@@ -57,7 +57,6 @@ Ginkgo is an **agent-application platform** (not a single bespoke product). Laye
 | `packages/ginkgo-sandbox` | `createSandboxTools` | Sandbox workspace capability package: four atomic tools (read/edit/write/bash) + explorer read-only enhancement preset, full/readonly permission scopes, run_command env whitelist |
 | `packages/ginkgo-browser` | `createBrowserTools` / `buildBrowserPromptSection` | Browser automation capability package: dsh-browser-view (Playwright) → AI SDK Tool adapter, full/readonly permission scopes (allowlist pruning at wiring), core/all toolsets, session-scope isolation, prompt derived from the same source |
 | `packages/ginkgo-models` | `isReasoningModel` / `resolveContextWindow` / `findPreset` | **L2 contracts & metadata**: zero-dependency isomorphic model package. Provider preset catalog, model parameter normalization, reasoning detection, dynamic models.dev catalog merge & cache, context-window specs |
-| `packages/ginkgo-chart-spec` | `parseDashboardSpec` / `applyJsonPatch` | DashboardSpec 2.0 declarative state tree + RFC 6902 JSON Patch engine (zod-only) |
 | `packages/ginkgo-harness-core` | `ContextEngine` / `createTerminationTool` / `MCPClientManager` | Generic agent harness: context trimming & compression, onion-model tool aspects, task lifecycle assertions, 3D budget runaway protection, MCP connection pool, FinOps ledger |
 | `packages/ginkgo-datasources` | `createDatasourceManager` / `QueryGateway` | Structured data-source direct connections + QueryGateway safe gateway + read-only guard pipeline + Schema Card + Certified Queries semantic layer |
 | `packages/ginkgo-components` | `analyticsLibrary` | Dashboard presentation component library (24 components) + rendering infra (UiSpecRenderer / DSL validator / FilterBus) + shared UI primitives |
@@ -79,7 +78,7 @@ Apps **declare** client slots (the host renders per declaration), **implement** 
 
 **Server seams** (`AppServerContract`): `buildSystemPrompt` / `getTools` / `dispatchAction` / `httpHandlers` / `healthCheck` / `checkEnvironment` / `listArtifacts` / `refreshArtifact` / `onSessionEnd`, plus the `deliverable` / `onTaskFinish` wrap-up contracts; `ctx.mode` (direct/plan/execute) flows through prompts and tool wiring — plan mode collapses the sandbox to the read-only scope automatically.
 
-**Capability consumption**: sandbox tools (`@ginkgolab/sandbox`), browser automation (`@ginkgolab/browser`), lightweight web (`@ginkgolab/web`), the data-source gateway (datasources), dashboard rendering (components + chart-spec), diagram authoring (diagram), the capability tool composer (`@ginkgolab/app-kit`, the single aggregation point for multi-capability wiring), and base facilities like `zodTool` (harness-core). Capability packages never import apps or the host — they decouple via protocol-layer types.
+**Capability consumption**: sandbox tools (`@ginkgolab/sandbox`), browser automation (`@ginkgolab/browser`), lightweight web (`@ginkgolab/web`), the data-source gateway (datasources), dashboard rendering (components; the ChartSpec spec now lives with analytics in the external repo), diagram authoring (diagram), the capability tool composer (`@ginkgolab/app-kit`, the single aggregation point for multi-capability wiring), and base facilities like `zodTool` (harness-core). Capability packages never import apps or the host — they decouple via protocol-layer types.
 
 ## Rendering Pipeline
 

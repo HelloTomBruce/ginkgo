@@ -34,8 +34,8 @@ const K2_SCOPE_PKGS = [
 /**
  * K4 豁免表：不进 K 作用域的 workspace ginkgo-* 包，新增包落在这里 = 显式豁免
  * （评审可见）；落在 K 作用域 = 受方向约束。两个清单之外的包让本测试红。
- * - ginkgo-app-sdk / ginkgo-models / ginkgo-chart-spec：契约/元数据包（人人可用，
- *   无方向约束意义；components→chart-spec、harness-core→models 均为合法消费）
+ * - ginkgo-app-sdk / ginkgo-models：契约/元数据包（人人可用，无方向约束意义；
+ *   harness-core→models 为合法消费）
  * - ginkgo-cli / ginkgo-app-build：分发与构建工具链（消费方，非分层成员）
  * - ginkgo-app-kit：L2 聚合位（S1）——K2 白名单单向：kit → 能力包合法；
  *   kit 自身仍受 eslint kitBoundary 约束（禁 llm/cli/宿主/应用包）
@@ -43,7 +43,6 @@ const K2_SCOPE_PKGS = [
 const K4_EXEMPT_PKGS = [
   "ginkgo-app-sdk",
   "ginkgo-models",
-  "ginkgo-chart-spec",
   "ginkgo-cli",
   "ginkgo-app-build",
   "ginkgo-app-kit",

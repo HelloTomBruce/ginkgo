@@ -18,7 +18,7 @@ UiSpec 规范展示组件库：聚合展示组件、分析布局模板、图表�
 - **纯展示与渲染层**：本包是「看板长什么样」的唯一渲染实现，涵盖展示组件、布局模板与容错兜底；不承担数据源取数与 SQL 执行职责（由数据层及服务端物化链路完成）。
 - **解耦设计**：组件不直接依赖应用层全局状态（如 Toast、路由、鉴权 Session 等）。当需要触发应用层行为时，统一通过 action 流（如 `@openuidev/react-lang` 的 `useTriggerAction`）向上派发，保持高内聚与可测试性。
 - **与兄弟包的依赖关系**：
-  - 依赖 `@ginkgolab/chart-spec`：引用 `ChartSpec`（维度/指标/图表类型）与 `DashboardSpec` 2.0 状态树规范；
+  - ChartSpec / DashboardSpec 2.0 规范（v2 归账迁出 base：现随 analytics 自持于外仓 `ginkgo-apps/packages/chart-spec`，本包零依赖）；
   - 支撑 `@ginkgolab/llm`：本包组件规范与布局能力对应 LLM 侧的组件定义（`serverLibrary`）与 Prompt 知识库；
   - 依赖 `@openuidev/react-lang`：提供 `defineComponent`、`createLibrary`、`Renderer` 等解析与渲染底座。
 
@@ -198,7 +198,7 @@ Prompt 组件文档。
   3. 在包入口的分类注册表中登记，组件库清单与实况预览目录将自动同步；
   4. 同步更新 `@ginkgolab/llm` 服务端组件定义与 Few-Shot 示例。
 - **新增图表渲染器**：
-  在图表注册表中按图表类型枚举增加分支并对接组件，确保与 `@ginkgolab/chart-spec` 的图表词汇表完全闭合。
+  在图表注册表中按图表类型枚举增加分支并对接组件，确保与 ChartSpec 图表词汇表（外仓 `ginkgo-apps/packages/chart-spec`）完全闭合。
 
 
 ## 应用契约与发布形态

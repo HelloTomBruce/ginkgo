@@ -900,7 +900,6 @@ async function main() {
     const L2_CLEAN_BUILD = [
       "packages/ginkgo-app-sdk",
       "packages/ginkgo-models",
-      "packages/ginkgo-chart-spec",
       "packages/ginkgo-datasources",
       "packages/ginkgo-components",
       "packages/ginkgo-harness-core",
@@ -1036,7 +1035,6 @@ async function main() {
       "packages/ginkgo-llm",
       "packages/ginkgo-models",
       "packages/ginkgo-app-sdk",
-      "packages/ginkgo-chart-spec",
     ];
     console.log(`   - 物化有状态 L2 到 runtime/node_modules（${RUNTIME_SUPPLIED_L2.length} 个）...`);
     const l2Tmp = await fs.mkdtemp(path.join(os.tmpdir(), "ginkgo-l2-mirror-"));

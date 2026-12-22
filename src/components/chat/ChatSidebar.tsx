@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Hint } from "@ginkgolab/components/ui/hint";
 import {
   Plus,
@@ -10,17 +10,8 @@ import {
   Trash2,
   Sparkles,
   LayoutGrid,
-  Eye,
-  RefreshCw,
-  Edit3,
-  Check,
   Star,
-  Download,
-  Upload,
   BookOpen,
-  MoreHorizontal,
-  Bookmark,
-  Copy,
   Folder,
   FolderPlus,
   Box,
@@ -44,11 +35,9 @@ import type { SessionSummary } from "@/lib/sessionStore";
 import type { AppDefinition } from "@/types/app";
 import type { WorkspaceRecord } from "@/lib/workspaceStore";
 import { comparePinnedRecords, sortPinnedFirst } from "@/lib/pinnedOrder";
-import { authHeaders } from "@/lib/auth";
+import { authHeaders, authedFetch } from "@/lib/auth";
 import { toast } from "@/lib/toast";
-// 仅取类型（编译期擦除）
-import type { DashboardSummary } from "@ginkgolab/components/dashboard";
-import { SessionListItem, formatSessionTime } from "./SessionListItem";
+import { SessionListItem } from "./SessionListItem";
 import { AppSwitcher } from "./AppSwitcher";
 import { WorkspaceCreateDialog } from "./WorkspaceCreateDialog";
 import { GinkgoLogo } from "@/components/GinkgoLogo";
@@ -109,21 +98,6 @@ interface ChatSidebarProps {
   currentSessionId: string;
   editingSessionId: string | null;
   editingTitleText: string;
-  /** 看板收藏库（服务端存储，跨浏览器可用） */
-  dashboards: DashboardSummary[];
-  onPreviewDashboard: (id: string) => void;
-  /** 重新分析：prompt 交回看板原会话（原会话已删除时上层报错终止；无来源记录回退当前会话） */
-  onReanalyzeDashboard: (prompt?: string, originSessionId?: string) => void;
-  onRenameDashboard: (id: string, title: string) => void;
-  onDeleteDashboard: (id: string) => void;
-  /** 导出快照：父层拉取完整记录后下载 .ginkgo.json */
-  onExportDashboard: (id: string) => void;
-  /** 存为模板 / 取消模板（父层调 save-as-template 或 update kind=favorite） */
-  onToggleDashboardTemplate: (id: string) => void;
-  /** 用模板新建（父层弹换源选择后调 from-template） */
-  onCreateDashboardFromTemplate: (id: string) => void;
-  /** 导入快照：父层负责解析校验与落库（origin 置空） */
-  onImportDashboard: (file: File) => void;
   onCreateNewChat: (opts?: { workspaceId?: string }) => void;
   onSelectSession: (sessionId: string) => void;
   onStartRename: (e: React.MouseEvent, session: SessionSummary) => void;
@@ -176,15 +150,6 @@ export function ChatSidebar({
   currentSessionId,
   editingSessionId,
   editingTitleText,
-  dashboards,
-  onPreviewDashboard,
-  onReanalyzeDashboard,
-  onRenameDashboard,
-  onDeleteDashboard,
-  onExportDashboard,
-  onImportDashboard,
-  onToggleDashboardTemplate,
-  onCreateDashboardFromTemplate,
   onCreateNewChat,
   onSelectSession,
   onStartRename,
@@ -227,9 +192,6 @@ export function ChatSidebar({
     | { kind: "workspace"; workspace: WorkspaceRecord }
     | null
   >(null);
-  // 快照导入：隐藏 file input（选择后清空 value，允许重复导入同一文件）
-  const importFileRef = useRef<HTMLInputElement>(null);
-
   // 工作区状态与折叠管理
   const [workspaces, setWorkspaces] = useState<WorkspaceRecord[]>([]);
   const [collapsedWorkspaces, setCollapsedWorkspaces] = useState<Record<string, boolean>>({});
@@ -507,11 +469,10 @@ export function ChatSidebar({
               <span>{t("sidebar.tab.history")} ({sessions.length})</span>
             </button>
             {appTabs.map((tab) => {
-            const countBadge =
-              tab.key === "dashboards" ? ` (${dashboards.length})` : "";
+            const countBadge = "";
 
             const IconComp =
-              tab.icon === "LayoutGrid" || tab.key === "dashboards"
+              tab.icon === "LayoutGrid"
                 ? LayoutGrid
                 : tab.icon === "Compass" || tab.key === "presets"
                 ? Compass
@@ -751,62 +712,10 @@ export function ChatSidebar({
           <activeTabSpec.Component
             appId={activeAppId}
             onSelectPrompt={onPresetSelect}
+            /* 领域中立机制注入：带鉴权请求通道 + toast 反馈（应用自有 REST / 操作反馈用） */
+            request={authedFetch}
+            notify={toast}
           />
-        </div>
-      )}
-
-      {/* 内置看板收藏库视图 */}
-      {effectiveTab === "dashboards" && !activeTabSpec?.Component && (
-        <div className="flex-1 overflow-y-auto px-3 py-2 space-y-1">
-          <div className="flex items-center justify-between gap-2 px-1 pb-1">
-            <div className="text-11 font-semibold text-foreground-faint uppercase tracking-wider truncate">
-              {t("sidebar.dashboards.title")}
-            </div>
-            <Hint label={t("sidebar.dashboards.importHint")}>
-              <button
-                onClick={() => importFileRef.current?.click()}
-                aria-label={t("sidebar.dashboards.importAction")}
-                className="shrink-0 flex items-center gap-1 text-11 text-muted-foreground hover:text-brand-fg px-1.5 py-1 rounded-lg hover:bg-brand-soft transition-colors"
-              >
-                <Upload className="w-3.5 h-3.5" />
-                <span>{t("common.import")}</span>
-              </button>
-            </Hint>
-            <input
-              ref={importFileRef}
-              type="file"
-              accept=".json,application/json"
-              aria-label={t("sidebar.dashboards.importHint")}
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) onImportDashboard(file);
-                e.target.value = "";
-              }}
-            />
-          </div>
-          {dashboards.length === 0 ? (
-            <div className="text-center py-10 px-3 text-xs text-foreground-faint leading-relaxed">
-              <Star className="w-5 h-5 mx-auto mb-2 text-foreground-faint" />
-              {t("sidebar.dashboards.empty")}
-              <br />
-              {t("sidebar.dashboards.emptyGuideA")} <span className="text-warning-fg">{t("sidebar.dashboards.emptyGuideStar")}</span> {t("sidebar.dashboards.emptyGuideB")}
-            </div>
-          ) : (
-            dashboards.map((d) => (
-              <DashboardListItem
-                key={d.id}
-                dashboard={d}
-                onPreview={onPreviewDashboard}
-                onReanalyze={onReanalyzeDashboard}
-                onRename={onRenameDashboard}
-                onDelete={onDeleteDashboard}
-                onExport={onExportDashboard}
-                onToggleTemplate={onToggleDashboardTemplate}
-                onCreateFromTemplate={onCreateDashboardFromTemplate}
-              />
-            ))
-          )}
         </div>
       )}
 
@@ -919,282 +828,5 @@ export function ChatSidebar({
         </DialogContent>
       </Dialog>
     </aside>
-  );
-}
-
-/** 看板收藏列表项：外露仅「查看」，其余操作收纳进「...」下拉菜单（删除二次确认在菜单内完成） */
-function DashboardListItem({
-  dashboard,
-  onPreview,
-  onReanalyze,
-  onRename,
-  onDelete,
-  onExport,
-  onToggleTemplate,
-  onCreateFromTemplate,
-}: {
-  dashboard: DashboardSummary;
-  onPreview: (id: string) => void;
-  onReanalyze: (prompt?: string, originSessionId?: string) => void;
-  onRename: (id: string, title: string) => void;
-  onDelete: (id: string) => void;
-  onExport: (id: string) => void;
-  /** 存为模板（收藏）/ 取消模板（模板） */
-  onToggleTemplate: (id: string) => void;
-  /** 用模板新建（仅模板项出现） */
-  onCreateFromTemplate: (id: string) => void;
-}) {
-  const { t } = useLocale();
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(dashboard.title);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  // 菜单关闭（任意路径）时复位删除确认态
-  const closeMenu = () => {
-    setMenuOpen(false);
-    setConfirmDelete(false);
-  };
-
-  // 菜单外点击 / Escape 关闭
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onDown = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        closeMenu();
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closeMenu();
-    };
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [menuOpen]);
-
-  const saveRename = () => {
-    const trimmed = draft.trim();
-    if (trimmed && trimmed !== dashboard.title) onRename(dashboard.id, trimmed);
-    setEditing(false);
-  };
-
-  const menuItemClass =
-    "w-full flex items-center gap-2 px-3 py-2 text-left text-xs hover:bg-muted transition-colors disabled:opacity-40 disabled:pointer-events-none";
-
-  return (
-    <div
-      onClick={() => !editing && onPreview(dashboard.id)}
-      className="group relative flex items-center justify-between p-2.5 rounded-xl text-xs cursor-pointer transition-all border border-transparent hover:bg-muted/80 text-foreground-subtle"
-    >
-      <div className="min-w-0 flex-1 pr-1">
-        {editing ? (
-          <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-            <input
-              autoFocus
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") saveRename();
-                if (e.key === "Escape") setEditing(false);
-              }}
-              aria-label={t("sidebar.dashboards.renameNamed", { name: dashboard.title })}
-              className="flex-1 min-w-0 px-2 py-1 bg-surface-sunken border border-brand-border-strong rounded-lg focus:outline-none focus:ring-1 focus:ring-ring"
-            />
-            <button
-              onClick={saveRename}
-              aria-label={t("sidebar.saveTitle")}
-              className="p-1 rounded text-success-fg hover:bg-success-soft"
-            >
-              <Check className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        ) : (
-          <>
-            <div className="flex items-center gap-1.5">
-              <Star className="w-3 h-3 text-warning-fg fill-current shrink-0" />
-              <span className="font-medium truncate">{dashboard.title}</span>
-              {dashboard.kind === "template" && (
-                <span className="shrink-0 px-1 py-0.5 rounded bg-brand-soft text-brand-fg text-2xs font-medium">
-                  {t("sidebar.dashboards.template")}
-                </span>
-              )}
-            </div>
-            <div className="mt-0.5 text-11 text-foreground-faint truncate">
-              {dashboard.prompt ? dashboard.prompt : t("sidebar.dashboards.noPrompt")}
-            </div>
-            {/* 第 3 行：时间信息（收藏时间 + 数据时间，中点分隔） */}
-            <div className="mt-0.5 flex items-center gap-1.5 text-2xs text-foreground-faint">
-              <span className="shrink-0" title={t("sidebar.dashboards.favoritedAt", { time: new Date(dashboard.updatedAt).toLocaleString() })}>
-                {formatSessionTime(dashboard.updatedAt)}
-              </span>
-              {dashboard.dataUpdatedAt !== undefined && (
-                <>
-                  <span className="text-foreground-faint">·</span>
-                  <span
-                    className="shrink-0 text-success-fg/80"
-                    title={t("sidebar.dashboards.dataConfirmedAt", { time: new Date(dashboard.dataUpdatedAt).toLocaleString() })}
-                  >
-                    {t("sidebar.dashboards.data")} {formatSessionTime(dashboard.dataUpdatedAt)}
-                  </span>
-                </>
-              )}
-            </div>
-            {/* 第 4 行：数据源徽章（多源只显首个 +「+N」，全量悬停可见） */}
-            {dashboard.sourceNames && dashboard.sourceNames.length > 0 && (
-              <div className="mt-1 flex items-center gap-1 min-w-0">
-                <span className="px-1 py-0.5 rounded bg-muted text-2xs text-foreground-faint truncate">
-                  {dashboard.sourceNames[0]}
-                </span>
-                {dashboard.sourceNames.length > 1 && (
-                  <span
-                    className="shrink-0 text-2xs text-foreground-faint cursor-default"
-                    title={dashboard.sourceNames.join(" / ")}
-                  >
-                    +{dashboard.sourceNames.length - 1}
-                  </span>
-                )}
-              </div>
-            )}
-          </>
-        )}
-      </div>
-
-      {/* 行内操作：仅外露「查看」；其余收纳进「...」菜单（编辑态隐藏；点击不冒泡到行预览） */}
-      {!editing && (
-        <div
-          className={`flex items-center gap-0.5 shrink-0 transition-opacity ${
-            menuOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
-          }`}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <Hint label={t("sidebar.dashboards.preview")}>
-            <button
-              onClick={() => onPreview(dashboard.id)}
-              aria-label={t("sidebar.dashboards.previewNamed", { name: dashboard.title })}
-              className="p-1.5 rounded-lg text-foreground-faint hover:text-brand-fg hover:bg-brand-soft"
-            >
-              <Eye className="w-3.5 h-3.5" />
-            </button>
-          </Hint>
-
-          <div className="relative" ref={menuRef}>
-            <Hint label={t("common.moreActions")}>
-              <button
-                onClick={() => (menuOpen ? closeMenu() : setMenuOpen(true))}
-                aria-label={t("sidebar.dashboards.moreActionsNamed", { name: dashboard.title })}
-                aria-expanded={menuOpen}
-                aria-haspopup="menu"
-                className="p-1.5 rounded-lg text-foreground-faint hover:text-foreground-subtle hover:bg-muted"
-              >
-                <MoreHorizontal className="w-3.5 h-3.5" />
-              </button>
-            </Hint>
-
-            {menuOpen && (
-              <div
-                role="menu"
-                aria-label={t("sidebar.dashboards.menuNamed", { name: dashboard.title })}
-                className="absolute right-0 top-full mt-1 z-30 w-40 rounded-xl border border-border bg-card shadow-lg py-1"
-              >
-                <button
-                  role="menuitem"
-                  onClick={() => {
-                    closeMenu();
-                    onReanalyze(dashboard.prompt, dashboard.origin?.sessionId);
-                  }}
-                  disabled={!dashboard.prompt}
-                  aria-label={t("sidebar.dashboards.reanalyzeNamed", { name: dashboard.title })}
-                  title={dashboard.prompt ? t("sidebar.dashboards.reanalyzeHint") : t("sidebar.dashboards.reanalyzeDisabledHint")}
-                  className={menuItemClass}
-                >
-                  <RefreshCw className="w-3.5 h-3.5 text-foreground-faint" />
-                  <span>{t("sidebar.dashboards.reanalyze")}</span>
-                </button>
-                <button
-                  role="menuitem"
-                  onClick={() => {
-                    closeMenu();
-                    onToggleTemplate(dashboard.id);
-                  }}
-                  aria-label={dashboard.kind === "template" ? t("sidebar.dashboards.removeTemplateNamed", { name: dashboard.title }) : t("sidebar.dashboards.saveTemplateNamed", { name: dashboard.title })}
-                  className={menuItemClass}
-                >
-                  <Bookmark className="w-3.5 h-3.5 text-foreground-faint" />
-                  <span>{dashboard.kind === "template" ? t("sidebar.dashboards.removeTemplate") : t("sidebar.dashboards.saveTemplate")}</span>
-                </button>
-                {dashboard.kind === "template" && (
-                  <button
-                    role="menuitem"
-                    onClick={() => {
-                      closeMenu();
-                      onCreateFromTemplate(dashboard.id);
-                    }}
-                    aria-label={t("sidebar.dashboards.createFromTemplateNamed", { name: dashboard.title })}
-                    className={menuItemClass}
-                  >
-                    <Copy className="w-3.5 h-3.5 text-foreground-faint" />
-                    <span>{t("sidebar.dashboards.createFromTemplate")}</span>
-                  </button>
-                )}
-                <button
-                  role="menuitem"
-                  onClick={() => {
-                    closeMenu();
-                    onExport(dashboard.id);
-                  }}
-                  aria-label={t("sidebar.dashboards.exportNamed", { name: dashboard.title })}
-                  className={menuItemClass}
-                >
-                  <Download className="w-3.5 h-3.5 text-foreground-faint" />
-                  <span>{t("sidebar.dashboards.export")}</span>
-                </button>
-                <button
-                  role="menuitem"
-                  onClick={() => {
-                    closeMenu();
-                    setDraft(dashboard.title);
-                    setEditing(true);
-                  }}
-                  aria-label={t("sidebar.dashboards.renameNamed", { name: dashboard.title })}
-                  className={menuItemClass}
-                >
-                  <Edit3 className="w-3.5 h-3.5 text-foreground-faint" />
-                  <span>{t("common.rename")}</span>
-                </button>
-                <div className="my-1 border-t border-border-subtle" />
-                {confirmDelete ? (
-                  <button
-                    role="menuitem"
-                    onClick={() => {
-                      closeMenu();
-                      onDelete(dashboard.id);
-                    }}
-                    aria-label={t("sidebar.dashboards.confirmDeleteNamed", { name: dashboard.title })}
-                    className="w-full flex items-center gap-2 px-3 py-2 text-left text-xs text-danger-fg bg-danger-soft hover:bg-danger-soft-hover transition-colors"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>{t("sidebar.confirmDelete")}</span>
-                  </button>
-                ) : (
-                  <button
-                    role="menuitem"
-                    onClick={() => setConfirmDelete(true)}
-                    aria-label={t("sidebar.dashboards.deleteNamed", { name: dashboard.title })}
-                    className="w-full flex items-center gap-2 px-3 py-2 text-left text-xs text-danger-fg hover:bg-danger-soft transition-colors"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>{t("sidebar.dashboards.deleteFavorite")}</span>
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-    </div>
   );
 }

@@ -19,13 +19,13 @@ export const myAppPackage = defineApp({
     presetQueries: [{ text: "推荐问题", category: "分类" }],
     // —— 以下全部可选，按需声明 ——
     WorkspaceComponent: MyWorkspace,        // 右侧工作台插槽
-    workspaceView: "files",                 // canvas | files（工作台视图语义）
     workspaceMount: true,                   // 支持挂载本地文件夹
     InputAccessoryComponent: MyPicker,      // 输入栏挂件插槽
     sidebarTabs: [{ key: "presets", label: "推荐" }],
     sidebarQuickActions: [{ key: "help", label: "帮助", Component: HelpModal }],
     settingsSections: [{ key: "mapping", label: "跨源映射", Component: MappingSettings }],
-    dashboardToolbar: { title: "动态看板", pin: true, favorite: true, exportPdf: true },
+    uiSpecLibrary: myLibrary,               // UiSpec 组件库（```ginkgo 围栏渲染门控）
+    MessageBlockExtension: MyBlockExtension, // 消息内容块扩展（应用自绘块旁操作条）
     messageExtensions: {
       planConfirm: { patterns: ["请确认以下方案"], label: "开始执行", actionPrompt: "……" },
       completion: { title: "任务已完成", buttonLabel: "生成报告", actionPrompt: "……" },
@@ -53,20 +53,19 @@ export const myAppPackage = defineApp({
 | `welcomeMessage`（必填） | 应用自治欢迎语（宿主兜底文案领域中立，仅防 registry 异常形态） |
 | `presetQueries` / `resolvePresetQueries` | 静态推荐 / 运行时解析插槽（异步 resolver，宿主 effect 按应用条件调用） |
 | `WorkspaceComponent` | 右侧工作台插槽（`AppWorkspaceProps`：data/request/onClose/onAction/isExpanded/onToggleExpand） |
-| `workspaceView` | `"canvas"`（canvas-only 需先钉选看板）/ `"files"`（缺省） |
 | `workspaceMount` | 侧栏「选择文件夹」挂载按钮开关 |
 | `InputAccessoryComponent` | 输入栏挂件插槽 |
-| `sidebarTabs` | 扩展 Tab（`Component` 自治渲染，或按 key 借宿主内置面板 dashboards/presets） |
+| `sidebarTabs` | 扩展 Tab（`presets` key 缺省借宿主内置推荐面板，其余须 `Component` 自治渲染；面板组件收到 `request`/`notify`） |
 | `sidebarQuickActions` | 快捷操作：`onClick` 自治 / `Component` 弹层插槽（`AppQuickActionModalProps`：open/onClose/onSelectPrompt/request，图标可选 `AppSidebarQuickActionIcon`） |
 | `settingsSections` | 设置中心应用分区（`AppSettingsSectionProps`：appId + 宿主签发的带鉴权 request），即时保存语义；平台级配置归宿主，不在此声明 |
-| `dashboardToolbar` | 消息内看板工具条能力（title/pin/favorite/exportPdf，未声明不渲染操作按钮）；也是 ` ```ginkgo ` 渲染区块的标题来源 |
-| `dashboardLibrary` | UiSpec 组件库实例（`createLibrary()` 产物）——声明后宿主开启 ` ```ginkgo ` 围栏提取与渲染；未声明则代码块按 Markdown 正文显示。**仅内置应用可在此声明**：运行时对象含函数、无法经 `GET /api/apps` 的 JSON 投影下发，npm 分发应用须由 `clientEntry` 的 IIFE 导出同名 `dashboardLibrary` |
-| `clientEntry` | npm 分发应用的客户端入口（包内相对路径）——IIFE + globalName `__GINKGO_PLUGIN__`，可导出 `AppClientRuntimeExports` 运行期插槽（`WorkspaceComponent`/`dashboardLibrary`/`sidebarQuickActions`/`settingsSections`/`toolRenderers`/`approvalRules` 等）；`react`/`react/jsx-runtime`/`@openuidev/react-lang` 走 `window.__GINKGO_RUNTIME__` 的宿主实例 |
+| `uiSpecLibrary` | UiSpec 组件库实例（`createLibrary()` 产物，v0.5 自 `dashboardLibrary` 改名）——声明后宿主开启 ` ```ginkgo ` 围栏提取与渲染；未声明则代码块按 Markdown 正文显示。**仅内置应用可在此声明**：运行时对象含函数、无法经 `GET /api/apps` 的 JSON 投影下发，npm 分发应用须由 `clientEntry` 的 IIFE 导出同名 `uiSpecLibrary` |
+| `MessageBlockExtension` | 消息内容块扩展组件（领域中立通用槽位）：宿主在每个 ` ```ginkgo ` 围栏块旁渲染（Props = `MessageBlockExtensionProps`：块内容 + request/notify/onPrint + 会话上下文），应用按 kind/language 自绘操作条；未声明则不渲染（v0.5 起宿主内置看板工具条已移除，收藏/导出等归应用自持） |
+| `clientEntry` | npm 分发应用的客户端入口（包内相对路径）——IIFE + globalName `__GINKGO_PLUGIN__`，可导出 `AppClientRuntimeExports` 运行期插槽（`WorkspaceComponent`/`uiSpecLibrary`/`MessageBlockExtension`/`sidebarTabs`/`sidebarQuickActions`/`settingsSections`/`toolRenderers`/`approvalRules` 等）；`react`/`react/jsx-runtime`/`@openuidev/react-lang` 走 `window.__GINKGO_RUNTIME__` 的宿主实例 |
 | `bundledDeps` | 产物自包含依赖清单（**安装态供给契约**）：枚举 server/install 产物已内联的包名（= `dependencies` 减去产物里仍是外部 import 的包）。安装器据此判定「产物已自包含 → 零安装」（不下载不 symlink）；`@ginkgolab/app-build` 构建期断言锁死声明与产物实际内联面一致（不一致构建失败）。未声明 = 旧包：所有依赖按白名单/runtime 或 registry 通道供给（向后兼容） |
 | `messageExtensions` | 消息区扩展：`planConfirm`（patterns 子串匹配确认按钮）/ `completion`（finish_task 总结卡）/ `toolSettledHint`（工具完成过渡文案） |
 | `hasWorkspace` / `hasInputAccessory` / `workspaceTitle` | 标志位与文案 |
 
-> `dashboardLibrary` / `clientEntry` 的完整用法（组件库双面构造、npm 分发的两条必做、
+> `uiSpecLibrary` / `clientEntry` 的完整用法（组件库双面构造、npm 分发的两条必做、
 > DSL 语法约束）见 [docs/ui-spec-rendering-spec.md](../../docs/ui-spec-rendering-spec.md)。
 
 ### 服务端接缝（`AppServerContract`）
@@ -85,10 +84,9 @@ export const myAppPackage = defineApp({
 
 ### 其他协议类型
 
-- `AppCanvasData`：画布钉选载荷（宿主 → 工作台插槽）
 - `AppSessionContextMeta`：会话上下文元数据（lastPromptTokens 锚点 / summary 缓存 / pendingPlan 等）
 - `AppDeliverableContract`：finish_task 终态交付物契约（编排层消费）
-- `AppPresetQuery` / `AppMessageExtensions` / `AppSidebarTabSpec` / `AppSidebarQuickActionSpec` / `AppQuickActionModalProps` / `AppSidebarQuickActionIcon`
+- `AppPresetQuery` / `AppMessageExtensions` / `AppSidebarTabSpec` / `AppSidebarQuickActionSpec` / `AppQuickActionModalProps` / `AppSidebarQuickActionIcon` / `MessageBlockExtensionProps`
 
 ## 能力目录（`CAPABILITY_CATALOG`）
 

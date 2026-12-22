@@ -51,7 +51,6 @@
 | 新增可复用 UI 原语（button/dialog/…） | `packages/ginkgo-components/src/ui/` | 三件套登记：实现+测试+exports/tsup 出口 |
 | 主题颜色 / 动效 token | `packages/ginkgo-components/src/styles/theme.css` | 宿主 `globals.css` 只装配，禁止内联颜色 |
 | 图表配色 | `var(--chart-1..6)`（theme.css） | 直接写进 SVG 属性 / inline style |
-| DashboardSpec / JSON Patch | `packages/ginkgo-chart-spec/src/` | zod-only 纯契约包 |
 | MCP 服务器配置与探测 | `src/lib/mcpStore.ts`；连接池在 harness-core `./mcp` | 配置落 `<存储根>/config/mcp-servers.json` |
 | 模型 / Provider 预设 | `packages/ginkgo-models/src/presets.ts`；宿主壳 `src/lib/llmProviders.ts` | 推理判定 `isReasoningModel` |
 | 应用工具组合器（能力包装配） | `packages/ginkgo-app-kit/src/index.ts`（`composeCapabilityTools`） | 全仓唯一聚合位；应用禁自行拼装多能力包 |
@@ -87,7 +86,7 @@ flowchart TB
         EXT["app-analytics / app-design / app-ppt / app-video（外仓 npm 安装）"]
     end
     subgraph L2["L2 能力包 packages/ginkgo-*"]
-        CAP["sandbox · browser · web · datasources · components · chart-spec · models · diagram · app-build"]
+        CAP["sandbox · browser · web · datasources · components · models · diagram · app-build"]
     end
     subgraph L1["L1 编排"]
         LLM["ginkgo-llm（单请求轮次编排，领域中立）"]
@@ -139,7 +138,7 @@ useChatSessionController (src/hooks/) → sessionApi 流解析
   → uiMessage.ts / extractUiSpec.ts：抽 UiSpec 代码块与内容分块
   → MessageList → MarkdownContent / ToolInvocationCard / HumanInputCard
   → UiSpecRenderer（packages/ginkgo-components）：```ginkgo DSL 流式渐进渲染为可交互看板
-  → dashboardToolbar 插槽（title/pin/favorite/exportPdf，按应用声明出现）
+  → MessageBlockExtension 槽位（应用按 kind/language 自绘块旁操作条，如 analytics 收藏/导出；宿主零语义）
 工作台：WorkspaceSlot → 应用声明的 WorkspaceComponent（如 general 的 ArtifactViewer，
   经 useAppClientEntry 从 /api/apps/[appId]/client-entry 加载 IIFE 运行时）
 ```
@@ -261,7 +260,7 @@ src/
   server/index.ts   # getGeneralTools / checkGeneralHealth / dispatchGeneralAction / onSessionEnd
 ```
 
-声明要点：`workspaceView: files`、`defaultInteractionMode: plan`、`approvalRules`（run_command danger + argsMatch 高危命令正则）、`messageExtensions`（planConfirm + toolSettledHint）、`toolRenderers`（diff/terminal/diagram 组件）、`requiredCapabilities: [workspace_sandbox, filesystem, bash, browser, diagram]`。工具来源：`ginkgo-sandbox` + `ginkgo-browser` + `ginkgo-diagram` + `ginkgo-web`。
+声明要点：`workspaceMount: true`、`defaultInteractionMode: plan`、`approvalRules`（run_command danger + argsMatch 高危命令正则）、`messageExtensions`（planConfirm + toolSettledHint）、`toolRenderers`（diff/terminal/diagram 组件）、`requiredCapabilities: [workspace_sandbox, filesystem, bash, browser, diagram]`。工具来源：`ginkgo-sandbox` + `ginkgo-browser` + `ginkgo-diagram` + `ginkgo-web`。
 
 ### 4.2 外仓应用（npm 安装形态，勿在仓内重建源码）
 
@@ -292,7 +291,7 @@ src/
 | `ginkgo-web` | `createWebTools`、`./prompt` | 轻量网页能力（web_fetch/web_search，轻常态） | `tools.ts`、`fetchPage.ts`、`search.ts` |
 | `ginkgo-datasources` | `createDatasourceManager` + 11 子出口 | 数据源直连 + QueryGateway 只读网关 + Schema Card + Certified Queries | `manager.ts`、`connectors/db/dialect.ts`、`gateway/`、`http/datasourcesHttp.ts`、`crossSource.ts` |
 | `ginkgo-components` | `analyticsLibrary` + `./ui/*`（16 原语）+ `./styles/*` | UiSpec 渲染基建 + 看板组件库 + 全部共享 UI 原语 + 主题 token | `UiSpecRenderer.tsx`、`uiSpecDslValidator.ts`、`ui/`、`styles/theme.css` |
-| `ginkgo-chart-spec` | `parseDashboardSpec`、`applyJsonPatch` | DashboardSpec 2.0 + RFC 6902 Patch 引擎（zod-only） | `dashboardSpec.ts`、`jsonPatch.ts` |
+> **chart-spec 退役注记（2026-12-22）**：`@ginkgolab/chart-spec`（DashboardSpec 2.0 + JSON Patch，zod-only）已随 v2 归账（grid-layout-plan §6.6）退役出 base workspace——权威副本迁外仓 `ginkgo-apps/packages/chart-spec`（workspace 私有，analytics 自持消费）；npm 旧版本仍可安装但停止更新。`cap.chart_spec` 平台能力（宿主侧 spec 物化）不受影响。
 | `ginkgo-models` | `isReasoningModel`、`resolveContextWindow`、`findPreset` + `./presets` | 零依赖同构模型/Provider 契约与元数据 | `presets.ts`（20+ 厂商）、`catalog.ts`（models.dev 动态合并）、`utils.ts` |
 | `ginkgo-diagram` | `createDiagramTools` + `./client`、`./prompts`、`./presets` | 出版级单文件 HTML 图表 + 旧图导入（Mermaid/draw.io/Excalidraw/PlantUML）+ 校验导出 | `tools.ts`、`checks/`、`exporter/`、`validators/`、`references/`（Python 脚本） |
 | `ginkgo-app-build` | `.`、`./presets`、`./bundledDeps` | 应用包构建工具链（零依赖）：IIFE shim、tsup 预设、模板 | `index.mjs`、`shims/`、`template/`（`ginkgo create` 母版） |
@@ -345,10 +344,10 @@ harness-core 配置面：约 40 个 `HARNESS_*` 变量（含 `LLM_*` 兼容别�
 | `presetQueries` / `resolvePresetQueries?` | 推荐列表：静态声明 / 运行时解析插槽（后者优先） |
 | `defaultSessionTitle?` / `defaultInteractionMode?`（plan\|build）/ `streamingHint?` | 会话缺省 |
 | `messages?` | BCP-47 多语言覆盖层 |
-| `WorkspaceComponent?` / `hasWorkspace?` / `workspaceView?`（canvas\|files）/ `workspaceMount?` / `workspaceTitle?` | 工作台插槽 |
+| `WorkspaceComponent?` / `hasWorkspace?` / `workspaceMount?` / `workspaceTitle?` | 工作台插槽 |
 | `InputAccessoryComponent?` / `hasInputAccessory?` | 输入区附件插槽（如数据源多选器） |
 | `sidebarTabs?` / `sidebarQuickActions?` / `settingsSections?` | 侧栏与设置插槽 |
-| `dashboardToolbar?`（title/pin/favorite/exportPdf）/ `dashboardLibrary?` | 看板工具条（按声明出现）与收藏库 |
+| `uiSpecLibrary?` / `MessageBlockExtension?` | UiSpec 组件库声明（围栏渲染门控）与消息内容块扩展（应用自绘操作条，v0.5 起宿主零看板语义） |
 | `messageExtensions?`（planConfirm / completion / toolSettledHint） | 消息区扩展 |
 | `toolRenderers?` | 工具结果自定义渲染 |
 | `approvalRules?` | 审批规则（可序列化 `argsMatch`，宿主通用执行） |
@@ -499,6 +498,7 @@ CLI 形态下 `.env` 放 `<存储根>/.env`（`ginkgo config` 查看模板；she
 | `docs/app-update-plan.md` / `docs/cli-create-app-plan.md` | 应用更新能力 / CLI 脚手架开发计划 |
 | `docs/architecture-debt-remediation-plan.md` | 架构债务整改设计方案（投影建模 · 状态分离 · 边界机械化） |
 | `docs/iteration-plan-v0.5.md` | 下期迭代计划：债务清偿 + 应用支持面补全的调度层 |
+| `docs/grid-layout-plan.md` | Grid 布局原语 P1 权威方案（外仓提案评审采纳后的模型归一实施版） |
 | `docs/package-structure-remediation-plan.md` | 包结构治理整改计划 |
 | `docs/en/` | 上述双语文档的英文镜像（改动时两边同步） |
 

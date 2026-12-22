@@ -29,16 +29,16 @@ const KINDS: readonly CapabilityKind[] = [
 ];
 
 describe("CAPABILITY_CATALOG 结构不变量", () => {
-  it("条目数量符合契约面（22 client + 17 server + 4 lifecycle + 15 manifest + 7 perm + 14 cap + 7 runtime）", () => {
+  it("条目数量符合契约面（21 client + 17 server + 4 lifecycle + 15 manifest + 7 perm + 14 cap + 7 runtime）", () => {
     const groups = groupCatalogByKind();
-    expect(groups["client-slot"]).toHaveLength(22);
+    expect(groups["client-slot"]).toHaveLength(21);
     expect(groups["server-seam"]).toHaveLength(17);
     expect(groups.lifecycle).toHaveLength(4);
     expect(groups["manifest-field"]).toHaveLength(15);
     expect(groups.permission).toHaveLength(7);
     expect(groups["platform-capability"]).toHaveLength(14);
     expect(groups["runtime-injection"]).toHaveLength(7);
-    expect(CAPABILITY_CATALOG).toHaveLength(22 + 17 + 4 + 15 + 7 + 14 + 7);
+    expect(CAPABILITY_CATALOG).toHaveLength(21 + 17 + 4 + 15 + 7 + 14 + 7);
   });
 
   it("id 全局唯一且与 name 一一对应", () => {

@@ -130,7 +130,7 @@ describe("createAnalyzeHandler", () => {
     expect(streamText).toHaveBeenCalledTimes(1);
   });
 
-  it("temperature 越界时钳制到 0–2，缺省 0.2", async () => {
+  it("temperature 越界时钳制到 0–2，缺省不传（provider 默认生效）", async () => {
     await POST(makeRequest({ messages: [], apiKey: "k", temperature: 5 }));
     expect(vi.mocked(streamText).mock.calls[0][0]).toMatchObject({ temperature: 2 });
 
@@ -138,7 +138,7 @@ describe("createAnalyzeHandler", () => {
     expect(vi.mocked(streamText).mock.calls[1][0]).toMatchObject({ temperature: 0 });
 
     await POST(makeRequest({ messages: [], apiKey: "k" }));
-    expect(vi.mocked(streamText).mock.calls[2][0]).toMatchObject({ temperature: 0.2 });
+    expect(vi.mocked(streamText).mock.calls[2][0].temperature).toBeUndefined();
   });
 
 });
@@ -2753,15 +2753,17 @@ describe("断点续跑（resume）", () => {
 });
 
 describe("HITL 任务中挂起（request_human_input）", () => {
-  it("full 档装配 request_human_input；plan 档不装配", async () => {
+  it("全档装配 request_human_input（规划期阻塞性决策征询 + 执行期缺输入挂起）", async () => {
     const POST = createAnalyzeHandler({ resolveAppTools: async () => ({}) });
     await POST(makeRequest({ messages: [], apiKey: "k" }));
     let arg = vi.mocked(streamText).mock.calls.at(-1)?.[0];
     expect(Object.keys(arg?.tools ?? {})).toContain("request_human_input");
 
+    // plan 档同样装配（2026-12-22 放开门控：规划期阻塞性关键决策征询）
     await POST(makeRequest({ messages: [], apiKey: "k", mode: "plan" }));
     arg = vi.mocked(streamText).mock.calls.at(-1)?.[0];
-    expect(Object.keys(arg?.tools ?? {})).not.toContain("request_human_input");
+    expect(Object.keys(arg?.tools ?? {})).toContain("request_human_input");
+    expect(arg?.activeTools ?? []).toContain("request_human_input");
   });
 
   it("execute：挂起态持久化到会话通道 + pending 结果（流关闭也不阻断）", async () => {

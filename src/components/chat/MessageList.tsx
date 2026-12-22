@@ -6,19 +6,23 @@ import type {
   AppMessageExtensions,
   AppToolRendererSpec,
   AppToolApprovalRule,
+  MessageBlockExtensionProps,
   RendererAction,
 } from "@ginkgolab/app-sdk";
 import { PLAN_CONFIRM_ACTION_TYPE } from "@ginkgolab/app-sdk";
 import { usePlanConfirmPatterns } from "@/lib/chat/planConfirmPatterns";
 import { ToolInvocationCard } from "./ToolInvocationCard";
-import { ArrowDown, ArrowUp, Loader2, Sparkles, Printer, Star, GitFork, RotateCcw, Square, Play, Brain, ListOrdered, X, Pin, CheckCircle2, AlertTriangle } from "lucide-react";
+import { ArrowDown, ArrowUp, Loader2, Sparkles, GitFork, RotateCcw, Square, Play, Brain, ListOrdered, X, CheckCircle2, AlertTriangle } from "lucide-react";
 import { HumanInputCard, type HumanInputRequestedAnnotation } from "./HumanInputCard";
 import { useLaterUserFlags } from "./useLaterUserFlags";
 import { UiSpecRenderer } from "@ginkgolab/components";
 import {
-  dedupeContentBlocks,
+  buildContentBlocks,
+  hasTrailingControlPlaneActivity,
+  isEmptyStreamingAssistantMessage,
   type ContentBlock,
   type ToolInvocationState,
+  type UIPart,
 } from "./contentBlocks";
 
 // 供既有引用方继续从 MessageList 导入（类型已下沉至 contentBlocks）
@@ -26,11 +30,8 @@ export type { ToolInvocationState } from "./contentBlocks";
 import { Hint } from "@ginkgolab/components/ui/hint";
 import { Skeleton } from "@ginkgolab/components/ui/skeleton";
 import { MarkdownContent } from "./MarkdownContent";
-import { extractUiSpec } from "@/lib/extractUiSpec";
 import { useLocale } from "@/i18n";
-import { captureDashboardQueries } from "@ginkgolab/components/dashboard-capture";
 import { toast } from "@/lib/toast";
-import type { FavoriteDashboardInput, FavoriteResult } from "@/hooks/useDashboards";
 
 export interface FinopsCostAnnotation {
   type: "finops_cost";
@@ -81,28 +82,25 @@ function extractFallbackAnnotation(annotations?: unknown[]): ModelFallbackAnnota
   return undefined;
 }
 
-interface UIPart {
-  type: string;
-  text?: string;
-  toolInvocation?: ToolInvocationState;
-  reasoning?: string;
-  [key: string]: unknown;
-}
-
 interface MessageItemProps {
   msg: ViewModelMessage;
   isStreaming: boolean;
+  /** 会话 ID（透传给内容块扩展上下文） */
+  sessionId?: string;
+  /** 该消息之前最近一条用户提问（透传给内容块扩展上下文） */
+  precedingPrompt?: string;
   /** 当前会话启用源（工具调用归因展示）；memo 靠引用稳定，由父层 useMemo 供给 */
   activeSources?: { id: string; name: string }[];
   onRendererAction: (action: RendererAction) => void;
   /** 打印导出：目标消息标记与触发回调（见 MessageList 打印状态机） */
   isPrintTarget?: boolean;
-  onPrintDashboard?: (id: string) => void;
-  /** 看板工具条标题与导出能力（能力注入：由当前应用声明） */
-  dashboardTitle?: string;
-  dashboardExportEnabled?: boolean;
-  /** 应用声明的看板组件库（应用看板扩展点：未声明时关闭看板提取与渲染） */
-  dashboardLibrary?: unknown;
+  onPrintMessage?: (id: string) => void;
+  /** 应用声明的 UiSpec 组件库（围栏块渲染；未声明时关闭围栏提取与渲染） */
+  uiSpecLibrary?: unknown;
+  /** 应用声明的消息内容块扩展组件（领域中立通用槽位） */
+  MessageBlockExtension?: React.ComponentType<MessageBlockExtensionProps>;
+  /** 宿主签发的带鉴权请求函数（透传给内容块扩展；缺省裸 fetch） */
+  request?: (path: string, init?: RequestInit) => Promise<Response>;
   /** 围栏块流式状态条文案（应用经 AppClientContract.streamingHint 声明） */
   streamingHint?: string;
   /** 此消息之后是否存在用户轮次（HITL 卡生命周期判定：用户推进即挂起失效） */
@@ -113,13 +111,6 @@ interface MessageItemProps {
   toolRenderers?: AppToolRendererSpec[];
   /** 人机协同审批规则列表（应用声明注入） */
   approvalRules?: AppToolApprovalRule[];
-  /** 看板收藏：该消息是否已收藏（按 origin.messageId 判定）与收藏触发 */
-  isFavorited?: boolean;
-  isFavoritePending?: boolean;
-  onFavoriteDashboard?: (messageId: string) => void;
-  /** 画布钉选：是否已钉选至右侧协同画布及触发回调 */
-  isPinned?: boolean;
-  onPinDashboard?: (messageId: string, dsl: string, title?: string) => void;
   /** 会话操作：从该消息分叉新会话；回滚到该用户消息重问（仅 user 消息展示） */
   onForkMessage?: (messageId: string) => void;
   onRewindMessage?: (messageId: string) => void;
@@ -243,42 +234,6 @@ const ReasoningViewer = React.memo(function ReasoningViewer({
   );
 });
 
-/** 控制面工具（编排层协议，非业务操作）：不出现在用户可见的工具时间线 */
-const CONTROL_PLANE_TOOLS = new Set(["finish_task"]);
-
-/**
- * 可见块末位标记重算：隐藏的控制面工具 part（finish_task 等）不产生可见块，
- * 若沿原始 parts 下标判 isLast，正文块会被判成「非末块」→ 流式 caret/思考态消失，
- * 页面在后台仍生成隐藏工具调用时看起来已经停住。
- */
-function markLastVisibleBlock(blocks: ContentBlock[]): ContentBlock[] {
-  const lastIndex = blocks.length - 1;
-  blocks.forEach((block, index) => {
-    if (block.type === "text" || block.type === "reasoning") {
-      block.isLast = index === lastIndex;
-    }
-  });
-  return blocks;
-}
-
-/**
- * 流式 assistant 消息是否尚无任何可见内容：
- * ai@5 的 UI 流先发 start 分块，useChat 会立即物化一条空 assistant 消息（parts=[]）。
- * 若照常渲染就是空白气泡（白框 + 光标），直到首个 reasoning/text 分块抵达。
- * 该阶段应继续展示「AI 正在分析意图…」加载卡，保持与旧版一致的首响应等待体验。
- */
-function isEmptyStreamingAssistantMessage(msg: ViewModelMessage): boolean {
-  if (msg.role !== "assistant") return false;
-  if (msg.content.trim().length > 0) return false;
-  const raw = msg as unknown as {
-    parts?: unknown[];
-    toolInvocations?: unknown[];
-  };
-  const hasParts = Array.isArray(raw.parts) && raw.parts.length > 0;
-  const hasTools = Array.isArray(raw.toolInvocations) && raw.toolInvocations.length > 0;
-  return !hasParts && !hasTools;
-}
-
 /**
  * 单条消息（memo 化）。流式期间仅最后一条消息的 content/parts 变化，
  * 历史消息跳过重渲染与 ginkgo DSL 的重复 AST 解析。
@@ -289,22 +244,21 @@ const MessageItem = React.memo(function MessageItem({
   activeSources,
   onRendererAction,
   isPrintTarget = false,
-  onPrintDashboard,
-  dashboardTitle,
-  dashboardExportEnabled = false,
-  dashboardLibrary,
+  onPrintMessage,
+  uiSpecLibrary,
+  MessageBlockExtension,
+  // 可选（顶层 MessageList 由 ChatDashboard 传 authedFetch）；缺省时扩展槽不挂载（fail-closed，
+  // 与 uiSpecLibrary 门闩同模式）——契约 MessageBlockExtensionProps.request 必填，绝不编造裸 fetch
+  request: authedRequest,
   streamingHint,
   hasLaterUserMessage,
   messageExtensions,
   toolRenderers,
   approvalRules,
-  isFavorited = false,
-  isFavoritePending = false,
-  onFavoriteDashboard,
-  isPinned = false,
-  onPinDashboard,
   onForkMessage,
   onRewindMessage,
+  sessionId,
+  precedingPrompt,
 }: MessageItemProps) {
   const { t } = useLocale();
   // planConfirm patterns（输出语言轴，评审 R1）：经 useSyncExternalStore 订阅
@@ -354,111 +308,20 @@ const MessageItem = React.memo(function MessageItem({
 
   // 流式末尾仍在输出隐藏的控制面工具（finish_task 等）：消息区没有任何可见变化，
   // 需要给一个明确的「仍在处理」指示，否则页面看起来已停住而后台其实在跑。
-  const trailingControlPlaneActivity = (() => {
-    if (!isStreaming) return false;
-    const list = Array.isArray(parts) ? parts : [];
-    for (let i = list.length - 1; i >= 0; i -= 1) {
-      const p = list[i] as { type?: string; toolInvocation?: { toolName?: string } } | null;
-      if (!p) continue;
-      if (p.type === "step-start") continue;
-      if (p.type === "tool-invocation" && p.toolInvocation?.toolName) {
-        return CONTROL_PLANE_TOOLS.has(p.toolInvocation.toolName);
-      }
-      return false;
-    }
-    return false;
-  })();
+  const trailingControlPlaneActivity = hasTrailingControlPlaneActivity(
+    parts,
+    isStreaming
+  );
 
-  // 将消息解析为按真实执行顺序排列的内容块（文本/工具/思考）
+  // 将消息解析为按真实执行顺序排列的内容块（文本/工具/思考；纯逻辑见 contentBlocks.ts）
   const blocks = useMemo<ContentBlock[]>(() => {
-    // 控制面工具（编排层协议，非业务操作）：不出现在用户可见的工具时间线。
-    // finishSummary 等数据层消费仍走 rawMsg.toolInvocations，不受此渲染过滤影响。
-    const supportsDashboard = Boolean(dashboardLibrary);
-
-    // 1. 若存在 AI SDK 的 parts 数组，按真实执行流构建交错分块
-    if (Array.isArray(parts) && parts.length > 0) {
-      const result: ContentBlock[] = [];
-      let currentTools: ToolInvocationState[] = [];
-      let currentToolsKey = "";
-
-      const flushTools = () => {
-        if (currentTools.length > 0) {
-          result.push({
-            type: "tools",
-            id: currentToolsKey,
-            tools: currentTools,
-          });
-          currentTools = [];
-          currentToolsKey = "";
-        }
-      };
-
-      parts.forEach((part, idx) => {
-        if (part.type === "tool-invocation" && part.toolInvocation) {
-          if (CONTROL_PLANE_TOOLS.has(part.toolInvocation.toolName)) {
-            return;
-          }
-          if (currentTools.length === 0) {
-            currentToolsKey = `tools-${result.length}-${part.toolInvocation.toolCallId || idx}`;
-          }
-          currentTools.push(part.toolInvocation);
-        } else {
-          flushTools();
-          if (part.type === "text" && typeof part.text === "string") {
-            const { textPart, uiSpecPart, isClosed } = supportsDashboard
-              ? extractUiSpec(part.text)
-              : { textPart: part.text, uiSpecPart: "", isClosed: true };
-            result.push({
-              type: "text",
-              id: `text-${idx}`,
-              textPart,
-              uiSpecPart,
-              isClosed,
-              isLast: idx === parts.length - 1,
-            });
-          } else if (part.type === "reasoning" && typeof part.reasoning === "string") {
-            result.push({
-              type: "reasoning",
-              id: `reasoning-${idx}`,
-              reasoning: part.reasoning,
-              isLast: idx === parts.length - 1,
-            });
-          }
-        }
-      });
-      flushTools();
-
-      // ===== 消息内冗余去重与防御（纯函数，见 contentBlocks.ts）：避免单条回复渲染两套一模一样的报告与看板 =====
-      return markLastVisibleBlock(dedupeContentBlocks(result));
-    }
-
-    // 2. 兜底回退：兼容无 parts 消息（历史会话或非流式消息）
-    const { textPart, uiSpecPart, isClosed } = supportsDashboard
-      ? extractUiSpec(rawContent)
-      : { textPart: rawContent, uiSpecPart: "", isClosed: true };
-    const result: ContentBlock[] = [];
-    const visibleTools = toolInvocations?.filter(
-      (inv) => !CONTROL_PLANE_TOOLS.has(inv.toolName)
-    );
-    if (visibleTools && visibleTools.length > 0) {
-      result.push({
-        type: "tools",
-        id: "fallback-tools",
-        tools: visibleTools,
-      });
-    }
-    if (textPart || uiSpecPart || !toolInvocations || toolInvocations.length === 0) {
-      result.push({
-        type: "text",
-        id: "fallback-text",
-        textPart,
-        uiSpecPart,
-        isClosed,
-        isLast: true,
-      });
-    }
-    return markLastVisibleBlock(result);
-  }, [rawContent, parts, toolInvocations, dashboardLibrary]);
+    return buildContentBlocks({
+      rawContent,
+      parts,
+      toolInvocations,
+      supportsUiSpec: Boolean(uiSpecLibrary),
+    });
+  }, [rawContent, parts, toolInvocations, uiSpecLibrary]);
 
   if (msg.role === "user") {
     // 图片附件缩略图（引用 URL 指向 /api/workspace 只读投影；上传白名单保证仅位图）
@@ -668,102 +531,47 @@ const MessageItem = React.memo(function MessageItem({
                 </div>
               )}
 
-              {/* 流式渐进式渲染 UiSpec Lang 界面 */}
+              {/* 流式渐进式渲染 UiSpec Lang 界面（围栏块渲染由应用声明的 UiSpec 组件库启用） */}
               {block.uiSpecPart && (
                 <div className="mt-5 space-y-4">
-                  <div className="no-print flex items-center justify-between text-xs font-semibold text-foreground-faint uppercase tracking-wider">
-                      <div className="flex items-center gap-2">
-                      <Sparkles className="w-3.5 h-3.5 text-brand-fg" />
-                      <span>{dashboardTitle ?? t("dashboard.fallbackTitle")}</span>
-                      {isStreaming && block.isLast ? (
-                        <span className="text-2xs text-brand-fg font-normal lowercase flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-brand-solid animate-ping"></span>
-                          streaming...
-                        </span>
-                      ) : !isStreaming && block.isClosed === false ? (
-                        <span className="text-2xs bg-warning-soft text-warning-fg-strong px-1.5 py-0.5 rounded font-normal">
-                          {t("chat.truncatedBadge")}
-                        </span>
-                      ) : (
-                        <span className="text-2xs bg-success-soft text-success-fg px-1.5 py-0.5 rounded font-normal">
-                          {t("chat.readyBadge")}
-                        </span>
-                      )}
+                  {!isStreaming && block.isClosed === false ? (
+                    <div className="no-print">
+                      <span className="text-2xs bg-warning-soft text-warning-fg-strong px-1.5 py-0.5 rounded font-normal">
+                        {t("chat.truncatedBadge")}
+                      </span>
                     </div>
-                    <div className="flex items-center gap-0.5">
-                      {onPinDashboard && (
-                        <Hint label={isPinned ? t("chat.pinnedHint") : t("chat.pinHint")}>
-                          <button
-                            type="button"
-                            onClick={() => onPinDashboard(msg.id, block.uiSpecPart)}
-                            disabled={isStreaming}
-                            aria-label={isPinned ? t("chat.pinnedAria", { id: msg.id }) : t("chat.pinAria", { id: msg.id })}
-                            className={`flex items-center gap-1 text-2xs normal-case tracking-normal px-1.5 py-0.5 rounded transition-colors disabled:opacity-40 disabled:pointer-events-none ${
-                              isPinned
-                                ? "text-brand-fg bg-brand-soft font-medium"
-                                : "text-foreground-faint hover:text-brand-fg hover:bg-brand-soft"
-                            }`}
-                          >
-                            <Pin className={`w-3 h-3 ${isPinned ? "fill-current" : ""}`} />
-                            <span>{isPinned ? t("chat.pinned") : t("chat.pin")}</span>
-                          </button>
-                        </Hint>
-                      )}
-                      {onFavoriteDashboard && (
-                        <button
-                          type="button"
-                          onClick={() => onFavoriteDashboard(msg.id)}
-                          disabled={isStreaming || isFavoritePending}
-                          aria-label={
-                            isFavorited
-                              ? t("chat.favoritedAria")
-                              : t("chat.favoriteAria", { id: msg.id })
-                          }
-                          title={
-                            isFavorited
-                              ? t("chat.favoritedTitle")
-                              : t("chat.favoriteTitle")
-                          }
-                          className={`flex items-center gap-1 text-2xs normal-case tracking-normal px-1.5 py-0.5 rounded transition-colors disabled:opacity-40 disabled:pointer-events-none ${
-                            isFavorited
-                              ? "text-warning-fg hover:bg-warning-soft"
-                              : "text-foreground-faint hover:text-warning-fg hover:bg-warning-soft"
-                          }`}
-                        >
-                          {isFavoritePending ? (
-                            <Loader2 className="w-3 h-3 animate-spin" />
-                          ) : (
-                            <Star
-                              className={`w-3 h-3 ${isFavorited ? "fill-current" : ""}`}
-                            />
-                          )}
-                          <span>{isFavorited ? t("chat.favorited") : t("chat.favorite")}</span>
-                        </button>
-                      )}
-                      {dashboardExportEnabled && (
-                        <Hint label={t("chat.exportPdfHint")}>
-                          <button
-                            type="button"
-                            onClick={() => onPrintDashboard?.(msg.id)}
-                            disabled={isStreaming}
-                            aria-label={t("chat.exportPdfAria", { id: msg.id })}
-                            className="flex items-center gap-1 text-2xs normal-case tracking-normal text-foreground-faint hover:text-brand-fg px-1.5 py-0.5 rounded hover:bg-brand-soft disabled:opacity-40 disabled:pointer-events-none transition-colors"
-                          >
-                            <Printer className="w-3 h-3" />
-                            <span>{t("chat.exportPdf")}</span>
-                          </button>
-                        </Hint>
-                      )}
-                    </div>
-                  </div>
-
-                  <UiSpecRenderer
-                    content={block.uiSpecPart}
-                    isStreaming={isStreaming && block.isLast}
-                    onAction={onRendererAction}
-                    library={dashboardLibrary}
-                    streamingLabel={streamingHint}
-                  />
+                  ) : null}
+                  {MessageBlockExtension && authedRequest ? (
+                    <MessageBlockExtension
+                      kind="fenced"
+                      language="ginkgo"
+                      raw={block.uiSpecPart}
+                      messageId={msg.id}
+                      sessionId={sessionId}
+                      isStreaming={isStreaming && block.isLast}
+                      request={authedRequest}
+                      onPrint={onPrintMessage ? () => onPrintMessage(msg.id) : undefined}
+                      notify={toast}
+                      precedingPrompt={precedingPrompt}
+                      activeSources={activeSources}
+                      toolCalls={(toolInvocations ?? []).map((inv) => ({
+                        toolName: inv.toolName,
+                        args: inv.args as Record<string, unknown> | undefined,
+                        result: inv.result,
+                      }))}
+                    />
+                  ) : null}
+                  {uiSpecLibrary ? (
+                    <UiSpecRenderer
+                      content={block.uiSpecPart}
+                      isStreaming={isStreaming && block.isLast}
+                      onAction={onRendererAction}
+                      // 契约面 uiSpecLibrary 为 unknown（安装形态经 IIFE 下发），渲染器面为
+                      // 严格 Library——边界桥接在此收口（门闩已保证非空，组件内零断言）
+                      library={uiSpecLibrary as Parameters<typeof UiSpecRenderer>[0]["library"]}
+                      streamingLabel={streamingHint}
+                    />
+                  ) : null}
 
                   {/* 截断兜底引导：由于达到 Token 长度限制中途截断时，提示用户并提供一键续写按钮 */}
                   {!isStreaming && block.isClosed === false && (
@@ -786,7 +594,7 @@ const MessageItem = React.memo(function MessageItem({
                           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-foreground text-background hover:bg-foreground-strong transition-colors shadow-2xs cursor-pointer select-none"
                         >
                           <Play className="w-3.5 h-3.5 fill-current" />
-                          <span>{t("chat.resumeDashboard")}</span>
+                          <span>{t("chat.resumeUiSpec")}</span>
                         </button>
                       </div>
                     </div>
@@ -953,21 +761,12 @@ interface MessageListProps {
   activeSources?: { id: string; name: string }[];
   onRendererAction: (action: RendererAction) => void;
   onReload: () => void;
-  /** 看板收藏：已收藏消息 id 集合（按收藏记录 origin.messageId 判定） */
-  favoritedMessageIds?: Set<string>;
-  /** 收藏回调：MessageList 组装 dsl/prompt/sourceNames/origin.messageId，sessionId 由上层补齐 */
-  onFavoriteDashboard?: (
-    input: FavoriteDashboardInput
-  ) => Promise<FavoriteResult>;
-  /** 画布钉选：当前钉选的消息 ID 与钉选回调 */
-  pinnedMessageId?: string | null;
-  onPinDashboard?: (messageId: string, dsl: string, title?: string) => void;
-  /** 看板工具条标题（能力注入：由当前应用声明，缺省「动态看板」） */
-  dashboardTitle?: string;
-  /** 看板导出 PDF 能力开关（能力注入：未开启时不渲染导出按钮） */
-  dashboardExportEnabled?: boolean;
-  /** 应用声明的看板组件库（应用看板扩展点：未声明时关闭看板提取与渲染） */
-  dashboardLibrary?: unknown;
+  /** 应用声明的 UiSpec 组件库（围栏块渲染；未声明时关闭围栏提取与渲染） */
+  uiSpecLibrary?: unknown;
+  /** 应用声明的消息内容块扩展组件（领域中立通用槽位） */
+  MessageBlockExtension?: React.ComponentType<MessageBlockExtensionProps>;
+  /** 宿主签发的带鉴权请求函数（透传给内容块扩展；缺省裸 fetch） */
+  request?: (path: string, init?: RequestInit) => Promise<Response>;
   /** 围栏块流式状态条文案（应用经 AppClientContract.streamingHint 声明） */
   streamingHint?: string;
   /** 此消息之后是否存在用户轮次（HITL 卡生命周期判定：用户推进即挂起失效） */
@@ -1001,13 +800,9 @@ export function MessageList({
   activeSources,
   onRendererAction,
   onReload,
-  favoritedMessageIds,
-  onFavoriteDashboard,
-  pinnedMessageId,
-  onPinDashboard,
-  dashboardTitle,
-  dashboardExportEnabled,
-  dashboardLibrary,
+  uiSpecLibrary,
+  MessageBlockExtension,
+  request,
   streamingHint,
   messageExtensions,
   toolRenderers,
@@ -1168,89 +963,9 @@ export function MessageList({
    */
   const [printTargetId, setPrintTargetId] = useState<string | null>(null);
 
-  const handlePrintDashboard = useCallback((id: string) => {
+  const handlePrintMessage = useCallback((id: string) => {
     setPrintTargetId(id);
   }, []);
-
-  /**
-   * 看板收藏：按消息组装收藏载荷（dsl 提取自消息内容；prompt 取该消息之前
-   * 最近一条用户提问；sourceNames 归档当前启用源名称；origin.messageId 用于
-   * 重复收藏覆盖判定）。活看板生成期捕获（P2-A）：从该消息自身的 execute 轮
-   * 工具调用记录提取「被看板组件直接引用的取数查询」，随载荷入服务端看板库；
-   * 捕获失败或无直取数组件时静默降级为纯快照收藏。结果 toast：新收藏/覆盖
-   * 更新/失败（含 413 等服务端错误）。
-   */
-  const [pendingFavoriteId, setPendingFavoriteId] = useState<string | null>(null);
-
-  const handleFavoriteDashboard = useCallback(
-    async (msgId: string) => {
-      if (!onFavoriteDashboard || !dashboardLibrary) return;
-      const idx = messages.findIndex((m) => m.id === msgId);
-      if (idx < 0) return;
-      const { uiSpecPart } = extractUiSpec(messages[idx].content);
-      if (!uiSpecPart) return;
-
-      // 向前找最近一条用户提问作为「重新分析」种子
-      let prompt: string | undefined;
-      for (let i = idx - 1; i >= 0; i--) {
-        if (messages[i].role === "user") {
-          prompt = messages[i].content;
-          break;
-        }
-      }
-
-      // SAFETY: 同 MessageItem——ViewModelMessage 契约（v5 归一化后 parts 含 tool-invocation / text），
-      // 仅做可选读取；若 toolInvocations 为空但存在 parts，从 parts 中归集工具调用；捕获引擎内部吞错，绝不阻塞收藏主流程
-      const rawTargetMsg = messages[idx] as unknown as {
-        toolInvocations?: ToolInvocationState[];
-        parts?: UIPart[];
-      };
-      let toolInvocations = rawTargetMsg.toolInvocations || [];
-      if (toolInvocations.length === 0 && Array.isArray(rawTargetMsg.parts)) {
-        toolInvocations = rawTargetMsg.parts
-          .filter(
-            (p): p is { type: "tool-invocation"; toolInvocation: ToolInvocationState } =>
-              p.type === "tool-invocation" && !!p.toolInvocation
-          )
-          .map((p) => p.toolInvocation);
-      }
-      const capture = captureDashboardQueries(
-        uiSpecPart,
-        toolInvocations,
-        activeSources ?? []
-      );
-
-      const wasFavorited = favoritedMessageIds?.has(msgId) ?? false;
-      setPendingFavoriteId(msgId);
-      try {
-        const res = await onFavoriteDashboard({
-          dsl: uiSpecPart,
-          prompt,
-          sourceNames: activeSources?.map((s) => s.name),
-          origin: { messageId: msgId },
-          // 空捕获不携带字段（服务端视为未提供；重复收藏时也无需清空——
-          // 旧记录若已有捕获，同消息重跑 execute 后捕获会整体覆盖）
-          ...(capture.queries.length > 0
-            ? {
-                queries: capture.queries,
-                bindings: capture.bindings,
-                ...(capture.transforms
-                  ? { transforms: capture.transforms }
-                  : {}),
-              }
-            : {}),
-        });
-        if (res.ok) {
-          toast(wasFavorited ? t("chat.toast.favoriteUpdated") : t("chat.toast.favorited"), "success");
-        } else {
-          toast(res.error || t("chat.toast.favoriteFailed"), "error");
-        }
-      } finally {
-        setPendingFavoriteId(null);
-      }
-    },
-    [messages, onFavoriteDashboard, favoritedMessageIds, activeSources, dashboardLibrary, t]
-  );
 
   useEffect(() => {
     if (!printTargetId) return;
@@ -1267,6 +982,17 @@ export function MessageList({
       document.body.classList.remove("print-mode");
     };
   }, [printTargetId]);
+
+  // 每条消息的「之前最近一条用户提问」（通用对话上下文，供内容块扩展消费）
+  const precedingPrompts = useMemo(() => {
+    const map = new Map<string, string | undefined>();
+    let lastUser: string | undefined;
+    for (const m of messages) {
+      map.set(m.id, lastUser);
+      if (m.role === "user") lastUser = m.content;
+    }
+    return map;
+  }, [messages]);
 
   return (
     <div className="relative flex-1 min-h-0">
@@ -1299,22 +1025,17 @@ export function MessageList({
           activeSources={activeSources}
           onRendererAction={onRendererAction}
           isPrintTarget={printTargetId === msg.id}
-          onPrintDashboard={handlePrintDashboard}
-          isFavorited={favoritedMessageIds?.has(msg.id) ?? false}
-          isFavoritePending={pendingFavoriteId === msg.id}
-          isPinned={pinnedMessageId === msg.id}
-          onPinDashboard={onPinDashboard}
-          dashboardTitle={dashboardTitle}
-          dashboardExportEnabled={dashboardExportEnabled}
-          dashboardLibrary={dashboardLibrary}
+          onPrintMessage={handlePrintMessage}
+          uiSpecLibrary={uiSpecLibrary}
+          MessageBlockExtension={MessageBlockExtension}
+          request={request}
+          sessionId={sessionId}
+          precedingPrompt={precedingPrompts.get(msg.id)}
           streamingHint={streamingHint}
           hasLaterUserMessage={laterUserFlags[index]}
           messageExtensions={messageExtensions}
           toolRenderers={toolRenderers}
           approvalRules={approvalRules}
-          onFavoriteDashboard={
-            onFavoriteDashboard ? handleFavoriteDashboard : undefined
-          }
           onForkMessage={onForkMessage}
           onRewindMessage={onRewindMessage}
         />

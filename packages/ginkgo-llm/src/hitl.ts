@@ -25,19 +25,25 @@ export interface HumanInputToolDeps {
 }
 
 /**
- * HITL 挂起工具（平台级，full 档装配；plan 档模型本就以文本提问）：
- * 模型发起 request_human_input → 挂起态持久化到会话通道（循 pendingPlan 先例）+
- * 时间线注解并行下发（宿主卡片渲染数据）；用户回应后的下一 run 注入 Pending Human
- * Input 系统段并清除标记——从对话流自然恢复。
+ * HITL 挂起工具（平台级，**全档装配**，2026-12-22 放开 plan 门控）：
+ * 执行期缺输入/凭证/二次确认时挂起任务；规划期用于**阻塞性**关键决策征询
+ * （不问就无法产出可靠方案的问题——方案本身的最终确认仍走结尾征询句 +
+ * planConfirm 卡，不用本工具替代）。
+ *
+ * 机制：模型发起 request_human_input → 挂起态持久化到会话通道（循 pendingPlan
+ * 先例）+ 时间线注解并行下发（宿主卡片渲染数据）；用户回应后的下一 run 注入
+ * Pending Human Input 系统段并清除标记——从对话流自然恢复。
  */
 export function createHumanInputTool(deps: HumanInputToolDeps) {
   const { telemetry, runId, sessionIdForEvents, dataStream, sessions, clientSessionId, onSuspended } = deps;
   return zodTool({
     description:
-      "任务执行中需要用户补充信息/凭证/二次确认时，发起人工输入请求。发起后本轮任务暂停：" +
-      "请求以卡片形式呈现在时间线，用户在对话中直接回应即可继续。用户表示取消或无法提供时，" +
-      "下一轮调用 finish_task(status: insufficient_data) 如实收尾，不要虚构缺失信息。" +
-      "非必要不滥用——能自行推进的部分先推进完再问。",
+      "需要用户补充信息/凭证/拍板关键决策/二次确认时，发起人工输入请求。发起后本轮暂停：" +
+      "请求以卡片形式呈现在时间线，用户在对话中直接回应即可继续。使用纪律：" +
+      "只问阻塞推进的问题，一次一张卡、聚焦单一决策；能自行推进或可合理假设的部分先推进完再问。" +
+      "规划阶段：仅当存在不问就无法产出可靠方案的阻塞性关键未决问题时使用，全部明确后再输出" +
+      "完整方案并以确认收尾——方案整体的确认走结尾征询句，不用本工具替代。用户表示取消或" +
+      "无法提供时，下一轮调用 finish_task(status: insufficient_data) 如实收尾，不要虚构缺失信息。",
     inputSchema: z.object({
       purpose: z
         .enum(["question", "credentials", "confirmation", "external_action"])

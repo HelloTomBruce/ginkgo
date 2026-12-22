@@ -12,6 +12,7 @@ import * as React from "react";
 import * as jsxRuntime from "react/jsx-runtime";
 import {
   createLibrary,
+  createParser,
   defineComponent,
   useTriggerAction,
   useSetFieldValue,
@@ -31,6 +32,13 @@ export interface GinkgoClientRuntime {
   createLibrary: typeof createLibrary;
   /** 组件定义构造器（应用自持组件的 Def 创建） */
   defineComponent: typeof defineComponent;
+  /**
+   * UiSpec DSL 解析器（底座能力）：插件侧对围栏 DSL 做结构化消费
+   * （analytics 的活看板生成期捕获 captureDashboardQueries 用），与渲染器
+   * 同源保证组件命名映射一致。旧宿主未暴露时为 undefined——消费方需容错
+   * （捕获链路降级为纯快照收藏，不阻塞主流程）。
+   */
+  createParser?: typeof createParser;
   /**
    * 渲染动作触发器（底座能力）：插件卡片在消息内经 Renderer 上下文发出
    * 结构化动作（RendererAction 协议，宿主 handleRendererAction 统一承接）。
@@ -167,6 +175,7 @@ if (typeof window !== "undefined") {
     React,
     jsxRuntime,
     createLibrary,
+    createParser,
     defineComponent,
     useTriggerAction,
     useSetFieldValue,

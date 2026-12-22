@@ -4,7 +4,6 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./layout/Root": "./src/layout/Root.tsx",
     "./primitives/SlideThumbnails": "./src/primitives/SlideThumbnails.tsx",
     "./primitives/slideThumbnailsProps": "./src/primitives/slideThumbnailsProps.ts",
     "./primitives/slideThumbnailsServer": "./src/primitives/slideThumbnailsServer.ts",
@@ -35,9 +34,7 @@
     "./ui/tabs-radix": "./src/ui/tabs-radix.tsx",
     "./ui/tooltip": "./src/ui/tooltip.tsx",
     "./ui/dialog-plain": "./src/ui/dialog-plain.tsx",
-    "./dashboard": "./src/dashboard/index.ts",
-    "./dashboard-capture": "./src/dashboard/dashboardCapture.ts",
-    "./dashboard-library": "./src/dashboard/useDashboardLibrary.ts"
+    "./layout/Root": "./src/layout/Root.tsx"
   },
   "scripts": {
     "test": "vitest run",
@@ -46,7 +43,6 @@
   },
   "dependencies": {
     "@ginkgolab/app-sdk": "workspace:*",
-    "@ginkgolab/chart-spec": "workspace:*",
     "@openuidev/lang-core": "^0.3.1",
     "@openuidev/react-lang": "^0.3.1",
     "lucide-react": "^1.73.0",
@@ -83,10 +79,6 @@
       ".": {
         "types": "./dist/index.d.ts",
         "import": "./dist/index.js"
-      },
-      "./layout/Root": {
-        "types": "./dist/layout/Root.d.ts",
-        "import": "./dist/layout/Root.js"
       },
       "./primitives/SlideThumbnails": {
         "types": "./dist/primitives/SlideThumbnails.d.ts",
@@ -178,17 +170,9 @@
         "types": "./dist/ui/dialog-plain.d.ts",
         "import": "./dist/ui/dialog-plain.js"
       },
-      "./dashboard": {
-        "types": "./dist/dashboard.d.ts",
-        "import": "./dist/dashboard.js"
-      },
-      "./dashboard-capture": {
-        "types": "./dist/dashboard-capture.d.ts",
-        "import": "./dist/dashboard-capture.js"
-      },
-      "./dashboard-library": {
-        "types": "./dist/dashboard-library.d.ts",
-        "import": "./dist/dashboard-library.js"
+      "./layout/Root": {
+        "types": "./dist/layout/Root.d.ts",
+        "import": "./dist/layout/Root.js"
       }
     }
   },

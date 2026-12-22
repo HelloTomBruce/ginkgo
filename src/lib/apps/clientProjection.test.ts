@@ -11,11 +11,9 @@ describe("buildClientProjection 客户端契约投影", () => {
       presetQueries: [{ text: "试例", category: "演示" }],
       defaultSessionTitle: "新演示",
       defaultInteractionMode: "plan",
-      workspaceView: "files",
       workspaceMount: true,
       workspaceTitle: "产物",
       sidebarTabs: [{ key: "presets", label: "推荐", icon: "Compass" }],
-      dashboardToolbar: { title: "动态看板", pin: true },
       streamingHint: "正在渲染可视化…",
       messageExtensions: {
         planConfirm: {
@@ -32,10 +30,8 @@ describe("buildClientProjection 客户端契约投影", () => {
     expect(projection.presetQueries).toHaveLength(1);
     expect(projection.defaultSessionTitle).toBe("新演示");
     expect(projection.defaultInteractionMode).toBe("plan");
-    expect(projection.workspaceView).toBe("files");
     expect(projection.workspaceMount).toBe(true);
     expect(projection.sidebarTabs).toHaveLength(1);
-    expect(projection.dashboardToolbar?.pin).toBe(true);
     expect(projection.messageExtensions?.planConfirm?.patterns).toEqual(["请确认大纲"]);
     expect(projection.toolRenderers?.[0]?.renderer).toBe("diff");
     expect(projection.streamingHint).toBe("正在渲染可视化…");
@@ -70,27 +66,16 @@ describe("buildClientProjection 客户端契约投影", () => {
   });
 
   it("组件引用剥离并按存在性归一 hasWorkspace / hasInputAccessory", () => {
-    // canvas 视图无组件 → false（宿主无法通用渲染画布）
-    const canvasProjection = buildClientProjection({
+    // 无组件 → hasWorkspace false（归一：宿主渲染工作台需要组件存在）
+    const noComponent = buildClientProjection({
       welcomeMessage: "x",
       presetQueries: [],
       hasWorkspace: true,
-      workspaceView: "canvas",
       hasInputAccessory: true,
-    });
-    expect(canvasProjection.hasWorkspace).toBe(false);
-    expect(canvasProjection.hasInputAccessory).toBe(false);
-    expect(canvasProjection.WorkspaceComponent).toBeUndefined();
-    expect(canvasProjection.InputAccessoryComponent).toBeUndefined();
-
-    // files 视图无组件 → true（宿主 FilesWorkbenchPanel 通用兜底渲染）
-    const filesProjection = buildClientProjection({
-      welcomeMessage: "x",
-      presetQueries: [],
-      hasWorkspace: true,
-      workspaceView: "files",
-    });
-    expect(filesProjection.hasWorkspace).toBe(true);
+    } as unknown as AppClientContract);
+    expect(noComponent.hasInputAccessory).toBe(false);
+    expect(noComponent.WorkspaceComponent).toBeUndefined();
+    expect(noComponent.InputAccessoryComponent).toBeUndefined();
 
     const withComponents = buildClientProjection({
       welcomeMessage: "x",
@@ -154,15 +139,15 @@ describe("buildClientProjection 客户端契约投影", () => {
     ]);
   });
 
-  it("settingsSections / dashboardLibrary 整体丢弃（宿主无法渲染第三方组件）", () => {
+  it("settingsSections / uiSpecLibrary / MessageBlockExtension 整体丢弃（组件不可序列化投影）", () => {
     const projection = buildClientProjection({
       welcomeMessage: "x",
       presetQueries: [],
       settingsSections: [{ key: "ppt", label: "演示设置", Component: Dummy }],
-      dashboardLibrary: { some: "library" },
+      uiSpecLibrary: { some: "library" },
     } as unknown as AppClientContract);
     expect(projection.settingsSections).toBeUndefined();
-    expect(projection.dashboardLibrary).toBeUndefined();
+    expect((projection as unknown as Record<string, unknown>).uiSpecLibrary).toBeUndefined();
   });
 
   it("client 缺省返回最小合法契约", () => {
@@ -177,8 +162,7 @@ describe("buildClientProjection 客户端契约投影", () => {
         welcomeMessage: "x",
         presetQueries: [],
         hasWorkspace: true,
-        workspaceView: "canvas",
-        hasInputAccessory: true,
+          hasInputAccessory: true,
       },
       { hasClientEntry: true }
     );
@@ -209,9 +193,8 @@ const CONTRACT_FIELDS: Record<keyof AppClientContract, true> = {
   sidebarTabs: true,
   sidebarQuickActions: true,
   settingsSections: true,
-  dashboardLibrary: true,
-  dashboardToolbar: true,
-  workspaceView: true,
+  uiSpecLibrary: true,
+  MessageBlockExtension: true,
   workspaceMount: true,
   messageExtensions: true,
   toolRenderers: true,
@@ -229,8 +212,6 @@ const PASS_THROUGH_FIELDS = [
   "streamingHint",
   "workspaceTitle",
   "sidebarTabs",
-  "dashboardToolbar",
-  "workspaceView",
   "workspaceMount",
   "messageExtensions",
   "toolRenderers",
@@ -244,7 +225,7 @@ const STRIPPED_FIELDS = [
   "InputAccessoryComponent",
   "resolvePresetQueries",
 ] as const;
-const DROPPED_FIELDS = ["settingsSections", "dashboardLibrary"] as const;
+const DROPPED_FIELDS = ["settingsSections", "uiSpecLibrary", "MessageBlockExtension"] as const;
 
 describe("P1 守卫：契约字段 ↔ 投影行为强制同步", () => {
   it("分组穷举：每个契约字段都已归入投影语义分组", () => {
@@ -269,8 +250,6 @@ describe("P1 守卫：契约字段 ↔ 投影行为强制同步", () => {
       streamingHint: "生成中…",
       workspaceTitle: "wt",
       sidebarTabs: [{ key: "k", label: "l", icon: "i" }],
-      dashboardToolbar: { pin: true },
-      workspaceView: "files",
       workspaceMount: true,
       messageExtensions: { planConfirm: { patterns: ["p"], label: "l", actionPrompt: "ap" } },
       toolRenderers: [{ toolName: "t", renderer: "diff" }],
@@ -293,8 +272,6 @@ describe("P1 守卫：契约字段 ↔ 投影行为强制同步", () => {
     expect(projection.streamingHint).toBe("生成中…");
     expect(projection.workspaceTitle).toBe("wt");
     expect(projection.sidebarTabs).toHaveLength(1);
-    expect(projection.dashboardToolbar?.pin).toBe(true);
-    expect(projection.workspaceView).toBe("files");
     expect(projection.workspaceMount).toBe(true);
     expect(projection.messageExtensions?.planConfirm?.patterns).toEqual(["p"]);
     expect(projection.toolRenderers).toHaveLength(1);
@@ -304,6 +281,6 @@ describe("P1 守卫：契约字段 ↔ 投影行为强制同步", () => {
     expect(projection.resolvePresetQueries).toBeUndefined();
     // 丢弃组
     expect(projection.settingsSections).toBeUndefined();
-    expect(projection.dashboardLibrary).toBeUndefined();
+    expect((projection as unknown as Record<string, unknown>).uiSpecLibrary).toBeUndefined();
   });
 });

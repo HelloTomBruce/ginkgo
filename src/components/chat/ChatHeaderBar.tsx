@@ -3,7 +3,7 @@
 import { Bot, Settings, TrendingUp, PanelLeft, PanelLeftOpen } from "lucide-react";
 import { useLocale } from "@/i18n";
 
-type ViewMode = "chat-only" | "split" | "canvas-only";
+type ViewMode = "chat-only" | "split";
 
 /**
  * 顶部标题栏（纯展示 + 视图模式切换）。
@@ -21,8 +21,6 @@ export function ChatHeaderBar({
   viewMode,
   onChangeViewMode,
   onSelectSplitView,
-  workspaceView,
-  hasCanvasData,
   onOpenSettings,
 }: {
   isSidebarCollapsed: boolean;
@@ -34,11 +32,8 @@ export function ChatHeaderBar({
   hasWorkspace: boolean;
   viewMode: ViewMode;
   onChangeViewMode: (mode: ViewMode) => void;
-  /** 切换双栏协同（宿主在回调内完成最新看板提取） */
+  /** 切换双栏协同 */
   onSelectSplitView: () => void;
-  workspaceView: "canvas" | "files";
-  /** 画布全屏按钮的可用性（canvas 语义下无画布数据时禁用） */
-  hasCanvasData: boolean;
   onOpenSettings: () => void;
 }) {
   const { t } = useLocale();
@@ -104,19 +99,6 @@ export function ChatHeaderBar({
               title={t("header.view.splitHint")}
             >
               {t("header.view.split")}
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeViewMode("canvas-only")}
-              disabled={workspaceView === "canvas" && !hasCanvasData}
-              className={`px-2 py-1 rounded-md transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
-                viewMode === "canvas-only"
-                  ? "bg-card text-foreground font-medium shadow-xs"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-              title={workspaceView === "canvas" ? t("header.view.canvasHint") : t("header.view.fullHint")}
-            >
-              {workspaceView === "canvas" ? t("header.view.canvas") : t("header.view.full")}
             </button>
           </div>
         )}

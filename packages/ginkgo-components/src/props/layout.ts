@@ -3,7 +3,7 @@
  *
  * React 面（组件文件）与 Schema 面（serverLibrary）共同引用本文件——
  * 改字段只需改一处，Prompt 组件文档、AST 校验与浏览器渲染自动同步。
- * 本文件必须保持**零 React 依赖**（仅 zod / chart-spec），服务端才能安全引用。
+ * 本文件必须保持**零 React 依赖**（仅 zod），服务端才能安全引用。
  */
 import { z } from "zod";
 

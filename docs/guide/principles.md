@@ -4,7 +4,7 @@
 
 ## 1. 契约先行
 
-一切扩展点在 app-sdk 声明——client 声明 UI 能力（`dashboardToolbar` / `workspaceView` / `workspaceMount` / `messageExtensions` / `resolvePresetQueries` / 快捷动作 `Component`），server 声明运行时能力（`buildSystemPrompt` / `getTools` / `needsWorkspace` / `listArtifacts` / `refreshArtifact`）。
+一切扩展点在 app-sdk 声明——client 声明 UI 能力（`uiSpecLibrary` / `MessageBlockExtension` / `workspaceMount` / `messageExtensions` / `resolvePresetQueries` / 快捷动作 `Component`），server 声明运行时能力（`buildSystemPrompt` / `getTools` / `needsWorkspace` / `listArtifacts` / `refreshArtifact`）。
 
 新能力先进契约，再进实现；禁止绕过协议层私拉接线。
 

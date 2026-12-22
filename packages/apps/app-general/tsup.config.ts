@@ -48,7 +48,7 @@ const serverEntry = {
   external,
   // M3（产物审计实测）：ajv / ajv-formats 原经 @modelcontextprotocol/sdk
   // 传递链 phantom 依赖 runtime 闭包供给；内联进产物后闭包可收敛（阶段 2 白名单）。
-  noExternal: ["@ginkgolab/app-sdk", "@ginkgolab/app-kit", "@ginkgolab/chart-spec", "@ginkgolab/models", "@ginkgolab/components", "@ginkgolab/web", "ajv", "ajv-formats"] as (string | RegExp)[],
+  noExternal: ["@ginkgolab/app-sdk", "@ginkgolab/app-kit", "@ginkgolab/models", "@ginkgolab/components", "@ginkgolab/web", "ajv", "ajv-formats"] as (string | RegExp)[],
   banner: {
     js: "import { createRequire as __ginkgoCreateRequire } from 'node:module';\nconst require = __ginkgoCreateRequire(import.meta.url);",
   },

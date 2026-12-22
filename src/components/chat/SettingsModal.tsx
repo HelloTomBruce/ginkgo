@@ -45,7 +45,6 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@ginkgolab/components/ui/collapsible";
-import { Slider } from "@ginkgolab/components/ui/slider";
 import { RadioGroup, RadioGroupItem } from "@ginkgolab/components/ui/radio-group";
 import { DatasourceSettings } from "./datasources/DatasourceSettings";
 import { ProviderHeadersEditor } from "./ProviderHeadersEditor";
@@ -88,7 +87,6 @@ export interface SettingsModalProps {
   baseURL: string;
   model: string;
   accessToken: string;
-  temperature: string;
   reasoningEffort?: ReasoningEffort;
   onReasoningEffortChange?: (v: ReasoningEffort) => void;
   /** 最大输出 tokens（1024–65536），留空走服务端默认；Anthropic 端点必填 max_tokens */
@@ -106,7 +104,6 @@ export interface SettingsModalProps {
   onBaseURLChange: (v: string) => void;
   onModelChange: (v: string) => void;
   onAccessTokenChange: (v: string) => void;
-  onTemperatureChange: (v: string) => void;
   onMaxTokensChange: (v: string) => void;
   onMaxStepsChange?: (v: string) => void;
   onContextWindowChange?: (v: string) => void;
@@ -505,72 +502,77 @@ function ModelCatalogEditor({
           {t("settings.models.empty")}
         </div>
       ) : (
-        <div className="space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
-          {models.map((rawModel, idx) => {
-            const m = normalizeModel(rawModel);
-            const isCurrentEditing = editingIndex === idx;
+        <div className="space-y-1.5">
+          <p className="text-11 text-foreground-faint leading-normal px-0.5">
+            {t("settings.models.catalogHint")}
+          </p>
+          <div className="space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
+            {models.map((rawModel, idx) => {
+              const m = normalizeModel(rawModel);
+              const isCurrentEditing = editingIndex === idx;
 
-            return (
-              <div
-                key={`${m.id}-${idx}`}
-                className={`flex items-center justify-between p-2 rounded-lg border transition-colors ${
-                  isCurrentEditing
-                    ? "border-brand-border bg-brand-soft/30"
-                    : "border-border bg-card hover:border-border-strong"
-                }`}
-              >
-                <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
-                  <span className="font-mono font-medium text-foreground text-xs">{m.id}</span>
-                  {isReasoningModel(m.id, m) ? (
-                    <span className="text-2xs px-1.5 py-0.5 rounded bg-brand-soft border border-brand-soft-strong text-brand-fg font-medium flex items-center gap-1">
-                      <Sparkles className="w-2.5 h-2.5" />
-                      <span>{t("settings.models.reasoningBadge")}</span>
-                    </span>
-                  ) : null}
-                  {m.contextWindow && Number(m.contextWindow) > 0 ? (
-                    <span className="text-2xs px-1.5 py-0.5 rounded bg-surface-raised border border-border-subtle text-foreground-subtle font-mono">
-                      {t("settings.models.contextBadge", { size: Math.round(Number(m.contextWindow) / 1000) })}
-                    </span>
-                  ) : null}
-                  {m.maxTokens && Number(m.maxTokens) > 0 ? (
-                    <span className="text-2xs px-1.5 py-0.5 rounded bg-surface-raised border border-border-subtle text-foreground-subtle font-mono">
-                      {t("settings.models.outputBadge", { size: Math.round(Number(m.maxTokens) / 1024) })}
-                    </span>
-                  ) : null}
+              return (
+                <div
+                  key={`${m.id}-${idx}`}
+                  className={`flex items-center justify-between p-2 rounded-lg border transition-colors ${
+                    isCurrentEditing
+                      ? "border-brand-border bg-brand-soft/30"
+                      : "border-border bg-card hover:border-border-strong"
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                    <span className="font-mono font-medium text-foreground text-xs">{m.id}</span>
+                    {isReasoningModel(m.id, m) ? (
+                      <span className="text-2xs px-1.5 py-0.5 rounded bg-brand-soft border border-brand-soft-strong text-brand-fg font-medium flex items-center gap-1">
+                        <Sparkles className="w-2.5 h-2.5" />
+                        <span>{t("settings.models.reasoningBadge")}</span>
+                      </span>
+                    ) : null}
+                    {m.contextWindow && Number(m.contextWindow) > 0 ? (
+                      <span className="text-2xs px-1.5 py-0.5 rounded bg-surface-raised border border-border-subtle text-foreground-subtle font-mono">
+                        {t("settings.models.contextBadge", { size: Math.round(Number(m.contextWindow) / 1000) })}
+                      </span>
+                    ) : null}
+                    {m.maxTokens && Number(m.maxTokens) > 0 ? (
+                      <span className="text-2xs px-1.5 py-0.5 rounded bg-surface-raised border border-border-subtle text-foreground-subtle font-mono">
+                        {t("settings.models.outputBadge", { size: Math.round(Number(m.maxTokens) / 1024) })}
+                      </span>
+                    ) : null}
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0 ml-2">
+                    <button
+                      type="button"
+                      onClick={() => handleStartEdit(idx)}
+                      className="p-1 text-foreground-subtle hover:text-foreground hover:bg-muted rounded transition-colors cursor-pointer"
+                      title={t("settings.models.configTitle")}
+                      aria-label={t("settings.models.configAria", { id: m.id })}
+                    >
+                      <Sliders className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveModel(m.id)}
+                      className="p-1 text-foreground-faint hover:text-danger-fg hover:bg-danger-soft rounded transition-colors cursor-pointer"
+                      title={t("settings.models.removeTitle")}
+                      aria-label={t("settings.models.removeAria", { id: m.id })}
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
                 </div>
+              );
+            })}
+            </div>
+          </div>
+        )}
 
-                <div className="flex items-center gap-1 shrink-0 ml-2">
-                  <button
-                    type="button"
-                    onClick={() => handleStartEdit(idx)}
-                    className="p-1 text-foreground-subtle hover:text-foreground hover:bg-muted rounded transition-colors cursor-pointer"
-                    title={t("settings.models.configTitle")}
-                    aria-label={t("settings.models.configAria", { id: m.id })}
-                  >
-                    <Sliders className="w-3 h-3" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveModel(m.id)}
-                    className="p-1 text-foreground-faint hover:text-danger-fg hover:bg-danger-soft rounded transition-colors cursor-pointer"
-                    title={t("settings.models.removeTitle")}
-                    aria-label={t("settings.models.removeAria", { id: m.id })}
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* 模型参数编辑 / 添加面板 */}
-      {isAdding || editingIndex !== null ? (
-        <div className="p-3 rounded-xl border border-brand-border/60 bg-surface-sunken space-y-2.5">
-          <div className="flex items-center justify-between">
-            <span className="font-semibold text-xs text-foreground">
-              {editingIndex !== null ? t("settings.models.editParams") : t("settings.models.add")}
+        {/* 模型参数编辑 / 添加面板 */}
+        {isAdding || editingIndex !== null ? (
+          <div className="p-3 rounded-xl border border-brand-border/60 bg-surface-sunken space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="font-semibold text-xs text-foreground">
+                {editingIndex !== null ? t("settings.models.editParams") : t("settings.models.add")}
             </span>
             <span className="text-11 text-foreground-faint">
               {t("settings.models.perModelHint")}
@@ -799,7 +801,6 @@ export function SettingsModal({
   baseURL,
   model,
   accessToken,
-  temperature,
   reasoningEffort = "medium",
   onReasoningEffortChange,
   maxSteps = "",
@@ -810,7 +811,6 @@ export function SettingsModal({
   onBaseURLChange,
   onModelChange,
   onAccessTokenChange,
-  onTemperatureChange,
   onMaxStepsChange,
   onFallbackModelsChange,
   onProtocolChange,
@@ -1625,8 +1625,8 @@ export function SettingsModal({
               </div>
             )}
 
-            {/* 采样温度 (Temperature) 或 推理等级 (Reasoning Effort) 动态切换 */}
-            {isReasoningModel(activeModel || model) ? (
+            {/* 推理等级（Reasoning Effort，仅思考模型展示） */}
+            {isReasoningModel(activeModel || model) && (
               <div className="p-3.5 rounded-xl border border-border bg-card space-y-2.5">
                 <div className="flex items-center justify-between">
                   <label className="text-muted-foreground font-medium flex items-center gap-1.5">
@@ -1670,34 +1670,8 @@ export function SettingsModal({
                   {t("settings.reasoning.desc")}
                 </p>
               </div>
-            ) : (
-              <div className="p-3.5 rounded-xl border border-border bg-card space-y-2">
-                <div className="flex items-center justify-between">
-                  <label
-                    htmlFor="settings-temperature"
-                    className="text-muted-foreground font-medium flex items-center gap-1.5"
-                  >
-                    <Sliders className="w-3.5 h-3.5 text-brand-fg" />
-                    <span>{t("settings.temperature.label")}</span>
-                  </label>
-                  <span className="font-mono text-foreground font-medium text-xs">
-                    {temperature}
-                  </span>
-                </div>
-                <Slider
-                  id="settings-temperature"
-                  value={[Number(temperature) || 0]}
-                  min={0}
-                  max={2}
-                  step={0.1}
-                  onValueChange={([v]) => onTemperatureChange(String(v))}
-                  className="w-full"
-                />
-                <p className="text-11 text-foreground-faint leading-normal">
-                  {t("settings.temperature.desc")}
-                </p>
-              </div>
             )}
+
           </TabsContent>
 
           <TabsContent

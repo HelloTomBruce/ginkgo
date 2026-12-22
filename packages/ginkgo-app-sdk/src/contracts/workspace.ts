@@ -63,8 +63,6 @@ export interface AppSessionDetailProjection {
 
 /** 宿主注入给右侧工作台插槽的 Props */
 export interface AppWorkspaceProps {
-  /** 当前工作区的数据产物（如看板 DSL、文档内容、沙箱代码等） */
-  data: unknown;
   /** 当前会话 ID */
   sessionId?: string;
   /** 当前应用 ID */
@@ -126,6 +124,13 @@ export interface AppSidebarTabProps {
   appId: string;
   /** 点击推荐项/快捷指令填入输入框回调 */
   onSelectPrompt?: (prompt: string) => void;
+  /**
+   * 宿主签发的带鉴权请求函数（语义同 AppSettingsSectionProps.request）：
+   * 面板组件访问应用自有 REST（经其 httpHandlers）一律经此发起。
+   */
+  request?: (path: string, init?: RequestInit) => Promise<Response>;
+  /** 交互反馈（宿主 toast；旧宿主未暴露时为 undefined，应用侧需容错降级） */
+  notify?: (message: string, tone?: "success" | "error" | "info") => void;
   /** 其它扩展 Props */
   [key: string]: unknown;
 }

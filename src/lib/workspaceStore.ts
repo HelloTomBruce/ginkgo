@@ -194,7 +194,8 @@ export class WorkspaceStore {
     const next: WorkspaceRecord = pinned
       ? { ...target, pinnedAt: Date.now() }
       : (() => {
-          const { pinnedAt: _omit, ...rest } = target;
+          const rest = { ...target };
+          delete (rest as { pinnedAt?: number }).pinnedAt;
           return rest;
         })();
     await this.persistItem(next as WorkspaceRecord & { [key: string]: unknown });

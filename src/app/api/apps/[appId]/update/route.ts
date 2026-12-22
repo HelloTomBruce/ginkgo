@@ -1,10 +1,7 @@
 import { NextResponse } from "next/server";
 import { AppPackageManager } from "@/lib/apps/packageManager";
 import type { UpdateResult } from "@/lib/apps/appUpdater";
-import {
-  assertAppInstallGate,
-  APP_INSTALL_DISABLED_MESSAGE,
-} from "@/lib/apps/appInstallGate";
+import { assertAppInstallGate } from "@/lib/apps/appInstallGate";
 
 /**
  * 更新已安装应用（高危：与安装同源的三重闸门，架构守卫强制断言）。

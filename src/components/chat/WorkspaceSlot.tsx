@@ -21,7 +21,7 @@ export interface WorkspaceSlotProps extends AppWorkspaceProps {
   /** 工作台标题（通用文件视图的标题，来自应用 client 契约） */
   workspaceTitle?: string;
   /** 错误边界重置回调 */
-  onBoundaryReset: () => void;
+  onBoundaryReset?: () => void;
 }
 
 export function WorkspaceSlot({
@@ -30,7 +30,6 @@ export function WorkspaceSlot({
   pluginClientLoading = false,
   workspaceTitle,
   onBoundaryReset,
-  data,
   sessionId,
   appId,
   workspace,
@@ -46,7 +45,6 @@ export function WorkspaceSlot({
 }: WorkspaceSlotProps) {
   const { t, locale } = useLocale();
   const slotProps: AppWorkspaceProps = {
-    data,
     sessionId,
     appId,
     // 界面语言（i18n 评审 D4）：随基座切换更新，插件非 hook 上下文选字典用

@@ -10,7 +10,7 @@ import { getLocale } from "@/i18n";
  *
  * 覆盖段（评审 O2/覆盖面补全）：
  * - 标量字段（welcomeMessage / defaultSessionTitle / workspaceTitle / streamingHint /
- *   dashboardToolbarTitle）有覆盖即替换；
+ *   workspaceTitle）有覆盖即替换；
  * - presetQueries 按条目 id 覆盖 text（仅对声明了 id 的条目；无 id 条目保持原文）；
  * - sidebarTabs / sidebarQuickActions 按 key 覆盖 label；
  * - toolRenderers 按 toolName 覆盖 title；
@@ -77,12 +77,6 @@ export function localizeClientContract(
           : {}),
       };
     });
-  }
-  if (overlay.dashboardToolbarTitle !== undefined && client.dashboardToolbar) {
-    next.dashboardToolbar = {
-      ...client.dashboardToolbar,
-      title: overlay.dashboardToolbarTitle,
-    };
   }
   if (overlay.messageExtensions && client.messageExtensions) {
     const extOverlay = overlay.messageExtensions;

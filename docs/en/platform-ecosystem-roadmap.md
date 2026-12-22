@@ -81,7 +81,7 @@ declarations (see §0); implementing ④ will also fold general's `run_command` 
 > the third-party form of "tool assembly ships with the definition" is viable and **requires no** runtimeServers branching; the config-driven
 > consolidation of factory assembly (the remaining item in this paragraph) still awaits more pure-config apps before being handled uniformly.
 >
-> In the same period, the channel for third-party apps to **ship their own UiSpec component libraries** was completed: `dashboardLibrary` is a runtime object
+> In the same period, the channel for third-party apps to **ship their own UiSpec component libraries** was completed: `dashboardLibrary` (renamed **`uiSpecLibrary`** in v0.5, same semantics) is a runtime object
 > (contains functions) and cannot be served through the JSON projection of `GET /api/apps`, so it is instead exported along with the `clientEntry` IIFE
 > and retrieved by the host via `useAppClientEntry` (the host only transports, never interprets — zero domain semantics). To keep plugins from
 > repeatedly inlining the UI runtime, `@openuidev/react-lang`'s `createLibrary`/`defineComponent` are also provided by the host through

@@ -50,7 +50,8 @@ export function mergeClientContractWithRuntime(
   const mergedRuntime: ExhaustiveRuntimeFields = {
     WorkspaceComponent,
     InputAccessoryComponent,
-    dashboardLibrary: base.dashboardLibrary ?? runtime.dashboardLibrary,
+    uiSpecLibrary: base.uiSpecLibrary ?? runtime.uiSpecLibrary,
+    MessageBlockExtension: base.MessageBlockExtension ?? runtime.MessageBlockExtension,
     resolvePresetQueries:
       base.resolvePresetQueries ?? runtime.resolvePresetQueries,
     sidebarTabs: mergeSpecsByKey(

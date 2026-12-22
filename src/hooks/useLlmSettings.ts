@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   authHeaders,
   getAccessToken,
@@ -28,7 +28,6 @@ const STORAGE_KEYS = {
   apiKey: "ginkgo_llm_api_key",
   baseURL: "ginkgo_llm_base_url",
   model: "ginkgo_llm_model",
-  temperature: "ginkgo_llm_temperature",
   reasoningEffort: "ginkgo_llm_reasoning_effort",
   maxTokens: "ginkgo_llm_max_tokens",
   maxSteps: "ginkgo_llm_max_steps",
@@ -38,7 +37,6 @@ const STORAGE_KEYS = {
 } as const;
 
 const DEFAULT_BASE_URL = "https://api.openai.com/v1";
-const DEFAULT_TEMPERATURE = "0.2";
 const DEFAULT_REASONING_EFFORT = "medium";
 // 留空 → 服务端默认 16384（Anthropic 协议端点必须显式带 max_tokens，避免 finishReason=length 静默截断）
 const DEFAULT_MAX_TOKENS = "";
@@ -165,13 +163,18 @@ export function useLlmSettings() {
 
   // 全局/通用参数（部署令牌走 sessionStorage，getAccessToken 内含 legacy 接管）
   const [accessToken, setAccessTokenState] = useState(() => getAccessToken());
+  // 温度设置项已移除（2026-12-22）：清掉历史持久化残留键（无人读取，避免误导后续排查）
+  useEffect(() => {
+    try {
+      localStorage.removeItem("ginkgo_llm_temperature");
+    } catch {
+      // 存储被禁用（隐私模式/SSR）：清理是锦上添花，静默跳过
+    }
+  }, []);
   const setAccessToken = useCallback((value: string) => {
     setAccessTokenState(value);
     persistAccessToken(value);
   }, []);
-  const [temperature, setTemperature] = useState(() =>
-    readStored(STORAGE_KEYS.temperature, DEFAULT_TEMPERATURE)
-  );
   const [reasoningEffort, setReasoningEffort] = useState<"low" | "medium" | "high">(() => {
     const val = readStored(STORAGE_KEYS.reasoningEffort, DEFAULT_REASONING_EFFORT);
     return val === "low" || val === "high" ? val : "medium";
@@ -399,7 +402,6 @@ export function useLlmSettings() {
       localStorage.setItem(STORAGE_KEYS.apiKey, apiKey);
       localStorage.setItem(STORAGE_KEYS.baseURL, baseURL);
       localStorage.setItem(STORAGE_KEYS.model, model);
-      localStorage.setItem(STORAGE_KEYS.temperature, temperature);
       localStorage.setItem(STORAGE_KEYS.reasoningEffort, reasoningEffort);
       localStorage.setItem(STORAGE_KEYS.maxTokens, maxTokens);
       localStorage.setItem(STORAGE_KEYS.maxSteps, maxSteps);
@@ -419,7 +421,6 @@ export function useLlmSettings() {
     baseURL,
     protocol,
     model,
-    temperature,
     reasoningEffort,
     maxTokens,
     maxSteps,
@@ -441,7 +442,6 @@ export function useLlmSettings() {
       apiKey: (activeProvider?.apiKey || apiKey).trim() || undefined,
       baseURL: (activeProvider?.baseURL || baseURL).trim() || undefined,
       model: (activeModel || model).trim() || undefined,
-      temperature: temperature.trim() || undefined,
       reasoningEffort,
       supportsReasoning: activeModelConfig?.supportsReasoning,
       // 视觉输入声明：显式勾选优先；未声明（undefined）时服务端按模型名保守推断
@@ -468,7 +468,6 @@ export function useLlmSettings() {
     apiKey,
     baseURL,
     model,
-    temperature,
     reasoningEffort,
     maxTokens,
     maxSteps,
@@ -503,8 +502,6 @@ export function useLlmSettings() {
     setModel,
     accessToken,
     setAccessToken,
-    temperature,
-    setTemperature,
     reasoningEffort,
     setReasoningEffort,
     maxTokens: activeMaxTokens,

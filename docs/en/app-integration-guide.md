@@ -33,14 +33,13 @@ source wording.
 | `client.sidebarTabs` | 客户端插槽 | 侧边栏扩展 Tab 列表 | 指南 §3 |
 | `client.sidebarQuickActions` | 客户端插槽 | 侧边栏底部操作列表 | 指南 §3 |
 | `client.settingsSections` | 客户端插槽 | 设置中心应用分区（领域自有配置界面；平台级配置不在此声明） | 指南 §3 |
-| `client.dashboardLibrary` | 客户端插槽 | UiSpec 看板组件库声明（声明才具备看板能力；未声明则代码块按 Markdown 正文渲染） | 指南 §3 / §3.1（UiSpec 围栏） |
-| `client.dashboardToolbar` | 客户端插槽 | 消息内看板区块工具条（钉选/收藏/导出 PDF 按需开启） | 指南 §3 |
-| `client.workspaceView` | 客户端插槽 | 工作区视图语义（canvas 分析画布 / files 文件产物工作台，缺省 files） | 指南 §3 |
+| `client.uiSpecLibrary` | 客户端插槽 | UiSpec 组件库声明（声明才启用围栏块渲染；未声明则代码块按 Markdown 正文渲染） | 指南 §3 / §3.1（UiSpec 围栏） |
 | `client.workspaceMount` | 客户端插槽 | 会话挂载本地文件夹为工作区（侧栏「选择文件夹」渲染开关） | 指南 §3 |
 | `client.messageExtensions` | 客户端插槽 | 消息区扩展（规划确认兜底/终态闭环卡/过渡文案），宿主零应用语义渲染 | 指南 §3 |
 | `client.toolRenderers` | 客户端插槽 | 工具调用展示渲染器映射（diff/terminal/approval/json 内置或自定义组件） | 指南 §3 |
 | `client.approvalRules` | 客户端插槽 | 人机协同审批规则（HITL；argsMatch 声明式条件可在安装形态存活） | 指南 §3 |
 | `client.resolvePresetQueries` | 客户端插槽 | 推荐列表运行时解析插槽（异步 resolver，宿主按应用条件调用） | 指南 §3 |
+| `client.MessageBlockExtension` | 客户端插槽 | 消息内容块扩展组件（ginkgo 围栏旁挂槽位；需与 uiSpecLibrary 联合声明，普通代码块/文本块不进槽位） | 指南 §3 |
 | `server.buildSystemPrompt` | 服务端接缝 | 领域 System Prompt 生成器（应用自治；平台只追加注入防御段） | 指南 §4.2（四接缝） |
 | `server.noApiKeyMessage` | 服务端接缝 | 无 API Key 降级流文案（缺省由编排层供给中立引导） | 指南 §4 |
 | `server.summaryPromptBuilder` | 服务端接缝 | 会话摘要提示词构造器（结构子集类型，零 ai 依赖） | 指南 §4 |
@@ -83,7 +82,7 @@ source wording.
 | `cap.browser` | 平台能力 | 浏览器自动化（宿主内置） | 指南 §4.6 |
 | `cap.diagram` | 平台能力 | 架构/图表绘制（可选 python3 增强；完整边界由应用 healthCheck 探测） | 指南 §4.6 |
 | `cap.sql_query` | 平台能力 | SQL 查询（数据源探查）（宿主内置） | 指南 §4.6 |
-| `cap.chart_spec` | 平台能力 | 图表规格（chart-spec 契约）（宿主内置） | 指南 §4.6 |
+| `cap.chart_spec` | 平台能力 | 图表规格（ChartSpec DSL 契约）（宿主内置） | 指南 §4.6 |
 | `cap.methodology` | 平台能力 | 方法论卡片（分析套路库）（宿主内置） | 指南 §4.6 |
 | `cap.claude_design` | 平台能力 | 设计画布技能（Design canvas） | 指南 §4.6 |
 | `cap.claude_design_system` | 平台能力 | 设计系统技能（Design System） | 指南 §4.6 |
@@ -105,7 +104,6 @@ source wording.
 | `runtime.httpMount` | 运行时注入 | /api/apps/[appId]/[...path]——httpHandlers 的宿主 catch-all 挂载命名空间 | 指南 §4.13 |
 | `runtime.clientEntryRoute` | 运行时注入 | GET /api/apps/[appId]/client-entry——客户端 IIFE 下发通道（manifest.clientEntry 指向的产物） | 指南 §3.0 |
 | `runtime.artifactPanel` | 运行时注入 | 产物面板与徽章计数（消费 listArtifacts/refreshArtifact 投影） | 指南 §6 |
-
 <!-- CAPABILITY-MATRIX:END -->
 
 ## 1. Platform Architecture Overview
@@ -180,14 +178,13 @@ packages/apps/app-`<id>`/
 | `resolvePresetQueries` | | Runtime resolution slot for the recommendation list (`async () => AppPresetQuery[]`, e.g. the merged method-card set); the host calls it in an effect according to the app's conditions |
 | `defaultInteractionMode` | | `"plan"` (propose an approach first, default) / `"build"` (direct output) |
 | `WorkspaceComponent` | | Right-side workspace slot component (pure chat layout when not provided) |
-| `workspaceView` | | Workspace view semantics: `"canvas"` (analysis canvas; canvas-only requires a dashboard pinned first) / `"files"` (file artifacts, default) |
 | `workspaceMount` | | Whether sessions support mounting a local folder (render switch for the sidebar "Choose Folder" button) |
 | `InputAccessoryComponent` | | Input bar accessory slot (e.g. analytics's datasource selector) |
-| `sidebarTabs` | | Sidebar extension tabs; without a `Component`, the host's built-in panel is borrowed by key (`dashboards` favorites / `presets` recommendations); with one, the app renders fully on its own |
+| `sidebarTabs` | | Sidebar extension tabs; the `presets` key falls back to the host's built-in recommendations panel when no `Component` is provided, every other key must provide a `Component` and renders fully on its own. The panel component receives `appId` / `onSelectPrompt` plus the host-issued authenticated `request` and `notify` (toast) — app-owned REST calls must go through `request` |
 | `sidebarQuickActions` | | Sidebar bottom quick actions: `onClick` is app-owned; **`Component` popover slot** (`{ open, onClose }`, the host manages the open state uniformly — e.g. the methodology viewer); the built-in capability key `component-catalog` remains host-resolved |
 | `settingsSections` | | Settings center app sections: the host appends declared sections after the platform tabs (model / datasources / …) and renders only the current app's section; Props are `AppSettingsSectionProps` (`appId` + an authenticated `request` issued by the host), and content and persistence are app-owned (save-as-you-change semantics, bypassing the host's bottom "Save configuration" button). Platform-level, cross-app shared settings (model / datasources / MCP) belong to the host and capability packages and are not declared here |
-| `dashboardToolbar` | | Capability declaration for the in-message dashboard block toolbar (`title`/`pin`/`favorite`/`exportPdf`); apps that don't declare it get no action buttons rendered |
-| `dashboardLibrary` | | **UiSpec component library instance** (the `createLibrary()` output) — once declared, the host enables extraction and rendering of ` ```ginkgo ` fences for this app and resolves components with this library. Without it, all code blocks render as Markdown body text. npm-distributed apps must **not** declare it here (runtime objects cannot be delivered via JSON projection); export it from the `clientEntry` IIFE instead, see §3.1 |
+| `uiSpecLibrary` | | **UiSpec component library instance** (the `createLibrary()` output) — once declared, the host enables extraction and rendering of ` ```ginkgo ` fences for this app and resolves components with this library. Without it, all code blocks render as Markdown body text. npm-distributed apps must **not** declare it here (runtime objects cannot be delivered via JSON projection); export it from the `clientEntry` IIFE instead, see §3.1 (renamed from `dashboardLibrary` in v0.5, see ui-spec-rendering-spec) |
+| `MessageBlockExtension` | | Message content-block extension component (` ```ginkgo ` fence companion slot): the host renders it next to every ` ```ginkgo ` fenced block, and the app decides what to mount based on `kind`/`language` (e.g. analytics' favorite/export toolbar). **P1 trigger boundary**: only explicit ` ```ginkgo ` fences are extracted, and `uiSpecLibrary` must be co-declared (plain code blocks and plain text blocks never enter the slot; `kind: "text"` is a reserved enum value). Props are `MessageBlockExtensionProps` (block content + `request`/`notify`/`onPrint` + session context); the host stays domain-neutral. Not declared = not rendered |
 | `clientEntry` | | **npm-distributed apps only**: client component entry (package-relative path, e.g. `dist/client-runtime.global.js`) — the host delivers the IIFE via `GET /api/apps/[appId]/client-entry`, and the browser loads it to recover the slot components. Build convention: IIFE + globalName `__GINKGO_PLUGIN__`; `react`/`react/jsx-runtime` resolve to `window.__GINKGO_RUNTIME__` (the same instance injected by the host); other dependencies are inlined. Without it, the workspace falls back to the host's generic file-artifact view |
 | `messageExtensions` | | Message-area extension declarations: `planConfirm` (pattern substring match → confirm button; unified semantics across apps — after a plan is ready, **typing a reply stays in Plan** (a revision comment is not a confirmation); the confirm button is the only path to escalate to Execute) / `completion` (summary card when finish_task ends without dashboard code) / `toolSettledHint` (transitional copy on tool completion); apps that don't declare them render neutrally |
 | `messages` | | Localized overlay for interface copy (`Partial<Record<locale tag, AppMessages>>`, i18n-plan §4): the host resolves `welcomeMessage` / `defaultSessionTitle` / `workspaceTitle` / `streamingHint` as `messages[locale]?.[field] ?? flat field`, and overrides `presetQueries[].text` / `sidebarTabs[].label` by id/key; **an overlay, not a replacement** — flat fields stay required, and apps that don't declare `messages` behave exactly as before |
@@ -232,9 +229,12 @@ higher than the host → rejected (the app is newer than the host).
   in the App Center.
 
 Slot component Props contracts: see `AppWorkspaceProps` / `AppInputAccessoryProps` /
-`AppSidebarTabProps`; the canvas pin payload type is the protocol-level `AppCanvasData`. Rendering
-infrastructure (`UiSpecRenderer`, `DashboardScopeProvider`, `filterBus`, component Defs) is always
-taken from `@ginkgolab/components` — client-side local tools take effect automatically through the
+`AppSidebarTabProps` / `MessageBlockExtensionProps`. Rendering
+infrastructure (`UiSpecRenderer`, component Defs) is always taken from `@ginkgolab/components`
+(in the v2 settlement `DashboardScopeProvider`/`filterBus` and chart components moved to the
+analytics app's self-owned `dashboard-lib`, while the generic UiSpec rendering infrastructure
+stays in this package; the host-side built-in dashboard shell, pinning and favorites panel
+were removed) — client-side local tools take effect automatically through the
 host-mounted `<UiSpecToolProvider>`, with no per-layer prop drilling.
 
 ### 3.1 Rendering UiSpec Components In-Chat (the ` ```ginkgo ` Fence)
@@ -252,10 +252,10 @@ component library.**
 
 | Form | Component library source | Declaration location |
 | --- | --- | --- |
-| Built-in (registered in the registry) | `createLibrary()` instance inside the app package (must contain `Root`) | `manifest.client.dashboardLibrary` |
-| npm distribution | Exported by the client IIFE | `clientRuntime` exports a `dashboardLibrary` with the same name |
+| Built-in (registered in the registry) | `createLibrary()` instance inside the app package (must contain `Root`) | `manifest.client.uiSpecLibrary` |
+| npm distribution | Exported by the client IIFE | `clientRuntime` exports a `uiSpecLibrary` with the same name |
 
-npm-distributed apps cannot declare it here: `dashboardLibrary` is a runtime object containing
+npm-distributed apps cannot declare it here: `uiSpecLibrary` is a runtime object containing
 functions, which gets dropped during the `GET /api/apps` projection and can only arrive with the
 `clientEntry` bundle. You also need to shim `@openuidev/react-lang` onto
 `window.__GINKGO_RUNTIME__` (see the two mandatory steps and their rationale in §6.1 of the spec
@@ -389,7 +389,7 @@ Companion kit:
 
 | App strings | Mechanism |
 | --- | --- |
-| Host-rendered declared fields | `client.messages` overlay (**UI-language axis**): `messages[locale]?.field ?? flat field`; covers welcomeMessage / presetQueries / sidebarTabs / sidebarQuickActions / toolRenderers titles / approvalRules titles & reject feedback / `dashboardToolbarTitle` / messageExtensions copy (labels, actionPrompt, toolSettledHint, etc.) |
+| Host-rendered declared fields | `client.messages` overlay (**UI-language axis**): `messages[locale]?.field ?? flat field`; covers welcomeMessage / presetQueries / sidebarTabs / sidebarQuickActions / toolRenderers titles / approvalRules titles & reject feedback / messageExtensions copy (labels, actionPrompt, toolSettledHint, etc.) |
 | planConfirm trigger phrases | **Output-language axis**: `patternsByOutputLocale[outputLocale]`, resolved live at match time by the host via `resolveOutputLocale` (not render-time localize); the prompt must instruct the model to end plans with the matching phrase (app-general is the reference implementation) |
 | Plugin self-drawn component copy | Self-hosted dictionaries + `__GINKGO_RUNTIME__.useLocale()` / `useT(dicts)` (re-renders on switch; feature-detect fallback to Chinese on older hosts); `AppWorkspaceProps.locale` for non-hook contexts |
 
@@ -959,8 +959,8 @@ the HTTP mapping is provided by analytics' `httpHandlers`:
 - [ ] Need data/sandbox/command capabilities → declare `manifest.permissions` +
       `server.toolPermissions` as a pair
 - [ ] Need in-chat UiSpec component rendering → own a `createLibrary()` component library (must
-      contain Root); built-in apps declare `client.dashboardLibrary`, npm-distributed apps export
-      `dashboardLibrary` from `clientRuntime` instead and shim `@openuidev/react-lang` (see §3.1)
+      contain Root); built-in apps declare `client.uiSpecLibrary`, npm-distributed apps export
+      `uiSpecLibrary` from `clientRuntime` instead and shim `@openuidev/react-lang` (see §3.1)
 - [ ] (Optional but recommended) Internationalization: provide en entries via `client.messages`
       (first-screen copy first) + append `outputLanguageInstruction(ctx)` to the system prompt
       (i18n-plan §4/§5)

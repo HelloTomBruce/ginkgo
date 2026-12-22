@@ -23,8 +23,11 @@
 /** 当前平台对外承诺的应用 API 版本（随平台 minor 推进；发布流程改这里） */
 export const PLATFORM_APP_API_VERSION = "0.3.0";
 
-/** 客户端运行期 ABI：`window.__GINKGO_RUNTIME__` 的形状版本（只增不减） */
-export const CLIENT_RUNTIME_ABI_VERSION = 1;
+/** 客户端运行期 ABI：`window.__GINKGO_RUNTIME__` 的形状版本（只增不减）。
+ * 0.5 起 = 2：AppClientRuntimeExports 换形（`dashboardLibrary` 改名
+ * `uiSpecLibrary`、新增 `MessageBlockExtension` 槽位）——旧 ABI 1 宿主不读
+ * 新导出键，应用据此声明 clientAbi=2 使旧宿主正确拒绝。 */
+export const CLIENT_RUNTIME_ABI_VERSION = 2;
 
 /** 最小 semver range 判定：只支持 `x.y.z` / `^x.y.z` / `>=x.y[.z]` / `<x.y[.z]` 与
  *  空格连接的与组合——刻意不引第三方 semver 库（零新增依赖；应用作者用得到的能力

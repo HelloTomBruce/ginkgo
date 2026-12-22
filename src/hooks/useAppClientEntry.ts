@@ -30,7 +30,8 @@ export type ClientEntryState = "idle" | "loading" | "ready" | "error";
 const CLIENT_RUNTIME_KEYS: Record<keyof AppClientRuntimeExports, true> = {
   WorkspaceComponent: true,
   InputAccessoryComponent: true,
-  dashboardLibrary: true,
+  uiSpecLibrary: true,
+  MessageBlockExtension: true,
   sidebarTabs: true,
   sidebarQuickActions: true,
   settingsSections: true,
@@ -138,7 +139,8 @@ export function useAppClientEntry(
 ): {
   runtimeModule: AppClientRuntimeExports | null;
   WorkspaceComponent: ComponentType<AppWorkspaceProps> | null;
-  dashboardLibrary: unknown;
+  uiSpecLibrary: unknown;
+  MessageBlockExtension?: unknown;
   state: ClientEntryState;
 } {
   const enabled = Boolean(appId && clientEntry);
@@ -178,7 +180,8 @@ export function useAppClientEntry(
   return {
     runtimeModule,
     WorkspaceComponent: runtimeModule?.WorkspaceComponent ?? null,
-    dashboardLibrary: runtimeModule?.dashboardLibrary,
+    uiSpecLibrary: runtimeModule?.uiSpecLibrary,
+    MessageBlockExtension: runtimeModule?.MessageBlockExtension ?? null,
     state,
   };
 }

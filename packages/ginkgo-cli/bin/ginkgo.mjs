@@ -2,10 +2,8 @@
 // Ginkgo CLI 入口（薄分发器）——命令实现按域拆分在 lib/cli/*。
 // 拆分原则：bin 只保留 版本/帮助/config（与分发强耦合的小命令）与 main 路由；
 // 启动编排、链接管理、体检、脚手架、能力自省各归其模块。
-import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { fileURLToPath } from "node:url";
 import { readEnvFile, ENV_FILE_TEMPLATE } from "../lib/env-file.mjs";
 import { pkgVersion, resolveEnvFilePath } from "../lib/cli/shared.mjs";
 import { handleStart, handleDev, handleStop } from "../lib/cli/start.mjs";
