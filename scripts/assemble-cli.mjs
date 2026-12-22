@@ -1459,6 +1459,43 @@ async function main() {
       await fs.rm(packDir, { recursive: true, force: true }).catch(() => {});
     }
   }
+  // runtime ABI 新鲜度断言：standalone 是增量构建产物——若 platform 契约常量
+  // 变更（如 CLIENT_RUNTIME_ABI_VERSION bump）后未重跑 pnpm build，这里会拷到
+  // 旧 ABI 的服务端 chunk，且 chunk 文件名/大小可能与新构建几乎一致而难以肉眼
+  // 察觉（2026-12-22 dev-link 实测：宿主报 ABI 1 vs 应用 ABI 2 拒载）。
+  // 扫描 runtime 服务端 chunks 里内联的 currentHostRuntime 字面量，与 runtime
+  // 镜像 app-sdk 导出的当前常量逐一对账，不一致即组装失败。
+  {
+    const { pathToFileURL } = await import("node:url");
+    const sdkMod = await import(
+      pathToFileURL(path.join(CLI_RUNTIME_DIR, "node_modules", "@ginkgolab", "app-sdk", "dist", "index.js")).href
+    );
+    const expectedAbi = sdkMod.CLIENT_RUNTIME_ABI_VERSION;
+    const chunksDir = path.join(CLI_RUNTIME_DIR, ".next", "server", "chunks");
+    if (fssync.existsSync(chunksDir)) {
+      const drifted = [];
+      for (const entry of await fs.readdir(chunksDir)) {
+        if (!entry.endsWith(".js")) continue;
+        const chunk = await fs.readFile(path.join(chunksDir, entry), "utf8");
+        const re = /\{platformVersion:"([^"]+)",clientAbi:(\d+)\}/g;
+        let m;
+        while ((m = re.exec(chunk))) {
+          if (Number(m[2]) !== expectedAbi) {
+            drifted.push(`${entry}: {platformVersion:"${m[1]}",clientAbi:${m[2]}}`);
+          }
+        }
+      }
+      if (drifted.length > 0) {
+        throw new Error(
+          `runtime 服务端 chunk 内嵌的宿主 ABI 与 app-sdk 常量（${expectedAbi}）不一致\n` +
+            drifted.join("\n") +
+            `\n→ .next/standalone 是 ABI 变更前的陈旧构建：先重跑 pnpm build，再执行 pnpm cli:assemble`
+        );
+      }
+      console.log(`   - runtime ABI 新鲜度：服务端 chunks = 宿主 ABI ${expectedAbi} ✓`);
+    }
+  }
+
   console.log(`✅ [assemble-cli] 组装完成！产物位于 packages/ginkgo-cli/`);
 }
 
