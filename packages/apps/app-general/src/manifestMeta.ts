@@ -12,7 +12,8 @@ export const generalManifest: AppManifest = {
   description: "多领域知识问答、方案撰写、网页自动化浏览、代码审查与日常工作协同",
   icon: "Bot",
   version: "1.0.0",
-  /** 平台版本契约（W1）：针对平台 0.3.x + 客户端 ABI 1 构建与验证 */
+  /** 平台版本契约（W1）：针对宿主应用 API 0.3.x（PLATFORM_APP_API_VERSION，
+   *  非 npm 产品版本）+ 客户端 ABI 2 构建与验证 */
   engines: { platform: ">=0.3.0 <0.4.0" },
   clientAbi: 2,
   /** 客户端插槽组件入口（IIFE，宿主 client-entry 路由下发） */

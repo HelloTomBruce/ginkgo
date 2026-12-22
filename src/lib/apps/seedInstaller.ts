@@ -29,6 +29,7 @@ import {
   isLegacyFlatLayout,
   provisionContractClosure,
   readPackageIdentity,
+  removeAppPackage,
   resolveRuntimeNodeModules,
 } from "./pluginTree";
 import { getGinkgoHomeDir, getStoragePath } from "@/lib/storagePaths";
@@ -311,6 +312,8 @@ export async function preinstallSeedApps(): Promise<SeedPreinstallReport | null>
   }
 
   for (const seed of manifest.apps) {
+    // 换入标记（外层声明供 catch 回滚读——catch 与内层 try 块是兄弟作用域）
+    let swappedIn = false;
     try {
       // 0. 清单字段词汇校验（路径注入防线，见 validateSeedEntry）
       const invalid = validateSeedEntry(seed);
@@ -331,8 +334,18 @@ export async function preinstallSeedApps(): Promise<SeedPreinstallReport | null>
         );
       }
 
-      // 2. 解包 → 身份校验 → 原子换入（与动态安装**同一条物理安装路径**，
-      //    只是 tarball 来自随包分发的 seeds 而不是 registry）
+      // 2. 解包 → 身份校验 → 原子换入 → 闭包供给 → 载入校验（失败回滚）。
+      //    与动态安装**同一条物理安装路径**（tarball 来自随包分发的 seeds 而非
+      //    registry）+ **同序**：换入 → 供闭包 → 载入。
+      //    v0.5.0 修正：载入校验（D4）原在换入前的 staging 直跑 install.js——
+      //    安装形态产物对有状态/重依赖包保持 external + runtime 供给
+      //    （contractAllowlist：sandbox/diagram/dsh-browser-view），staging 无
+      //    node_modules 必炸（Cannot find package，CI smoke-cli 首发实测）。
+      //    校验改为从私有树跑：依赖已就位；失败则回滚换入（不留半成品树，
+      //    「每次启动重装→再失败」的脏循环不复存在——失败即恢复原状，可见性
+      //    与评审 Required 的初衷一致）。升级路径注意：原子换入那一刻旧版已被
+      //    替换，回滚=清掉新树（旧版不可恢复）；种子 tarball 随 CLI 同版分发，
+      //    下次启动自动重试同一新种子，无状态残留。
       const staging = await fs.mkdtemp(path.join(getGinkgoHomeDir(), "seed-extract-"));
       try {
         const extracted = await extractPackageTarball(tgz, staging);
@@ -348,18 +361,11 @@ export async function preinstallSeedApps(): Promise<SeedPreinstallReport | null>
             `种子 ${seed.id} 版本不符：manifest=${seed.version}，tarball=${identity.version ?? "(缺 version)"}`
           );
         }
-        // install 档验证（D4 收敛）**前移到物理换入之前**（评审 Required）：换入后
-        // 拒装会留下「每次启动重装→再失败」循环；staging 是全新路径，def 加载零缓存混淆
-        const extractedDef = await loadAppDefinitionFromDir(extracted, seed.package);
-        const seedValidation = validateAppDefinition(extractedDef, "install");
-        if (seedValidation.errors.length > 0) {
-          throw new Error(
-            `应用定义校验失败:\n  - ${seedValidation.errors.join("\n  - ")}`
-          );
-        }
         await installPackageDirectory(pluginsDir, seed.package, extracted);
+        swappedIn = true;
 
-        // 3. 依赖闭包离线供给（runtime hoisted node_modules → 两档形态）
+        // 3. 依赖闭包离线供给（runtime hoisted node_modules → 两档形态）——
+        //    前移到载入校验之前：install.js 的外部依赖就位后校验才有意义
         const { declared, missing } = await provisionContractClosure(
           pluginsDir,
           seed.package,
@@ -370,6 +376,19 @@ export async function preinstallSeedApps(): Promise<SeedPreinstallReport | null>
             `依赖闭包不完整（CLI runtime 缺少 ${missing.length} 个必需依赖：${missing
               .slice(0, 5)
               .join(", ")}${missing.length > 5 ? "…" : ""}）——不记为已预装`
+          );
+        }
+
+        // install 档验证（D4 收敛）从私有树跑（staging 直跑已废——见步骤 2 头
+        // 注释；私有树路径每进程只载入一次，无 ESM 缓存混淆）
+        const installedDef = await loadAppDefinitionFromDir(
+          appPackageDir(pluginsDir, seed.package),
+          seed.package
+        );
+        const seedValidation = validateAppDefinition(installedDef, "install");
+        if (seedValidation.errors.length > 0) {
+          throw new Error(
+            `应用定义校验失败:\n  - ${seedValidation.errors.join("\n  - ")}`
           );
         }
         // 私有种子（registry 上不存在）以 `file:` 规格登记并归档 tarball，
@@ -484,6 +503,11 @@ export async function preinstallSeedApps(): Promise<SeedPreinstallReport | null>
         await fs.rm(staging, { recursive: true, force: true }).catch(() => {});
       }
     } catch (err: unknown) {
+      // 回滚：换入后（供给/载入校验/配置写回前）任一步失败 → 清掉半成品私有树
+      // （本体 + 已供给的闭包一并移除），不留「每次启动重装→再失败」的脏树
+      if (swappedIn) {
+        await removeAppPackage(pluginsDir, seed.package).catch(() => {});
+      }
       const message = err instanceof Error ? err.message : String(err);
       report.failures.push({ id: seed.id, message });
       console.warn(`[seeds] ${seed.id} 预装失败（不阻断启动）: ${message}`);

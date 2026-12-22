@@ -34,9 +34,9 @@ const runtimeShimPlugin = createRuntimeShimPlugin(import.meta.dirname);
 /**
  * 服务端/安装入口通用项（app-ppt 同款）：
  *   - external：react 系（服务端面不消费，防御性列出）+ dsh-browser-view（Tier 3）
- *   - noExternal：/^@ginkgolab\//（程序化规则——workspace 包一律内联，不依赖
- *     plugins 快照完整性；新增 workspace 依赖零配置生效）+ zod（消费方依赖树
- *     漂移免疫）+ ai（sandbox/diagram/web/browser 的传递依赖）
+ *   - noExternal：@ginkgolab/* 逐项显式枚举（见下方清单处 ⚠️ 注释：seed 形态
+ *     产物必须全内联，新增 workspace 依赖必须同步枚举 + manifest.bundledDeps）
+ *     + ajv / ajv-formats（M3 白名单，见清单处注释）
  *   - banner：ESM 产物注入 createRequire——被内联 CJS 链的 builtin/external
  *     require 走真实解析而非抛错
  */
@@ -48,6 +48,12 @@ const serverEntry = {
   external,
   // M3（产物审计实测）：ajv / ajv-formats 原经 @modelcontextprotocol/sdk
   // 传递链 phantom 依赖 runtime 闭包供给；内联进产物后闭包可收敛（阶段 2 白名单）。
+  // ⚠️ 显式枚举，非程序化规则（外仓同款注释是历史遗留，勿照抄语义）：
+  // @ginkgolab/sandbox、@ginkgolab/diagram、dsh-browser-view **刻意不在本清单**
+  // ——有状态/重依赖包保持 external，由宿主闭包供给（contractAllowlist
+  // RUNTIME_SUPPLIED_L2 / HEAVY_DEP_ALLOWLIST 白名单，见 pluginTree
+  // provisionContractClosure）。新增 workspace 依赖须同步：本清单（内联时）或
+  // contractAllowlist（external 时）+ manifest.bundledDeps，漏项即载入失败。
   noExternal: ["@ginkgolab/app-sdk", "@ginkgolab/app-kit", "@ginkgolab/models", "@ginkgolab/components", "@ginkgolab/web", "ajv", "ajv-formats"] as (string | RegExp)[],
   banner: {
     js: "import { createRequire as __ginkgoCreateRequire } from 'node:module';\nconst require = __ginkgoCreateRequire(import.meta.url);",
