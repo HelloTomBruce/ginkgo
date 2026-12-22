@@ -90,7 +90,7 @@ export const myAppPackage = defineApp({
 
 ## 能力目录（`CAPABILITY_CATALOG`）
 
-契约面的**结构化速查层**：把「类型 + JSDoc」里的扩展点知识显式化为机器可读数据（85 条：client 插槽 / server 接缝 / 生命周期 / manifest 声明面 / 平台能力 / 权限 / 运行时注入），每条带 `id`、一句话说明、签名速览与接入指南锚点。
+契约面的**结构化速查层**：把「类型 + JSDoc」里的扩展点知识显式化为机器可读数据（88 条：client 插槽 / server 接缝 / 生命周期 / manifest 声明面 / 平台能力 / 权限 / 运行时注入），每条带 `id`、一句话说明、签名速览与接入指南锚点。
 
 - **键集合相等性守卫**：client/server/lifecycle/manifest 条目名与对应契约 `keyof` 在类型层逐项相等——契约新增接缝而目录未登记，typecheck 直接失败；
 - 消费方：`ginkgo capabilities`（CLI 自省，含 `--json`）、`ginkgo create` 生成的 `CONTRACT.md`、两份接入指南的能力速查矩阵（守卫测试防漂移）；

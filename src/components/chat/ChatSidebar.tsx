@@ -419,11 +419,13 @@ export function ChatSidebar({
             </button>
           )}
         </div>
+        {/* currentApp：宿主组合根解析的展示定义（含本地化 client 覆盖），见 props 注释 */}
         <AppSwitcher
           activeAppId={activeAppId}
           onSwitchApp={onSwitchApp ?? (() => {})}
           onOpenAppStore={onOpenAppStore}
           streamingAppIds={streamingAppIds}
+          currentApp={currentApp}
           {...(apps ? { apps } : {})}
         />
       </div>

@@ -181,6 +181,9 @@ describe("buildClientProjection 客户端契约投影", () => {
 // 2) 登记进 CONTRACT_FIELDS 而未归入语义分组 → 分组穷举用例失败。
 const CONTRACT_FIELDS: Record<keyof AppClientContract, true> = {
   welcomeMessage: true,
+  appName: true,
+  appDescription: true,
+  appCategory: true,
   defaultSessionTitle: true,
   presetQueries: true,
   defaultInteractionMode: true,
@@ -206,6 +209,9 @@ const CONTRACT_FIELDS: Record<keyof AppClientContract, true> = {
 // 与 clientProjection.ts 头注释「投影规则」一一对应的六组语义
 const PASS_THROUGH_FIELDS = [
   "welcomeMessage",
+  "appName",
+  "appDescription",
+  "appCategory",
   "defaultSessionTitle",
   "presetQueries",
   "defaultInteractionMode",

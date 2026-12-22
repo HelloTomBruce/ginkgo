@@ -14,6 +14,9 @@ import type { AppClientContract } from "@ginkgolab/app-sdk";
 const FIELD_DISPOSITION = {
   // ---- data：纯数据，原样保留 ----
   welcomeMessage: "data",
+  appName: "data",
+  appDescription: "data",
+  appCategory: "data",
   presetQueries: "data",
   messages: "data",
   defaultSessionTitle: "data",

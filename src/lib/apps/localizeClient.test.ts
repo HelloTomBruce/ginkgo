@@ -40,11 +40,17 @@ describe("localizeClientContract", () => {
   it("标量字段按语言覆盖，扁平字段不动", () => {
     const client: AppClientContract = {
       ...base,
+      appName: "数据分析（扁平）",
+      appDescription: "数据分析与图表生成（扁平）",
+      appCategory: "数据分析（扁平）",
       messages: {
         "en-US": {
           welcomeMessage: "Hello, analyst",
           workspaceTitle: "Canvas",
           streamingHint: "Rendering…",
+          appName: "Data Analyst",
+          appDescription: "Data analysis & charts",
+          // appCategory 故意不覆盖：验证新字段未覆盖时保持扁平值
         },
       },
     };
@@ -52,7 +58,11 @@ describe("localizeClientContract", () => {
     expect(next.welcomeMessage).toBe("Hello, analyst");
     expect(next.workspaceTitle).toBe("Canvas");
     expect(next.streamingHint).toBe("Rendering…");
+    // manifest 层显示字段：覆盖生效
+    expect(next.appName).toBe("Data Analyst");
+    expect(next.appDescription).toBe("Data analysis & charts");
     // 未覆盖字段保持扁平值
+    expect(next.appCategory).toBe("数据分析（扁平）");
     expect(next.defaultSessionTitle).toBe("新建分析");
     // 入参不被修改
     expect(client.welcomeMessage).toBe("你好， analyst");

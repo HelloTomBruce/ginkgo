@@ -18,13 +18,18 @@ interface AppSwitcherProps {
   activeAppId: string;
   onSwitchApp: (appId: string) => void;
   apps?: AppDefinition[];
+  /**
+   * 当前应用展示定义（宿主组合根解析：含本地化 client 覆盖的 effectiveApp）。
+   * 缺省从 apps 列表按 activeAppId 派生（原始目录数据，无本地化覆盖）。
+   */
+  currentApp?: AppDefinition;
   onOpenAppStore?: () => void;
   /** 有会话正在输出的应用 ID 集合：菜单行与当前应用按钮显示「输出中」 */
   streamingAppIds?: ReadonlySet<string>;
 }
 
-function renderAppIcon(iconName: string, className = "w-4 h-4") {
-  switch (iconName.toLowerCase()) {
+function renderAppIcon(iconName: string | undefined, className = "w-4 h-4") {
+  switch ((iconName ?? "").toLowerCase()) {
     case "trendingup":
       return <TrendingUp className={className} />;
     case "bot":
@@ -42,6 +47,7 @@ export function AppSwitcher({
   activeAppId,
   onSwitchApp,
   apps = listApps(),
+  currentApp: currentAppOverride,
   onOpenAppStore,
   streamingAppIds,
 }: AppSwitcherProps) {
@@ -50,7 +56,17 @@ export function AppSwitcher({
   const containerRef = useRef<HTMLDivElement>(null);
 
   const currentApp =
-    apps.find((a) => a.manifest.id === activeAppId) ?? getDefaultApp();
+    currentAppOverride ??
+    apps.find((a) => a.manifest.id === activeAppId) ??
+    getDefaultApp();
+  // 当前应用展示字段：本地化覆盖优先（client.appName 等，宿主 localizeClient
+  // 已按 messages[locale] 解析），未声明回落 manifest 原文。
+  // 切换器菜单行仍渲染列表原始数据——全量本地化待服务端投影专项。
+  const currentDisplay = {
+    name: currentApp.client.appName ?? currentApp.manifest.name,
+    description: currentApp.client.appDescription ?? currentApp.manifest.description,
+    category: currentApp.client.appCategory ?? currentApp.manifest.category,
+  };
 
   // 点击外部关闭
   useEffect(() => {
@@ -87,18 +103,18 @@ export function AppSwitcher({
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
               <span className="font-semibold text-xs leading-none truncate text-foreground">
-                {currentApp.manifest.name}
+                {currentDisplay.name}
               </span>
-              {currentApp.manifest.category && (
+              {currentDisplay.category && (
                 <span className="text-2xs px-1.5 py-0.5 bg-brand-soft text-brand-fg rounded font-normal shrink-0">
-                  {currentApp.manifest.category}
+                  {currentDisplay.category}
                 </span>
               )}
               {streamingAppIds?.has(currentApp.manifest.id) && (
                 <span
                   data-testid="app-switcher-current-streaming"
-                  title={t("appSwitcher.streamingAria", { name: currentApp.manifest.name })}
-                  aria-label={t("appSwitcher.streamingAria", { name: currentApp.manifest.name })}
+                  title={t("appSwitcher.streamingAria", { name: currentDisplay.name })}
+                  aria-label={t("appSwitcher.streamingAria", { name: currentDisplay.name })}
                   className="inline-flex items-center gap-1 text-2xs text-brand-fg shrink-0"
                 >
                   <span className="w-1.5 h-1.5 rounded-full bg-brand-solid animate-pulse" />
@@ -107,7 +123,7 @@ export function AppSwitcher({
               )}
             </div>
             <p className="text-11 text-foreground-faint truncate mt-0.5">
-              {currentApp.manifest.description}
+              {currentDisplay.description}
             </p>
           </div>
         </div>

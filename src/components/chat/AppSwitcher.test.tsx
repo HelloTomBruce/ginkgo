@@ -41,6 +41,48 @@ describe("AppSwitcher 组件", () => {
     expect(screen.getByText("数据分析与图表生成")).toBeDefined();
   });
 
+  it("传入 currentApp（本地化 client）时，当前应用按钮优先显示 client 显示字段", () => {
+    const localized: AppDefinition = {
+      ...mockApps[0],
+      client: {
+        ...mockApps[0].client,
+        appName: "数据分析师 Pro",
+        appDescription: "英文环境下的描述",
+        appCategory: "Analytics",
+      },
+    };
+    render(
+      <AppSwitcher
+        activeAppId="analytics"
+        onSwitchApp={vi.fn()}
+        apps={mockApps}
+        currentApp={localized}
+      />
+    );
+
+    // 当前按钮三个展示位全部取本地化覆盖
+    expect(screen.getByText("数据分析师 Pro")).toBeInTheDocument();
+    expect(screen.getByText("英文环境下的描述")).toBeInTheDocument();
+    expect(screen.getByText("Analytics")).toBeInTheDocument();
+    // 清单行仍为 manifest 原文（列表本地化待服务端投影专项）
+    fireEvent.click(screen.getByTestId("app-switcher-button"));
+    expect(screen.getByText("通用智能助手")).toBeInTheDocument();
+  });
+
+  it("client 未声明显示字段时，当前按钮回落 manifest 原文", () => {
+    render(
+      <AppSwitcher
+        activeAppId="analytics"
+        onSwitchApp={vi.fn()}
+        apps={mockApps}
+        currentApp={mockApps[0]}
+      />
+    );
+
+    expect(screen.getByText("智能数据分析师")).toBeInTheDocument();
+    expect(screen.getByText("数据分析与图表生成")).toBeInTheDocument();
+  });
+
   it("点击按钮可展开应用下拉菜单并支持切换", () => {
     const handleSwitch = vi.fn();
     render(

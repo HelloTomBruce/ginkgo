@@ -163,6 +163,12 @@ export type InteractionMode = "plan" | "build";
  */
 export interface AppMessages {
   welcomeMessage?: string;
+  /** 应用显示名覆盖（宿主活跃应用展示位优先取用——切换器当前按钮/header/欢迎屏/工作台槽/设置中心；未声明回落 manifest.name） */
+  appName?: string;
+  /** 应用描述覆盖（切换器当前应用按钮描述行；列表行与应用商店全量本地化待服务端投影） */
+  appDescription?: string;
+  /** 应用分类覆盖（切换器当前应用按钮分类徽标） */
+  appCategory?: string;
   defaultSessionTitle?: string;
   workspaceTitle?: string;
   streamingHint?: string;
@@ -206,6 +212,12 @@ export type AppMessagesByLocale = Partial<Record<string, AppMessages>>;
 export interface AppClientData {
   /** 新会话默认欢迎语 */
   welcomeMessage: string;
+  /** 应用显示名（i18n 覆盖：宿主按 messages[locale] 解析；缺省读 manifest.name） */
+  appName?: string;
+  /** 应用描述（i18n 覆盖：宿主按 messages[locale] 解析；缺省读 manifest.description） */
+  appDescription?: string;
+  /** 应用分类（i18n 覆盖：宿主按 messages[locale] 解析；缺省读 manifest.category） */
+  appCategory?: string;
   /** 新会话默认标题（未声明时宿主兜底为「新建会话」） */
   defaultSessionTitle?: string;
   /** 推荐场景问题列表 */
@@ -362,6 +374,9 @@ export type AppClientContract = AppClientData & AppClientRuntime;
  */
 export const APP_CLIENT_DATA_KEYS = {
   welcomeMessage: true,
+  appName: true,
+  appDescription: true,
+  appCategory: true,
   presetQueries: true,
   defaultSessionTitle: true,
   messages: true,

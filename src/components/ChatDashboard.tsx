@@ -82,6 +82,16 @@ export default function ChatDashboard() {
         : { ...activeApp, client: effectiveClient },
     [activeApp, effectiveClient]
   );
+  // 活跃应用展示字段：本地化覆盖优先（client.appName 等，messages[locale] 已解析），
+  // 未声明回落 manifest 原文。切换器列表行/应用商店的全量本地化待服务端投影专项。
+  const activeAppDisplay = useMemo(
+    () => ({
+      name: effectiveClient.appName ?? activeApp.manifest.name,
+      description: effectiveClient.appDescription ?? activeApp.manifest.description,
+      category: effectiveClient.appCategory ?? activeApp.manifest.category,
+    }),
+    [effectiveClient, activeApp]
+  );
   // 欢迎空态就绪判定：客户端目录未就绪时 activeApp 是宿主兜底定义（registry.ts
   // 的 NEUTRAL_FALLBACK），其名字/欢迎语**不是**用户的真实应用——绝不能渲染。
   // 历史缺陷：首屏把兜底欢迎语当应用欢迎语，配合"进页面就建会话"把它固化进了会话。
@@ -414,7 +424,7 @@ export default function ChatDashboard() {
           isSidebarCollapsed={isSidebarCollapsed}
           onToggleSidebar={handleToggleSidebar}
           appIcon={activeApp.manifest.icon}
-          title={activeSession?.title || activeApp.manifest.name}
+          title={activeSession?.title || activeAppDisplay.name}
           isStreaming={isLoading}
           hasWorkspace={hasWorkspace}
           viewMode={viewMode}
@@ -443,7 +453,7 @@ export default function ChatDashboard() {
                       state={welcomeState}
                       appName={
                         welcomeState === "ready"
-                          ? activeApp.manifest.name
+                          ? activeAppDisplay.name
                           : undefined
                       }
                       welcomeMessage={
@@ -539,7 +549,7 @@ export default function ChatDashboard() {
           {hasWorkspace && viewMode !== "chat-only" && (
             <div className="flex flex-col h-full min-w-0 transition-all duration-panel hidden md:flex flex-1">
               <WorkspaceSlot
-                appName={activeApp.manifest.name}
+                appName={activeAppDisplay.name}
                 workspaceComponent={WorkspaceComponent ?? undefined}
                 pluginClientLoading={pluginClientLoading}
                 workspaceTitle={effectiveClient.workspaceTitle}
@@ -575,7 +585,7 @@ export default function ChatDashboard() {
           // 设置中心应用分区：当前应用经 client.settingsSections 声明（未声明则仅平台 tab）
           appId={activeAppId}
           currentAppHasDataTools={Boolean(activeApp.server.requiresDataTools)}
-          currentAppName={activeApp.manifest.name}
+          currentAppName={activeAppDisplay.name}
           appSections={effectiveClient.settingsSections}
           providerId={providerId}
           apiKey={apiKey}

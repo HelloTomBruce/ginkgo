@@ -30,6 +30,10 @@ export function localizeClientContract(
 
   const next: AppClientContract = { ...client };
   if (overlay.welcomeMessage !== undefined) next.welcomeMessage = overlay.welcomeMessage;
+  // manifest 层显示字段覆盖（v0.5：appName/appDescription/appCategory）
+  if (overlay.appName !== undefined) next.appName = overlay.appName;
+  if (overlay.appDescription !== undefined) next.appDescription = overlay.appDescription;
+  if (overlay.appCategory !== undefined) next.appCategory = overlay.appCategory;
   if (overlay.defaultSessionTitle !== undefined)
     next.defaultSessionTitle = overlay.defaultSessionTitle;
   if (overlay.workspaceTitle !== undefined)

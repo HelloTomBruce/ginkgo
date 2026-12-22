@@ -21,6 +21,9 @@ source wording.
 | --- | --- | --- | --- |
 | `client.welcomeMessage` | 客户端插槽 | 新会话默认欢迎语（必填，宿主兜底欢迎语仅防 registry 异常形态） | 指南 §3 |
 | `client.defaultSessionTitle` | 客户端插槽 | 新会话默认标题（未声明时宿主兜底「新建会话」） | 指南 §3 |
+| `client.appName` | 客户端插槽 | 应用显示名（i18n 覆盖：宿主按 messages[locale] 解析） | 指南 §3 |
+| `client.appDescription` | 客户端插槽 | 应用描述（i18n 覆盖） | 指南 §3 |
+| `client.appCategory` | 客户端插槽 | 应用分类（i18n 覆盖） | 指南 §3 |
 | `client.presetQueries` | 客户端插槽 | 推荐场景问题列表（静态；运行时合并见 resolvePresetQueries） | 指南 §3 |
 | `client.messages` | 客户端插槽 | 界面文案多语言覆盖层（宿主渲染字段；解析序 messages[locale] ?? 扁平字段） | 指南 §3（i18n-plan §4） |
 | `client.defaultInteractionMode` | 客户端插槽 | 默认交互模式（plan 规划 / build 直构；缺省 plan） | 指南 §3 |
