@@ -8,9 +8,12 @@
  * 页面上表现为 padding/尺寸类全部失效（2026-12-22 dev-link 实测：标题区/工作台
  * header 左右 padding 全丢）。
  *
- * 修复机制：`@source inline("...")` 显式登记外仓 UI 用到的工具类（Tailwind ≥4.1）。
- * 本脚本扫描外仓源码里的 className/cn() 字符串、抽取候选 token、生成安全清单并
- * 写回 globals.css 的标记区（幂等，可反复执行）。
+ * 修复机制：把外仓 UI 用到的工具类写入 `src/app/plugin-safelist.txt`（一行一类），
+ * globals.css 经 `@source "./plugin-safelist.txt"` 注册扫描——文本文件扫描是
+ * Tailwind 核心机制，@tailwindcss/turbopack 与 CLI 一视同仁。
+ * （注：`@source inline("...")` 在 @tailwindcss/turbopack 集成下会被静默忽略
+ *   ——独立 CLI 探针可生成、宿主构建不生成，2026-12-22 实测，故不采用。）
+ * 本脚本扫描外仓源码里的 className/cn() 字符串、抽取候选 token、幂等重写清单。
  *
  * 用法：pnpm gen:plugin-safelist
  *   - 外仓目录默认取 <repo>/../ginkgo-apps，可用 GINKGO_APPS_DIR 覆盖；
@@ -24,9 +27,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const GLOBALS = path.join(REPO_ROOT, "src", "app", "globals.css");
-const MARK_BEGIN = "/* BEGIN:auto:plugin-safelist";
-const MARK_END = "/* END:auto:plugin-safelist */";
+const SAFELIST_TXT = path.join(REPO_ROOT, "src", "app", "plugin-safelist.txt");
 
 const appsDir =
   process.env.GINKGO_APPS_DIR ?? path.join(REPO_ROOT, "..", "ginkgo-apps", "apps");
@@ -48,6 +49,10 @@ function looksLikeClass(token) {
   if (token.length < 2 || token.length > 64) return false;
   if (NON_CLASS.has(token)) return false;
   if (token.includes("${") || token.includes("`")) return false;
+  if (token.includes("=") || token.endsWith(":")) return false; // 表单残留
+  if (/^(rgba|url)\(/.test(token)) return false;
+  if (/^\d/.test(token)) return false; // 纯数值/数值开头（截断残片）
+  if (/[,;]/.test(token)) return false; // 逗号/分号（多数为文案残片）
   // 类名不含空格已是前提；拒绝明显的 TS/路径形态
   if (/^[A-Z_]/.test(token)) return false;
   if (token.includes("/") && !token.includes("[") && !/\b(hover|focus|md|sm|lg|xl)\b/.test(token)) {
@@ -99,26 +104,7 @@ function collectClasses() {
 const classes = collectClasses();
 if (classes === null) process.exit(0);
 
-const rendered = `@source inline("${classes.join(" ")}");`;
-
-const globals = fs.readFileSync(GLOBALS, "utf8");
-const b = globals.indexOf(MARK_BEGIN);
-const e = globals.indexOf(MARK_END);
-if (b === -1 || e === -1) {
-  throw new Error(
-    `globals.css 缺少 plugin-safelist 标记区（${MARK_BEGIN} … ${MARK_END}）——请先手工加入空区块`
-  );
-}
-
-const block =
-  `${MARK_BEGIN}（scripts/gen-plugin-safelist.mjs 生成；宿主 Tailwind 扫描面不含\n` +
-  `   外仓 app 源码，dev-link 插件 UI 用到的工具类在此显式登记。外仓样式变更后\n` +
-  `   重跑 pnpm gen:plugin-safelist。生成区勿手改） */\n` +
-  `${rendered}\n` +
-  `${MARK_END}`;
-
-const next = globals.slice(0, b) + block + globals.slice(e + MARK_END.length);
-fs.writeFileSync(GLOBALS, next);
+fs.writeFileSync(SAFELIST_TXT, classes.join("\n") + "\n");
 console.log(
-  `[gen-plugin-safelist] ${classes.length} 个工具类 → src/app/globals.css（来源: ${appsDir}）`
+  `[gen-plugin-safelist] ${classes.length} 个工具类 → src/app/plugin-safelist.txt（来源: ${appsDir}）`
 );
