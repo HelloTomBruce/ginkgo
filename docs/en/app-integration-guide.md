@@ -776,6 +776,7 @@ ginkgo dev ./my-app
 - `ginkgo capabilities` lists every capability you can consume and every extension point you can declare (`--json` for tooling); `ginkgo app validate ./my-app` is a pre-publish static precheck (compat declarations / export shape / artifact presence);
 - `ginkgo link/unlink/links` manage persistent links (`<storage root>/config/dev-apps.json`); linked apps are badged "Dev link" in the platform and their enable/disable/uninstall are CLI-managed;
 - Dev mode executes local code (full local-machine access) and is for local development only; plain `ginkgo start` never loads links; **verify with a real install before publishing** (App Center or a local tarball).
+- **Styling (Tailwind scan surface)**: the host CSS only scans base sources + `packages/ginkgo-components/src`, **not the external app sources** — utilities used by external components that are no longer referenced by base/components sources won't be generated (symptom: padding/size classes silently fail). Fix: re-run `pnpm gen:plugin-safelist` in the base repo to register the utilities used by external UIs into the `@source inline` safelist in `globals.css` (commit it together with the external style changes); for critical layout dimensions, scoped `<style>` blocks inside the component also work (see analytics `ComponentCatalogModal` for the precedent).
 
 
 

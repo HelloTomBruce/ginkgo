@@ -633,6 +633,7 @@ ginkgo dev ./my-app
 - `ginkgo capabilities` 随时可查可注入的能力与可开发的扩展点（`--json` 供工具消费）；`ginkgo app validate ./my-app` 发布前静态预检（兼容声明/出口形态/产物存在性）；
 - `ginkgo link/unlink/links` 管理持久链接（`<存储根>/config/dev-apps.json`）；linked 应用在平台内标识「本地开发」，启停/卸载由 CLI 管理；
 - dev 模式执行本地代码，等同本机完整访问权，仅限本机开发；普通 `ginkgo start` 不加载链接；**发布前仍须真实安装验证**（应用中心或本地 tarball）。
+- **样式（Tailwind 扫描面）**：宿主 CSS 只扫描 base 源码 + `packages/ginkgo-components/src`，**不扫描外仓 app 源码**——外仓组件用到、而 base/components 源码不再引用的工具类不会生成（表现为 padding/尺寸类静默失效）。修法：在 base 仓重跑 `pnpm gen:plugin-safelist`，把外仓 UI 用到的工具类登记进 `globals.css` 的 `@source inline` 安全清单（与外仓样式变更一起提交）；关键布局尺寸也可用组件内 scoped `<style>` 兜底（见 analytics `ComponentCatalogModal` 先例）。
 
 
 
