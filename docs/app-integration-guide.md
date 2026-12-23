@@ -638,7 +638,35 @@ ginkgo dev ./my-app
 - dev 模式执行本地代码，等同本机完整访问权，仅限本机开发；普通 `ginkgo start` 不加载链接；**发布前仍须真实安装验证**（应用中心或本地 tarball）。
 - **样式（Tailwind 扫描面）**：宿主 CSS 只扫描 base 源码 + `packages/ginkgo-components/src`，**不扫描外仓 app 源码**——外仓组件用到、而 base/components 源码不再引用的工具类不会生成（表现为 padding/尺寸类静默失效）。修法：在 base 仓重跑 `pnpm gen:plugin-safelist`，把外仓 UI 用到的工具类登记进 `globals.css` 的 `@source inline` 安全清单（与外仓样式变更一起提交）；关键布局尺寸也可用组件内 scoped `<style>` 兜底（见 analytics `ComponentCatalogModal` 先例）。
 
+#### 4.11.1 基座包 exports 双形态（dev-link 必读）
 
+基座能力包（`@ginkgolab/datasources` / `sandbox` / `components` / `app-kit` 等）的 package.json 维护**两份 exports**：
+
+| 形态 | 字段 | 指向 | 消费者 |
+| --- | --- | --- | --- |
+| 开发形态 | `exports` | `./src/*.ts`（TS 源码） | 本仓 Turbopack（`pnpm dev`，按文件级编译 TS） |
+| 发布形态 | `publishConfig.exports` | `./dist/*.js`（扁平产物） | npm 安装（`pnpm publish` 时字段覆盖） |
+
+**约束**：发布形态的子路径产物存在性由 `pnpm pkg:verify` 的 tarball 出口校验把关；两形态子路径集合一致性与 dev exports 目标存在性由 `src/lib/packaging-guards.test.ts` 常驻守卫。
+
+**外仓 Node 直载限制（易踩坑）**：dev-link 宿主经原生 Node ESM 动态 import 加载应用构建产物，产物外置依赖 `@ginkgolab/<pkg>` 经 workspace `exports` 解析到 **TS 源码**——extensionless 相对导入（`'./config'`）在纯 Node 下直接 `Cannot find module`。因此**外仓应用的运行产物不要直接 import 基座包源码 exports**；如需在产物外置依赖基座包，参考 ginkgo-apps 的 `scripts/rebuild-devlink-shims.mjs` 先例：在 `node_modules/@ginkgolab/<pkg>` 落一个 exports src→dist 映射的 shim package.json + dist 实体（注意 `pnpm install` 会覆盖，需重跑）。registry 安装形态（`publishConfig.exports` → dist）无此问题。
+
+#### 4.11.2 外仓测试的双 React 实例收敛（vitest）
+
+dev-link 下 base 仓组件链（`@ginkgolab/components` 及 radix/lucide）解析 base 仓自己的 react，与外仓测试环境的 react 是两个实例。运行时无影响（宿主统一下发 react），但外仓 vitest 必须收敛实例，否则 `invalid hook call` / context 丢失。标准片段（外仓 `vitest.config.ts`，先例见 analytics `apps/analytics/vitest.config.ts`）：
+
+```ts
+export default defineConfig({
+  test: {
+    // SSR 内联优化基座组件链，避免双 React 实例
+    deps: { optimizer: { ssr: { include: ["@ginkgolab/components", "@ginkgolab/app-kit"] } } },
+  },
+  resolve: {
+    dedupe: ["react", "react-dom"],
+    alias: { react: path.resolve(__dirname, "node_modules/react"), "react-dom": path.resolve(__dirname, "node_modules/react-dom") },
+  },
+});
+```
 
 ### 4.11 发布出口（入口约定）
 

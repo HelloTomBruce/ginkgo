@@ -781,6 +781,37 @@ ginkgo dev ./my-app
 - Dev mode executes local code (full local-machine access) and is for local development only; plain `ginkgo start` never loads links; **verify with a real install before publishing** (App Center or a local tarball).
 - **Styling (Tailwind scan surface)**: the host CSS only scans base sources + `packages/ginkgo-components/src`, **not the external app sources** — utilities used by external components that are no longer referenced by base/components sources won't be generated (symptom: padding/size classes silently fail). Fix: re-run `pnpm gen:plugin-safelist` in the base repo to register the utilities used by external UIs into the `@source inline` safelist in `globals.css` (commit it together with the external style changes); for critical layout dimensions, scoped `<style>` blocks inside the component also work (see analytics `ComponentCatalogModal` for the precedent).
 
+#### 4.11.1 Base Package Dual Export Forms (required reading for dev-link)
+
+Base capability packages (`@ginkgolab/datasources` / `sandbox` / `components` / `app-kit`, etc.) maintain **two export maps** in package.json:
+
+| Form | Field | Points to | Consumer |
+| --- | --- | --- | --- |
+| Development | `exports` | `./src/*.ts` (TS sources) | In-repo Turbopack (`pnpm dev`, compiles TS per file) |
+| Published | `publishConfig.exports` | `./dist/*.js` (flat artifacts) | npm install (fields overwrite on `pnpm publish`) |
+
+**Guardrails**: published-form artifact existence is checked by the tarball export validation in `pnpm pkg:verify`; cross-form subpath-set consistency and dev-export target existence are enforced by the permanent guard in `src/lib/packaging-guards.test.ts`.
+
+**External Node direct-load caveat (pitfall)**: the dev-link host loads app build artifacts via native Node ESM dynamic import; external dependencies on `@ginkgolab/<pkg>` resolve through the workspace `exports` to **TS sources** — extensionless relative imports (`'./config'`) fail with `Cannot find module` under plain Node. Therefore **built app artifacts must not import base package source exports directly**; if a built artifact must depend on a base package externally, follow the ginkgo-apps precedent `scripts/rebuild-devlink-shims.mjs`: place a shim package.json (exports src→dist mapping) + dist entities under `node_modules/@ginkgolab/<pkg>` (note that `pnpm install` overwrites it; re-run afterwards). The registry install form (`publishConfig.exports` → dist) is unaffected.
+
+#### 4.11.2 Dual React Instance Convergence for External Tests (vitest)
+
+Under dev-link, the base repo's component chain (`@ginkgolab/components` and radix/lucide) resolves to the base repo's own react — a second instance apart from the external repo's test react. No runtime impact (the host ships a unified react), but external vitest runs must converge instances or you hit `invalid hook call` / lost context. Standard snippet (external `vitest.config.ts`; precedent: analytics `apps/analytics/vitest.config.ts`):
+
+```ts
+export default defineConfig({
+  test: {
+    // SSR-inline the base component chain to avoid dual React instances
+    deps: { optimizer: { ssr: { include: ["@ginkgolab/components", "@ginkgolab/app-kit"] } } },
+  },
+  resolve: {
+    dedupe: ["react", "react-dom"],
+    alias: { react: path.resolve(__dirname, "node_modules/react"), "react-dom": path.resolve(__dirname, "node_modules/react-dom") },
+  },
+});
+```
+
+
 
 
 ### 4.11 Publishing Exports (Entry Conventions)

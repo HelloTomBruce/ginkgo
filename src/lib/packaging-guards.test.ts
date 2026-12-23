@@ -151,6 +151,72 @@ describe("打包/分发守卫", () => {
     expect(violations, `发布出口缺失：\n${violations.join("\n")}`).toEqual([]);
   });
 
+  it("各包 exports 双形态一致：dev exports 的 src 目标必须存在，且子路径集合与 publishConfig.exports 一致（防 src 悬空与两形态漂移）", async () => {
+    // 背景（外仓 analytics dev-link 断裂事故复盘）：
+    //   - dev exports 指向 `./src/*.ts`（Turbopack 文件级消费），若源文件被
+    //     改名/移动而 exports 未同步，workspace 内 typecheck 不报（TS 不经
+    //     exports 解析），断裂只在纯 Node ESM 通道（外仓 devAppLoader）暴露；
+    //   - dev exports 与 publishConfig.exports 的子路径集合漂移时，开发期能
+    //     import 的子路径安装后 ERR_PACKAGE_PATH_NOT_EXPORTED（或反向）。
+    // 本守卫把两个不变量变成常驻断言（registry 形态的产物存在性已由
+    // `pnpm pkg:verify` 的 tarball 出口校验覆盖，此处不重复）。
+    const packageDirs: string[] = [];
+    for (const entry of await fs.readdir(PACKAGES_DIR, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !entry.name.startsWith("ginkgo-")) continue;
+      packageDirs.push(path.join(PACKAGES_DIR, entry.name));
+    }
+    const appsDir = path.join(PACKAGES_DIR, "apps");
+    if (fsSync.existsSync(appsDir)) {
+      for (const entry of await fs.readdir(appsDir, { withFileTypes: true })) {
+        if (entry.isDirectory()) packageDirs.push(path.join(appsDir, entry.name));
+      }
+    }
+
+    const problems: string[] = [];
+    for (const dir of packageDirs) {
+      const manifestPath = path.join(dir, "package.json");
+      if (!fsSync.existsSync(manifestPath)) continue;
+      const manifest = JSON.parse(await fs.readFile(manifestPath, "utf-8")) as {
+        name?: string;
+        exports?: Record<string, unknown>;
+        publishConfig?: { exports?: Record<string, unknown> };
+      };
+      if (!manifest.name || !manifest.exports) continue;
+
+      // 不变量 1：dev exports 每个 .ts 目标必须真实存在于源码树
+      const collectTsTargets = (value: unknown, out: string[] = []): string[] => {
+        if (typeof value === "string") {
+          if (value.endsWith(".ts")) out.push(value);
+        } else if (value && typeof value === "object") {
+          for (const v of Object.values(value)) collectTsTargets(v, out);
+        }
+        return out;
+      };
+      for (const target of collectTsTargets(manifest.exports)) {
+        const abs = path.join(dir, target.replace(/^\.\//, ""));
+        if (!fsSync.existsSync(abs)) {
+          problems.push(`${manifest.name}: dev exports 目标 ${target} 不存在（源文件被移动/改名？）`);
+        }
+      }
+
+      // 不变量 2：dev exports 与 publishConfig.exports 的子路径集合一致
+      const published = manifest.publishConfig?.exports;
+      if (published) {
+        const devKeys = Object.keys(manifest.exports).sort();
+        const pubKeys = Object.keys(published).sort();
+        const onlyDev = devKeys.filter((k) => !pubKeys.includes(k));
+        const onlyPub = pubKeys.filter((k) => !devKeys.includes(k));
+        if (onlyDev.length) {
+          problems.push(`${manifest.name}: dev exports 独有子路径 ${onlyDev.join(", ")}——安装后 ERR_PACKAGE_PATH_NOT_EXPORTED`);
+        }
+        if (onlyPub.length) {
+          problems.push(`${manifest.name}: publishConfig.exports 独有子路径 ${onlyPub.join(", ")}——开发期不可 import 的幽灵出口`);
+        }
+      }
+    }
+    expect(problems, `exports 双形态守卫失败:\n${problems.join("\n")}`).toEqual([]);
+  });
+
   it("源码 import 的 @ginkgolab/* 必须在目标包 package.json 声明（幻影依赖守卫）", async () => {
     // 背景（2026-12 实测）：@ginkgolab/components 源码 import
     // "@ginkgolab/datasources/queryRows"，但 package.json 从未声明该依赖——
