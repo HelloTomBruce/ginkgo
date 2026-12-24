@@ -27,6 +27,7 @@ import fssync from "node:fs";
 import path from "node:path";
 import { createRuntimeShimPlugin } from "./index.mjs";
 import { assertBundledDeps } from "./bundledDeps.mjs";
+import { assertManifestVersionConsistency } from "./manifestVersion.mjs";
 
 /** 安装形态扫描排除的出口键（发布链形态客户端入口，非 server 侧供给面） */
 const SCAN_SKIP_ENTRIES = new Set(["definition", "client"]);
@@ -99,6 +100,10 @@ export function serverInstallBuild(options = {}) {
     banner: { js: REQUIRE_BANNER },
     onSuccess: async () => {
       await assertBundledDeps({ entries: scanEntries });
+      // 版本身份断言（2026-12-24 app-ppt 漂移实测）：manifest.version 与
+      // package.json 不一致的包，平台安装/更新握手会硬拒绝（用户侧死锁）——
+      // 构建期是发布者能行动的最早闸门，漂移即构建失败。
+      await assertManifestVersionConsistency();
     },
     ...overrides,
   };

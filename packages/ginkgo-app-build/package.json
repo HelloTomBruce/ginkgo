@@ -7,7 +7,8 @@
   "exports": {
     ".": "./index.mjs",
     "./presets": "./presets.mjs",
-    "./bundledDeps": "./bundledDeps.mjs"
+    "./bundledDeps": "./bundledDeps.mjs",
+    "./manifestVersion": "./manifestVersion.mjs"
   },
   "publishConfig": {
     "access": "public",
@@ -26,6 +27,11 @@
         "types": "./bundledDeps.d.mts",
         "import": "./bundledDeps.mjs",
         "default": "./bundledDeps.mjs"
+      },
+      "./manifestVersion": {
+        "types": "./manifestVersion.d.mts",
+        "import": "./manifestVersion.mjs",
+        "default": "./manifestVersion.mjs"
       }
     }
   },
@@ -36,6 +42,8 @@
     "presets.d.mts",
     "bundledDeps.mjs",
     "bundledDeps.d.mts",
+    "manifestVersion.mjs",
+    "manifestVersion.d.mts",
     "shims",
     "README.md",
     "LICENSE"
