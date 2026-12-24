@@ -8,6 +8,7 @@ import {
   type AppPackageDefinition,
 } from "@ginkgolab/app-sdk";
 import { recordDevLink, type DevLinkRecord } from "./devLinks";
+import { alignManifestVersion } from "./appSpec";
 
 /**
  * Dev Link 应用加载器。
@@ -58,6 +59,8 @@ export type DevAppLoadResult = DevAppLoadSuccess | DevAppLoadFailure;
 /** 应用包 package.json 的最小读取形态 */
 interface AppPackageJson {
   name?: unknown;
+  /** npm 实发版本（展示事实单一来源；漂移时以此对齐 manifest.version） */
+  version?: unknown;
   type?: unknown;
   exports?: unknown;
   publishConfig?: { exports?: unknown };
@@ -270,6 +273,11 @@ export async function loadDevApp(rawAppRoot: string): Promise<DevAppLoadResult> 
       { packageName, entryPath: entry.entryPath }
     );
   }
+
+  // 版本对齐（展示事实单一来源，与 appSpec 安装链路同一纯函数核）：
+  // package.json 是 npm 实发版本，manifestMeta 的 version 是构建期字面量，
+  // 漂移时以包版本为准——dev-link 是开发显式意图，对齐而非拒绝
+  alignManifestVersion(candidate, pkgJson.version);
 
   // 4. 兼容性（与安装预检同一实现；不兼容不注册）
   const compat = checkAppCompatibility(manifest, currentHostRuntime());

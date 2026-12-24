@@ -197,7 +197,23 @@ export async function validateApp(appRoot, contract) {
     );
   }
 
-  // 5. 兼容声明（0.4 起强制：未声明拒绝装载）
+  // 5. version 一致性（npm 包版本是唯一事实来源：应用中心展示、client-entry
+  //    缓存键、更新检测都认它；manifestMeta 的 version 是构建期字面量，
+  //    与 package.json 漂移会让安装后列表显示错误版本——安装/更新握手同样拒绝）
+  if (!manifest.version) {
+    add("manifest.version", "manifest 缺少 version 声明", "指南 §3.1");
+  } else if (
+    typeof pkgJson.version === "string" &&
+    manifest.version !== pkgJson.version
+  ) {
+    add(
+      "manifest.version",
+      `manifest.version (${manifest.version}) 与 package.json version (${pkgJson.version}) 不一致——安装/更新握手将拒绝，请同步后重新构建`,
+      "指南 §3.1"
+    );
+  }
+
+  // 6. 兼容声明（0.4 起强制：未声明拒绝装载）
   const host = {
     platformVersion: contract?.platformVersion ?? FALLBACK_PLATFORM_VERSION,
     clientAbi: contract?.clientAbi ?? FALLBACK_CLIENT_ABI,
@@ -229,7 +245,7 @@ export async function validateApp(appRoot, contract) {
     );
   }
 
-  // 6. clientEntry 产物存在性（声明了就必须有构建产物；
+  // 7. clientEntry 产物存在性（声明了就必须有构建产物；
   //    整个 dist 缺失 = 项目尚未构建 → 跳过，让 create → validate 首跑即绿）
   if (manifest.clientEntry) {
     if (!JS_ENTRY_RE.test(manifest.clientEntry)) {
@@ -251,7 +267,7 @@ export async function validateApp(appRoot, contract) {
     }
   }
 
-  // 7. bundledDeps 声明（构建期断言的消费面；缺失会让安装器走旧供给路径）
+  // 8. bundledDeps 声明（构建期断言的消费面；缺失会让安装器走旧供给路径）
   if (!Array.isArray(manifest.bundledDeps)) {
     add(
       "manifest.bundledDeps",

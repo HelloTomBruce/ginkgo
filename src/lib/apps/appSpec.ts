@@ -191,6 +191,45 @@ export async function loadModuleFromFile(
 }
 
 /**
+ * 用已知版本对齐 manifest.version（展示事实单一来源的**纯函数核**）。
+ *
+ * npm 包版本（package.json）是唯一事实来源：应用中心展示、检查更新、
+ * client-entry 缓存键都以它为准；manifestMeta 的 version 是构建期字面量，
+ * 与包版本无同步机制，漂移即在此统一对齐。version 非非空字符串或定义缺
+ * manifest 时原样返回（对齐是展示修正，不伪造结构——缺 manifest 交由
+ * 上游 id 校验给出准确报错）。
+ */
+export function alignManifestVersion(
+  definition: AppPackageDefinition,
+  version: unknown
+): AppPackageDefinition {
+  if (typeof version === "string" && version && definition.manifest) {
+    definition.manifest = { ...definition.manifest, version };
+  }
+  return definition;
+}
+
+/**
+ * 以磁盘 package.json 的 version 校正 manifest.version（见纯函数核头注）。
+ * package.json 不可读（异常布局）时保留构建期值，不阻断载入
+ * （对齐是展示修正；安装/更新通道另有一致性硬校验，见 appHandshake）。
+ */
+async function alignManifestVersionWithDisk(
+  definition: AppPackageDefinition,
+  pkgJsonPath: string
+): Promise<AppPackageDefinition> {
+  try {
+    const raw = await fs.readFile(pkgJsonPath, "utf-8");
+    return alignManifestVersion(
+      definition,
+      (JSON.parse(raw) as { version?: unknown }).version
+    );
+  } catch {
+    return definition;
+  }
+}
+
+/**
  * 解析并载入已安装的应用包。
  *
  * 用 `createRequire` 交给 Node 做包解析，而不是 `path.join(node_modules, spec)`：
@@ -223,7 +262,11 @@ export async function resolveInstalledPackage(
   if (!imported) {
     throw new Error(`包 "${packageName}" 未导出任何内容`);
   }
-  return (imported.default ?? imported) as AppPackageDefinition;
+  // 启动引导（registerInstalledApps）的主载入通道：manifest.version 对齐包版本
+  return alignManifestVersionWithDisk(
+    (imported.default ?? imported) as AppPackageDefinition,
+    path.join(appPackageDir(pluginsDir, packageName), "package.json")
+  );
 }
 
 /**
@@ -253,7 +296,11 @@ export async function loadAppDefinitionFromDir(
   if (!imported) {
     throw new Error(`包 "${packageName}" 未导出任何内容`);
   }
-  return (imported.default ?? imported) as AppPackageDefinition;
+  // stagingDir 即 tarball 解包根（含 package.json）；更新/种子通道同口径对齐
+  return alignManifestVersionWithDisk(
+    (imported.default ?? imported) as AppPackageDefinition,
+    path.join(stagingDir, "package.json")
+  );
 }
 
 /**
@@ -325,7 +372,11 @@ export async function loadInstalledDefinitionFresh(
     if (!imported) {
       throw new Error(`包 "${packageName}" 未导出任何内容`);
     }
-    return (imported.default ?? imported) as AppPackageDefinition;
+    // 安装 finalize 的 fresh 载入通道：manifest.version 对齐包版本
+    return alignManifestVersionWithDisk(
+      (imported.default ?? imported) as AppPackageDefinition,
+      path.join(pkgDir, "package.json")
+    );
   } finally {
     await fs.rm(tmpRoot, { recursive: true, force: true }).catch(() => {});
   }

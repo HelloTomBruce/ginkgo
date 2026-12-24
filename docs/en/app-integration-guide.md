@@ -68,7 +68,7 @@ source wording.
 | `manifest.name` | manifest 声明 | 应用展示名 | 指南 §3 |
 | `manifest.description` | manifest 声明 | 简要描述（应用中心展示） | 指南 §3 |
 | `manifest.icon` | manifest 声明 | 图标标识（支持 Lucide 图标名） | 指南 §3 |
-| `manifest.version` | manifest 声明 | 应用版本号 | 指南 §3 |
+| `manifest.version` | manifest 声明 | 应用版本号（必须与 package.json version 一致；安装/更新握手与 ginkgo app validate 均校验，漂移即拒绝） | 指南 §3.1 |
 | `manifest.engines` | manifest 声明 | 平台版本范围声明（0.4 起必声明，未声明拒绝装载） | 指南 §3.1（版本契约） |
 | `manifest.clientAbi` | manifest 声明 | 客户端运行期 ABI（针对的 __GINKGO_RUNTIME__ 形状版本；0.4 起必声明） | 指南 §3.1（版本契约） |
 | `manifest.package` | manifest 声明 | 关联 npm 包名（必须与 package.json name 一致，安装器交叉校验防冒名） | 指南 §3.1 |
@@ -220,6 +220,15 @@ The host validates at **both load and install time**: incompatible → not regis
 install rolled back (409 `incompatible_app`, the message contains the required range and
 the current platform version). Declared and matching → loads normally. A `clientAbi`
 higher than the host → rejected (the app is newer than the host).
+
+**Version consistency (prevents version-display drift)**: `manifest.version` is a
+build-time literal, while the npm package version (package.json) is the single source
+of truth — the App Center display, update checks and the client-entry cache key all
+consume the package version. On mismatch: `ginkgo app validate` reports a violation and
+the install/update handshake rejects the package outright (same invariant the platform's
+seed installer already enforces). When releasing, bump both places together (or generate
+one from the other). For already-installed legacy packages, the host aligns the displayed
+version with package.json at load time.
 
 **Trust boundary (at install time)**:
 

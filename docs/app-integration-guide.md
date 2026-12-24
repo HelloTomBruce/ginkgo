@@ -64,7 +64,7 @@
 | `manifest.name` | manifest 声明 | 应用展示名 | 指南 §3 |
 | `manifest.description` | manifest 声明 | 简要描述（应用中心展示） | 指南 §3 |
 | `manifest.icon` | manifest 声明 | 图标标识（支持 Lucide 图标名） | 指南 §3 |
-| `manifest.version` | manifest 声明 | 应用版本号 | 指南 §3 |
+| `manifest.version` | manifest 声明 | 应用版本号（必须与 package.json version 一致；安装/更新握手与 ginkgo app validate 均校验，漂移即拒绝） | 指南 §3.1 |
 | `manifest.engines` | manifest 声明 | 平台版本范围声明（0.4 起必声明，未声明拒绝装载） | 指南 §3.1（版本契约） |
 | `manifest.clientAbi` | manifest 声明 | 客户端运行期 ABI（针对的 __GINKGO_RUNTIME__ 形状版本；0.4 起必声明） | 指南 §3.1（版本契约） |
 | `manifest.package` | manifest 声明 | 关联 npm 包名（必须与 package.json name 一致，安装器交叉校验防冒名） | 指南 §3.1 |
@@ -213,6 +213,12 @@ manifest 可声明两个兼容字段（`AppManifest`）：
 宿主在**装载与安装两处**校验：不兼容 → 不注册 / 安装回滚（409 `incompatible_app`，
 错误文案含要求的范围与当前平台版本）。声明且命中 → 正常；声明 `clientAbi` 高于宿主
 → 拒绝（应用比宿主新）。
+
+**version 一致性（防版本显示漂移）**：`manifest.version` 是构建期字面量，npm 包版本
+（package.json）是唯一事实来源——应用中心展示、检查更新、client-entry 缓存键都以它
+为准。两者不一致时：`ginkgo app validate` 预检报错、安装/更新握手直接拒绝（与平台
+种子预装的版本断言同口径）；发版时请同步 bump 两处（或以脚本从 package.json 生成）。
+存量已装包的展示由宿主载入时以 package.json 版本对齐兜底。
 
 **信任边界（安装时）**：
 

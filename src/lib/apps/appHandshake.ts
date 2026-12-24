@@ -51,6 +51,29 @@ export type HandshakeVerdict =
 export const COMPAT_UNVERIFIED_MESSAGE =
   "未声明 engines/clientAbi（兼容性未验证），将安装；0.4 起未声明的包将被拒绝安装。";
 
+/**
+ * 版本身份校验（种子预装同款不变量）：manifest 声明的 version 必须与
+ * npm 包版本（package.json，即 pack 输出）一致；不一致返回人读原因，一致返回 null。
+ *
+ * 为什么在握手层硬拒绝：manifestMeta 的 version 是构建期字面量（脚手架模板
+ * 硬编码），与 package.json 无同步机制——放行漂移包会让应用中心显示错误
+ * 版本（GET /api/apps → manifest.version），且击穿 client-entry 缓存键
+ * （appId@manifest.version）的「卸载重装新包即失效」语义。种子链路早已
+ * 强断言（seedInstaller「种子版本不符」即抛），动态安装/更新在此补齐同一
+ * 口径；存量已装包的展示修正由 appSpec 的 alignManifestVersionWithDisk 兜底。
+ */
+export function manifestVersionMismatch(
+  manifestVersion: string | undefined,
+  packedVersion: string
+): string | null {
+  if (manifestVersion === packedVersion) return null;
+  return (
+    `应用包版本不一致：manifest 声明 version=${manifestVersion ?? "(缺失)"}，` +
+    `npm 包版本（package.json）为 ${packedVersion}` +
+    "——请同步 src/manifestMeta.ts 的 version 与 package.json 后重新构建发布"
+  );
+}
+
 export function assertAppHandshake(
   manifest: HandshakeManifestData,
   config: AppConfigFile,

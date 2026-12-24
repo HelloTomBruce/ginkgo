@@ -558,8 +558,9 @@ const MANIFEST_FIELD_ENTRIES = [
     id: "manifest.version",
     kind: "manifest-field",
     name: "version",
-    summary: "应用版本号",
-    guideRef: "指南 §3",
+    summary:
+      "应用版本号（必须与 package.json version 一致；安装/更新握手与 ginkgo app validate 均校验，漂移即拒绝）",
+    guideRef: "指南 §3.1",
     stability: "stable",
   },
   {

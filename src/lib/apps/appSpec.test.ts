@@ -150,6 +150,19 @@ describe("appSpec 包标识校验与模块解析", () => {
       expect(pkg.manifest.id).toBe("demo");
     });
 
+    it("manifest.version 与 package.json 漂移时以包版本为准（展示事实单一来源）", async () => {
+      // fixture 的 package.json version 固定为 1.0.0；manifest 字面量停留在
+      // 0.1.0（模拟「bump 包版本漏改 manifestMeta」的真实漂移形态）
+      await installFakePackage(
+        "@demo/drift",
+        `module.exports = { manifest: { id: "drift", name: "D", description: "", icon: "Bot", version: "0.1.0" },
+           client: { welcomeMessage: "hi", presetQueries: [] }, server: { buildSystemPrompt: () => "p" } };`
+      );
+
+      const pkg = await resolveInstalledPackage("@demo/drift");
+      expect(pkg.manifest.version).toBe("1.0.0");
+    });
+
     // ESM 入口依赖「原生 import」通道。vitest 的 vm 沙箱不支持动态 import
     // （ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING），因此按运行时能力显式跳过；
     // 真实 Next 服务端（Node）走的是这条通道，Phase 3/4 的 e2e 已覆盖。

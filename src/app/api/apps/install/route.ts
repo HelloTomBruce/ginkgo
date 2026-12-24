@@ -118,12 +118,15 @@ export async function POST(req: Request) {
       );
     }
 
+    // 结果自带 status 时优先（如版本不一致=409，包作者的构建错误不是服务端
+    // 故障）；否则按失败码映射
     const status =
-      result.code === "invalid_spec"
+      result.status ??
+      (result.code === "invalid_spec"
         ? 400
         : result.code === "incompatible_app"
           ? 409
-          : 500;
+          : 500);
     return NextResponse.json(
       {
         error: result.message,

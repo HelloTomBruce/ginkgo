@@ -25,6 +25,7 @@ import { loadAppsConfig, mutateAppsConfig } from "./appConfigServer";
 import { getAppRuntimeState, replaceAppState } from "./appStateStore";
 import { isSeededEntry } from "./registry";
 import { getDevLinkByAppId, isDevAppsEnabled } from "./devLinks";
+import { manifestVersionMismatch } from "./appHandshake";
 import { withInstallLock, withPluginsDirLock } from "./appTreeLocks";
 import {
   runEnvironmentCheck,
@@ -343,6 +344,23 @@ export async function executeUpdatePackage(
             code: "install_failed" as const,
             status: 409,
             message: `更新包 manifest.id (${manifestData.id}) 与目标应用 (${appId}) 不一致——疑似冒名包`,
+          };
+        }
+
+        // ===== 2.5 版本身份校验（安装同款不变量）：manifestMeta 的 version
+        // 字面量必须与 pack 输出一致——放行漂移包会让「重启生效」后的注册表
+        // manifest.version（旧字面量）与应用中心展示继续失真
+        const versionMismatch = manifestVersionMismatch(
+          manifestData.version,
+          staged.packed.version
+        );
+        if (versionMismatch) {
+          return {
+            success: false,
+            appId,
+            code: "install_failed" as const,
+            status: 409,
+            message: versionMismatch,
           };
         }
 

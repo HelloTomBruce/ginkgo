@@ -176,6 +176,33 @@ describe("validateApp", () => {
     }
   });
 
+  it("manifest.version 与 package.json 漂移/缺失 → 单独立项报错，同步后通过", async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "gk-val-drift-"));
+    try {
+      // 漂移：manifest 字面量停留 0.1.0，package.json 已 bump 到 0.2.0
+      await writeProject(tmp, { pkgOverrides: { version: "0.2.0" } });
+      const v = await validateApp(tmp, HOST);
+      expect(byCheck(v, "manifest.version")?.message).toContain("0.1.0");
+      expect(byCheck(v, "manifest.version")?.message).toContain("0.2.0");
+
+      // 同步一致 → 该项不再报错（其余项本就干净）
+      await fs.writeFile(
+        path.join(tmp, "package.json"),
+        JSON.stringify({
+          name: "@scope/app-demo",
+          type: "module",
+          version: "0.1.0",
+          publishConfig: {
+            exports: { ".": { import: "./dist/install.js", default: "./dist/install.js" } },
+          },
+        })
+      );
+      expect(await validateApp(tmp, HOST)).toEqual([]);
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
+  });
+
   it("缺 package.json / manifestMeta：可读错误", async () => {
     const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "gk-val-empty-"));
     try {

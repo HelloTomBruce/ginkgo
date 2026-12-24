@@ -161,6 +161,18 @@ export default def;`;
     if (!result.ok) expect(result.error).toContain("不一致");
   });
 
+  it("manifest.version 与 package.json 漂移 → 以包版本为准对齐（展示事实单一来源）", async () => {
+    // manifest 字面量停留 0.1.0，package.json 已 bump 到 0.9.9——
+    // dev-link 是开发显式意图：对齐展示而非拒绝（安装/更新通道才硬校验）
+    const appRoot = await writeFixture(path.join(tmp, "app"), {
+      pkgOverrides: { version: "0.9.9" },
+    });
+    const result = await loadDevApp(appRoot);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.app.manifest.version).toBe("0.9.9");
+  });
+
   it("engines.platform 不兼容 → 拒绝并记录", async () => {
     const appRoot = await writeFixture(path.join(tmp, "app"), {
       manifest: { engines: { platform: ">=99.0.0" } },

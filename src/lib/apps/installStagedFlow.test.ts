@@ -160,6 +160,74 @@ describe("安装流握手前置（staged 路径集成）", () => {
   );
 
   it.skipIf(!canPack)(
+    "manifestMeta.version 与 package.json 漂移 → 握手前拒绝（盘上零落盘）",
+    async () => {
+      // 打一个漂移包：package.json 已 bump 到 2.0.0，manifestMeta 字面量仍写 1.0.0
+      const driftDir = path.join(tmpFixture, "drift-app");
+      await fs.mkdir(path.join(driftDir, "dist"), { recursive: true });
+      await fs.writeFile(
+        path.join(driftDir, "package.json"),
+        JSON.stringify({
+          name: APP_PKG,
+          version: "2.0.0",
+          type: "module",
+          exports: { ".": { import: "./dist/install.mjs", default: "./dist/install.mjs" } },
+        })
+      );
+      await fs.writeFile(
+        path.join(driftDir, "dist", "install.mjs"),
+        [
+          "const manifest = {",
+          `  id: "${APP_ID}",`,
+          '  name: "漂移应用",',
+          '  version: "1.0.0",',
+          `  package: "${APP_PKG}",`,
+          '  permissions: ["datasources.read"],',
+          '  engines: { platform: ">=0.3.0 <0.4.0" },',
+          "  clientAbi: 1,",
+          "};",
+          "export default { manifest, client: { welcomeMessage: \"hi\" }, server: {} };",
+        ].join("\n")
+      );
+      await fs.writeFile(
+        path.join(driftDir, "dist", "manifestMeta.js"),
+        [
+          "exports.appManifest = {",
+          `  id: "${APP_ID}",`,
+          '  name: "漂移应用",',
+          '  version: "1.0.0",',
+          `  package: "${APP_PKG}",`,
+          '  permissions: ["datasources.read"],',
+          '  engines: { platform: ">=0.3.0 <0.4.0" },',
+          "  clientAbi: 1,",
+          "  bundledDeps: [],",
+          "};",
+        ].join("\n")
+      );
+      const driftDest = path.join(tmpFixture, "drift-packed");
+      await fs.mkdir(driftDest, { recursive: true });
+      execFileSync("npm", ["pack", driftDir, "--json", "--pack-destination", driftDest], {
+        encoding: "utf-8",
+        env: { ...process.env, npm_config_cache: path.join(tmpFixture, "npm-cache") },
+      });
+      const driftFile = (await fs.readdir(driftDest)).find((f) => f.endsWith(".tgz"));
+      if (!driftFile) throw new Error("npm pack 未产出漂移 tarball");
+
+      const result = await AppPackageManager.installPackage(
+        `file:${path.join(driftDest, driftFile)}`,
+        { acknowledgedPermissions: ["datasources.read"] }
+      );
+      expect(result.success).toBe(false);
+      expect(result.code).toBe("install_failed");
+      expect(result.message).toContain("版本不一致");
+      expect(result.message).toContain("2.0.0");
+      // 拒绝发生在握手前置（commit 之前）→ 盘上零落盘
+      const pluginsDir = await AppPackageManager.ensurePluginsDir();
+      expect(fssync.existsSync(appRootDir(pluginsDir, APP_PKG))).toBe(false);
+    }
+  );
+
+  it.skipIf(!canPack)(
     "legacy 通道（旧构建无 manifestMeta）握手失败 → rollback 还原旧版（不整树删除）",
     async () => {
       // 1. 先正常安装 v1.0.0（带 manifestMeta，staged 握手前置路径）

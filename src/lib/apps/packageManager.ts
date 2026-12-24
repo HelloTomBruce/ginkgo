@@ -11,7 +11,7 @@ import { appRegistry, isSeededEntry } from "./registry";
 import type { AppConfigFile } from "./registry";
 import { loadAppsConfig, mutateAppsConfig } from "./appConfigServer";
 import { replaceAppState, removeAppState } from "./appStateStore";
-import { assertAppHandshake } from "./appHandshake";
+import { assertAppHandshake, manifestVersionMismatch } from "./appHandshake";
 import {
   ensurePluginsDir,
   loadInstalledDefinitionFresh,
@@ -43,6 +43,8 @@ export interface InstallResult {
   name?: string;
   message?: string;
   /** 失败码：供路由映射状态码（permissions_required / incompatible_app → 409） */
+  /** 状态码提示（路由可不猜语义直接用；缺省按 code 映射） */
+  status?: number;
   code?:
     | "invalid_spec"
     | "permissions_required"
@@ -597,6 +599,22 @@ export class AppPackageManager {
           }
 
           // ===== 握手前置（staged.manifest 纯数据；任何 409 只需 dispose staging，盘上零变化）=====
+          // 版本身份校验（种子同款不变量，先于一切握手）：manifest.version
+          // 必须与 npm 包版本一致，否则应用中心将显示构建期旧版本
+          const versionMismatch = manifestVersionMismatch(
+            manifestData.version,
+            staged.packed.version
+          );
+          if (versionMismatch) {
+            return {
+              success: false,
+              code: "install_failed" as const,
+              // 409：包作者的构建错误（manifest 与 package.json 漂移），
+              // 不是服务端故障——与更新通道同码（评审 Nit）
+              status: 409,
+              message: versionMismatch,
+            };
+          }
           const config = await loadAppsConfig();
           const verdict = assertAppHandshake(
             manifestData,

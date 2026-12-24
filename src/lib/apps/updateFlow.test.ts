@@ -66,10 +66,14 @@ describe("updatePackage（两阶段更新集成）", () => {
     permissions: string[],
     failOnUpdate = false,
     /** phantom 外置依赖：install.mjs 顶部静态 import 该裸说明符（R-2 验证） */
-    phantomExternal?: string
+    phantomExternal?: string,
+    /** manifest.version 字面量（缺省与包版本一致；传旧值制造漂移包） */
+    manifestVersion?: string
   ): Promise<VersionFixture> {
-    // 变体后缀防同版本 fixture 互相覆盖（v110 与 v110ext 同版本不同内容）
-    const variant = `${version.replace(/\./g, "-")}${failOnUpdate ? "-fail" : ""}${phantomExternal ? "-ext" : ""}`;
+    // 变体后缀防同版本 fixture 互相覆盖（v110 与 v110ext/v110drift 同版本不同内容）
+    const variant = `${version.replace(/\./g, "-")}${failOnUpdate ? "-fail" : ""}${phantomExternal ? "-ext" : ""}${
+      manifestVersion && manifestVersion !== version ? `-mv${manifestVersion.replace(/\./g, "-")}` : ""
+    }`;
     const dir = path.join(tmpFixture, `app-${variant}`);
     await fs.mkdir(path.join(dir, "dist"), { recursive: true });
     await fs.writeFile(
@@ -86,7 +90,7 @@ describe("updatePackage（两阶段更新集成）", () => {
       "const manifest = {",
       `  id: "${APP_ID}",`,
       '  name: "更新流应用",',
-      `  version: "${version}",`,
+      `  version: "${manifestVersion ?? version}",`,
       `  package: "${APP_PKG}",`,
       `  permissions: [${permissions.map((p) => `"${p}"`).join(", ")}],`,
       '  engines: { platform: ">=0.3.0 <0.4.0" },',
@@ -159,6 +163,9 @@ describe("updatePackage（两阶段更新集成）", () => {
       v110ext: await packVersion(
         "1.1.0", ["workspace.read", "datasources.read"], false, "@test/ext-lib"
       ),
+      v110drift: await packVersion(
+        "1.1.0", ["workspace.read", "datasources.read"], false, undefined, "1.0.0"
+      ),
     };
     pluginsDir = await AppPackageManager.ensurePluginsDir();
     // 安装基线 v1.0.0（声明权限 → 显式确认）
@@ -193,6 +200,23 @@ describe("updatePackage（两阶段更新集成）", () => {
       // D2：权限留痕在 data/apps-state.json（config 只剩声明面）
       const state = await loadAppsState();
       expect(state.apps[APP_ID]?.permissions).toEqual(["workspace.read"]);
+    }
+  );
+
+  it.skipIf(!canPack)(
+    "更新包 manifest.version 与 package.json 漂移 → 版本身份校验拒绝（盘上不动）",
+    async () => {
+      // v110drift：package.json 1.1.0，manifest 字面量仍写 1.0.0——
+      // 放行会让重启后的应用中心显示构建期旧版本（种子链路同款不变量）
+      const result = await AppPackageManager.updatePackage(APP_ID, {
+        packageSpec: versions.v110drift.tarball,
+      });
+      expect(result.success).toBe(false);
+      expect(result.code).toBe("install_failed");
+      expect(result.message).toContain("版本不一致");
+      expect(result.message).toContain("1.1.0");
+      // 拒绝发生在 staging 阶段（rename 事务之前）→ 盘上零变化
+      expect(await diskVersion()).toBe("1.0.0");
     }
   );
 
