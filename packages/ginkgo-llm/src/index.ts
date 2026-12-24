@@ -31,7 +31,12 @@ export {
   getPlatformBasePrompt,
   runtimeEnvironmentSection,
   resumedRunSection,
+  mcpSourcesSection,
   resolveHostTimeZone,
   RESUMED_RUN_SECTION_MARKER,
+  MCP_SOURCES_SECTION_MARKER,
+  MCP_INSTRUCTIONS_MAX_CHARS,
+  MCP_INSTRUCTIONS_TOTAL_CHARS,
   type RuntimeEnvironmentInput,
+  type McpSourceInput,
 } from "./platformPrompt";

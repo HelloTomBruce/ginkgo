@@ -233,9 +233,12 @@ export default function ChatDashboard() {
     () => ({
       ...chatBody,
       appId: activeAppId,
+      // 源选择域消歧（评审 R1）：「未限定」用字段缺省表达（无输入插槽的应用
+      // 不涉及选择域，JSON.stringify 丢弃 undefined）；「显式清空」用 [] 表达。
+      // 服务端 turnAssembly 按 Array.isArray 判定：缺省=全量装载 MCP，[]=不挂。
       sources: effectiveClient.hasInputAccessory
         ? effectiveEnabledSources
-        : [],
+        : undefined,
       // 上下文治理：服务端按会话读写 token 锚点与摘要缓存
       sessionId: currentSessionId || undefined,
       // 语言轴透传（i18n-plan §5）：界面语言随请求；AI 输出语言有覆盖时独立携带

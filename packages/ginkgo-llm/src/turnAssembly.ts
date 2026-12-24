@@ -2,6 +2,7 @@ import type { LlmTool } from "./ai";
 import {
   getPlatformBasePrompt,
   humanInputPendingSection,
+  mcpSourcesSection,
   resolveHostTimeZone,
   resumedRunSection,
   runtimeEnvironmentSection,
@@ -103,8 +104,11 @@ export async function assembleTurn(deps: AssembleTurnDeps): Promise<AssembledTur
       const allEnabled = (
         Array.isArray(mcpConfigs) ? mcpConfigs : []
       ).filter((s) => s.enabled !== false);
-      // 若客户端明确限定了 sources，则按 sources 过滤，否则全量装载已启用的 MCP
-      const targetServers = clientSources
+      // 源选择域消歧（评审 R1）：缺省（字段缺省）= 未限定 → 全量装载已启用的
+      // MCP；`[]` = 客户端显式清空（有输入插槽应用取消全部勾选）→ 不挂载；
+      // 非空 = 按 id 过滤。**不得把空数组当 truthy 一刀切**——通用助手恒发
+      // 缺省值，而显式清空是用户意图，两种状态必须可区分。
+      const targetServers = Array.isArray(clientSources)
         ? allEnabled.filter((s) => (clientSources as string[]).includes(s.id))
         : allEnabled;
 
@@ -131,11 +135,15 @@ export async function assembleTurn(deps: AssembleTurnDeps): Promise<AssembledTur
                 }),
                 server.id
               );
+              // server 级介绍（协议 instructions 字段）：连接状态捕获，
+              // 有值才带——系统提示「MCP 源清单」段的数据源
+              const status = opts.mcp.manager.getStatus(server.id);
               mcpSummaries.push({
                 id: server.id,
                 name: server.name || server.id,
                 kind: "mcp",
                 tools: toolNames,
+                ...(status?.instructions ? { instructions: status.instructions } : {}),
               });
             } else {
               telemetry.emit({
@@ -260,7 +268,10 @@ export async function assembleTurn(deps: AssembleTurnDeps): Promise<AssembledTur
         .catch(() => {});
     }
   }
-  const systemFinal = `${systemWithEnv}${
+  // MCP 源清单 + 使用说明段（应用无关）：清单回答「当前有哪些 MCP、各自能做
+  // 什么」（此前只存在于工具表前缀里，模型无从知晓）；说明为协议 instructions
+  // 字段，有才带。无源时返回空串零开销；截断上限见 platformPrompt 常量。
+  const systemFinal = `${systemWithEnv}${mcpSourcesSection(mcpSummaries)}${
     pendingHuman
       ? humanInputPendingSection({
           purpose: pendingHuman.purpose,

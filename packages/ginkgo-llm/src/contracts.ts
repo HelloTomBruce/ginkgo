@@ -77,6 +77,12 @@ export interface AppSourceSummary {
   kind?: string;
   dbType?: string;
   tools: string[];
+  /**
+   * MCP 服务端 initialize 握手返回的使用说明（协议 instructions 字段，有则注入
+   * 系统提示的「MCP 服务使用说明」段；服务端作者面向模型写的使用约定，
+   * 注入时按字数上限截断）。非 MCP 源无此字段。
+   */
+  instructions?: string;
 }
 
 /**
