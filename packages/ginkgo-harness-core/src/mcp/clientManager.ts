@@ -19,6 +19,45 @@ interface ManagedClient {
   status: MCPClientStatus;
 }
 
+/** 工具调用缺省超时（config.timeoutMs 未声明时） */
+const DEFAULT_OP_TIMEOUT_MS = 30_000;
+
+/**
+ * 给无内建硬上限的 SDK 异步操作包一层硬超时。
+ *
+ * 为什么必须存在：MCP SDK 的 transport 层没有超时语义——SSE endpoint 事件
+ * 永不到达、stdio spawn 后 start 悬置（`npx -y` 首次下载、命令是 REPL）时，
+ * `client.connect()` 会**无限挂起**；请求层虽有默认 60s 超时（SDK
+ * DEFAULT_REQUEST_TIMEOUT_MSEC），但探活/挂载需要远短于它的确定性上限
+ * （此前 timeoutMs 只包了 callTool，探活/挂载路径完全不吃超时，「测试连接」
+ * 按钮因此永久 loading）。超时后由调用方负责 transport.close() 清理
+ * （stdio kill 子进程、HTTP abort 挂起请求），防止僵尸进程/连接泄漏。
+ */
+function withTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  label: string
+): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`[MCP] ${label} 超时 (${timeoutMs}ms)`)),
+      timeoutMs
+    );
+  });
+  // 迟到 rejection 观测点（评审 Nit）：race 定稿后底层才报的失败（如 transport
+  // 被 close 触发的 ECONNRESET）不参与本次结果，但也不该无声消失。
+  promise.catch((err: unknown) => {
+    console.debug(
+      `[MCP] ${label} 迟到失败（已不参与本次结果）:`,
+      err instanceof Error ? err.message : err
+    );
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
 /**
  * 通用 MCP 客户端连接与生命周期管理中心 (对标 Cursor / Claude Desktop MCP Manager)
  */
@@ -82,14 +121,46 @@ export class MCPClientManager {
         managed.status.lastConnectedAt = Date.now();
         managed.status.lastError = undefined;
 
-        // 自动拉取工具列表
-        const { tools } = await client.listTools();
+        // 自动拉取工具列表（transport 层悬置时同样无限等——挂起时关闭连接并
+        // 抛错，避免「已连接但不可用」的僵尸客户端留在池里）
+        const opTimeoutMs = managed.config.timeoutMs ?? DEFAULT_OP_TIMEOUT_MS;
+        const { tools } = await withTimeout(
+          client.listTools(),
+          opTimeoutMs,
+          `拉取工具列表 [${managed.config.id}]`
+        );
         managed.tools = tools;
         managed.status.toolCount = tools.length;
 
+        // 捕获 server 级介绍（initialize 握手产物）：协议专门面向模型设计的
+        // 使用说明与自报身份——此前被丢弃，系统提示注入的数据源
+        managed.status.instructions = client.getInstructions() || undefined;
+        const serverInfo = client.getServerVersion();
+        managed.status.serverName = serverInfo?.name;
+        managed.status.serverVersion = serverInfo?.version;
+
+        // 代际校验（评审 R2）：连接+拉取期间配置可能被 registerServer 同 id
+        // 重建（每轮 assembleTurn / 保存配置都会触发）——旧条目已被孤儿化，
+        // 把 client 写回去就是「无人引用、永不 close」的泄漏（stdio 即残留
+        // 活子进程）。检查放在完成前：connect 与 listTools 两个窗口都覆盖。
+        if (this.servers.get(serverId) !== managed) {
+          await client.close().catch(() => {});
+          throw new Error(
+            `[MCP] 服务 [${serverId}] 的连接已过期（配置被重新注册）——请重试`
+          );
+        }
+
         return client;
       } catch (err) {
-        managed.client = undefined;
+        // 连接或首次拉取失败：关闭已建立的底层连接（防止半开连接泄漏），
+        // 并清除可能残留的旧 server 介绍（失败连接不得继续对外宣称旧身份）
+        if (managed.client) {
+          await managed.client.close().catch(() => {});
+          managed.client = undefined;
+        }
+        managed.status.instructions = undefined;
+        managed.status.serverName = undefined;
+        managed.status.serverVersion = undefined;
         managed.status.connected = false;
         managed.status.lastError =
           err instanceof Error ? err.message : String(err);
@@ -137,30 +208,14 @@ export class MCPClientManager {
 
     return this.withSessionRetry(serverId, async () => {
       const client = await this.getClient(serverId);
-      const timeoutMs = managed.config.timeoutMs ?? 30_000;
+      const timeoutMs = managed.config.timeoutMs ?? DEFAULT_OP_TIMEOUT_MS;
 
-      let timer: NodeJS.Timeout | undefined;
-      const timeoutPromise = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => {
-          reject(
-            new Error(
-              `[MCP] 工具调用超时 (${timeoutMs}ms): ${serverId}.${toolName}`
-            )
-          );
-        }, timeoutMs);
-      });
-
-      try {
-        const callPromise = client.callTool({
-          name: toolName,
-          arguments: args,
-        });
-
-        const res = await Promise.race([callPromise, timeoutPromise]);
-        return res as MCPToolCallResult;
-      } finally {
-        if (timer) clearTimeout(timer);
-      }
+      const res = await withTimeout(
+        client.callTool({ name: toolName, arguments: args }),
+        timeoutMs,
+        `工具调用 ${serverId}.${toolName}`
+      );
+      return res as MCPToolCallResult;
     });
   }
 
@@ -232,11 +287,17 @@ export class MCPClientManager {
   }
 
   /**
-   * 建立底层连接，针对 HTTP 类服务（SSE / Streamable HTTP）提供智能自适应协商与双向回退
+   * 建立底层连接，针对 HTTP 类服务（SSE / Streamable HTTP）提供智能自适应协商与双向回退。
+   *
+   * 每段 `client.connect()` 都包硬超时（config.timeoutMs，缺省 30s）：挂死的
+   * initialize 握手不再无限等待；超时即 transport.close()（stdio kill 子进程、
+   * HTTP abort 挂起请求），HTTP 主协议超时按普通失败处理照常走协议回退。
    */
   private async connectWithAdaptiveTransport(
     config: MCPServerConfig
   ): Promise<{ client: Client; activeTransport: MCPTransportType }> {
+    const connectTimeoutMs = config.timeoutMs ?? DEFAULT_OP_TIMEOUT_MS;
+
     if (config.transport === "stdio") {
       const transport = await createClientTransport(config, "stdio");
       const client = new Client(
@@ -246,7 +307,17 @@ export class MCPClientManager {
         },
         { capabilities: {} }
       );
-      await client.connect(transport);
+      try {
+        await withTimeout(
+          client.connect(transport),
+          connectTimeoutMs,
+          `连接服务 [${config.id}]（stdio）`
+        );
+      } catch (err) {
+        // 超时/失败即清理：kill 子进程、关管道，避免探活后残留僵尸进程
+        await transport.close().catch(() => {});
+        throw err;
+      }
       return { client, activeTransport: "stdio" };
     }
 
@@ -265,7 +336,16 @@ export class MCPClientManager {
         },
         { capabilities: {} }
       );
-      await client.connect(transport);
+      try {
+        await withTimeout(
+          client.connect(transport),
+          connectTimeoutMs,
+          `连接服务 [${config.id}]（${primaryType}）`
+        );
+      } catch (err) {
+        await transport.close().catch(() => {});
+        throw err;
+      }
       return { client, activeTransport: primaryType };
     } catch (err) {
       primaryError = err;
@@ -284,7 +364,16 @@ export class MCPClientManager {
         },
         { capabilities: {} }
       );
-      await fallbackClient.connect(fallbackTransport);
+      try {
+        await withTimeout(
+          fallbackClient.connect(fallbackTransport),
+          connectTimeoutMs,
+          `连接服务 [${config.id}]（${secondaryType}）`
+        );
+      } catch (err) {
+        await fallbackTransport.close().catch(() => {});
+        throw err;
+      }
       return { client: fallbackClient, activeTransport: secondaryType };
     } catch (fallbackErr) {
       const pMsg =

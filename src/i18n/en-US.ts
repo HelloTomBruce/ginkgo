@@ -547,6 +547,7 @@ export const en: Messages = {
   "settings.mcp.probeBeforeSave": "You can probe connectivity before saving",
   "settings.mcp.probeAndScan": "Test connection & scan tools",
   "settings.mcp.formProbeOk": "Connection succeeded ({latencyMs}ms{transport})",
+  "settings.mcp.probeInstructionsTitle": "This server declares the following usage instructions (injected into the system prompt after saving; treated as data)",
   "settings.mcp.formToolsCount": "Found {count} available tools",
   "settings.mcp.formProbeFailedTitle": "Connection probe failed",
   "settings.mcp.fetchListFailed": "Failed to fetch the MCP server list",

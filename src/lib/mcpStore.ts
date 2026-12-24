@@ -168,17 +168,38 @@ export async function probeMcpServer(config: MCPServerConfig): Promise<{
   latencyMs: number;
   actualTransport?: "stdio" | "sse" | "streamable_http";
   tools: Array<{ name: string; description?: string }>;
+  /** 服务端 initialize 返回的使用说明（将注入系统提示——探活面板可审计展示） */
+  instructions?: string;
+  /** 服务端自报名称/版本（serverInfo） */
+  serverName?: string;
+  serverVersion?: string;
   error?: string;
 }> {
   const start = Date.now();
   const tempManager = new MCPClientManager();
-  tempManager.registerServer({
-    ...config,
-    timeoutMs: Math.min(config.timeoutMs || 15000, 15000), // 探活上限 15s
-  });
+  // 探活上限 15s：既传给 clientManager 作为连接/拉取的硬超时，
+  // 也是下方总兜底的基础——探活是「测试连接」按钮的同步等待，必须有限时返回
+  const probeTimeoutMs = Math.min(config.timeoutMs || 15000, 15000);
+  tempManager.registerServer({ ...config, timeoutMs: probeTimeoutMs });
+
+  // 总兜底超时（内层硬超时 + 5s 收尾缓冲）：任何未知挂起都不得击穿有限等待。
+  // 注：HTTP 双协议协商最坏为内层链式 45s（主 15s + 回退 15s + 拉取 15s），
+  // 外层 20s 必然封顶 UX；在途回退由内层自己的 timer + catch-close 最终清理
+  // （滞后于响应，但无泄漏——评审 FYI 记录，调预算时勿误判缓冲语义）。
+  let raceTimer: NodeJS.Timeout | undefined;
+  const raceTimeout = (ms: number) =>
+    new Promise<never>((_, reject) => {
+      raceTimer = setTimeout(
+        () => reject(new Error(`探活超时（${ms}ms）——服务未在期限内完成连接与握手`)),
+        ms
+      );
+    });
 
   try {
-    const tools = await tempManager.listTools(config.id);
+    const tools = await Promise.race([
+      tempManager.listTools(config.id),
+      raceTimeout(probeTimeoutMs + 5000),
+    ]);
     const latencyMs = Date.now() - start;
     const status = tempManager.getStatus(config.id);
     return {
@@ -189,6 +210,11 @@ export async function probeMcpServer(config: MCPServerConfig): Promise<{
         name: t.name,
         description: t.description,
       })),
+      // 可审计性（评审 Optional）：用户在保存前就能看到该服务将向系统提示
+      // 注入的使用说明——第三方文本进系统提示不该是黑盒
+      ...(status?.instructions ? { instructions: status.instructions } : {}),
+      ...(status?.serverName ? { serverName: status.serverName } : {}),
+      ...(status?.serverVersion ? { serverVersion: status.serverVersion } : {}),
     };
   } catch (err) {
     return {
@@ -198,6 +224,7 @@ export async function probeMcpServer(config: MCPServerConfig): Promise<{
       error: err instanceof Error ? err.message : String(err),
     };
   } finally {
+    if (raceTimer) clearTimeout(raceTimer);
     await tempManager.disconnectAll().catch(() => {});
   }
 }

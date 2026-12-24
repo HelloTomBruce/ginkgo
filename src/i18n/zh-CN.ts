@@ -548,6 +548,7 @@ export const zh = {
   "settings.mcp.probeBeforeSave": "保存前可先探活验证服务连通性",
   "settings.mcp.probeAndScan": "测试连接与扫描工具",
   "settings.mcp.formProbeOk": "连接成功（耗时 {latencyMs}ms{transport}）",
+  "settings.mcp.probeInstructionsTitle": "该服务声明了以下使用说明（保存后将注入系统提示，按数据对待）",
   "settings.mcp.formToolsCount": "发现 {count} 个可用 Tools",
   "settings.mcp.formProbeFailedTitle": "连接探活失败",
   "settings.mcp.fetchListFailed": "获取 MCP 服务器列表失败",

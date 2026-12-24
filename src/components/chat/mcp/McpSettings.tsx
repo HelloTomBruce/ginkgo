@@ -87,6 +87,9 @@ export function McpSettings() {
     latencyMs: number;
     actualTransport?: "stdio" | "sse" | "streamable_http";
     tools: Array<{ name: string; description?: string }>;
+    instructions?: string;
+    serverName?: string;
+    serverVersion?: string;
     error?: string;
   } | null>(null);
   const [formProbing, setFormProbing] = useState(false);
@@ -95,6 +98,9 @@ export function McpSettings() {
     latencyMs: number;
     actualTransport?: "stdio" | "sse" | "streamable_http";
     tools: Array<{ name: string; description?: string }>;
+    instructions?: string;
+    serverName?: string;
+    serverVersion?: string;
     error?: string;
   } | null>(null);
 
@@ -317,6 +323,9 @@ export function McpSettings() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(config),
+        // UI 侧保险（30s > 服务端探活上限 15s + 收尾缓冲）：后端异常挂起时
+        // 也不允许「测试连接」永久 loading
+        signal: AbortSignal.timeout(30_000),
       });
       const data = await res.json();
       setFormProbeResult(data);
@@ -397,6 +406,8 @@ export function McpSettings() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(server),
+        // UI 侧保险（30s > 服务端探活上限 15s + 收尾缓冲）
+        signal: AbortSignal.timeout(30_000),
       });
       const data = await res.json();
       setProbeResult({
@@ -1002,6 +1013,18 @@ export function McpSettings() {
                           {formProbeResult.tools.map((tool) => (
                             <div key={tool.name}>• {tool.name}</div>
                           ))}
+                        </div>
+                      )}
+                      {formProbeResult.instructions && (
+                        // 可审计性（评审 Optional）：第三方使用说明将注入系统
+                        // 提示——保存前明示给用户，不做黑盒
+                        <div className="pt-1.5 border-t border-success-border/60 space-y-0.5">
+                          <p className="text-2xs font-medium">
+                            {t("settings.mcp.probeInstructionsTitle")}
+                          </p>
+                          <p className="whitespace-pre-wrap break-words text-2xs opacity-90 max-h-24 overflow-y-auto">
+                            {formProbeResult.instructions}
+                          </p>
                         </div>
                       )}
                     </div>

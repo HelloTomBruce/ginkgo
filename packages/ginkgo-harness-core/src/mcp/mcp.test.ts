@@ -2,6 +2,7 @@ import { describe, expect, it, vi, afterEach } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { MCPClientManager } from "./clientManager";
 import { adaptMcpToolToCoreTool, getCoreToolsFromMcp } from "./toolAdapter";
 import type { MCPServerConfig } from "./types";
@@ -186,6 +187,108 @@ describe("MCPClientManager & ToolAdapter", () => {
     expect(tools["broken-server_ping"]).toBeUndefined();
     expect(tools["healthy-server_ping"]).toBeDefined();
   });
+
+  it("stdio 服务永不完成握手时，连接在 timeoutMs 内超时并清理子进程（探活不再永久挂起）", async () => {
+    const manager = new MCPClientManager();
+    manager.registerServer({
+      id: "hanging-stdio",
+      transport: "stdio",
+      // 启动后静默 60s 的 node 进程：真实形态=非 MCP 命令 / npx 首次下载包，
+      // initialize 握手在 transport 层悬置——修复前 client.connect() 会无限挂起
+      command: process.execPath,
+      args: ["-e", "setTimeout(() => {}, 60000)"],
+      timeoutMs: 1000,
+    });
+
+    // 清理行为回归（评审 R3）：超时必须伴随 transport.close()（kill 子进程），
+    // 否则「限时返回」了但僵尸进程照常残留——两大修复行为缺一不可。
+    // 注意：spy 必须**透传真实实现**（不得 mockResolvedValue）——stub 掉 close
+    // 会真留僵尸子进程挂住 worker 终止（第一版踩过）
+    const closeSpy = vi.spyOn(StdioClientTransport.prototype, "close");
+
+    const start = Date.now();
+    await expect(manager.listTools("hanging-stdio")).rejects.toThrow(
+      /连接服务 \[hanging-stdio\]（stdio）\s*超时/
+    );
+    // 限时返回：1s 超时 + 余量，远小于进程 60s 存活期（证明不是等进程退出）
+    expect(Date.now() - start).toBeLessThan(5000);
+    // 超时路径必须清理 transport（杀子进程、关管道）
+    expect(closeSpy).toHaveBeenCalled();
+
+    // 状态落为失败且不残留已连接客户端
+    const status = manager.getStatus("hanging-stdio");
+    expect(status?.connected).toBe(false);
+    expect(status?.lastError).toContain("超时");
+  }, 15_000);
+
+  it("连接成功后捕获服务端 instructions/serverInfo 到状态（系统提示注入的数据源）", async () => {
+    const manager = new MCPClientManager();
+    manager.registerServer({
+      id: "info-server",
+      transport: "sse",
+      url: "http://127.0.0.1:9999/mcp",
+    });
+
+    vi.spyOn(Client.prototype, "connect").mockResolvedValue(undefined);
+    vi.spyOn(Client.prototype, "listTools").mockResolvedValue({
+      tools: [],
+    } as never);
+    vi.spyOn(Client.prototype, "getInstructions").mockReturnValue(
+      "先调用 list_bugs 获取列表，再按 id 调用 get_bug。"
+    );
+    vi.spyOn(Client.prototype, "getServerVersion").mockReturnValue({
+      name: "zentao-mcp",
+      version: "1.2.0",
+    });
+
+    try {
+      await manager.listTools("info-server");
+      const status = manager.getStatus("info-server");
+      expect(status?.connected).toBe(true);
+      expect(status?.instructions).toContain("list_bugs");
+      expect(status?.serverName).toBe("zentao-mcp");
+      expect(status?.serverVersion).toBe("1.2.0");
+    } finally {
+      // 原型 spy 不跨用例泄漏（文件未配 restoreMocks）
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("连接进行中同 id 被重新注册 → 旧连接判为过期并关闭（防孤儿客户端/子进程）", async () => {
+    // 评审 R2 回归：registerServer 对已存在 id 重建条目（每轮 assembleTurn /
+    // 保存配置都会触发）时，在途连接的产物必须判过期并 close——否则 client
+    // 写进孤儿条目，stdio 形态即残留活子进程
+    const manager = new MCPClientManager();
+    manager.registerServer({
+      id: "gen-server",
+      transport: "sse",
+      url: "http://127.0.0.1:9999/mcp",
+      timeoutMs: 1000,
+    });
+
+    const closeSpy = vi.spyOn(Client.prototype, "close").mockResolvedValue();
+    vi.spyOn(Client.prototype, "connect").mockResolvedValue(undefined);
+    vi.spyOn(Client.prototype, "listTools").mockResolvedValue({
+      tools: [],
+    } as never);
+
+    try {
+      const inFlight = manager.listTools("gen-server");
+      // 连接在途时同 id 重新注册（旧条目被孤儿化）
+      manager.registerServer({
+        id: "gen-server",
+        transport: "sse",
+        url: "http://127.0.0.1:9999/mcp",
+        timeoutMs: 1000,
+      });
+      await expect(inFlight).rejects.toThrow(/已过期/);
+      expect(closeSpy).toHaveBeenCalled();
+      // 新条目不受旧连接失败污染：可独立重连
+      expect(manager.getStatus("gen-server")?.lastError).toBeUndefined();
+    } finally {
+      vi.restoreAllMocks();
+    }
+  }, 15_000);
 
   describe("HTTP 传输智能自适应协商 (SSE <-> Streamable HTTP)", () => {
     afterEach(() => {

@@ -51,4 +51,14 @@ export interface MCPClientStatus {
   toolCount: number;
   lastConnectedAt?: number;
   lastError?: string;
+  /**
+   * 服务端 initialize 握手返回的使用说明（MCP 协议 instructions 字段）——
+   * 服务端作者面向模型写的使用约定，系统提示注入的数据源（协议未设长度上限，
+   * 消费方自行截断）。
+   */
+  instructions?: string;
+  /** 服务端自报名称（serverInfo.name） */
+  serverName?: string;
+  /** 服务端自报版本（serverInfo.version） */
+  serverVersion?: string;
 }
