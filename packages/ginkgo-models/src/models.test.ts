@@ -16,6 +16,10 @@ import {
   convertCatalog,
   mergePresets,
   createDefaultConfiguredProviders,
+  LLM_PROVIDER_PRESETS,
+  PROVIDER_GROUP_LABELS,
+  resolveProviderGroupLabel,
+  type LlmProviderPreset,
 } from "./index";
 
 describe("@ginkgolab/models", () => {
@@ -85,6 +89,28 @@ describe("@ginkgolab/models", () => {
       expect(isVisionModel("qwen2-vl-7b")).toBe(true);
       expect(isVisionModel("grok-2-vision")).toBe(true);
       expect(isVisionModel("doubao-vision-pro-32k")).toBe(true);
+    });
+
+    it("claude 系按世代精确匹配（回归：纯文本 haiku 不再误判）", () => {
+      // 支持视觉的世代
+      expect(isVisionModel("claude-3-5-sonnet-20241022")).toBe(true);
+      expect(isVisionModel("claude-3.5-sonnet")).toBe(true); // 点分隔命名变体
+      expect(isVisionModel("claude-3-7-sonnet-latest")).toBe(true);
+      expect(isVisionModel("claude-3-opus-20240229")).toBe(true);
+      expect(isVisionModel("claude-3-sonnet-20240229")).toBe(true);
+      expect(isVisionModel("claude-opus-4")).toBe(true);
+      expect(isVisionModel("claude-opus-4-1")).toBe(true);
+      expect(isVisionModel("claude-haiku-4-5")).toBe(true);
+      expect(isVisionModel("claude-4-5-sonnet")).toBe(true);
+      // 纯文本世代（旧实现 startsWith("claude") 一刀切误判为 true）
+      expect(isVisionModel("claude-3-5-haiku-20241022")).toBe(false);
+      expect(isVisionModel("claude-3.5-haiku")).toBe(false);
+      expect(isVisionModel("claude-haiku-3-5")).toBe(false);
+      expect(isVisionModel("claude-3-haiku-20240307")).toBe(false);
+      expect(isVisionModel("claude-2.1")).toBe(false);
+      expect(isVisionModel("claude-instant-1.2")).toBe(false);
+      // 显式配置仍可覆盖推断
+      expect(isVisionModel("claude-3-5-haiku-20241022", { id: "claude-3-5-haiku-20241022", supportsVision: false })).toBe(false);
     });
 
     it("非视觉/无法安全推断的模型返回 false", () => {
@@ -171,6 +197,98 @@ describe("@ginkgolab/models", () => {
       const defaults = createDefaultConfiguredProviders();
       expect(defaults.some((p) => p.id === "deepseek")).toBe(true);
       expect(defaults.some((p) => p.id === "openai")).toBe(true);
+    });
+
+    it("createDefaultConfiguredProviders 由预设派生（数据单一来源，条目集与结构不变）", () => {
+      const defaults = createDefaultConfiguredProviders();
+      // 历史返回条目集与顺序保持不变（兼容导出）
+      expect(defaults.map((p) => p.id)).toEqual([
+        "deepseek",
+        "openai",
+        "anthropic",
+        "moonshot",
+        "kimi-coding",
+        "zhipu",
+        "qwen",
+        "volcengine-ark",
+      ]);
+      for (const p of defaults) {
+        expect(p.type).toBe("builtin");
+        expect(p.presetId).toBe(p.id);
+        expect(p.apiKey).toBe("");
+        expect(p.enabled).toBe(true);
+        // 字段值以 LLM_PROVIDER_PRESETS 为唯一事实来源
+        const preset = findPreset(p.id);
+        expect(p.name).toBe(preset?.name);
+        expect(p.baseURL).toBe(preset?.baseURL);
+        expect(p.models).toEqual([...(preset?.models ?? [])]);
+      }
+      // 派生对齐：预设侧独有的模型不再从骨架副本中丢失
+      expect(defaults.find((p) => p.id === "openai")?.models).toContain("gpt-4.1");
+      expect(defaults.find((p) => p.id === "volcengine-ark")?.models).toContain("doubao-coder");
+    });
+
+    it("预设分组使用 ProviderGroup 枚举值，展示名经映射解析", () => {
+      for (const p of LLM_PROVIDER_PRESETS) {
+        expect(p.group).toBeDefined();
+        expect(Object.keys(PROVIDER_GROUP_LABELS)).toContain(p.group!);
+      }
+      // 数据不再存中文字面量——group 已收敛为 ProviderGroup 枚举值，
+      // 「不可能出现中文值」由类型系统静态保证（无 overlap 的比较会被 tsc 拒绝），
+      // 运行时断言只需覆盖枚举值经映射可还原中文展示名
+      expect(resolveProviderGroupLabel("domestic")).toBe("国内主流服务");
+      expect(resolveProviderGroupLabel("global")).toBe("国际主流服务");
+      expect(resolveProviderGroupLabel("aggregator")).toBe("聚合平台与网关");
+      expect(resolveProviderGroupLabel("local")).toBe("本地与开源部署");
+      // 兼容：旧数据中的中文字面量原样透传；空值返回空串（回落由调用方处理）
+      expect(resolveProviderGroupLabel("国内主流服务")).toBe("国内主流服务");
+      expect(resolveProviderGroupLabel("some-unknown")).toBe("some-unknown");
+      expect(resolveProviderGroupLabel(undefined)).toBe("");
+    });
+
+    it("过时模型条目已从预设清理（只删可确证下架项，不臆造新名）", () => {
+      // groq：Mixtral 系已下架
+      const groq = findPreset("groq");
+      expect(groq?.models).not.toContain("mixtral-8x7b-32768");
+      expect(groq?.defaultModel).toBe("llama-3.3-70b-versatile");
+      // minimax：abab 线已停
+      const minimax = findPreset("minimax");
+      expect(minimax?.models).not.toContain("abab6.5s-chat");
+      expect(minimax?.defaultModel).toBe("MiniMax-M2");
+      // 千帆：旧 v1 命名（ernie-4.0-turbo-8k 等）全组下架 → 清空待验证补充
+      const qianfan = findPreset("qianfan");
+      expect(qianfan?.models).toEqual([]);
+      expect(qianfan?.defaultModel).toBe("");
+      // 混元：旧代命名（hunyuan-standard 等）全组下架 → 清空待验证补充
+      const hunyuan = findPreset("hunyuan");
+      expect(hunyuan?.models).toEqual([]);
+      expect(hunyuan?.defaultModel).toBe("");
+      // zhipu 上一代（glm-4-plus / glm-4-flash）仍在售，保留不动
+      const zhipu = findPreset("zhipu");
+      expect(zhipu?.models).toContain("glm-4-plus");
+      expect(zhipu?.models).toContain("glm-4-flash");
+    });
+
+    it("mergePresets 对置空 defaultModel 的预设：过滤空串条目并回落目录模型", () => {
+      const catalogPreset: LlmProviderPreset = {
+        id: "qianfan-catalog",
+        name: "百度千帆（目录）",
+        protocol: "openai",
+        baseURL: "https://qianfan.baidubce.com/v2", // 与内置 qianfan 同 baseURL，命中合并
+        defaultModel: "ernie-from-catalog",
+        models: ["ernie-from-catalog"],
+        keyHint: "",
+      };
+      const merged = mergePresets([catalogPreset]);
+      const hit = merged.find((p) => p.id === "qianfan");
+      expect(hit).toBeDefined();
+      expect(hit?.models).not.toContain(""); // 空串不混入建议列表
+      expect(hit?.models).toContain("ernie-from-catalog");
+      expect(hit?.defaultModel).toBe("ernie-from-catalog"); // 置空时回落首个可用模型
+
+      // 无目录命中时保持置空（待验证后补充，不猜新名）
+      const untouched = mergePresets([]).find((p) => p.id === "qianfan");
+      expect(untouched?.defaultModel).toBe("");
     });
 
     it("convertCatalog 与 mergePresets 正确解析并合并外部目录", () => {

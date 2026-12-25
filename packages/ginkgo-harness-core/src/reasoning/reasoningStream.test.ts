@@ -197,6 +197,33 @@ describe("重复循环熔断器", () => {
     expect((out.match(/——/g) ?? []).length).toBeGreaterThanOrEqual(30);
   });
 
+  it("超长输出（>8KB）下重复检测仍生效：content 内存只保留尾部 8KB 窗口，totalChars 仍统计全量", async () => {
+    const onCircuitBreak = vi.fn();
+    const loopLine = "the same endless repetition line here\n";
+    // 先灌入 >8KB 的合法铺垫内容（撑爆旧实现的 unbounded content），再进入重复循环
+    const filler = Array.from(
+      { length: 60 },
+      (_, i) => contentDelta(`## 段落 ${i}\n ${"填充内容 ".repeat(30)}\n`)
+    );
+    const chunks = [
+      ...filler,
+      ...Array.from({ length: 30 }, () => contentDelta(loopLine)),
+      "data: [DONE]\n\n",
+    ];
+    const out = await readStream(
+      makeStream(chunks).pipeThrough(
+        createRepetitionCircuitBreakerStream({ onCircuitBreak })
+      )
+    );
+
+    expect(onCircuitBreak).toHaveBeenCalledTimes(1);
+    const info = onCircuitBreak.mock.calls[0][0];
+    // 熔断语义不因内存窗口截断而失真：totalChars 仍是全量累计字符数（远超 8KB）
+    expect(info.totalChars).toBeGreaterThan(8 * 1024);
+    expect(info.repeats).toBeGreaterThanOrEqual(15);
+    expect(out).toContain("检测到输出进入重复循环");
+  });
+
   it("createReasoningFetch 组合管道:reasoning 映射 + 熔断协同工作", async () => {
     const onCircuitBreak = vi.fn();
     const loopLine = "monthly = prev * 1.1531, forever and ever\n";

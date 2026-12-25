@@ -65,4 +65,18 @@ describe("harness-core: ExecutionBudgetController", () => {
 
     controller.dispose();
   });
+
+  it("预算超时定时器 unref：不阻止进程退出", () => {
+    const controller = new ExecutionBudgetController({
+      timeoutMs: 60_000,
+    });
+    // 直读内部 _timer 验证 unref 生效（Node Timeout.hasRef()）；无 unref 能力的
+    // 环境（如浏览器 polyfill）跳过该断言，保持测试可移植。
+    const timer = (controller as unknown as { _timer?: NodeJS.Timeout })._timer;
+    expect(timer).toBeDefined();
+    if (timer && typeof timer.hasRef === "function") {
+      expect(timer.hasRef()).toBe(false);
+    }
+    controller.dispose();
+  });
 });

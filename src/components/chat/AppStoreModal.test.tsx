@@ -258,8 +258,7 @@ describe("AppStoreModal 应用中心组件", () => {
     expect(buttons).toHaveLength(1); // 只有 design（非内置 + hasUpdate）有按钮
   });
 
-  it("点击更新 → 409 delta 握手 → 复用权限确认面板（更新模式）", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
+  it("点击更新 → 内联确认弹窗 → 确认后 409 delta 握手 → 复用权限确认面板（更新模式）", async () => {
     render(<AppStoreModal isOpen={true} onClose={() => {}} />);
 
     await waitFor(() => {
@@ -267,7 +266,11 @@ describe("AppStoreModal 应用中心组件", () => {
     });
     fireEvent.click(screen.getByTestId("update-app-button"));
 
-    // window.confirm 默认 true → POST /update → 409 delta → 权限面板复用
+    // 确认弹窗（弹窗组件而非浏览器 confirm）→ 点击确认按钮
+    await waitFor(() => {
+      expect(screen.getByTestId("confirm-update-button")).toBeDefined();
+    });
+    fireEvent.click(screen.getByTestId("confirm-update-button"));
     await waitFor(() => {
       expect(screen.getByTestId("permission-confirm-panel")).toBeDefined();
     });

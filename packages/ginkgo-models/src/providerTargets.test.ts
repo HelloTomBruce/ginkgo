@@ -63,7 +63,7 @@ describe("formatUserAgent", () => {
   });
 
   it("缺版本时用包版本（= 平台版本），不产生 ginkgo/unknown", () => {
-    // 11 个包经 pkg:bump 版本锁定，models 的版本即平台版本；
+    // 全部发布包经 pkg:bump 版本锁定，models 的版本即平台版本；
     // 回归守卫：若 UA 出现 unknown 说明版本导入链断了（opencode 自报身份失效）
     expect(formatUserAgent()).toContain(`${CLIENT_PRODUCT}/${pkg.version}`);
     expect(formatUserAgent()).not.toContain("unknown");

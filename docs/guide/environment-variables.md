@@ -39,6 +39,7 @@
 | `LLM_TASK_STORE_DIR` | `file` 后端的落盘目录（**相对 cwd**，建议显式给绝对路径） | `data/stream-tasks` |
 | `REDIS_URL` | `LLM_TASK_STORE=redis` 必填（如 `redis://localhost:6379`） | 无 |
 | `LLM_INSTANCE_ID` | 实例标识（遥测/多副本区分来源） | `hostname:pid` |
+| `HARNESS_FINOPS_STORAGE_PATH` | FinOps 成本台账 ndjson 文件路径（兼容别名 `LLM_COST_STORE_PATH`）；其所在目录兼作计价表根（`<所在目录>/config/model-pricing.json`）。多副本/容器部署务必显式给持久化路径 | 无（cwd 兜底：`data/cost-ledger.ndjson`） |
 | `HARNESS_*` | 能力包的分层配置面（流式、熔断、MCP、遥测、图编排等约 40 个变量，另有 `LLM_*` 兼容别名）；完整清单见 `packages/ginkgo-harness-core/src/config/envLoader.ts` | — |
 
 > 多副本部署请阅读 [LLM Harness 多副本部署指南](../llm-harness-multi-instance)，其中的「必须」项不可省略。
@@ -47,12 +48,15 @@
 
 | 变量 | 说明 | 默认值 |
 | --- | --- | --- |
-| `LLM_MAX_RETRIES` | 单次模型调用最大重试次数（指数退避） | 见 `resilience.ts` 缺省 |
-| `LLM_REQUEST_TIMEOUT_MS` | 单次模型请求超时（毫秒） | 见 `resilience.ts` 缺省 |
-| `LLM_FALLBACK_MODELS` | 回退模型链，JSON 数组（如 `["gpt-4o-mini","claude-3-5-haiku"]`）；请求体同名字段优先 | 无 |
+| `HARNESS_RESILIENCE_MAX_RETRIES` | 单次模型调用最大重试次数（指数退避，0 禁用） | 见 `resilience.ts` 缺省 |
+| `HARNESS_RESILIENCE_REQUEST_TIMEOUT_MS` | 单次模型请求超时（毫秒） | 见 `resilience.ts` 缺省 |
+| `HARNESS_RESILIENCE_FALLBACK_MODELS` | 回退模型链，JSON 数组（如 `["gpt-4o-mini","claude-3-5-haiku"]`）；请求体同名字段优先 | 无 |
+| `LLM_MAX_RETRIES` **@deprecated** | 旧名，兼容读取；等价 `HARNESS_RESILIENCE_MAX_RETRIES` | 见 `resilience.ts` 缺省 |
+| `LLM_REQUEST_TIMEOUT_MS` **@deprecated** | 旧名，兼容读取；等价 `HARNESS_RESILIENCE_REQUEST_TIMEOUT_MS` | 见 `resilience.ts` 缺省 |
+| `LLM_FALLBACK_MODELS` **@deprecated** | 旧名，兼容读取；等价 `HARNESS_RESILIENCE_FALLBACK_MODELS`（同族旧名 `HARNESS_FALLBACK_MODELS` 亦兼容） | 无 |
 | `LLM_TOKENIZER` | 设为 `tiktoken` 时按 `model-tokenizer.json` 映射加载真实 tokenizer（否则启发式估算） | 关闭 |
 
-> `LLM_FALLBACK_MODELS` / `LLM_MAX_RETRIES` / `LLM_REQUEST_TIMEOUT_MS` 的**请求体优先级高于环境变量**（单次请求可覆盖）。
+> `HARNESS_RESILIENCE_FALLBACK_MODELS` / `HARNESS_RESILIENCE_MAX_RETRIES` / `HARNESS_RESILIENCE_REQUEST_TIMEOUT_MS` 的**请求体优先级高于环境变量**（单次请求可覆盖）。旧 `LLM_*` 名保留兼容，新部署请统一使用 `HARNESS_RESILIENCE_*`。**迁移提示**：`*_FALLBACK_MODELS` 标准格式为 JSON 数组（如 `["gpt-4o-mini","claude-3-5-haiku"]`）；逗号分隔（CSV）写法**已废弃**——仅为存量配置兼容解析并触发告警，请改用 JSON 数组。
 
 ## 应用专属变量
 

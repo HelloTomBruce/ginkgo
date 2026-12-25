@@ -11,7 +11,7 @@
   2. **组合根唯一**：应用注册只发生在 bootstrap（dev 源码通道 / 安装解析）与 CLI 种子预装器（`seedInstaller.ts`）；`runtimeServers.ts` 是注册表透传（**零 appId 字面量**，守卫断言固化）；宿主其余代码禁止 appId 比较、缺省值散布（一律 import registry 的 `DEFAULT_APP_ID`/`getOrDefault`）；
   3. **语义声明化**：宿主区分应用的判断必须是应用声明的**数据**（布尔/枚举/子串 pattern），禁止话术正则与硬编码文案；
   4. **API 薄壳化**：Next.js 文件路由只做「拆包 → 委托应用/能力包 handler → 状态码映射」，业务校验与编排归包（如 `/api/datasources/*` → `@ginkgolab/datasources/http` 工厂挂载、`/api/apps/[appId]/[...path]` catch-all → 应用声明的 `httpHandlers` 接缝、`/api/cross-source` → L2 跨源注册表）；
-  5. **依赖单向**：壳→应用→能力→协议；应用间、能力间互不 import（经协议层类型）。
+  5. **依赖单向**：壳→应用→能力→协议；应用间、能力间互不 import（经协议层类型）。内核链 `llm → harness-core → models` 为平台声明的内核依赖链，属「经协议层类型」约束下的既定豁免（eslint K1/K2 白名单承载）。
 - 领域中立红线：`packages/ginkgo-llm` 禁止任何应用领域语义——prompt/工具/交付物文案一律经 `resolveAppPrompt`/`resolveAppTools`/`deliverable`/`onTaskFinish` 四接缝由应用包注入。
 - 新应用接入（manifest/插槽/服务端契约/产物协议/注册）唯一规范：[docs/app-integration-guide.md](docs/app-integration-guide.md)；平台能力包扩展与第三方应用分发路线：[docs/platform-ecosystem-roadmap.md](docs/platform-ecosystem-roadmap.md)。
 - **架构能力地图**（面向 AI agent 的导航图：快速定位速查表 / 数据流 / API 路由全表 / defineApp 契约索引 / 守卫清单 / 存储布局）：[docs/architecture-map.md](docs/architecture-map.md)。本图是**索引不是事实来源**——与代码或本文件冲突时以后者为准。

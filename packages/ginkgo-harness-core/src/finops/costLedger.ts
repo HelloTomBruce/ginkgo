@@ -58,7 +58,33 @@ export interface ModelPricing {
   reasoning?: number;
 }
 
-const PRICING_PATH_DEFAULT = path.join(process.cwd(), "config", "model-pricing.json");
+const DEFAULT_LEDGER_MAX_RECORDS = 10_000;
+
+/**
+ * finops 存储根解析优先级：HARNESS_FINOPS_STORAGE_PATH（envLoader 已声明的
+ * finops.storagePath 正名，语义为台账 ndjson 文件路径；取其所在目录作为
+ * finops 资源根）＞ 旧名 LLM_COST_STORE_PATH（@deprecated 兼容兜底，旧部署
+ * 的成本台账 env；「所在目录兼作计价表根」的文档承诺对旧配置同样成立）＞
+ * cwd 兜底——长驻进程可能在任意目录启动，依赖 cwd 的隐式约定不可靠；
+ * 部署环境应显式设置正名 env 指向持久化位置。
+ */
+function resolveFinopsStorageDir(): string {
+  const storagePath =
+    process.env.HARNESS_FINOPS_STORAGE_PATH?.trim() ||
+    process.env.LLM_COST_STORE_PATH?.trim();
+  if (storagePath) return path.dirname(path.resolve(storagePath));
+  // cwd 兜底：与历史行为一致（仓库内开发 ./data、./config）
+  return process.cwd();
+}
+
+/**
+ * 计价表缺省路径：finops 资源根下的 config/model-pricing.json。
+ * 惰性求值（构造时实时读 env）——模块加载时机早于测试/部署脚本的 env
+ * 设置，模块级常量会把首次求值结果钉死，导致 env 后设无效。
+ */
+function defaultPricingPath(): string {
+  return path.join(resolveFinopsStorageDir(), "config", "model-pricing.json");
+}
 
 /**
  * config/model-pricing.json：`{ "gpt-4o": { "input": 2.5, "output": 10, "cacheRead": 1.25 }, ... }`。
@@ -72,7 +98,7 @@ export class ModelPricingTable {
   #cache: Record<string, ModelPricing> | null = null;
   #mtimeMs = -1;
 
-  constructor(configOrPath: string | Record<string, ModelPricing> = PRICING_PATH_DEFAULT) {
+  constructor(configOrPath: string | Record<string, ModelPricing> = defaultPricingPath()) {
     if (typeof configOrPath === "string") {
       this.#configPath = configOrPath;
     } else {
@@ -171,13 +197,75 @@ export function computeCostUsd(
   return Number(usd.toFixed(6));
 }
 
+/**
+ * 滚动修剪的配额护栏：maxRecords 修剪会把「仍在滚动窗内」的旧记录从内存里丢掉，
+ * 若准入判定只看留存记录，窗内记录数超上限时会低估用量 → 配额漏放（该 429 没拦）。
+ * 这里按租户聚合被修剪记录的用量；sumUsage 时若聚合的最新 finishedAt 仍 >= 窗口
+ * 起点（since），整笔保守计入——无法按窗口边界精确拆分聚合，方向上宁可多记
+ * （429 早一拍）也不可漏放。每个租户至多一条聚合，内存有界。
+ */
+class EvictedQuotaGuard {
+  readonly #byTenant = new Map<
+    string,
+    { tokens: number; costUsd: number; oldestFinishedAt: number; newestFinishedAt: number }
+  >();
+
+  add(records: readonly UsageRecord[]): void {
+    for (const r of records) {
+      const agg = this.#byTenant.get(r.tenantId);
+      const tokens = r.promptTokens + r.completionTokens;
+      const costUsd = r.costUsd ?? 0;
+      if (!agg) {
+        this.#byTenant.set(r.tenantId, {
+          tokens,
+          costUsd,
+          oldestFinishedAt: r.finishedAt,
+          newestFinishedAt: r.finishedAt,
+        });
+      } else {
+        agg.tokens += tokens;
+        agg.costUsd += costUsd;
+        agg.oldestFinishedAt = Math.min(agg.oldestFinishedAt, r.finishedAt);
+        agg.newestFinishedAt = Math.max(agg.newestFinishedAt, r.finishedAt);
+      }
+    }
+  }
+
+  /** 可能仍在窗口内的被修剪聚合；newestFinishedAt < since 说明整笔已彻底出窗 */
+  take(tenantId: string, since: number): { tokens: number; costUsd: number } | undefined {
+    const agg = this.#byTenant.get(tenantId);
+    if (!agg || agg.newestFinishedAt < since) return undefined;
+    return { tokens: agg.tokens, costUsd: agg.costUsd };
+  }
+}
+
 // ========== InMemory（缺省；进程内额度语义，仅单进程部署） ==========
+
+export interface InMemoryCostLedgerOptions {
+  /**
+   * 内存台账滚动窗口上限（只保留最近 N 条）；缺省 10000。
+   * 长驻进程若不设上限，#records 随调用次数无界增长直至 OOM；
+   * 被修剪记录的用量由 EvictedQuotaGuard 聚合保留，准入判定（sumUsage）
+   * 对「可能仍在窗口内」的被修剪记录保守计入，不因修剪低估用量。
+   */
+  maxRecords?: number;
+}
 
 export class InMemoryCostLedger implements CostLedger {
   readonly #records: UsageRecord[] = [];
+  readonly #maxRecords: number;
+  readonly #evicted = new EvictedQuotaGuard();
+
+  constructor(opts: InMemoryCostLedgerOptions = {}) {
+    this.#maxRecords = Math.max(1, opts.maxRecords ?? DEFAULT_LEDGER_MAX_RECORDS);
+  }
 
   async record(entry: UsageRecord): Promise<void> {
     this.#records.push({ ...entry });
+    // 滚动修剪：只保留最近 maxRecords 条；被修剪记录进配额护栏聚合
+    if (this.#records.length > this.#maxRecords) {
+      this.#evicted.add(this.#records.splice(0, this.#records.length - this.#maxRecords));
+    }
   }
 
   async sumUsage(tenantId: string, windowMs: number): Promise<{ tokens: number; costUsd: number }> {
@@ -189,6 +277,12 @@ export class InMemoryCostLedger implements CostLedger {
       tokens += r.promptTokens + r.completionTokens;
       costUsd += r.costUsd ?? 0;
     }
+    // 被修剪但可能仍在窗口内的记录：保守计入，防窗内记录超上限时配额漏放
+    const evicted = this.#evicted.take(tenantId, since);
+    if (evicted) {
+      tokens += evicted.tokens;
+      costUsd += evicted.costUsd;
+    }
     return { tokens, costUsd: Number(costUsd.toFixed(6)) };
   }
 }
@@ -196,19 +290,50 @@ export class InMemoryCostLedger implements CostLedger {
 // ========== Ndjson（单机持久：append-only 文件，启动回放建索引） ==========
 
 export interface NdjsonCostLedgerOptions {
-  /** 账本文件路径；缺省 `${cwd}/data/cost-ledger.ndjson` */
+  /** 账本文件路径；缺省 HARNESS_FINOPS_STORAGE_PATH（env 正名），再缺省旧名 LLM_COST_STORE_PATH（@deprecated 兼容），最后缺省 `${cwd}/data/cost-ledger.ndjson`（cwd 兜底，部署应显式配置） */
   filePath?: string;
+  /**
+   * 内存索引滚动窗口上限（回放与运行期都只保留最近 N 条）；缺省 10000。
+   * 文件本身 append-only 不裁剪——内存侧防长驻进程无界增长；
+   * 被修剪记录的用量由 EvictedQuotaGuard 聚合保留，准入判定不因修剪低估；
+   * 需要全量历史的场景应接 RedisCostLedger 或自行分析文件。
+   */
+  maxRecords?: number;
 }
 
 export class NdjsonCostLedger implements CostLedger {
   readonly #filePath: string;
+  readonly #maxRecords: number;
+  readonly #evicted = new EvictedQuotaGuard();
   #records: UsageRecord[] | null = null;
+  // 写队列：record 的落盘经 promise 链 FIFO 串行——并发 record 时各 appendFile
+  // 独立进事件循环，完成顺序不保证调用顺序，文件行序错乱会破坏回放与审计。
+  #writeQueue: Promise<void> = Promise.resolve();
+  // mkdirSync 已建标志：首次成功后不再重复 mkdir（高频 record 的系统调用开销）
+  #dirEnsured = false;
+  // 连续落盘失败去重：首次失败 warn 一次，恢复成功后重置（防持续故障刷屏）
+  #lastWriteFailed = false;
 
   constructor(opts: NdjsonCostLedgerOptions = {}) {
-    this.#filePath = opts.filePath ?? path.join(process.cwd(), "data", "cost-ledger.ndjson");
+    const envPath =
+      process.env.HARNESS_FINOPS_STORAGE_PATH?.trim() ||
+      process.env.LLM_COST_STORE_PATH?.trim();
+    this.#filePath =
+      opts.filePath ||
+      envPath ||
+      // cwd 最后兜底：历史行为（仓库内开发 ./data）；部署应显式设置 env
+      path.join(process.cwd(), "data", "cost-ledger.ndjson");
+    this.#maxRecords = Math.max(1, opts.maxRecords ?? DEFAULT_LEDGER_MAX_RECORDS);
   }
 
-  /** 首次使用懒加载回放（重启后重建索引）；坏行跳过不阻塞 */
+  /** 滚动修剪：只保留最近 maxRecords 条；被修剪记录进配额护栏聚合 */
+  #trim(): void {
+    if (this.#records && this.#records.length > this.#maxRecords) {
+      this.#evicted.add(this.#records.splice(0, this.#records.length - this.#maxRecords));
+    }
+  }
+
+  /** 首次使用懒加载回放（重启后重建索引）；坏行跳过不阻塞；读入后按 maxRecords 修剪 */
   #ensureLoaded(): UsageRecord[] {
     if (this.#records) return this.#records;
     const records: UsageRecord[] = [];
@@ -234,14 +359,59 @@ export class NdjsonCostLedger implements CostLedger {
       // 文件不存在：空账本起步
     }
     this.#records = records;
+    this.#trim();
     return records;
   }
 
   async record(entry: UsageRecord): Promise<void> {
     const records = this.#ensureLoaded();
     records.push({ ...entry });
-    fs.mkdirSync(path.dirname(this.#filePath), { recursive: true });
-    fs.appendFileSync(this.#filePath, `${JSON.stringify(entry)}\n`, "utf-8");
+    this.#trim();
+    if (!this.#dirEnsured) {
+      try {
+        fs.mkdirSync(path.dirname(this.#filePath), { recursive: true });
+        this.#dirEnsured = true;
+      } catch {
+        // 目录创建失败：由首次落盘失败路径统一告警，不阻塞内存侧记账
+      }
+    }
+    // 异步追加但 FIFO 串行（模块头已声明台账失败绝不阻塞主链路）：
+    // 各 appendFile 独立 fire-and-forget 时完成顺序与调用顺序不一致，
+    // 文件行序错乱破坏回放与审计；promise 链按调用顺序落盘且不阻塞事件
+    // 循环。返回本笔写完成（await 可等待；调用方仍可 fire-and-forget）。
+    const tail = this.#writeQueue.then(() => this.#writeToDisk(entry));
+    // #writeToDisk 吸收全部错误 → 链保持 resolved；兜底吸收防 unhandled
+    this.#writeQueue = tail.catch(() => {});
+    return tail;
+  }
+
+  /**
+   * 队列排空通道：等待所有已入队落盘写完成（FIFO 写序的终点）。
+   * 测试断言文件内容、优雅停机前确保持久化都应先 await flush()。
+   */
+  flush(): Promise<void> {
+    return this.#writeQueue;
+  }
+
+  /** 单次落盘：失败至少 warn 一次（含路径与错误摘要）；连续失败去重，恢复后重置 */
+  async #writeToDisk(entry: UsageRecord): Promise<void> {
+    try {
+      await fs.promises.appendFile(
+        this.#filePath,
+        `${JSON.stringify(entry)}\n`,
+        "utf-8"
+      );
+      this.#lastWriteFailed = false;
+    } catch (err) {
+      if (!this.#lastWriteFailed) {
+        this.#lastWriteFailed = true;
+        console.warn(
+          `[finops] 成本台账落盘失败（${this.#filePath}）：${
+            err instanceof Error ? err.message : String(err)
+          }；连续失败期间不再重复告警`
+        );
+      }
+    }
   }
 
   async sumUsage(tenantId: string, windowMs: number): Promise<{ tokens: number; costUsd: number }> {
@@ -252,6 +422,12 @@ export class NdjsonCostLedger implements CostLedger {
       if (r.tenantId !== tenantId || r.finishedAt < since) continue;
       tokens += r.promptTokens + r.completionTokens;
       costUsd += r.costUsd ?? 0;
+    }
+    // 被修剪但可能仍在窗口内的记录：保守计入，防窗内记录超上限时配额漏放
+    const evicted = this.#evicted.take(tenantId, since);
+    if (evicted) {
+      tokens += evicted.tokens;
+      costUsd += evicted.costUsd;
     }
     return { tokens, costUsd: Number(costUsd.toFixed(6)) };
   }

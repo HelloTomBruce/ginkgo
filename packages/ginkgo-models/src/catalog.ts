@@ -161,9 +161,14 @@ export function mergePresets(catalog: LlmProviderPreset[]): LlmProviderPreset[] 
     );
     if (!hit) return builtin;
     const models = [
-      ...new Set([builtin.defaultModel, ...builtin.models, ...hit.models]),
+      // 过滤空串：内置预设 defaultModel 可能显式置空（如下架模型待补充的厂商），
+      // 直接展开会把空条目混进合并建议列表
+      ...new Set(
+        [builtin.defaultModel, ...builtin.models, ...hit.models].filter(Boolean)
+      ),
     ];
-    return { ...builtin, models };
+    // defaultModel 一并修正：置空时回落合并列表首位，避免下拉默认选中空串
+    return { ...builtin, defaultModel: builtin.defaultModel || models[0] || "", models };
   });
   const builtinBaseUrls = new Set(
     LLM_PROVIDER_PRESETS.map((p) => normalizeBase(p.baseURL))

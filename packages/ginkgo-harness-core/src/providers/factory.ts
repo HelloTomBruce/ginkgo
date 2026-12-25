@@ -12,6 +12,7 @@ import {
   type ResolvedModelSpec,
 } from "./resilience";
 import { createReasoningFetch } from "../reasoning/reasoningStream";
+import { loadHarnessConfigFromEnv } from "../config";
 import {
   buildIdentityHeaders,
   mergeIdentityHeaders,
@@ -46,9 +47,16 @@ export function buildLanguageModel(
   options: ModelFactoryOptions = {}
 ): HcLanguageModel {
   const baseFetch = options.customFetch ?? fetch;
-  const resolvedPolicy = options.resiliencePolicy
-    ? resolveResiliencePolicy(options.resiliencePolicy)
-    : undefined;
+  // 韧性策略四级链（见 resilience.ts 模块头）：请求体/上游显式传入 ＞ config
+  // （config.resilience，经 loadHarnessConfigFromEnv 纯内存解析；构建模型实例
+  // 频度下调用代价可接受）＞ 旧环境变量 ＞ 缺省。此前 override 存在时不传
+  // config 层、无 override 时连 env/缺省都不生效——factory-only 路径（CLI、
+  // 内嵌直连）的部署声明被整体绕过。override 已是上游解析结果时再合并一次
+  // 幂等（ResolvedResiliencePolicy 各字段已钳制，重入结果不变）。
+  const resolvedPolicy = resolveResiliencePolicy(
+    options.resiliencePolicy,
+    loadHarnessConfigFromEnv().resilience
+  );
   const hooks = options.telemetryHooks;
 
   const normalizedBase = spec.baseURL.replace(/\/+$/, "");

@@ -32,6 +32,83 @@ function parseCsv(val: string | undefined): string[] | undefined {
   return items.length > 0 ? items : undefined;
 }
 
+/**
+ * 解析 fallback 模型链 env 值（key 参数化，用于告警消息定位具体变量）。
+ *
+ * 标准格式为 JSON 字符串数组（如 `["model-a","model-b"]`），与
+ * providers/resilience.ts 的 fallback 链语义一致；历史遗留的 CSV
+ * 逗号分隔写法（如 `model-a,model-b`，旧 HARNESS_FALLBACK_MODELS 语义）
+ * @deprecated 兼容解析并告警提示迁移；以 `[` 开头但 JSON 解析失败或
+ * 形态非法的值告警并忽略（按未配置处理，不阻断主请求）。
+ */
+function parseJsonStringArray(
+  key: string,
+  val: string | undefined
+): string[] | undefined {
+  if (!val) return undefined;
+  const trimmed = val.trim();
+  if (!trimmed.startsWith("[")) {
+    // 存量 CSV 值（deprecated）：兼容旧部署的逗号分隔写法，提示迁移 JSON 数组
+    const csvItems = parseCsv(trimmed);
+    if (csvItems) {
+      console.warn(
+        `[harness-config] 环境变量 ${key} 的逗号分隔（CSV）写法已废弃，请改用 JSON 数组格式（如 '["model-a","model-b"]'）；本次已按 CSV 兼容解析`
+      );
+    }
+    return csvItems;
+  }
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (
+      Array.isArray(parsed) &&
+      parsed.every((item) => typeof item === "string")
+    ) {
+      return parsed as string[];
+    }
+  } catch {
+    // 落到下方告警
+  }
+  console.warn(
+    `[harness-config] 环境变量 ${key} 的值需为 JSON 数组格式的字符串（如 '["model-a","model-b"]'），该值已被忽略`
+  );
+  return undefined;
+}
+
+/**
+ * 已声明但运行时尚未接线的 env 键（与 config/types.ts 的 UNIMPLEMENTED_CONFIG_PATHS
+ * 及各字段 @unimplemented JSDoc 对应）。检测到设置时 console.warn 提示
+ * 「调参无效」，避免用户误以为配置已生效而排查无果。
+ */
+const UNIMPLEMENTED_ENV_KEYS: Record<string, string> = {
+  HARNESS_CONCURRENCY_MAX: "pipeline.concurrency.maxConcurrent 未接线",
+  CONCURRENCY_MAX: "pipeline.concurrency.maxConcurrent 未接线",
+  HARNESS_CONCURRENCY_TIMEOUT_MS: "pipeline.concurrency.queueTimeoutMs 未接线",
+  HARNESS_MCP_MAX_POOL_SIZE: "mcp.maxPoolSize 未接线",
+  HARNESS_TELEMETRY_SAMPLE_RATE: "telemetry.sampleRate 未接线",
+  HARNESS_OTEL_ENDPOINT:
+    "telemetry.otelEndpoint 未接线（otelSink 尚未接入装配面）",
+  OTEL_EXPORTER_OTLP_ENDPOINT:
+    "telemetry.otelEndpoint 未接线（otelSink 尚未接入装配面）",
+};
+
+/** 未接线 env 告警（所有环境生效，非 dev 特有）：对设置了未接线 env 的场景告警（每次解析都检查，便于测试与长驻进程诊断） */
+function warnUnimplementedEnv(env: Record<string, string | undefined>): void {
+  for (const [key, hint] of Object.entries(UNIMPLEMENTED_ENV_KEYS)) {
+    if (env[key]) {
+      console.warn(
+        `[harness-config] 环境变量 ${key} 已解析但当前运行时未消费（${hint}），调参无效；详见 config/types.ts 的 UNIMPLEMENTED_CONFIG_PATHS`
+      );
+    }
+  }
+  // checkpointerType 特例：仅非 memory 取值是未实现的（memory 即现行行为）
+  const checkpointer = env.HARNESS_GRAPH_CHECKPOINTER;
+  if (checkpointer && checkpointer !== "memory") {
+    console.warn(
+      `[harness-config] HARNESS_GRAPH_CHECKPOINTER=${checkpointer} 尚未实现（仅有 InMemoryCheckpointer），运行时按 memory 行为执行`
+    );
+  }
+}
+
 function parseEnum<T extends string>(
   val: string | undefined,
   allowed: readonly T[]
@@ -49,11 +126,24 @@ const TELEMETRY_EXPORTERS = ["console", "otel", "none"] as const;
 
 /**
  * 从环境变量（默认 process.env）中提取并解析 Harness 配置对象。
- * 具备 HARNESS_* 前缀优先，同时平滑向后兼容既有的 LLM_* 与标准环境名。
+ *
+ * env 命名规范：一律以 `HARNESS_*` 为准。历史遗留的 `LLM_*` 与标准 env 名
+ * （REDIS_URL / OTEL_EXPORTER_OTLP_ENDPOINT 等）作为**兼容别名**继续读取，
+ * 其中与 resilience 相关的旧名已 @deprecated——新部署请使用 HARNESS_RESILIENCE_*：
+ * - LLM_MAX_RETRIES          → HARNESS_RESILIENCE_MAX_RETRIES
+ * - LLM_REQUEST_TIMEOUT_MS   → HARNESS_RESILIENCE_REQUEST_TIMEOUT_MS
+ * - LLM_FALLBACK_MODELS      → HARNESS_RESILIENCE_FALLBACK_MODELS
+ *
+ * fallback 模型链三个变量（HARNESS_RESILIENCE_FALLBACK_MODELS /
+ * HARNESS_FALLBACK_MODELS / LLM_FALLBACK_MODELS）的值兼容两种格式：
+ * JSON 字符串数组为标准写法；存量 CSV 逗号分隔（如 `a,b`）@deprecated
+ * 兼容解析并在运行时告警提示迁移（详见 parseJsonStringArray）。
  */
 export function loadHarnessConfigFromEnv(
   env: Record<string, string | undefined> = process.env
 ): HarnessConfig {
+  warnUnimplementedEnv(env);
+
   const redisUrl = env.HARNESS_REDIS_URL || env.REDIS_URL;
 
   const config: HarnessConfig = {
@@ -97,11 +187,17 @@ export function loadHarnessConfigFromEnv(
     },
 
     resilience: {
+      // 单次模型请求超时：与 providers/resilience.ts 的 requestTimeoutMs 同源。
+      // HARNESS_RESILIENCE_TIMEOUT_MS / LLM_TIMEOUT_MS 为历史旧名（deprecated 兼容）
       timeoutMs: parsePositiveInt(
-        env.HARNESS_RESILIENCE_TIMEOUT_MS || env.LLM_TIMEOUT_MS
+        env.HARNESS_RESILIENCE_REQUEST_TIMEOUT_MS ||
+          env.HARNESS_RESILIENCE_TIMEOUT_MS || // deprecated 旧名
+          env.LLM_REQUEST_TIMEOUT_MS || // deprecated 兼容别名
+          env.LLM_TIMEOUT_MS // deprecated 兼容别名
       ),
+      // LLM_MAX_RETRIES 为 deprecated 兼容别名；0 合法（禁用重试），故用 non-negative 解析
       maxRetries: parseNonNegativeInt(
-        env.HARNESS_RESILIENCE_MAX_RETRIES
+        env.HARNESS_RESILIENCE_MAX_RETRIES || env.LLM_MAX_RETRIES
       ),
       initialDelayMs: parseNonNegativeInt(
         env.HARNESS_RESILIENCE_INITIAL_DELAY_MS
@@ -112,9 +208,18 @@ export function loadHarnessConfigFromEnv(
       backoffFactor: parseNumber(
         env.HARNESS_RESILIENCE_BACKOFF_FACTOR
       ),
-      fallbackModels: parseCsv(
-        env.HARNESS_FALLBACK_MODELS || env.LLM_FALLBACK_MODELS
-      ),
+      // fallback 链统一 JSON 数组语义（与 resilience.ts 直读格式一致）；
+      // 旧 HARNESS_FALLBACK_MODELS（CSV 语义）与 LLM_FALLBACK_MODELS 均为 deprecated 兼容
+      fallbackModels:
+        parseJsonStringArray(
+          "HARNESS_RESILIENCE_FALLBACK_MODELS",
+          env.HARNESS_RESILIENCE_FALLBACK_MODELS
+        ) ??
+        parseJsonStringArray(
+          "HARNESS_FALLBACK_MODELS",
+          env.HARNESS_FALLBACK_MODELS
+        ) ??
+        parseJsonStringArray("LLM_FALLBACK_MODELS", env.LLM_FALLBACK_MODELS),
     },
 
     guardrails: {

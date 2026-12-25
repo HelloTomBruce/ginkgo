@@ -29,13 +29,20 @@ export type ModelDefinition = string | ModelConfig;
 
 export type ReasoningEffort = "low" | "medium" | "high";
 
+/**
+ * 内置预设的分组口径（稳定枚举值）。
+ * 中文展示名经 presets.ts 的 PROVIDER_GROUP_LABELS / resolveProviderGroupLabel 映射，
+ * UI 与持久化数据一律使用枚举值，不再直接依赖中文字面量。
+ */
+export type ProviderGroup = "domestic" | "global" | "aggregator" | "local";
+
 export interface LlmProviderPreset {
-  /** 稳定 id，持久化于 localStorage ginkgo_llm_provider */
+  /** 稳定 id，持久化于 localStorage ginkgo_llm_providers（见 PROVIDERS_STORAGE_KEY） */
   id: string;
   /** 展示名 */
   name: string;
-  /** 所属厂商或分类分组 */
-  group?: string;
+  /** 所属厂商或分类分组（枚举值，中文展示名经 PROVIDER_GROUP_LABELS 映射） */
+  group?: ProviderGroup;
   /** 接口协议：anthropic（/v1/messages）或 openai 兼容（/chat/completions） */
   protocol: LlmProtocol;
   /** 默认 baseURL（服务端会做 /v1 规范化） */

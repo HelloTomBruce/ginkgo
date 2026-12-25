@@ -47,6 +47,16 @@ export class ExecutionBudgetController {
       this._timer = setTimeout(() => {
         this.triggerExceeded(`任务执行耗时超过上限 ${this.timeoutMs}ms`);
       }, this.timeoutMs);
+      // 防御式 unref（对照 streamHub.unrefTimer）：预算计时器不该阻止进程退出——
+      // 任务完成后由 dispose() 主动清理；进程提前结束时不必等它。
+      const candidate = this._timer as { unref?: () => void };
+      if (
+        typeof candidate === "object" &&
+        candidate !== null &&
+        typeof candidate.unref === "function"
+      ) {
+        candidate.unref();
+      }
     }
   }
 

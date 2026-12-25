@@ -89,7 +89,7 @@ async function fabricateNodeModules(projectDir: string): Promise<void> {
 
   const buildDir = path.join(nm, "app-build");
   await fs.mkdir(buildDir, { recursive: true });
-  for (const file of ["index.mjs", "presets.mjs", "bundledDeps.mjs", "package.json"]) {
+  for (const file of ["index.mjs", "presets.mjs", "bundledDeps.mjs", "manifestVersion.mjs", "package.json"]) {
     await fs.copyFile(path.join(APP_BUILD_PKG, file), path.join(buildDir, file));
   }
   await copyDir(path.join(APP_BUILD_PKG, "shims"), path.join(buildDir, "shims"));

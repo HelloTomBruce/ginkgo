@@ -1,6 +1,7 @@
 import {
   isReasoningModel,
   isVisionModel,
+  loadHarnessConfigFromEnv,
   resolveResiliencePolicy,
   resolveSessionHeaderPlaceholders,
   type ResolvedModelSpec,
@@ -329,9 +330,14 @@ export async function resolveTurnParams(deps: ResolveTurnParamsDeps): Promise<Tu
     };
   }
 
-  // WS-9 韧性策略解析：请求体 resilience ＞ 环境变量（LLM_MAX_RETRIES /
-  // LLM_REQUEST_TIMEOUT_MS / LLM_FALLBACK_MODELS）＞ 缺省
-  const resiliencePolicy = resolveResiliencePolicy(rawBody.resilience);
+  // WS-9 韧性策略解析：请求体 resilience ＞ config（config.resilience，经
+  // harness-core 的 loadHarnessConfigFromEnv 既有加载入口，envLoader 已把
+  // HARNESS_RESILIENCE_* 正名收编）＞ 旧环境变量（LLM_MAX_RETRIES 等）＞ 缺省。
+  // 第二形参接线：不传则 config 层失效，请求体永远直落 env/缺省。
+  const resiliencePolicy = resolveResiliencePolicy(
+    rawBody.resilience,
+    loadHarnessConfigFromEnv().resilience
+  );
 
   // 凭证护栏（沿用 CRED_GUARD 原则）：fallback 指向新 baseURL 时必须自带 apiKey，
   // 不允许把主请求（可能是环境）凭证带到请求体未授权的 URL

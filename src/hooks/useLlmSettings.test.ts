@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { useLlmSettings } from "./useLlmSettings";
 
@@ -37,6 +37,42 @@ describe("useLlmSettings", () => {
     // 迁移条目持久化
     const stored = JSON.parse(localStorage.getItem("ginkgo_llm_providers") ?? "[]");
     expect(stored).toHaveLength(1);
+  });
+
+  it("存储反序列化运行时校验：非法 provider 条目整条丢弃并 console.warn（S-9）", () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    localStorage.setItem(
+      "ginkgo_llm_providers",
+      JSON.stringify([
+        {
+          id: "good",
+          name: "Good",
+          type: "custom",
+          protocol: "openai",
+          baseURL: "https://api.good.com/v1",
+          apiKey: "sk-good",
+          models: [],
+        },
+        // 非法条目：id 为空 / type 非枚举 / protocol 非枚举 / 缺 apiKey / 非对象
+        { id: "", name: "空 id", type: "custom", protocol: "openai", baseURL: "https://x/v1", apiKey: "k" },
+        { id: "bad-type", name: "非法 type", type: "hacker", protocol: "openai", baseURL: "https://x/v1", apiKey: "k" },
+        { id: "bad-protocol", name: "非法 protocol", type: "custom", protocol: "grpc", baseURL: "https://x/v1", apiKey: "k" },
+        { id: "no-key", name: "缺 apiKey", type: "custom", protocol: "openai", baseURL: "https://x/v1" },
+        "not-an-object",
+      ])
+    );
+
+    const { result } = renderHook(() => useLlmSettings());
+
+    // 仅合法条目存活
+    expect(result.current.providers).toHaveLength(1);
+    expect(result.current.providers[0].id).toBe("good");
+    // 丢弃时给出告警（含丢弃数量；StrictMode 下 useState 初始化器可能执行多次，不锁死次数）
+    expect(warnSpy).toHaveBeenCalled();
+    expect(warnSpy.mock.calls.map((c) => String(c[0])).join("\n")).toContain(
+      "5 条非法 provider 条目已丢弃"
+    );
+    warnSpy.mockRestore();
   });
 
   it("默认 fallbackModels 为空，chatBody 中 resilience 为 undefined", () => {

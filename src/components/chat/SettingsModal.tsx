@@ -68,6 +68,7 @@ import {
   getModelId,
   normalizeModel,
   dedupeModels,
+  resolveProviderGroupLabel,
 } from "@/lib/llmProviders";
 import { useProviderCatalog } from "@/hooks/useProviderCatalog";
 import {
@@ -856,11 +857,12 @@ export function SettingsModal({
   const [showFormApiKey, setShowFormApiKey] = useState(false);
   const [showSingleApiKey, setShowSingleApiKey] = useState(false);
 
-  // 按厂商/服务类别分组内置预设
+  // 按厂商/服务类别分组内置预设（group 为枚举值，经映射还原中文展示名；
+  // 未知值/旧数据原样透传，空值回落「未分组」文案）
   const groupedPresets = React.useMemo(() => {
     const groups: Record<string, typeof LLM_PROVIDER_PRESETS> = {};
     for (const p of LLM_PROVIDER_PRESETS) {
-      const g = p.group || t("settings.providerForm.groupOther");
+      const g = resolveProviderGroupLabel(p.group) || t("settings.providerForm.groupOther");
       if (!groups[g]) groups[g] = [];
       groups[g].push(p);
     }

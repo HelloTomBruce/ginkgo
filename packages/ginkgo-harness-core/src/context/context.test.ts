@@ -151,6 +151,50 @@ describe("harness-core: context", () => {
     expect(toolMsg.content[0].output.value).toBe("secret");
   });
 
+  it("token 估算按消息 memoize：未替换消息的文本全程只 encode 一次（P2 回归）", () => {
+    const budget = {
+      window: 1000,
+      triggerAt: 50,
+      retainTokens: 30,
+    };
+    const messages: HcMessage[] = [
+      { role: "user", content: "query database" },
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: "c1",
+            toolName: "db_query",
+            output: { type: "json", value: { huge: "x".repeat(500) } },
+          },
+        ],
+      } as unknown as HcMessage,
+      { role: "user", content: "latest question" },
+    ];
+
+    // 计数 tokenizer：记录每次 encode 的文本
+    const encodedTexts: string[] = [];
+    const countingTokenizer = {
+      encode(text: string): number {
+        encodedTexts.push(text);
+        return text.length;
+      },
+    };
+
+    const result = projectMessagesWithPruning({
+      messages,
+      budget,
+      tokenizer: countingTokenizer,
+    });
+    expect(result.pruned).toBe(true);
+    expect(result.prunedCount).toBe(1);
+
+    // 3 条消息、1 条被替换：首轮全量 3 次 + 被裁剪消息重估 1 次 = 4 次 encode；
+    // 旧实现（无 memoize）需 3（首轮）+ 3（retain 循环）+ 3（重估）= 9 次
+    expect(encodedTexts).toHaveLength(4);
+  });
+
   it("trimOrphanToolMessages strips leading orphan tool messages and ensures user first", () => {
     const orphanMessages: HcMessage[] = [
       { role: "tool", content: [{ type: "tool-result", toolCallId: "c1", toolName: "q", result: "ok" }] } as unknown as HcMessage,

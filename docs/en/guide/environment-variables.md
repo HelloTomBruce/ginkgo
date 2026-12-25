@@ -39,6 +39,7 @@ For single-user local use, the default unlimited token budget is fine; **for mul
 | `LLM_TASK_STORE_DIR` | Persistence directory for the `file` backend (**relative to cwd**; prefer an explicit absolute path) | `data/stream-tasks` |
 | `REDIS_URL` | Required when `LLM_TASK_STORE=redis` (e.g. `redis://localhost:6379`) | none |
 | `LLM_INSTANCE_ID` | Instance identity (telemetry / multi-instance provenance) | `hostname:pid` |
+| `HARNESS_FINOPS_STORAGE_PATH` | FinOps cost-ledger ndjson file path (legacy alias `LLM_COST_STORE_PATH`); its parent directory also serves as the pricing-table root (`<dir>/config/model-pricing.json`). Always set an explicit persistent path for multi-replica / container deployments | none (cwd fallback: `data/cost-ledger.ndjson`) |
 | `HARNESS_*` | Layered configuration surface for the capability package (streaming, circuit breaking, MCP, telemetry, graph orchestration — ~40 variables, plus `LLM_*` compatibility aliases); full list in `packages/ginkgo-harness-core/src/config/envLoader.ts` | — |
 
 > For multi-instance deployments read the [LLM Harness multi-instance guide](../llm-harness-multi-instance) — its "required" items are not optional.
@@ -47,12 +48,15 @@ For single-user local use, the default unlimited token budget is fine; **for mul
 
 | Variable | Description | Default |
 | --- | --- | --- |
-| `LLM_MAX_RETRIES` | Max retries per model call (exponential backoff) | see `resilience.ts` defaults |
-| `LLM_REQUEST_TIMEOUT_MS` | Per-request model timeout (ms) | see `resilience.ts` defaults |
-| `LLM_FALLBACK_MODELS` | Fallback model chain, JSON array (e.g. `["gpt-4o-mini","claude-3-5-haiku"]`); a same-named field in the request body takes priority | none |
+| `HARNESS_RESILIENCE_MAX_RETRIES` | Max retries per model call (exponential backoff, 0 disables) | see `resilience.ts` defaults |
+| `HARNESS_RESILIENCE_REQUEST_TIMEOUT_MS` | Per-request model timeout (ms) | see `resilience.ts` defaults |
+| `HARNESS_RESILIENCE_FALLBACK_MODELS` | Fallback model chain, JSON array (e.g. `["gpt-4o-mini","claude-3-5-haiku"]`); a same-named field in the request body takes priority | none |
+| `LLM_MAX_RETRIES` **@deprecated** | Legacy alias, still honored; equivalent to `HARNESS_RESILIENCE_MAX_RETRIES` | see `resilience.ts` defaults |
+| `LLM_REQUEST_TIMEOUT_MS` **@deprecated** | Legacy alias, still honored; equivalent to `HARNESS_RESILIENCE_REQUEST_TIMEOUT_MS` | see `resilience.ts` defaults |
+| `LLM_FALLBACK_MODELS` **@deprecated** | Legacy alias, still honored; equivalent to `HARNESS_RESILIENCE_FALLBACK_MODELS` (sibling legacy `HARNESS_FALLBACK_MODELS` also honored) | none |
 | `LLM_TOKENIZER` | Set to `tiktoken` to load a real tokenizer via the `model-tokenizer.json` mapping (otherwise heuristic estimation) | off |
 
-> For `LLM_FALLBACK_MODELS` / `LLM_MAX_RETRIES` / `LLM_REQUEST_TIMEOUT_MS`, the **request body takes priority over environment variables** (overridable per request).
+> For the resilience variables above, the **request body takes priority over environment variables** (overridable per request). The legacy `LLM_*` names remain honored for compatibility; new deployments should use `HARNESS_RESILIENCE_*`. **Migration note**: `*_FALLBACK_MODELS` accepts a JSON array as the standard format (e.g. `["gpt-4o-mini","claude-3-5-haiku"]`); the comma-separated (CSV) form is **deprecated** — still parsed for existing deployments with a deprecation warning — please migrate to a JSON array.
 
 ## App-Specific Variables
 

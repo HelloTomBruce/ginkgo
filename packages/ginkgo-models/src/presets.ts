@@ -2,114 +2,74 @@
  * @ginkgolab/models - Provider 预设与初始配置
  */
 
-import type { ConfiguredProvider, LlmProviderPreset } from "./types";
+import type { ConfiguredProvider, LlmProviderPreset, ProviderGroup } from "./types";
+
+/**
+ * 分组枚举值 → 中文展示名（UI 直接渲染用）。
+ * 历史上 group 字段存的是中文展示名；0.5.x 起收敛为 ProviderGroup 枚举值，
+ * 展示名经本映射解析，UI 不再依赖中文字面量。
+ */
+export const PROVIDER_GROUP_LABELS: Record<ProviderGroup, string> = {
+  domestic: "国内主流服务",
+  global: "国际主流服务",
+  aggregator: "聚合平台与网关",
+  local: "本地与开源部署",
+};
+
+/**
+ * 解析分组的展示名（兜底宽容）：
+ * - 枚举值 → PROVIDER_GROUP_LABELS 中文展示名；
+ * - 旧数据中的中文字面量（历史 localStorage / 动态目录可能残留）原样返回；
+ * - 未知值 / undefined → 原样返回（由调用方决定「未分组」等回落文案）。
+ */
+export function resolveProviderGroupLabel(group?: string): string {
+  if (!group) return "";
+  return PROVIDER_GROUP_LABELS[group as ProviderGroup] ?? group;
+}
 
 /**
  * 生成内置提供商列表骨架（apiKey 全空）。
+ *
+ * 数据由 LLM_PROVIDER_PRESETS 派生组装（仅圈定历史返回的 8 个条目 id），本函数不再
+ * 内联第二份厂商数据——此前两份清单已出现漂移（如 openai 的 gpt-4.1、volcengine-ark
+ * 的 doubao-coder 仅存在于预设侧）。
+ *
+ * 兼容性说明：函数签名与返回结构（ConfiguredProvider 骨架、条目集与顺序）保持不变；
+ * 个别条目的 name / models 以预设侧为准对齐，属消除双份数据漂移的预期变化。
  *
  * @deprecated 自 0.1.9 起不再用于前端初始预置（useLlmSettings 改为空列表 +
  * 空态引导）——保留导出仅为兼容既有消费者。骨架里的空 key 条目会误导用户
  * 以为已配置（实际请求会被 CRED_GUARD / NO_API_KEY 拦截）。
  */
 export function createDefaultConfiguredProviders(): ConfiguredProvider[] {
-  return [
-    {
-      id: "deepseek",
-      name: "DeepSeek",
-      type: "builtin",
-      presetId: "deepseek",
-      protocol: "openai",
-      baseURL: "https://api.deepseek.com/v1",
-      apiKey: "",
-      models: ["deepseek-chat", "deepseek-reasoner"],
-      defaultModel: "deepseek-chat",
-      enabled: true,
-    },
-    {
-      id: "openai",
-      name: "OpenAI",
-      type: "builtin",
-      presetId: "openai",
-      protocol: "openai",
-      baseURL: "https://api.openai.com/v1",
-      apiKey: "",
-      models: ["gpt-4o-mini", "gpt-4o", "gpt-4.1-mini", "o4-mini"],
-      defaultModel: "gpt-4o-mini",
-      enabled: true,
-    },
-    {
-      id: "anthropic",
-      name: "Anthropic",
-      type: "builtin",
-      presetId: "anthropic",
-      protocol: "anthropic",
-      baseURL: "https://api.anthropic.com/v1",
-      apiKey: "",
-      models: ["claude-sonnet-4-5", "claude-haiku-4-5", "claude-3-7-sonnet-latest"],
-      defaultModel: "claude-sonnet-4-5",
-      enabled: true,
-    },
-    {
-      id: "moonshot",
-      name: "Kimi（Moonshot）",
-      type: "builtin",
-      presetId: "moonshot",
-      protocol: "openai",
-      baseURL: "https://api.moonshot.cn/v1",
-      apiKey: "",
-      models: ["kimi-latest", "kimi-k2-0905-preview", "moonshot-v1-32k"],
-      defaultModel: "kimi-latest",
-      enabled: true,
-    },
-    {
-      id: "kimi-coding",
-      name: "Kimi Coding",
-      type: "builtin",
-      presetId: "kimi-coding",
-      protocol: "anthropic",
-      baseURL: "https://api.kimi.com/coding",
-      apiKey: "",
-      models: ["kimi-k2-0905-preview", "kimi-latest"],
-      defaultModel: "kimi-k2-0905-preview",
-      enabled: true,
-    },
-    {
-      id: "zhipu",
-      name: "智谱 GLM",
-      type: "builtin",
-      presetId: "zhipu",
-      protocol: "openai",
-      baseURL: "https://open.bigmodel.cn/api/paas/v4",
-      apiKey: "",
-      models: ["glm-4.5", "glm-4.5-air", "glm-4-plus", "glm-4-flash"],
-      defaultModel: "glm-4.5",
-      enabled: true,
-    },
-    {
-      id: "qwen",
-      name: "Qwen（通义千问）",
-      type: "builtin",
-      presetId: "qwen",
-      protocol: "openai",
-      baseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1",
-      apiKey: "",
-      models: ["qwen-plus", "qwen-max", "qwen-turbo", "qwen3-coder-plus"],
-      defaultModel: "qwen-plus",
-      enabled: true,
-    },
-    {
-      id: "volcengine-ark",
-      name: "火山方舟 (Ark)",
-      type: "builtin",
-      presetId: "volcengine-ark",
-      protocol: "openai",
-      baseURL: "https://ark.cn-beijing.volces.com/api/v3",
-      apiKey: "",
-      models: ["doubao-pro-128k", "doubao-lite-128k", "doubao-vision-pro"],
-      defaultModel: "doubao-pro-128k",
-      enabled: true,
-    },
+  const legacyIds = [
+    "deepseek",
+    "openai",
+    "anthropic",
+    "moonshot",
+    "kimi-coding",
+    "zhipu",
+    "qwen",
+    "volcengine-ark",
   ];
+  return legacyIds.flatMap((id) => {
+    const preset = LLM_PROVIDER_PRESETS.find((p) => p.id === id);
+    if (!preset) return [];
+    return [
+      {
+        id: preset.id,
+        name: preset.name,
+        type: "builtin",
+        presetId: preset.id,
+        protocol: preset.protocol,
+        baseURL: preset.baseURL,
+        apiKey: "",
+        models: [...preset.models],
+        defaultModel: preset.defaultModel || preset.models[0] || "",
+        enabled: true,
+      } satisfies ConfiguredProvider,
+    ];
+  });
 }
 
 export const LLM_PROVIDER_PRESETS: LlmProviderPreset[] = [
@@ -117,7 +77,7 @@ export const LLM_PROVIDER_PRESETS: LlmProviderPreset[] = [
   {
     id: "deepseek",
     name: "DeepSeek",
-    group: "国内主流服务",
+    group: "domestic",
     protocol: "openai",
     baseURL: "https://api.deepseek.com/v1",
     defaultModel: "deepseek-chat",
@@ -127,7 +87,7 @@ export const LLM_PROVIDER_PRESETS: LlmProviderPreset[] = [
   {
     id: "moonshot",
     name: "Kimi（Moonshot）",
-    group: "国内主流服务",
+    group: "domestic",
     protocol: "openai",
     baseURL: "https://api.moonshot.cn/v1",
     defaultModel: "kimi-latest",
@@ -137,7 +97,7 @@ export const LLM_PROVIDER_PRESETS: LlmProviderPreset[] = [
   {
     id: "kimi-coding",
     name: "Kimi Coding（Anthropic 协议）",
-    group: "国内主流服务",
+    group: "domestic",
     protocol: "anthropic",
     baseURL: "https://api.kimi.com/coding",
     defaultModel: "kimi-k2-0905-preview",
@@ -147,7 +107,7 @@ export const LLM_PROVIDER_PRESETS: LlmProviderPreset[] = [
   {
     id: "zhipu",
     name: "智谱 GLM",
-    group: "国内主流服务",
+    group: "domestic",
     protocol: "openai",
     baseURL: "https://open.bigmodel.cn/api/paas/v4",
     defaultModel: "glm-4.5",
@@ -157,7 +117,7 @@ export const LLM_PROVIDER_PRESETS: LlmProviderPreset[] = [
   {
     id: "zhipuai-coding-plan",
     name: "智谱 Coding（zai-coding-cn）",
-    group: "国内主流服务",
+    group: "domestic",
     protocol: "openai",
     baseURL: "https://open.bigmodel.cn/api/coding/paas/v4",
     defaultModel: "codegeex-4",
@@ -167,7 +127,7 @@ export const LLM_PROVIDER_PRESETS: LlmProviderPreset[] = [
   {
     id: "qwen",
     name: "Qwen（阿里 DashScope 兼容模式）",
-    group: "国内主流服务",
+    group: "domestic",
     protocol: "openai",
     baseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1",
     defaultModel: "qwen-plus",
@@ -177,7 +137,7 @@ export const LLM_PROVIDER_PRESETS: LlmProviderPreset[] = [
   {
     id: "qwen-coder",
     name: "Qwen Coder（阿里通义灵码专线）",
-    group: "国内主流服务",
+    group: "domestic",
     protocol: "openai",
     baseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1",
     defaultModel: "qwen2.5-coder-32b-instruct",
@@ -191,7 +151,7 @@ export const LLM_PROVIDER_PRESETS: LlmProviderPreset[] = [
   {
     id: "volcengine-ark",
     name: "火山方舟 (字节跳动 Ark)",
-    group: "国内主流服务",
+    group: "domestic",
     protocol: "openai",
     baseURL: "https://ark.cn-beijing.volces.com/api/v3",
     defaultModel: "doubao-pro-128k",
@@ -206,7 +166,7 @@ export const LLM_PROVIDER_PRESETS: LlmProviderPreset[] = [
   {
     id: "volcengine-coding",
     name: "火山 Coding (代码大模型专线)",
-    group: "国内主流服务",
+    group: "domestic",
     protocol: "openai",
     baseURL: "https://ark.cn-beijing.volces.com/api/v3",
     defaultModel: "doubao-coder",
@@ -216,31 +176,36 @@ export const LLM_PROVIDER_PRESETS: LlmProviderPreset[] = [
   {
     id: "minimax",
     name: "MiniMax",
-    group: "国内主流服务",
+    group: "domestic",
     protocol: "openai",
     baseURL: "https://api.minimax.chat/v1",
     defaultModel: "MiniMax-M2",
-    models: ["MiniMax-M2", "MiniMax-Text-01", "abab6.5s-chat"],
+    // abab6.5s-chat 属已停的 abab 线，从建议列表移除
+    models: ["MiniMax-M2", "MiniMax-Text-01"],
     keyHint: "platform.minimaxi.com 获取 API Key",
   },
   {
     id: "qianfan",
     name: "百度千帆大模型平台",
-    group: "国内主流服务",
+    group: "domestic",
     protocol: "openai",
     baseURL: "https://qianfan.baidubce.com/v2",
-    defaultModel: "ernie-4.0-turbo-8k",
-    models: ["ernie-4.0-turbo-8k", "ernie-speed-128k", "ernie-lite-8k"],
+    // 旧 v1 命名（ernie-4.0-turbo-8k / ernie-speed-128k / ernie-lite-8k）已随千帆旧接口下架，
+    // 清空建议列表；defaultModel 置空，待验证在售模型名后补充（不臆造新名字）
+    defaultModel: "",
+    models: [],
     keyHint: "qianfan.cloud.baidu.com 获取 API Key",
   },
   {
     id: "hunyuan",
     name: "腾讯混元大模型",
-    group: "国内主流服务",
+    group: "domestic",
     protocol: "openai",
     baseURL: "https://api.hunyuan.cloud.tencent.com/v1",
-    defaultModel: "hunyuan-standard",
-    models: ["hunyuan-standard", "hunyuan-pro", "hunyuan-lite"],
+    // 旧代命名（hunyuan-standard / hunyuan-pro / hunyuan-lite）已退出在售清单，
+    // 清空建议列表；defaultModel 置空，待验证在售模型名后补充（不臆造新名字）
+    defaultModel: "",
+    models: [],
     keyHint: "cloud.tencent.com/product/hunyuan 获取 API Key",
   },
 
@@ -248,7 +213,7 @@ export const LLM_PROVIDER_PRESETS: LlmProviderPreset[] = [
   {
     id: "openai",
     name: "OpenAI",
-    group: "国际主流服务",
+    group: "global",
     protocol: "openai",
     baseURL: "https://api.openai.com/v1",
     defaultModel: "gpt-4o-mini",
@@ -258,7 +223,7 @@ export const LLM_PROVIDER_PRESETS: LlmProviderPreset[] = [
   {
     id: "anthropic",
     name: "Anthropic",
-    group: "国际主流服务",
+    group: "global",
     protocol: "anthropic",
     baseURL: "https://api.anthropic.com/v1",
     defaultModel: "claude-sonnet-4-5",
@@ -273,7 +238,7 @@ export const LLM_PROVIDER_PRESETS: LlmProviderPreset[] = [
   {
     id: "google-gemini",
     name: "Google Gemini",
-    group: "国际主流服务",
+    group: "global",
     protocol: "openai",
     baseURL: "https://generativelanguage.googleapis.com/v1beta/openai",
     defaultModel: "gemini-2.5-flash",
@@ -283,21 +248,18 @@ export const LLM_PROVIDER_PRESETS: LlmProviderPreset[] = [
   {
     id: "groq",
     name: "Groq（高速推理）",
-    group: "国际主流服务",
+    group: "global",
     protocol: "openai",
     baseURL: "https://api.groq.com/openai/v1",
     defaultModel: "llama-3.3-70b-versatile",
-    models: [
-      "llama-3.3-70b-versatile",
-      "llama-3.1-8b-instant",
-      "mixtral-8x7b-32768",
-    ],
+    // mixtral-8x7b-32768 已下架（Groq 已下架 Mixtral 系），从建议列表移除
+    models: ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"],
     keyHint: "console.groq.com 获取 gsk_...",
   },
   {
     id: "xai",
     name: "xAI Grok",
-    group: "国际主流服务",
+    group: "global",
     protocol: "openai",
     baseURL: "https://api.x.ai/v1",
     defaultModel: "grok-4",
@@ -307,7 +269,7 @@ export const LLM_PROVIDER_PRESETS: LlmProviderPreset[] = [
   {
     id: "mistral",
     name: "Mistral AI",
-    group: "国际主流服务",
+    group: "global",
     protocol: "openai",
     baseURL: "https://api.mistral.ai/v1",
     defaultModel: "mistral-large-latest",
@@ -319,7 +281,7 @@ export const LLM_PROVIDER_PRESETS: LlmProviderPreset[] = [
   {
     id: "siliconflow",
     name: "硅基流动 (SiliconFlow)",
-    group: "聚合平台与网关",
+    group: "aggregator",
     protocol: "openai",
     baseURL: "https://api.siliconflow.cn/v1",
     defaultModel: "deepseek-ai/DeepSeek-V3",
@@ -334,7 +296,7 @@ export const LLM_PROVIDER_PRESETS: LlmProviderPreset[] = [
   {
     id: "opencode",
     name: "OpenCode Go（编码模型）",
-    group: "聚合平台与网关",
+    group: "aggregator",
     protocol: "openai",
     baseURL: "https://opencode.ai/inference/go/openai/v1",
     defaultModel: "deepseek-v4.1-flash",
@@ -347,7 +309,7 @@ export const LLM_PROVIDER_PRESETS: LlmProviderPreset[] = [
   {
     id: "openrouter",
     name: "OpenRouter（全球模型聚合）",
-    group: "聚合平台与网关",
+    group: "aggregator",
     protocol: "openai",
     baseURL: "https://openrouter.ai/api/v1",
     defaultModel: "openai/gpt-4o-mini",
@@ -362,7 +324,7 @@ export const LLM_PROVIDER_PRESETS: LlmProviderPreset[] = [
   {
     id: "deepinfra",
     name: "DeepInfra",
-    group: "聚合平台与网关",
+    group: "aggregator",
     protocol: "openai",
     baseURL: "https://api.deepinfra.com/v1/openai",
     defaultModel: "meta-llama/Meta-Llama-3.1-70B-Instruct",
@@ -375,7 +337,7 @@ export const LLM_PROVIDER_PRESETS: LlmProviderPreset[] = [
   {
     id: "together",
     name: "Together AI",
-    group: "聚合平台与网关",
+    group: "aggregator",
     protocol: "openai",
     baseURL: "https://api.together.xyz/v1",
     defaultModel: "meta-llama/Llama-3.3-70B-Instruct-Turbo",
@@ -390,7 +352,7 @@ export const LLM_PROVIDER_PRESETS: LlmProviderPreset[] = [
   {
     id: "ollama",
     name: "Ollama（本地）",
-    group: "本地与开源部署",
+    group: "local",
     protocol: "openai",
     baseURL: "http://127.0.0.1:11434/v1",
     defaultModel: "qwen2.5-coder",
@@ -400,7 +362,7 @@ export const LLM_PROVIDER_PRESETS: LlmProviderPreset[] = [
   {
     id: "vllm",
     name: "vLLM（私有/本地集群）",
-    group: "本地与开源部署",
+    group: "local",
     protocol: "openai",
     baseURL: "http://127.0.0.1:8000/v1",
     defaultModel: "default-model",
@@ -410,7 +372,7 @@ export const LLM_PROVIDER_PRESETS: LlmProviderPreset[] = [
   {
     id: "lmstudio",
     name: "LM Studio（本地服务）",
-    group: "本地与开源部署",
+    group: "local",
     protocol: "openai",
     baseURL: "http://127.0.0.1:1234/v1",
     defaultModel: "local-model",

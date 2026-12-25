@@ -1,6 +1,6 @@
 import type { HcMessage } from "../ai";
 import type { ContextBudget, ProjectionResult } from "./types";
-import { estimateMessageTokens, estimateMessagesTokens } from "./estimator";
+import { estimateMessageTokens } from "./estimator";
 import { estimateTextTokensHeuristic } from "../tokenizer/heuristic";
 import type { TokenizerEstimator } from "../tokenizer/types";
 
@@ -54,7 +54,20 @@ export function projectMessagesWithPruning(
     ? opts.tokenizer.encode.bind(opts.tokenizer)
     : estimateTextTokensHeuristic;
 
-  const heuristic = estimateMessagesTokens(messages, countText);
+  // Token 估算按消息 index memoize：同一请求内会做 2-3 轮全量估算
+  //（首轮总量、retain 窗口逐条、裁剪后重估），未变化的消息（同一对象引用）
+  // 直接复用缓存，只对被裁剪替换的新消息重算——大上下文时省掉重复全量估算。
+  const tokenByIndex = new Map<number, number>();
+  const memoizedEstimate = (m: HcMessage, i: number): number => {
+    const cached = tokenByIndex.get(i);
+    if (cached !== undefined) return cached;
+    const t = estimateMessageTokens(m, countText);
+    tokenByIndex.set(i, t);
+    return t;
+  };
+
+  let heuristic = 0;
+  for (let i = 0; i < messages.length; i++) heuristic += memoizedEstimate(messages[i], i);
   const estimated = Math.max(heuristic, opts.anchorTokens ?? 0) + overhead;
 
   // 1. 未超阈值：原样直发，零开销
@@ -72,7 +85,7 @@ export function projectMessagesWithPruning(
   let acc = 0;
   let retainFrom = messages.length;
   for (let i = messages.length - 1; i >= 0; i--) {
-    const t = estimateMessageTokens(messages[i], countText);
+    const t = memoizedEstimate(messages[i], i);
     if (acc + t > budget.retainTokens && retainFrom < messages.length) {
       retainFrom = i + 1;
       break;
@@ -112,6 +125,9 @@ export function projectMessagesWithPruning(
 
     const names = toolNamesOf(m);
     prunedCount += names.length;
+    // 该 index 的消息体已被替换为占位符，作废旧估算缓存，
+    // 让第 4 步重估按新内容重算（否则占位符会命中原始大 payload 的缓存）
+    tokenByIndex.delete(i);
 
     return {
       ...m,
@@ -136,8 +152,11 @@ export function projectMessagesWithPruning(
     } as HcMessage;
   });
 
-  // 4. 重估裁剪后的 token
-  const afterPrune = estimateMessagesTokens(projected, countText) + overhead;
+  // 4. 重估裁剪后的 token（未替换的消息命中 memoize 缓存，只有新占位符重算）
+  let afterPrune = overhead;
+  for (let i = 0; i < projected.length; i++) {
+    afterPrune += memoizedEstimate(projected[i], i);
+  }
   const needSummary = afterPrune > budget.triggerAt;
 
   return {

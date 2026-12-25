@@ -4,6 +4,8 @@ import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
+  DialogFooter,
   DialogTitle,
 } from "@ginkgolab/components/ui/dialog";
 import {
@@ -120,6 +122,17 @@ export function AppStoreModal({
   /** 更新中的 appId 与忙碌态 */
   const [isUpdating, setIsUpdating] = useState(false);
   const [updateTarget, setUpdateTarget] = useState<string | null>(null);
+  /**
+   * 应用中心内联确认弹窗（替代浏览器 window.confirm——原生弹窗阻塞主线程、
+   * 无法样式化也不进主题体系）。onConfirm 闭包自带动作上下文，确认即执行。
+   */
+  const [confirmAction, setConfirmAction] = useState<{
+    title: string;
+    body: string;
+    confirmLabel: string;
+    testId: string;
+    onConfirm: () => void;
+  } | null>(null);
 
   /** 打开应用中心时批量检查更新（只读；registry 源；TTL 缓存在服务端） */
   useEffect(() => {
@@ -211,9 +224,19 @@ export function AppStoreModal({
     }
   };
 
-  // 卸载应用
-  const handleUninstall = async (appId: string) => {
-    if (!window.confirm(t("appStore.uninstallConfirm", { id: appId }))) return;
+  // 卸载应用（确认弹窗 + 执行体分离：确认弹窗只负责收集用户意图）
+  const handleUninstall = (appId: string) => {
+    setConfirmAction({
+      title: t("appStore.uninstall"),
+      body: t("appStore.uninstallConfirm", { id: appId }),
+      confirmLabel: t("appStore.uninstall"),
+      testId: "confirm-uninstall-button",
+      onConfirm: () => void runUninstall(appId),
+    });
+  };
+
+  const runUninstall = async (appId: string) => {
+    setConfirmAction(null);
     try {
       const res = await fetch(`/api/apps/${appId}`, {
         method: "DELETE",
@@ -358,13 +381,25 @@ export function AppStoreModal({
   };
 
   /** 更新入口：确认后 POST /update（409 握手复用同一确认面板） */
-  const handleUpdate = async (appId: string) => {
+  // 更新应用（确认弹窗 + 执行体分离）
+  const handleUpdate = (appId: string) => {
     const app = apps.find((a) => a.id === appId);
     const info = updateInfos[appId];
     const target = info?.latestVersion ?? "latest";
-    if (!window.confirm(t("appStore.updateConfirm", { name: app?.name ?? appId, version: target }))) {
-      return;
-    }
+    setConfirmAction({
+      title: t("appStore.updateAction"),
+      body: t("appStore.updateConfirm", {
+        name: app?.name ?? appId,
+        version: target,
+      }),
+      confirmLabel: t("appStore.updateAction"),
+      testId: "confirm-update-button",
+      onConfirm: () => void runUpdate(appId),
+    });
+  };
+
+  const runUpdate = async (appId: string) => {
+    setConfirmAction(null);
     setIsUpdating(true);
     setUpdateTarget(appId);
     setInstallError(null);
@@ -822,6 +857,43 @@ export function AppStoreModal({
             </div>
           )}
         </div>
+
+        {/* 应用中心内联确认弹窗（更新/卸载共用；不用浏览器 confirm） */}
+        {confirmAction && (
+          <Dialog
+            open
+            onOpenChange={(open) => !open && setConfirmAction(null)}
+          >
+            <DialogContent
+              showCloseButton={false}
+              className="max-w-[calc(100%-2rem)] sm:max-w-md rounded-2xl bg-card border border-border p-5 gap-3 text-xs"
+            >
+              <DialogTitle className="font-bold text-sm text-foreground">
+                {confirmAction.title}
+              </DialogTitle>
+              <DialogDescription className="text-foreground-subtle text-xs leading-relaxed">
+                {confirmAction.body}
+              </DialogDescription>
+              <DialogFooter className="gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmAction(null)}
+                  className="px-3 py-1.5 rounded-md border border-border text-foreground-subtle hover:text-foreground transition-colors cursor-pointer"
+                >
+                  {t("common.cancel")}
+                </button>
+                <button
+                  type="button"
+                  data-testid={confirmAction.testId}
+                  onClick={confirmAction.onConfirm}
+                  className="px-3 py-1.5 rounded-md bg-foreground text-background font-medium hover:bg-foreground-strong transition-colors cursor-pointer"
+                >
+                  {confirmAction.confirmLabel}
+                </button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        )}
 
         {/* 依赖自愈指引弹窗 */}
         {remediationTarget && (

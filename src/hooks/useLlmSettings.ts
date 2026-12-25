@@ -54,6 +54,26 @@ function readStored(key: string, fallback: string): string {
   return fallback;
 }
 
+/**
+ * localStorage 反序列化的运行时校验（S-9）：存储数据可能来自旧版本或被手改，
+ * 必要字段（id/name/type/protocol/baseURL/apiKey）存在且形态合法才放行，
+ * 非法条目整条丢弃（调用方负责 console.warn）。
+ */
+function isValidStoredProvider(p: unknown): p is ConfiguredProvider {
+  if (typeof p !== "object" || p === null) return false;
+  const c = p as Partial<ConfiguredProvider>;
+  return (
+    typeof c.id === "string" &&
+    c.id.length > 0 &&
+    typeof c.name === "string" &&
+    (c.type === "builtin" || c.type === "custom") &&
+    (c.protocol === "openai" || c.protocol === "anthropic") &&
+    typeof c.baseURL === "string" &&
+    typeof c.apiKey === "string" &&
+    (c.models === undefined || Array.isArray(c.models))
+  );
+}
+
 function loadInitialProviders(): ConfiguredProvider[] {
   // 不预置任何默认 provider：初始列表只来自用户显式保存的配置或 legacy 迁移。
   // 未配置时设置面板展示空态引导（「添加模型提供商」从模板快捷新建），
@@ -68,10 +88,19 @@ function loadInitialProviders(): ConfiguredProvider[] {
     try {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed.map((p: ConfiguredProvider) => ({
-          ...p,
-          models: dedupeModels(p.models || []),
-        }));
+        const valid = parsed.filter(isValidStoredProvider);
+        if (valid.length < parsed.length) {
+          console.warn(
+            `[useLlmSettings] localStorage 中 ${parsed.length - valid.length} 条非法 provider 条目已丢弃（必要字段缺失或形态非法）`
+          );
+        }
+        if (valid.length > 0) {
+          return valid.map((p) => ({
+            ...p,
+            models: dedupeModels(p.models || []),
+          }));
+        }
+        // 全部条目非法：视为无有效配置，落到 legacy 迁移/空态逻辑
       }
     } catch {
       // ignore

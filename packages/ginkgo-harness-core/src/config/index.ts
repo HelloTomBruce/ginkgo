@@ -3,6 +3,7 @@ export {
   type HarnessConfig,
   type ResolvedHarnessConfig,
   type DeepPartial,
+  UNIMPLEMENTED_CONFIG_PATHS,
 } from "./types";
 
 export {

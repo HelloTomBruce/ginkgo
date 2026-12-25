@@ -62,6 +62,18 @@ export function isReasoningModel(
  * 与 isReasoningModel 同构：显式 ModelConfig.supportsVision 优先，未显式指定时按模型 ID 保守推断。
  * 推断刻意保守（宁缺勿滥）：漏判只是让用户手动勾选「支持图片输入」；误判会让纯文本模型
  * 收到图片而直接报错。OpenAI o 系列虽多模态但存在不支持视觉的变体（o1-mini 等），不参与推断。
+ *
+ * Claude 系按精确世代匹配（修复历史误判）：旧实现 `startsWith("claude")` 一刀切，会把
+ * 纯文本的 claude-3-5-haiku（含 claude-haiku-3-5 / claude-3.5-haiku 命名变体）误判为
+ * 视觉模型。现在仅以下世代放行：
+ * - claude-3-7 全系；
+ * - claude-3-5 / claude-3 代的 sonnet、opus（3-haiku、3-5-haiku 无视觉，不匹配任何放行规则）；
+ * - claude 4 及以上全系（claude-opus-4、claude-haiku-4-5、claude-4.5-sonnet 等命名顺序变体均支持视觉）。
+ *
+ * 语义变化说明（0.5.x）：纯文本 claude（如 claude-3-5-haiku-*、claude-3-haiku、claude-2/instance
+ * 旧世代）由 true 变为 false。该判定被贴图链路消费——宿主 SettingsModal 的视觉勾选预填、
+ * ChatDashboard 的贴图按钮显隐、ginkgo-llm/modelParams 对图片消息的放行——修正后这些模型
+ * 会在 UI 收起贴图入口，而不是把图片发给模型后请求报错。
  */
 export function isVisionModel(
   model: string | ModelConfig | null | undefined,
@@ -78,12 +90,26 @@ export function isVisionModel(
   }
   if (!model) return false;
   const lower = model.toLowerCase();
+  // 统一分隔符（.、_、空格等 → -），兼容 claude-3.5 / claude_3_5 等厂商命名变体
+  const norm = lower.replace(/[^a-z0-9]+/g, "-");
+  // Claude 系精确世代匹配：显式排除纯文本的 3.5 haiku（haiku-3-5 / 3-5-haiku 双向命名变体）；
+  // claude-3-haiku 与 claude-2/instant 旧世代不满足任何放行规则，自然落 false
+  let claudeVision = false;
+  if (norm.startsWith("claude") && !norm.includes("haiku-3-5") && !norm.includes("3-5-haiku")) {
+    claudeVision =
+      norm.includes("claude-3-7") || // 3.7 全系
+      /claude-3(-5)?-(sonnet|opus)/.test(norm) || // 3.5 / 3 代的 sonnet、opus
+      norm.includes("claude-4") || // 4 及以上（claude-4-* / claude-4.5-* 前缀变体）
+      /claude-(opus|sonnet|haiku)-4/.test(norm); // 4+ 的 family-first 变体（claude-opus-4 等）
+  }
   return (
     /glm-4(\.\d+)?v/.test(lower) ||
     lower.includes("gpt-4o") ||
     lower.includes("gpt-4.1") ||
     lower.includes("gpt-4-turbo") ||
-    lower.startsWith("claude") ||
+    claudeVision ||
+    // Gemini：1.0 系旧版（gemini-1.0-pro / gemini-pro 文本版）视觉支持不齐，但该世代已基本
+    // 退出在售清单、误判面极小，维持 startsWith 现状；如需精确可收紧为 1.5+ 世代（留待后续核查）
     lower.startsWith("gemini") ||
     /qwen[\w.-]*vl/.test(lower) ||
     lower.includes("qvq") ||

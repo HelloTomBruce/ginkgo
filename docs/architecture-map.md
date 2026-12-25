@@ -104,7 +104,7 @@ flowchart TB
     LLM --> SDK
 ```
 
-依赖方向恒为单向：**壳 → 应用 → 能力 → 协议**。逆向与跨层、应用间互引、能力间互引一律禁止（经协议层类型解耦）。五条底座原则的裁决细则见 `AGENTS.md` 与 `docs/guide/principles.md`。
+依赖方向恒为单向：**壳 → 应用 → 能力 → 协议**。逆向与跨层、应用间互引、能力间互引一律禁止（经协议层类型解耦）。内核链 `llm → harness-core → models` 为平台声明的内核依赖链，属上述「经协议层类型」约束下的既定豁免（eslint K1/K2 白名单承载）。五条底座原则的裁决细则见 `AGENTS.md` 与 `docs/guide/principles.md`。
 
 ---
 

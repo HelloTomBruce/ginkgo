@@ -199,7 +199,12 @@ export function createRepetitionCircuitBreakerStream(
   const decoder = new TextDecoder("utf-8");
   const encoder = new TextEncoder();
   let lineBuffer = "";
+  // 检测逻辑只用尾部 4KB（见 countTrailingIdenticalLines）；内存保留 8KB 滚动
+  // 窗口防抖。旧实现无界累积 content，超长思考流（恶意/失控模型重复输出 MB 级）
+  // 会把 TransformStream 闭包撑爆。
+  const CONTENT_TAIL_LIMIT = 8 * 1024;
   let content = "";
+  let totalChars = 0; // 语义保持：熔断上报的仍是全量累计字符数
   let lastCheckedLen = 0;
   let broken = false;
 
@@ -252,7 +257,14 @@ export function createRepetitionCircuitBreakerStream(
           }
         )?.choices?.[0]?.delta;
         if (typeof delta?.content === "string" && delta.content.length > 0) {
+          totalChars += delta.content.length;
           content += delta.content;
+          if (content.length > CONTENT_TAIL_LIMIT) {
+            const dropped = content.length - CONTENT_TAIL_LIMIT;
+            content = content.slice(-CONTENT_TAIL_LIMIT);
+            // 节流基准同步收缩，保持「每累计 ≥256 字符检测一次」的间隔语义
+            lastCheckedLen = Math.max(0, lastCheckedLen - dropped);
+          }
         }
         controller.enqueue(encoder.encode(line + "\n"));
 
@@ -265,7 +277,7 @@ export function createRepetitionCircuitBreakerStream(
             onCircuitBreak?.({
               repeatedLine: repeatedLine.slice(0, 80),
               repeats: count,
-              totalChars: content.length,
+              totalChars,
             });
             const noteChunk = {
               choices: [

@@ -124,8 +124,16 @@ export class SessionStreamHub {
     });
   }
 
-  /** 清扫周期带 ±20% 抖动：多实例错峰，避免同步扫描风暴。 */
+  /**
+   * 清扫周期带 ±20% 抖动：多实例错峰，避免同步扫描风暴。
+   * 续链前先清掉旧定时器——sweepTimer 是单槽字段，直接覆盖会让旧 timer 泄漏成
+   * 额外的定时器链（叠加后每条链都会继续自续，越积越多）。
+   */
   private scheduleSweep(): void {
+    if (this.sweepTimer !== undefined) {
+      clearTimeout(this.sweepTimer);
+      this.sweepTimer = undefined;
+    }
     const jitter = this.sweepIntervalMs * 0.2 * (Math.random() * 2 - 1);
     this.sweepTimer = setTimeout(() => {
       void this.runSweep();
@@ -134,7 +142,10 @@ export class SessionStreamHub {
   }
 
   /**
-   * 执行一轮孤儿回收（供测试与运维调用；定时清扫器亦复用此路径）。
+   * 执行一轮孤儿回收（供测试与运维调用）。
+   * 公开语义为**单次清扫**：不自动续链定时器——自动续链只发生在
+   * 启动时构造的 scheduleSweep → runSweep 循环（runSweep 是唯一的续链点）。
+   * 旧实现在 finally 无条件 scheduleSweep，导致手动调用一次就叠加一条常驻定时器链。
    * 返回本次回收的 sessionKey 列表。
    */
   async sweepOnce(): Promise<string[]> {
@@ -153,13 +164,13 @@ export class SessionStreamHub {
     } catch {
       // 清扫失败不拖垮主链路，下一周期重试
       return [];
-    } finally {
-      this.scheduleSweep();
     }
   }
 
+  /** 定时清扫器回调：清扫后自动续链（递归定时器链的唯一来源）。 */
   private async runSweep(): Promise<void> {
     await this.sweepOnce();
+    this.scheduleSweep();
   }
 
   async hasRunningTask(sessionId: string, tenantId?: string): Promise<boolean> {
