@@ -22,9 +22,9 @@ describe("assertPathWithinWorkspace（realpath 守卫）", () => {
     await fs.rm(outside, { force: true, recursive: true });
   });
 
-  it("合法相对路径：返回 realpath（root 为软链时等价真实路径）", async () => {
+  it("合法相对路径：返回词法路径（root 为软链时保持调用方形态）", async () => {
     const p = await assertPathWithinWorkspace(root, "project/a.txt");
-    expect(p.startsWith(await fs.realpath(root))).toBe(true);
+    expect(p).toBe(path.join(root, "project", "a.txt"));
   });
 
   it("root 自身是软链：合法绝对路径（realpath 形态）放行", async () => {
@@ -53,6 +53,14 @@ describe("assertPathWithinWorkspace（realpath 守卫）", () => {
     await expect(
       assertPathWithinWorkspace(root, path.join("lvl1", "lvl2", "new.txt")),
     ).rejects.toThrow(/越权访问/);
+  });
+
+  it("多级缺失父目录：拼回路径次序正确（父 → 叶，无 reverse 颠倒）", async () => {
+    const p = await assertPathWithinWorkspace(
+      root,
+      path.join("lvl-a", "lvl-b", "new.txt"),
+    );
+    expect(p).toBe(path.join(root, "lvl-a", "lvl-b", "new.txt"));
   });
 
   it("不存在的普通新建文件：放行并返回拼回路径", async () => {

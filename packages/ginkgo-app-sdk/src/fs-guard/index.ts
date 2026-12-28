@@ -29,14 +29,17 @@ export class PathEscapeError extends Error {
   }
 }
 
-/** 最近存在祖先 realpath + 未解析剩余片段拼回（不存在的新建文件语义） */
+/** 最近存在祖先 realpath + 未解析剩余片段拼回（不存在的新建文件语义）。
+ *  suffix 由攀升的 unshift 收集，天然已是「父 → 叶」顺序（无需 reverse——
+ *  带 reverse 会在多级缺失父目录时次序颠倒，实测 /…/src/index.ts 被拼成
+ *  /…/index.ts/src，diagram 参照实现同款缺陷，本实现一并修正）。 */
 async function realWithAncestor(resolved: string): Promise<string> {
   let ancestor = path.dirname(resolved);
   const suffix: string[] = [path.basename(resolved)];
   for (;;) {
     try {
       const realAncestor = await fs.realpath(ancestor);
-      return path.join(realAncestor, ...suffix.reverse());
+      return path.join(realAncestor, ...suffix);
     } catch {
       const parent = path.dirname(ancestor);
       if (parent === ancestor) {
@@ -48,26 +51,45 @@ async function realWithAncestor(resolved: string): Promise<string> {
   }
 }
 
+export interface AssertPathOptions {
+  /** 返回 realpath（默认 false = 返回词法路径）。
+   *  校验始终经 realpath（symlink 穿透可见即拒）；返回形态二选一：
+   *  - 词法路径（默认）：调用方 fs 操作按原解析语义走同一软链，落点已验证——
+   *    与既有消费方的路径拼接/比较一致（行为保持）；
+   *  - returnReal：供 spawn/外部进程等需要真实路径的场景（diagram python CLI）。 */
+  returnReal?: boolean;
+}
+
 export async function assertPathWithinWorkspace(
   rootDir: string,
   userPath: string,
+  opts?: AssertPathOptions,
 ): Promise<string> {
-  const rootReal = await fs.realpath(path.resolve(rootDir));
-  const target = path.isAbsolute(userPath)
-    ? userPath
-    : path.join(rootReal, userPath);
-  const resolved = path.resolve(target);
+  // 词法解析基于调用方传入的 rootDir 原形（不折叠软链）——返回形态与既有
+  // assertSafePath 行为一致（消费方的路径拼接/比较全按词法形态）
+  const lexical = path.resolve(rootDir, userPath);
 
+  // 真实包含校验：realpath(lexical)（目标存在，含软链穿透可见）→ 失败（未
+  // 创建）走最近存在祖先攀升拼回。rootReal 用 realpath(rootDir)（root 自身
+  // 软链如 macOS /tmp 需折叠——否则前缀比较误判）。
   let real: string;
   try {
-    real = await fs.realpath(resolved);
+    real = await fs.realpath(lexical);
   } catch {
-    // ENOENT：目标尚未创建——最近存在祖先 realpath + 拼回（新建文件语义）
-    real = await realWithAncestor(resolved);
+    real = await realWithAncestor(lexical);
+  }
+  // root 同样两级策略：存在（含软链）→ realpath；未创建（provisioning 前的
+  // 守卫调用、新建会话首查）→ 祖先攀升拼回（实测 ENOENT 直接抛出不可用）
+  let rootReal: string;
+  try {
+    rootReal = await fs.realpath(path.resolve(rootDir));
+  } catch {
+    rootReal = await realWithAncestor(path.resolve(rootDir));
   }
 
   if (real !== rootReal && !real.startsWith(rootReal + path.sep)) {
     throw new PathEscapeError(rootReal, userPath);
   }
-  return real;
+  return opts?.returnReal ? real : lexical;
 }
+
