@@ -74,17 +74,20 @@ describe("sqliteDialect 契约", () => {
     await client.close();
   });
 
-  it("词法守卫：写语句/多语句被拒（友好报错）", async () => {
+  it("词法守卫已上移编排层（F2.3 exactly-once）：方言层透传 SQL，引擎级只读兜底", async () => {
     const client = await sqliteDialect.connect(dbFile);
+    // TASK-109：词法断言唯一归属编排层（executor.test.ts 覆盖）；方言层
+    // 不再重复检查——写语句直达引擎，由 readOnly 打开模式硬约束拒绝。
     await expect(
       sqliteDialect.readOnlyQuery(client, "DELETE FROM orders")
-    ).rejects.toThrow("安全限制");
-    await expect(
-      sqliteDialect.readOnlyQuery(client, "SELECT 1; SELECT 2")
-    ).rejects.toThrow("安全限制");
-    await expect(
-      sqliteDialect.readOnlyQuery(client, "SELECT * FROM orders; DROP TABLE orders")
-    ).rejects.toThrow("安全限制");
+    ).rejects.toThrow(/readonly/i);
+    // node:sqlite 对多语句 SELECT 只执行首条并返回（引擎不拒绝）——
+    // 多语句拦截由编排层词法断言负责（只读语句即使漏过亦无写风险）。
+    const multi = await sqliteDialect.readOnlyQuery(
+      client,
+      "SELECT 1 AS one; SELECT 2 AS two"
+    );
+    expect(multi.rows).toBeDefined();
     await client.close();
   });
 
@@ -98,10 +101,12 @@ describe("sqliteDialect 契约", () => {
     await client.close();
   });
 
-  it("行数封顶：无 LIMIT 自动追加", async () => {
+  it("行数封顶已上移编排层（F2.3）：方言层不再注入 LIMIT", async () => {
     const client = await sqliteDialect.connect(dbFile);
+    // TASK-109：LIMIT 注入唯一归属编排层（policy.rowLimit）；方言层原样执行。
+    // fixture 共 4 行，断言全量返回（未注入 200 上限也不放大结果）。
     const res = await sqliteDialect.readOnlyQuery(client, "SELECT * FROM orders");
-    expect(res.rows.length).toBeLessThanOrEqual(4); // fixture 共 4 行，封顶不放大
+    expect(res.rows.length).toBe(4);
     await client.close();
   });
 

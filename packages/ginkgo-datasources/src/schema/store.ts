@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import {
   CARD_STORE_MAX_BYTES,
+  SCHEMA_CARD_SCHEMA_VERSION,
   type SchemaCard,
 } from "./card";
 
@@ -17,6 +18,23 @@ function isValidSourceId(id: string): boolean {
   return ID_RE.test(id) && id.length <= 100;
 }
 
+/**
+ * 卡结构版本容忍（TASK-127 schemaVersion 兼容）：
+ * - 缺省/1 = v1 旧卡（无 profileMode 等新字段，按 legacy 口径渲染）——读取兼容；
+ * - 当前版本 = 正常读取；
+ * - 大于当前版本（更新版本的新卡被旧运行时读到）→ null（触发惰性重建，
+ *   避免按未知结构误渲染）。
+ */
+function isAcceptableSchemaVersion(v: unknown): boolean {
+  if (v === undefined) return true; // v1 旧卡
+  return (
+    typeof v === "number" &&
+    Number.isInteger(v) &&
+    v >= 1 &&
+    v <= SCHEMA_CARD_SCHEMA_VERSION
+  );
+}
+
 /** 形态校验：关键字段齐备才认，否则视为坏卡（null → 重建） */
 function isSchemaCard(value: unknown): value is SchemaCard {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -28,7 +46,8 @@ function isSchemaCard(value: unknown): value is SchemaCard {
     typeof v.generatedAt === "number" &&
     (v.kind === "db-like" || v.kind === "tools-only" || v.kind === "mcp") &&
     Array.isArray(v.tables) &&
-    typeof v.truncated === "boolean"
+    typeof v.truncated === "boolean" &&
+    isAcceptableSchemaVersion(v.schemaVersion)
   );
 }
 

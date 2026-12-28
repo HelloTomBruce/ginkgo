@@ -72,6 +72,6 @@ const shared = {
 export default defineConfig([
   {
     ...shared,
-    entry: {"index": "./src/index.ts", "adapters/ai": "./src/adapters/ai.ts", "schema/card": "./src/schema/card.ts", "schema/store": "./src/schema/store.ts", "sqlGuard": "./src/connectors/db/sqlGuard.ts", "parseToolResult": "./src/parseToolResult.ts", "gateway": "./src/gateway/queryGateway.ts", "certified": "./src/certified/certifiedStore.ts", "crossSource": "./src/crossSource.ts", "queryRows": "./src/queryRows.ts", "distinctValues": "./src/distinctValues.ts", "http/datasourcesHttp": "./src/http/datasourcesHttp.ts"},
+    entry: {"index": "./src/index.ts", "adapters/ai": "./src/adapters/ai.ts", "schema/card": "./src/schema/card.ts", "schema/store": "./src/schema/store.ts", "sqlGuard": "./src/connectors/db/sqlGuard.ts", "parseToolResult": "./src/parseToolResult.ts", "gateway": "./src/gateway/queryGateway.ts", "gateway/policy": "./src/gateway/policy.ts", "gateway/executor": "./src/gateway/executor.ts", "session/index": "./src/session/index.ts", "certified": "./src/certified/certifiedStore.ts", "crossSource": "./src/crossSource.ts", "queryRows": "./src/queryRows.ts", "distinctValues": "./src/distinctValues.ts", "http/datasourcesHttp": "./src/http/datasourcesHttp.ts"},
   },
 ]);

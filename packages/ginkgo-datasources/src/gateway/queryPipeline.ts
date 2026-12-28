@@ -4,6 +4,15 @@ import { dryRunExplain } from "./explainGuard";
 import { computeQueryHashKey, QueryCacheManager } from "./queryCache";
 import type { ExplainCostReport, ExplainOptions } from "./types";
 
+/**
+ * 【已退役于执行链 · TASK-109】SQL 执行唯一路径收敛到 ReadOnlyQueryExecutor
+ * （gateway/executor，F2.1）——manager 绑定 / QueryGateway / card 探针 /
+ * distinct / sample 五链已全部迁移，本管线不再被任何执行链消费。
+ * 文件保留原因：characterization 基线测试（T0.2）与已发布消费方
+ * （根入口 `export * from "./gateway/queryPipeline"`）仍引用本导出；
+ * 移除节奏随基线改写与外仓内联一并处理。
+ */
+
 export interface SqlGuardPipelineOptions<T> {
   sourceId: string;
   sql: string;

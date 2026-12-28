@@ -3,8 +3,17 @@ import path from "node:path";
 import { DIALECTS, type DbDialectClient } from "./connectors/db/dialect";
 import { duckdbDialect } from "./connectors/db/duckdbDialect";
 import { createDbToolsConnection, type DbToolsConnection } from "./connectors/db/dbTools";
+import {
+  createDialectQueryExecutor,
+  dialectForDbType,
+} from "./connectors/db/dialectExecutor";
 import { QueryCacheManager } from "./gateway/queryCache";
-import { executeSqlWithGuards } from "./gateway/queryPipeline";
+import {
+  createReadOnlyQueryExecutor,
+  type QueryExecutionReport,
+  type ReadOnlyQueryExecutor,
+} from "./gateway/executor";
+import { defaultPolicyFor, type QueryPurpose } from "./gateway/policy";
 import { QueryGateway } from "./gateway/queryGateway";
 import type { ExplainOptions } from "./gateway/types";
 import {
@@ -18,10 +27,16 @@ import {
 import { parseToolResult } from "./parseToolResult";
 import {
   collectSchemaCard,
+  SchemaProfileCancelled,
   type SchemaCard,
   type SchemaProbe,
 } from "./schema/card";
 import { createSchemaCardLifecycle } from "./schema/cardLifecycle";
+import type { RefreshJobRunContext, RefreshJobState } from "./schema/refreshJob";
+
+// TASK-128：job 状态协议类型经 manager 面透出（根入口 `export * from "./manager"`
+// 承载；refreshJob 模块本身保持包内私有，不新增 package.json 子出口）。
+export type { RefreshJobState, RefreshJobRunContext } from "./schema/refreshJob";
 import {
   loadConfigFile,
   writeConfigFile,
@@ -65,17 +80,25 @@ export interface ActiveSourceSummary {
 
 export type McpConnection = DbToolsConnection;
 
+/**
+ * 工具调用上下文透传位（F2.9 预留）：AI 适配器把模型调用上下文的取消信号
+ * （abortSignal 等）经此进入 executor 取消链；无信号时省略即可。
+ */
+export interface DatasourceToolCallContext {
+  signal?: AbortSignal;
+}
+
 export interface DatasourceToolBinding {
   name: string;
   originalName: string;
   description?: string;
   inputSchema?: unknown;
   /**
-   * 模式能力声明：是否产生副作用。数据源工具默认只读（SQL 经 sqlGuard +
-   * 方言只读事务约束），未来接入可写源时必须显式标 true。
+   * 模式能力声明：是否产生副作用。数据源工具默认只读（SQL 经统一执行器
+   * 只读约束），未来接入可写源时必须显式标 true。
    */
   mutating?: boolean;
-  call(args: Record<string, unknown>): Promise<unknown>;
+  call(args: Record<string, unknown>, ctx?: DatasourceToolCallContext): Promise<unknown>;
 }
 
 /** 向后兼容别名 */
@@ -102,8 +125,25 @@ export interface DatasourceManager {
   removeFiles(id: string): Promise<void>;
   getSchemaCard(id: string): Promise<{ card: SchemaCard; stale: boolean } | null>;
   refreshSchemaCard(id: string): Promise<void>;
+  /** TASK-128：当前/最近一次 schema-card refresh job 快照（内存态；新进程无 job → null） */
+  getSchemaCardJob(id: string): RefreshJobState | null;
+  /** TASK-128：取消该源进行中的 refresh job（AbortSignal 打断在飞 statement + 停后续队列；jobId 指定时定点取消） */
+  cancelSchemaCardJob(id: string, jobId?: string): boolean;
   getDialectClient?(id: string): { client: DbDialectClient; dbType: string } | undefined;
   getQueryCache?(): QueryCacheManager<unknown>;
+  /**
+   * F2.1/F2.2：五链统一 SQL 执行入口——按 purpose 声明走 ReadOnlyQueryExecutor
+   * （全平台唯一真实 SQL 执行路径）。purpose 枚举冻结（RFC §3.2 五值）；
+   * 策略取 purpose 默认表（RFC §3.7），**不接受调用方策略键**（F2.5：模型面
+   * 白名单仅 {sql, params}，策略只能来自装配/配置代码）。
+   * 内部固定源调用（card 探针/distinct/sample/gateway/agent 绑定）与未来
+   * compose/insightRoutes 类消费方一律经此面（F1.6 同源原则）。
+   */
+  executeWithPurpose(
+    sourceId: string,
+    purpose: QueryPurpose,
+    req: { sql: string; params?: unknown[]; signal?: AbortSignal }
+  ): Promise<QueryExecutionReport>;
   gateway?: QueryGateway;
 }
 
@@ -199,6 +239,33 @@ export function createDatasourceManager(
     defaultTtlMs: opts.defaultCacheTtlMs ?? 15 * 60 * 1000,
   });
 
+  /**
+   * F2.1：每个 source 一个 ReadOnlyQueryExecutor（编排层）+ 方言执行器闭包。
+   * 缓存实例全 manager 唯一（F2.4 不变量）；方言执行器按 source 绑定，
+   * 每次执行惰性解析 dialect + client（连接重连/换配置后自然取新客户端）。
+   */
+  const executors = new Map<string, ReadOnlyQueryExecutor>();
+
+  /** 编排层遥测单点发射（RFC §3.3 #11）的唯一出口；汇聚后端接入前落结构化日志 */
+  const executorTelemetry = {
+    warn: (code: string, detail: string): void => {
+      console.warn(`[executor:${code}] ${detail}`);
+    },
+    event: (type: string, detail: unknown): void => {
+      console.log(`[executor:${type}] ${JSON.stringify(detail)}`);
+    },
+  };
+
+  /**
+   * F2.5/C2：模型 args 策略键剥离名单——这些键出现在绑定 call args 里时
+   * 剥离并忽略（外层应用传入不再生效），仅遥测留痕。
+   */
+  const STRIPPED_MODEL_POLICY_KEYS = [
+    "skipCache",
+    "bypassExplain",
+    "cacheTtlMs",
+  ] as const;
+
   const ingestChains = new Map<string, Promise<unknown>>();
 
   const callJson = async (
@@ -210,8 +277,9 @@ export function createDatasourceManager(
     return parseToolResult(res, `schema-card ${tool}`);
   };
 
-  const buildCardForSource = async (
-    source: DynamicSourceConfig
+  const buildCardForSourceInner = async (
+    source: DynamicSourceConfig,
+    ctx?: RefreshJobRunContext
   ): Promise<SchemaCard> => {
     const connection =
       source.kind === "db"
@@ -245,10 +313,19 @@ export function createDatasourceManager(
           return [];
         },
         query: async (sql) => {
-          const res = (await callJson(connection, "execute_sql", { sql })) as {
-            rows?: Record<string, unknown>[];
-          };
-          return res.rows ?? [];
+          // F2.1：card 探针收进统一漏斗（RFC 链 3）——purpose=schema-profile
+          // 默认 policy：explain=estimate-only（不再裸奔无预算）、cache off
+          // （probe 天然无需查询缓存）、行控不适用聚合（Q2.1 关联）。
+          // TASK-128：refresh job 取消信号透传 executor（在飞 statement 取消）；
+          // canceled 报告转译为 SchemaProfileCancelled（采集器按取消语义标注 coverage）。
+          const report = await ensureExecutor(source.id).execute(
+            { sourceId: source.id, sql, signal: ctx?.signal },
+            defaultPolicyFor("schema-profile")
+          );
+          if (report.canceled) {
+            throw new SchemaProfileCancelled("画像查询已被取消");
+          }
+          return report.rows;
         },
       };
 
@@ -257,10 +334,36 @@ export function createDatasourceManager(
           ? (name: string) => `\`${name.replace(/`/g, "``")}\``
           : (name: string) => `"${name.replace(/"/g, '""')}"`;
 
-      return await collectSchemaCard({ sourceId: source.id, probe, quoteIdent });
+      return await collectSchemaCard({
+        sourceId: source.id,
+        probe,
+        quoteIdent,
+        signal: ctx?.signal,
+        onProgress: ctx?.onProgress,
+        shouldStop: ctx?.shouldStop,
+      });
     } finally {
       await connection.close().catch(() => {});
     }
+  };
+
+  /**
+   * card 构建与灌库共用同一 per-source 串行链（TASK-109 迁移期实测修复）。
+   * 根因：native duckdb_open 按 path 缓存数据库实例——若 card 构建持有的
+   * 同路径 DuckDB 实例存活跨过 ingestFiles 的「关连接 → staging 整体替换」
+   * 窗口，此后任何 connect()（tools 装配 / ensureExecutor resolve / 重建直连）
+   * 都会经实例缓存绑回旧 inode 库（读到旧数据 / EXPLAIN 报旧表缺失）。
+   * 串行化后：在飞构建先完成并释放实例，替换窗口内同路径零存活引用，
+   * 重开必绑新库；替换后调度的重建则自然打开新文件。
+   */
+  const buildCardForSource = (
+    source: DynamicSourceConfig,
+    ctx?: RefreshJobRunContext
+  ): Promise<SchemaCard> => {
+    const prev = ingestChains.get(source.id) ?? Promise.resolve();
+    const task = prev.catch(() => {}).then(() => buildCardForSourceInner(source, ctx));
+    ingestChains.set(source.id, task);
+    return task;
   };
 
   const cardLifecycle = createSchemaCardLifecycle({
@@ -367,6 +470,39 @@ export function createDatasourceManager(
     return connection;
   }
 
+  /**
+   * F2.1：取（惰性创建）某 source 的统一执行器。
+   * 方言执行器 resolve 闭包按 source 绑定：先保证连接建立（幂等），再从
+   * connCache 取方言客户端——重连/换连接串后自然取到新客户端。
+   */
+  function ensureExecutor(sourceId: string): ReadOnlyQueryExecutor {
+    const existing = executors.get(sourceId);
+    if (existing) return existing;
+    const dialectExecutor = createDialectQueryExecutor(async () => {
+      const conf = get(sourceId);
+      if (!conf) throw new Error(`数据源不存在: ${sourceId}`);
+      await connect(conf);
+      const dc = connCache.get(sourceId)?.dialectClient;
+      if (!dc) throw new Error(`数据源 [${sourceId}] 无可用方言连接`);
+      // dbType 派生与编排层（executor.ts）同源：db 源取配置 dbType，file 源=duckdb
+      const dbType = conf.kind === "db" ? String(conf.dbType ?? "") : "duckdb";
+      const dialect = dialectForDbType(dbType);
+      if (!dialect) {
+        throw new Error(`[Datasources] 不支持的数据库方言: ${dbType}`);
+      }
+      return { dialect, client: dc.client };
+    });
+    const executor = createReadOnlyQueryExecutor({
+      manager: managerInstance,
+      cache: queryCache,
+      dialect: dialectExecutor,
+      explainDefaults: opts.explainOptions,
+      telemetry: executorTelemetry,
+    });
+    executors.set(sourceId, executor);
+    return executor;
+  }
+
   async function tools(s: DynamicSourceConfig): Promise<DatasourceToolBinding[]> {
     const key = configKey(s);
     const cached = connCache.get(s.id);
@@ -382,42 +518,51 @@ export function createDatasourceManager(
       originalName: t.name,
       description: t.description,
       inputSchema: t.inputSchema,
-      call: async (args: Record<string, unknown>) => {
+      call: async (args: Record<string, unknown>, ctx?: DatasourceToolCallContext) => {
         const isSqlExecution =
           (t.name === "execute_sql" || t.name === "read_query") &&
           typeof args.sql === "string";
 
         if (isSqlExecution) {
-          const { data } = await executeSqlWithGuards({
-            sourceId: s.id,
-            sql: (args.sql as string).trim(),
-            params: Array.isArray(args.params)
-              ? (args.params as unknown[])
-              : undefined,
-            skipCache: Boolean(args.skipCache),
-            bypassExplain: Boolean(args.bypassExplain),
-            cacheTtlMs:
-              typeof args.cacheTtlMs === "number"
-                ? (args.cacheTtlMs as number)
-                : undefined,
-            dialectClient: connCache.get(s.id)?.dialectClient,
-            cache: queryCache,
-            explainOptions: opts.explainOptions,
-            execute: async () => {
-              const res = await conn.callTool(t.name, args);
-              try {
-                return parseToolResult(res, `tool ${t.name}`);
-              } catch (err) {
-                const message =
-                  err instanceof Error ? err.message : String(err);
-                if (SCHEMA_MISS_RE.test(message)) {
-                  cardLifecycle.invalidate(s);
-                }
-                throw err;
-              }
-            },
-          });
-          return data;
+          // F2.5/C2：策略键剥离——模型 args 白名单仅 {sql, params}；
+          // 外层应用经 args 传入 skipCache/bypassExplain/cacheTtlMs 不再生效
+          // （遥测留痕；executor 亦不从 req 读任何策略键）。
+          const stripped = STRIPPED_MODEL_POLICY_KEYS.filter((k) => k in args);
+          if (stripped.length > 0) {
+            executorTelemetry.event("manager.model-policy-keys-stripped", {
+              sourceId: s.id,
+              tool: t.name,
+              keys: stripped,
+            });
+          }
+
+          // F2.1 链 1（agent tool）：绑定直达统一执行器（purpose=agent-query 默认），
+          // signal 为调用上下文透传位（F2.9 预留，AI 适配器接线）。
+          // 注：args 不整体透传——执行链上不存在「管线后 raw callTool」段。
+          try {
+            const report = await ensureExecutor(s.id).execute(
+              {
+                sourceId: s.id,
+                sql: args.sql as string,
+                params: Array.isArray(args.params)
+                  ? (args.params as unknown[])
+                  : undefined,
+                signal: ctx?.signal,
+              },
+              defaultPolicyFor("agent-query")
+            );
+            if (report.canceled) {
+              return { rows: [], rowCount: 0, canceled: true };
+            }
+            // 返回形状与既有 dbTools 协议载荷一致：{ rows, rowCount }
+            return { rows: report.rows, rowCount: report.rowCount };
+          } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            if (SCHEMA_MISS_RE.test(message)) {
+              cardLifecycle.invalidate(s);
+            }
+            throw err;
+          }
         }
 
         const res = await conn.callTool(t.name, args);
@@ -571,10 +716,18 @@ export function createDatasourceManager(
           : s;
       const next = upsertSource(current, resolved);
       writeConfig(next);
+      // TASK-128：源配置变更 → 排队/执行中的 refresh job 作废（协作停）。
+      // 只作废 job；卡片失效策略不变（维持既有 F2.7 面：仅查询缓存在此失效）。
+      cardLifecycle.onSourceChanged(s.id);
+      // F2.7 失效时机单 owner：配置写面必须失效对应 sourceId 缓存——同 id 改
+      // 连接串后旧缓存结果不得命中（delete/ingestFiles 同语义；此前 upsert
+      // 缺失本步，属失效时机缺口，Phase 2 必修项）。
+      queryCache.invalidate(s.id);
       return next;
     },
     delete: (id) => {
       queryCache.invalidate(id);
+      executors.delete(id);
       close(id).catch(() => {});
       const next = deleteSource(readConfig(), id);
       writeConfig(next);
@@ -598,8 +751,27 @@ export function createDatasourceManager(
       if (!source) return Promise.reject(new Error(`数据源不存在: ${id}`));
       return cardLifecycle.refresh(source);
     },
+    getSchemaCardJob: (id) => cardLifecycle.getJob(id),
+    cancelSchemaCardJob: (id, jobId) => cardLifecycle.cancelJob(id, jobId),
     getDialectClient: (id) => connCache.get(id)?.dialectClient,
     getQueryCache: () => queryCache,
+    executeWithPurpose: async (sourceId, purpose, req) => {
+      const conf = get(sourceId);
+      if (conf) {
+        // 预连接保证 EXPLAIN 预检可用（幂等：connCache 命中即返回；
+        // 连接失败原样抛出，由编排层/调用方按各自语义处置）
+        await connect(conf);
+      }
+      return ensureExecutor(sourceId).execute(
+        {
+          sourceId,
+          sql: req.sql,
+          params: req.params,
+          signal: req.signal,
+        },
+        defaultPolicyFor(purpose)
+      );
+    },
   };
 
   managerInstance.gateway = new QueryGateway(

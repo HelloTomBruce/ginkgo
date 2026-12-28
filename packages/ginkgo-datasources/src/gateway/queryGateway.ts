@@ -1,7 +1,5 @@
 import type { DatasourceManager, DatasourceToolBinding } from "../manager";
-import { parseToolResult } from "../parseToolResult";
 import { QueryCacheManager } from "./queryCache";
-import { executeSqlWithGuards } from "./queryPipeline";
 import type {
   CatalogOverviewItem,
   ExecuteQueryArgs,
@@ -20,11 +18,17 @@ interface GatewayQueryPayload {
 
 /**
  * 统一数据源查询网关与路由器：
- * - 统一代理数仓与数据源查询，复用共享守卫管线（只读守卫 + 缓存 + EXPLAIN 成本熔断）
- * - 提供两阶段 Schema 懒加载资源接口
+ * - executeQuery / describeTableResource 样本行全部经 manager 统一执行器
+ *   （ReadOnlyQueryExecutor，F2.1 单执行器）——purpose 分别为 gateway-query /
+ *   sample（RFC T0.6 §3.4 链 2 / 链 5）；
+ * - 提供两阶段 Schema 懒加载资源接口。
  *
- * 注意：executeQuery 走 manager.connect 的原始连接执行，刻意绕过 tools 绑定的
- * 守卫拦截——守卫已由共享管线执行一次，避免自我递归与双重 EXPLAIN。
+ * TASK-109 迁移说明：已移除「共享守卫管线 + 管线后 raw callTool」双段链；
+ * 网关不再自建守卫/缓存/EXPLAIN 逻辑，全部由编排层 exactly-once 承载
+ * （词法断言、缓存、EXPLAIN 预检、行上限、字节预算、超时/取消）。
+ * ExecuteQueryArgs 上的 skipCache/bypassExplain/cacheTtlMs 为历史 REST 面
+ * 遗留字段：现按 F2.5「策略只能来自装配/配置代码」忽略不生效（purpose 默认
+ * policy 唯一裁决）；类型字段待 types.ts 契约修订时移除。
  */
 export class QueryGateway {
   private cache: QueryCacheManager<GatewayQueryPayload>;
@@ -39,7 +43,12 @@ export class QueryGateway {
   ) {
     this.manager = manager;
     this.config = config ?? {};
+    // F2.4 单实例不变量：缓存唯一 owner 是 manager。显式 sharedCache 优先；
+    // 其次从 manager 取同一实例（直接构造网关的场景——invalidate 必须打在
+    // 真实缓存上）；仅当 manager 不暴露缓存时才兜底自建（自建实例与执行链
+    // 隔离，只服务于网关自身的 invalidate 语义，不承载查询缓存读写）。
     this.cache = (sharedCache ??
+      manager.getQueryCache?.() ??
       new QueryCacheManager({
         maxEntries: config?.maxCacheEntries,
         defaultTtlMs: config?.defaultCacheTtlMs,
@@ -62,11 +71,11 @@ export class QueryGateway {
   }
 
   /**
-   * 核心方法：执行 SQL 查询（流经共享守卫管线）
+   * 核心方法：执行 SQL 查询（经统一执行器，purpose=gateway-query）
    */
   async executeQuery(args: ExecuteQueryArgs): Promise<QueryResultWithMeta> {
-    const { sourceId, sql, params, skipCache, bypassExplain, cacheTtlMs } =
-      args;
+    // skipCache/bypassExplain/cacheTtlMs：F2.5 下不再生效（见类注释），不透传
+    const { sourceId, sql, params } = args;
     const startTime = Date.now();
 
     const conf = this.manager.get(sourceId);
@@ -74,58 +83,19 @@ export class QueryGateway {
       throw new Error(`数据源 [${sourceId}] 未就绪或未启用`);
     }
 
-    const result = await executeSqlWithGuards<GatewayQueryPayload>({
+    const report = await this.manager.executeWithPurpose(
       sourceId,
-      sql,
-      params,
-      skipCache,
-      bypassExplain,
-      cacheTtlMs,
-      dialectClient: this.manager.getDialectClient?.(sourceId),
-      cache: this.cache as QueryCacheManager<unknown>,
-      explainOptions: this.config.explainOptions,
-      logPrefix: `Gateway ${sourceId}`,
-      execute: async () => {
-        // 工具存在性检查放在执行器内：让管线的只读断言先于一切失败路径
-        const toolBinding = await this.getTool(sourceId, "execute_sql");
-        if (!toolBinding) {
-          throw new Error(`数据源 [${sourceId}] 未暴露 execute_sql 工具接口`);
-        }
-        // 原始连接直发，绕开 tools 绑定守卫（本管线即守卫，避免递归/双重预检）
-        const conn = await this.manager.connect(conf);
-        const raw = await conn.callTool("execute_sql", {
-          sql,
-          ...(params !== undefined ? { params } : {}),
-        });
-        const parsed = parseToolResult(raw, "tool execute_sql") as
-          | { rows?: unknown[]; rowCount?: number }
-          | unknown[];
-
-        let rows: Record<string, unknown>[] = [];
-        let rowCount = 0;
-        if (parsed && typeof parsed === "object") {
-          if (!Array.isArray(parsed) && Array.isArray(parsed.rows)) {
-            rows = parsed.rows as Record<string, unknown>[];
-            rowCount =
-              typeof parsed.rowCount === "number"
-                ? parsed.rowCount
-                : rows.length;
-          } else if (Array.isArray(parsed)) {
-            rows = parsed as Record<string, unknown>[];
-            rowCount = rows.length;
-          }
-        }
-        return { rows, rowCount };
-      },
-    });
+      "gateway-query",
+      { sql, params }
+    );
 
     return {
-      rows: result.data.rows,
-      rowCount: result.data.rowCount,
-      cacheHit: result.cacheHit,
-      cachedAt: result.cachedAt,
+      rows: report.rows,
+      rowCount: report.rowCount,
+      cacheHit: report.cacheHit,
+      cachedAt: report.cachedAt,
       durationMs: Date.now() - startTime,
-      explainReport: result.explainReport,
+      explainReport: report.explainReport,
     };
   }
 
@@ -208,15 +178,15 @@ export class QueryGateway {
     }
 
     // 尝试拉取 3 条样本数据辅助模型理解实际取值
+    // （F2.1 链 5：样本经统一执行器 purpose=sample 默认 policy——显式 LIMIT 3
+    // 保留、explain=bypass（现状 bypassExplain:true 语义平移）、cache=on；
+    // 失败静默降级为 []，现状不变）
     let sampleRows: Record<string, unknown>[] = [];
     try {
-      const sampleRes = await this.executeQuery({
-        sourceId,
+      const report = await this.manager.executeWithPurpose(sourceId, "sample", {
         sql: `SELECT * FROM ${tableName} LIMIT 3`,
-        skipCache: false,
-        bypassExplain: true,
       });
-      sampleRows = sampleRes.rows;
+      sampleRows = report.rows;
     } catch {
       sampleRows = [];
     }

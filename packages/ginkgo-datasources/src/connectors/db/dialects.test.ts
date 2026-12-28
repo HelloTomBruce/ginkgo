@@ -55,9 +55,11 @@ describe("postgresDialect 连接层（真实 Pool 语义守护）", () => {
     const conn = await postgresDialect.connect("postgres://u:p@h:5432/db");
     await postgresDialect.readOnlyQuery(conn, "select 1");
 
+    // TASK-109 迁移：statementTimeoutMs 由编排层 policy 下传（毫秒数值），
+    // 方言缺省 5000ms；四步同一专用连接的语义守护不变。
     expect(sharedClientCalls).toEqual([
       "BEGIN READ ONLY",
-      "SET LOCAL statement_timeout = '5s'",
+      "SET LOCAL statement_timeout = 5000",
       expect.stringMatching(/^select 1/i),
       "COMMIT",
     ]);

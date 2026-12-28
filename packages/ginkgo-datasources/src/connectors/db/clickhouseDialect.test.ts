@@ -133,21 +133,15 @@ describe("clickhouseDialect 契约（mock client）", () => {
     ).rejects.toThrow("非法表名");
   });
 
-  it("readOnlyQuery 词法守卫：写语句/多语句拒绝，SELECT 放行", async () => {
+  it("词法守卫/行封顶已上移编排层（F2.3 exactly-once）：方言层只做 readonly=1 引擎约束", async () => {
+    // TASK-109：词法断言与 LIMIT 注入唯一归属编排层（executor.test.ts 覆盖）；
+    // 方言层不再重复检查/注入——写语句直达引擎，由请求级 readonly=1 拒绝。
     const client = await connect();
-    await expect(
-      clickhouseDialect.readOnlyQuery(client, "DROP TABLE events")
-    ).rejects.toThrow("安全限制");
-    await expect(
-      clickhouseDialect.readOnlyQuery(client, "SELECT 1; SELECT 2")
-    ).rejects.toThrow("安全限制");
 
     queryMock.mockResolvedValueOnce(jsonResult({ data: [], rows: 0 }));
     await clickhouseDialect.readOnlyQuery(client, "SELECT * FROM events");
-    // 自动追加行数封顶 LIMIT
-    expect(queryMock).toHaveBeenLastCalledWith(
-      expect.objectContaining({ query: expect.stringContaining("LIMIT") })
-    );
+    const call = queryMock.mock.calls.at(-1)?.[0] as { query: string };
+    expect(call.query).not.toContain("LIMIT"); // 方言层不再注入 LIMIT
   });
 
   it("连接串协议校验：非 http(s) URL 拒绝", async () => {

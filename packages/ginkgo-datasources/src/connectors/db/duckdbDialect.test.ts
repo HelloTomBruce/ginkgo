@@ -46,13 +46,14 @@ describe("duckdbDialect", () => {
     expect(() => JSON.stringify(res.rows)).not.toThrow();
   });
 
-  it("只读防护：拒绝写操作（词法层）", async () => {
+  it("词法守卫已上移编排层（F2.3 exactly-once）：方言层透传 SQL，引擎 READ_ONLY 兜底", async () => {
+    // TASK-109：词法断言唯一归属编排层；写语句直达引擎被 READ_ONLY 打开模式拒绝
     await expect(
       duckdbDialect.readOnlyQuery(client, "DROP TABLE t")
-    ).rejects.toThrow("安全限制");
+    ).rejects.toThrow(/read-only|DROP/i);
     await expect(
       duckdbDialect.readOnlyQuery(client, "DELETE FROM t WHERE id = 1")
-    ).rejects.toThrow("安全限制");
+    ).rejects.toThrow();
   });
 
   it("引擎层 READ_ONLY：绕过词法层也无法写", async () => {
@@ -85,12 +86,14 @@ describe("duckdbDialect", () => {
     expect(res.rows).toEqual([{ name: "a" }]);
   });
 
-  it("行数封顶：无 LIMIT 自动补 LIMIT 200", async () => {
+  it("行数封顶已上移编排层（F2.3）：方言层不再注入 LIMIT", async () => {
+    // TASK-109：LIMIT 注入唯一归属编排层（policy.rowLimit，executor.test.ts 覆盖）；
+    // 方言层原样执行——500 行全量返回。
     const res = await duckdbDialect.readOnlyQuery(
       client,
       "SELECT * FROM range(0, 500) t(i)"
     );
-    expect(res.rows).toHaveLength(200);
+    expect(res.rows).toHaveLength(500);
   });
 
   it("ping 正常", async () => {

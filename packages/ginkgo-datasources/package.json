@@ -10,6 +10,9 @@
     "./sqlGuard": "./src/connectors/db/sqlGuard.ts",
     "./parseToolResult": "./src/parseToolResult.ts",
     "./gateway": "./src/gateway/queryGateway.ts",
+    "./gateway/policy": "./src/gateway/policy.ts",
+    "./gateway/executor": "./src/gateway/executor.ts",
+    "./session": "./src/session/index.ts",
     "./certified": "./src/certified/certifiedStore.ts",
     "./crossSource": "./src/crossSource.ts",
     "./queryRows": "./src/queryRows.ts",
@@ -82,6 +85,18 @@
       "./gateway": {
         "types": "./dist/gateway.d.ts",
         "import": "./dist/gateway.js"
+      },
+      "./gateway/policy": {
+        "types": "./dist/gateway/policy.d.ts",
+        "import": "./dist/gateway/policy.js"
+      },
+      "./gateway/executor": {
+        "types": "./dist/gateway/executor.d.ts",
+        "import": "./dist/gateway/executor.js"
+      },
+      "./session": {
+        "types": "./dist/session/index.d.ts",
+        "import": "./dist/session/index.js"
       },
       "./certified": {
         "types": "./dist/certified.d.ts",

@@ -1,76 +1,105 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { QueryGateway, McpGateway } from "./queryGateway";
-import type { DatasourceManager } from "../manager";
+import { createDatasourceManager, type DatasourceManager } from "../manager";
+
+/**
+ * QueryGateway 测试（TASK-109 迁移后）：
+ * - executeQuery / describeTableResource 样本行全部经 manager 统一执行器
+ *   （F2.1 单执行器，purpose=gateway-query / sample）——raw callTool 双段链已移除；
+ * - 只读拦截/缓存命中语义用真实 manager + 真实 sqlite 源端到端验证；
+ * - describe 装配面用 mock manager 验证（describe_table 非 SQL 链，不在五链内）。
+ */
 
 describe("QueryGateway 核心功能测试", () => {
   it("保持 McpGateway 别名向后兼容", () => {
     expect(McpGateway).toBe(QueryGateway);
   });
 
-  it("只读校验：拦截非只读 SQL", async () => {
-    const mockManager = {
-      get: vi.fn().mockReturnValue({ id: "pg_main", enabled: true }),
-      tools: vi.fn().mockResolvedValue([]),
-      list: vi.fn().mockReturnValue([]),
-    } as unknown as DatasourceManager;
+  describe("真实 sqlite 源端到端（统一执行器链）", () => {
+    let rootDir: string;
+    let configPath: string;
+    let manager: ReturnType<typeof createDatasourceManager>;
 
-    const gateway = new QueryGateway(mockManager);
-
-    await expect(
-      gateway.executeQuery({
-        sourceId: "pg_main",
-        sql: "DROP TABLE users",
-      })
-    ).rejects.toThrow(/安全限制/);
-  });
-
-  it("正常执行与缓存命中机制", async () => {
-    // 网关经原始连接直发（绕过 tools 绑定守卫），返回工具协议形态结果
-    const mockRawCall = vi.fn().mockResolvedValue({
-      content: [
-        {
-          type: "text",
-          text: JSON.stringify({ rows: [{ id: 1, name: "Alice" }], rowCount: 1 }),
-        },
-      ],
+    beforeEach(() => {
+      rootDir = fs.mkdtempSync(path.join(os.tmpdir(), "query-gw-test-"));
+      configPath = path.join(rootDir, "datasources.json");
+      const dbPath = path.join(rootDir, "main.db");
+      const db = new DatabaseSync(dbPath);
+      db.exec("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)");
+      db.exec("INSERT INTO users (id, name) VALUES (1, 'Alice'), (2, 'Bob')");
+      db.close();
+      fs.writeFileSync(
+        configPath,
+        JSON.stringify({
+          sources: [
+            {
+              id: "lite_main",
+              name: "Lite",
+              kind: "db",
+              dbType: "sqlite",
+              connectionString: `sqlite:${dbPath}`,
+              enabled: true,
+            },
+          ],
+        }),
+        "utf-8"
+      );
+      manager = createDatasourceManager({ configPath });
     });
 
-    const mockManager = {
-      get: vi.fn().mockReturnValue({ id: "pg_main", enabled: true }),
-      connect: vi.fn().mockResolvedValue({ callTool: mockRawCall }),
-      tools: vi.fn().mockResolvedValue([
-        {
-          name: "pg_main_execute_sql",
-          originalName: "execute_sql",
-          call: vi.fn(),
-        },
-      ]),
-      list: vi.fn().mockReturnValue([]),
-    } as unknown as DatasourceManager;
-
-    const gateway = new QueryGateway(mockManager);
-
-    // 第一次调用：未命中缓存
-    const res1 = await gateway.executeQuery({
-      sourceId: "pg_main",
-      sql: "SELECT * FROM users",
+    afterEach(() => {
+      fs.rmSync(rootDir, { recursive: true, force: true });
     });
 
-    expect(res1.rowCount).toBe(1);
-    expect(res1.rows).toEqual([{ id: 1, name: "Alice" }]);
-    expect(res1.cacheHit).toBe(false);
-    expect(mockRawCall).toHaveBeenCalledTimes(1);
-
-    // 第二次调用：命中缓存
-    const res2 = await gateway.executeQuery({
-      sourceId: "pg_main",
-      sql: "SELECT * FROM users",
+    it("只读校验：拦截非只读 SQL（词法断言在执行器编排层，先于方言执行）", async () => {
+      const gateway = new QueryGateway(manager);
+      await expect(
+        gateway.executeQuery({
+          sourceId: "lite_main",
+          sql: "DROP TABLE users",
+        })
+      ).rejects.toThrow(/安全限制/);
+      // 拦截路径不产生任何缓存条目
+      expect(manager.getQueryCache?.().size()).toBe(0);
     });
 
-    expect(res2.rowCount).toBe(1);
-    expect(res2.rows).toEqual([{ id: 1, name: "Alice" }]);
-    expect(res2.cacheHit).toBe(true);
-    expect(mockRawCall).toHaveBeenCalledTimes(1); // 未发起底层调用
+    it("正常执行与缓存命中机制（经统一执行器，purpose=gateway-query）", async () => {
+      const gateway = new QueryGateway(manager);
+
+      // 第一次调用：未命中缓存
+      const res1 = await gateway.executeQuery({
+        sourceId: "lite_main",
+        sql: "SELECT id, name FROM users ORDER BY id",
+      });
+      expect(res1.rowCount).toBe(2);
+      expect(res1.rows).toEqual([
+        { id: 1, name: "Alice" },
+        { id: 2, name: "Bob" },
+      ]);
+      expect(res1.cacheHit).toBe(false);
+
+      // 第二次调用：命中缓存（共享实例）
+      const res2 = await gateway.executeQuery({
+        sourceId: "lite_main",
+        sql: "SELECT id, name FROM users ORDER BY id",
+      });
+      expect(res2.rowCount).toBe(2);
+      expect(res2.rows).toEqual([{ id: 1, name: "Alice" }, { id: 2, name: "Bob" }]);
+      expect(res2.cacheHit).toBe(true);
+      // 共享缓存实例同一性（F2.4 不变量）
+      expect(gateway.getCacheManager()).toBe(manager.getQueryCache?.());
+    });
+
+    it("写/多语句拒绝行为不变（多语句分号在词法层拦截）", async () => {
+      const gateway = new QueryGateway(manager);
+      await expect(
+        gateway.executeQuery({ sourceId: "lite_main", sql: "SELECT 1; SELECT 2" })
+      ).rejects.toThrow(/多个分号/);
+    });
   });
 
   it("两阶段发现第一阶段：listCatalogs 返回表名概览", async () => {
@@ -105,7 +134,12 @@ describe("QueryGateway 核心功能测试", () => {
     ).rejects.toThrow(/非法表名/);
   });
 
-  it("两阶段发现第二阶段：按白名单表名获取字段与样本行", async () => {
+  it("两阶段发现第二阶段：describe 装配 + 样本行经统一执行器（purpose=sample，LIMIT 3）", async () => {
+    const executeWithPurpose = vi.fn().mockResolvedValue({
+      rows: [{ id: 1, total: 99.9 }],
+      rowCount: 1,
+      cacheHit: false,
+    });
     const mockManager = {
       get: vi.fn().mockReturnValue({ id: "pg_orders", enabled: true }),
       tools: vi.fn().mockResolvedValue([
@@ -119,22 +153,8 @@ describe("QueryGateway 核心功能测试", () => {
             ],
           }),
         },
-        {
-          name: "pg_orders_execute_sql",
-          originalName: "execute_sql",
-          call: vi.fn(),
-        },
       ]),
-      connect: vi.fn().mockResolvedValue({
-        callTool: vi.fn().mockResolvedValue({
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify([{ id: 1, total: 99.9 }]),
-            },
-          ],
-        }),
-      }),
+      executeWithPurpose,
     } as unknown as DatasourceManager;
 
     const gateway = new QueryGateway(mockManager);
@@ -145,5 +165,9 @@ describe("QueryGateway 核心功能测试", () => {
     expect(detail.columns[1].name).toBe("total");
     expect(detail.columns[1].comment).toBe("总金额");
     expect(detail.sampleRows).toEqual([{ id: 1, total: 99.9 }]);
+    // F2.1 链 5：样本经统一执行器，purpose=sample、SQL 形态固定 LIMIT 3
+    expect(executeWithPurpose).toHaveBeenCalledWith("pg_orders", "sample", {
+      sql: "SELECT * FROM orders LIMIT 3",
+    });
   });
 });

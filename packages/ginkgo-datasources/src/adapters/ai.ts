@@ -70,9 +70,12 @@ export function toAiTools(
           type: "object",
         }
       ),
-      execute: async (args) => {
+      execute: async (args, options) => {
         try {
-          const result = await binding.call(args as Record<string, unknown>);
+          // F2.9 预留透传位接线：模型调用上下文的取消信号进入 executor 取消链
+          const result = await binding.call(args as Record<string, unknown>, {
+            signal: options?.abortSignal,
+          });
           return envelopeOversizeResult(
             opts?.sourceId ?? binding.name.split("_")[0] ?? "unknown",
             binding.originalName,

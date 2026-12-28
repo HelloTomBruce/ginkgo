@@ -41,7 +41,11 @@ describe("toAiTools", () => {
 
     const result = await tools.ds_execute_sql.execute!({ sql: "SELECT 1" }, {} as never);
     expect(result).toEqual({ rowCount: 1, rows: [{ a: 1 }] });
-    expect(binding.call).toHaveBeenCalledWith({ sql: "SELECT 1" });
+    // F2.9 预留透传位接线：调用上下文 signal 经第二参进入 binding（无信号时 undefined）
+    expect(binding.call).toHaveBeenCalledWith(
+      { sql: "SELECT 1" },
+      { signal: undefined }
+    );
   });
 
   it("binding.call 抛出异常时捕获并返回 { error, isError, errorCode, remediation } 供模型自愈", async () => {

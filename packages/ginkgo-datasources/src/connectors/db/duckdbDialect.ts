@@ -1,11 +1,15 @@
 import type { DuckDBConnection } from "@duckdb/node-api";
-import type { DbDialect, DbDialectClient } from "./dialect";
-import { guardReadOnlySql } from "./sqlGuard";
+import type {
+  DbDialect,
+  DbDialectClient,
+  DialectReadOnlyOptions,
+} from "./dialect";
 import { loadDuckDBApi } from "../duckdbLoader";
 
+/** 引擎级超时缺省值（编排层 policy 未声明 statementTimeoutMs 时的兜底） */
 const QUERY_TIMEOUT_MS = 5000;
 
-/** client → 底层连接，供 readOnlyQuery 超时中断使用（不暴露到接口上） */
+/** client → 底层连接，供 readOnlyQuery 超时中断/取消使用（不暴露到接口上） */
 const rawConnections = new WeakMap<DbDialectClient, DuckDBConnection>();
 
 /** 归一化后的查询单元值：BigInt 已消除，可安全 JSON 序列化 */
@@ -51,7 +55,11 @@ function toObjects(
  * DuckDB 方言：文件数据源（CSV/Excel 灌库）的进程内引擎。
  * 不进 DIALECTS 用户配置注册表，仅由 file 连接器内部使用；
  * connectionString 语义 = DuckDB 库文件路径。
- * 引擎层 access_mode=READ_ONLY 与词法层 guardReadOnlySql 双保险。
+ * 引擎层 access_mode=READ_ONLY（词法守卫已移出本层——F2.3 exactly-once：
+ * 编排层恰好一次词法断言 + 方言执行器归一/包裹，见 TASK-109 迁移）。
+ * 超时/取消（登记表 §3.6）：driver-interrupt——引擎级超时定时器 +
+ * 编排层 signal 直达 interrupt（userCancelPath=true）；
+ * interrupt 后连接状态未验证（Q2.5）→ connectionAfterCancel=discard 待实测修正。
  */
 export const duckdbDialect: DbDialect = {
   dbType: "duckdb",
@@ -111,22 +119,28 @@ export const duckdbDialect: DbDialect = {
     }));
   },
 
-  async readOnlyQuery(client, sql, params?: unknown[]) {
-    const finalSql = guardReadOnlySql(sql);
+  async readOnlyQuery(client, sql, params?, opts?: DialectReadOnlyOptions) {
+    // SQL 已由编排层断言/方言执行器包裹；本层落地引擎级超时 + driver 取消
     const raw = rawConnections.get(client);
-    const timer = raw
-      ? setTimeout(() => {
-          try {
-            raw.interrupt();
-          } catch {
-            // 已关闭的连接中断失败不阻断
-          }
-        }, QUERY_TIMEOUT_MS)
-      : undefined;
+    const timeoutMs = opts?.statementTimeoutMs ?? QUERY_TIMEOUT_MS;
+    const interrupt = () => {
+      try {
+        raw?.interrupt();
+      } catch {
+        // 已关闭的连接中断失败不阻断
+      }
+    };
+    const timer = raw ? setTimeout(interrupt, Math.max(1, timeoutMs)) : undefined;
+    const onAbort = () => interrupt();
+    if (raw && opts?.signal) {
+      if (opts.signal.aborted) onAbort();
+      else opts.signal.addEventListener("abort", onAbort, { once: true });
+    }
     try {
-      return await client.query(finalSql, params);
+      return await client.query(sql, params);
     } finally {
       if (timer) clearTimeout(timer);
+      opts?.signal?.removeEventListener("abort", onAbort);
     }
   },
 

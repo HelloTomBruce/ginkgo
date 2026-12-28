@@ -14,6 +14,12 @@ import {
   type CrossSourceRegistry,
 } from "../crossSource";
 import { getDistinctValues } from "../distinctValues";
+import {
+  normalizeProfileDepth,
+  primeProfileDepth,
+  resolveProfileDepthForSource,
+  type SchemaProfileDepth,
+} from "../schema/card";
 
 /**
  * 数据源能力 HTTP 面工厂（单一应用模型迁移 Phase 3，§4.1）。
@@ -30,8 +36,12 @@ import { getDistinctValues } from "../distinctValues";
  *   POST   /                          新建（校验 400 / id 重复 409 / 成功 201）
  *   PATCH  /:id                       部分更新（成功后关闭旧连接重建）
  *   DELETE /:id                       删除（file 源顺带清理灌库文件）
- *   GET    /:id/schema-card           结构卡详情（未建卡 404 + pending 语义）
- *   POST   /:id/schema-card/refresh   手动重建（202 后台串行链）
+ *   GET    /:id/schema-card           结构卡详情（未建卡 404 + pending 语义；响应透出 profileMode/coverage）
+ *   POST   /:id/schema-card/refresh   手动重建（202 后台串行链；可选 body.profileDepth 三档画像；
+ *                                     响应体带 jobId+jobStatus+job 快照——TASK-128）
+ *   GET    /:id/schema-card/job       当前/最近一次 refresh job 状态（TASK-128；无记录 404）
+ *   POST   /:id/schema-card/job/cancel 取消进行中的 refresh job（可选 body.jobId 定点取消；
+ *                                     AbortSignal 打断在飞 statement + 停后续队列——TASK-128）
  *   GET    /:id/distinct?field&table  字段去重值（筛选器选项，TTL 缓存）
  *   POST   /:id/file                  文件源上传灌库（multipart，覆盖语义）
  *   GET    /:id/file                  文件源 manifest
@@ -102,7 +112,22 @@ export function createDatasourceHttpHandlers(
           case 3: {
             const id = decodeURIComponent(segments[0]);
             if (segments[1] === "schema-card" && segments[2] === "refresh" && method === "POST") {
-              return refreshSchemaCard(id);
+              return refreshSchemaCard(id, req);
+            }
+            if (segments[1] === "schema-card" && segments[2] === "job" && method === "GET") {
+              return getRefreshJob(id);
+            }
+            break;
+          }
+          case 4: {
+            const id = decodeURIComponent(segments[0]);
+            if (
+              segments[1] === "schema-card" &&
+              segments[2] === "job" &&
+              segments[3] === "cancel" &&
+              method === "POST"
+            ) {
+              return cancelRefreshJob(id, req);
             }
             break;
           }
@@ -249,23 +274,127 @@ export function createDatasourceHttpHandlers(
       card: got.card,
       generatedAt: got.card.generatedAt,
       stale: got.stale,
+      // 画像口径透出（TASK-127）：profileMode（legacy = v1 旧卡无分档字段）
+      // 与 per-table coverage 均随 card 载荷下发（card.profileCoverage）
+      profileMode: got.card.profileMode ?? "legacy",
+      coverage: got.card.profileCoverage ?? [],
     });
   }
 
-  /** POST /:id/schema-card/refresh — 手动重建（202，后台串行链不阻塞响应） */
-  async function refreshSchemaCard(id: string): Promise<Response> {
+  /**
+   * POST /:id/schema-card/refresh — 手动重建（202，后台串行链不阻塞响应）。
+   * 可选 JSON body { profileDepth }（TASK-127）：metadata/bounded-sample/deep
+   * 三档显式选择（deep 全量精确聚合只在此显式传入时执行）；缺省按源类型
+   * 默认档（D4：远端 metadata / 本地 bounded-sample）。档位经 primed 通道
+   * 穿线到采集器（manager.refreshSchemaCard 签名冻结，最小 diff 边界）。
+   *
+   * TASK-128：job 状态协议——refresh 同步创建 job（每源单飞 + 取代 pending），
+   * 202 响应体带 jobId+jobStatus+job 快照；后续经 GET /:id/schema-card/job 轮询。
+   */
+  async function refreshSchemaCard(id: string, request?: Request): Promise<Response> {
     const source = datasources.get(id);
     if (!source) {
       return Response.json({ error: `数据源不存在: ${id}` }, { status: 404 });
     }
-    // 后台重建：失败只进服务端日志（熔断状态由 manager 内部管理）
+    // 显式档位解析：body 缺省/无 JSON → null（按源默认档）；非法值 → 400
+    const body = await request?.json().catch(() => null);
+    const explicit: SchemaProfileDepth | null = normalizeProfileDepth(
+      (body as Record<string, unknown> | null)?.profileDepth
+    );
+    const hasExplicit = body !== null && typeof body === "object" && "profileDepth" in body;
+    if (hasExplicit && explicit === null) {
+      return Response.json(
+        { error: "非法 profileDepth（合法值：metadata | bounded-sample | deep）" },
+        { status: 400 }
+      );
+    }
+    if (explicit) {
+      primeProfileDepth(id, explicit);
+    }
+    const effective = resolveProfileDepthForSource(source, explicit);
+    // 后台重建：失败只进服务端日志（熔断状态由 manager 内部管理）。
+    // job 在 refresh 调用内同步创建，返回后即时可读（202 不等构建）。
     datasources.refreshSchemaCard(id).catch((err: unknown) => {
       console.warn(
         `[schema-card] 手动刷新失败（${id}）:`,
         err instanceof Error ? err.message : err
       );
     });
-    return Response.json({ accepted: true, id }, { status: 202 });
+    const job = datasources.getSchemaCardJob(id);
+    return Response.json(
+      {
+        accepted: true,
+        id,
+        profileDepth: effective,
+        jobId: job?.jobId ?? null,
+        jobStatus: job?.status ?? null,
+        job: job ?? null,
+      },
+      { status: 202 }
+    );
+  }
+
+  /**
+   * GET /:id/schema-card/job — 当前/最近一次 refresh job 状态（TASK-128）。
+   * 内存态协议：进程重启后无记录 → 404 + noJob（UI 据此呈现 stale，不跨重启恢复）。
+   */
+  async function getRefreshJob(id: string): Promise<Response> {
+    if (!datasources.get(id)) {
+      return Response.json({ error: `数据源不存在: ${id}` }, { status: 404 });
+    }
+    const job = datasources.getSchemaCardJob(id);
+    if (!job) {
+      return Response.json(
+        { error: `无刷新作业记录: ${id}`, noJob: true },
+        { status: 404 }
+      );
+    }
+    return Response.json({ job });
+  }
+
+  /**
+   * POST /:id/schema-card/job/cancel — 取消进行中的 refresh job（TASK-128）。
+   * AbortSignal 传导 executor：取消覆盖正在执行的 statement 与后续队列；
+   * 已完成表保留 coverage、未完成标 cancelled。可选 body.jobId 定点取消
+   * （仅取消该 job；不匹配任何活动 job → 409）；缺省取消全部活动 job
+   * （running + 后续队列）。无进行中 job → 404 + noActiveJob。
+   */
+  async function cancelRefreshJob(id: string, request?: Request): Promise<Response> {
+    if (!datasources.get(id)) {
+      return Response.json({ error: `数据源不存在: ${id}` }, { status: 404 });
+    }
+    const body = await request?.json().catch(() => null);
+    const requestedJobId =
+      body !== null && typeof body === "object"
+        ? (body as Record<string, unknown>).jobId
+        : undefined;
+    const current = datasources.getSchemaCardJob(id);
+    const active =
+      current !== null &&
+      (current.status === "pending" || current.status === "running");
+    if (!active || !current) {
+      return Response.json(
+        { error: `无进行中的刷新作业: ${id}`, noActiveJob: true },
+        { status: 404 }
+      );
+    }
+    const cancelled = datasources.cancelSchemaCardJob(
+      id,
+      typeof requestedJobId === "string" ? requestedJobId : undefined
+    );
+    if (!cancelled) {
+      return Response.json(
+        {
+          error: `jobId 不匹配任何活动作业: ${String(requestedJobId)}（当前 ${current.jobId}）`,
+          jobId: current.jobId,
+        },
+        { status: 409 }
+      );
+    }
+    return Response.json({
+      cancelled: true,
+      job: datasources.getSchemaCardJob(id),
+    });
   }
 
   /** GET /:id/distinct — 字段去重值（筛选器选项；400/404/422/502 语义映射） */

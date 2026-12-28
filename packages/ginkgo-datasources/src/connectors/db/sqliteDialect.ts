@@ -1,13 +1,20 @@
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import type { DbDialect, DbDialectClient, DbQueryResult } from "./dialect";
-import { guardReadOnlySql } from "./sqlGuard";
+import type {
+  DbDialect,
+  DbDialectClient,
+  DbQueryResult,
+  DialectReadOnlyOptions,
+} from "./dialect";
 
 /**
  * SQLite 方言：node:sqlite（Node ≥22.13 内置，零第三方依赖）。
  *
  * 连接串约定：`sqlite:/abs/path.db`、`sqlite:./rel.db` 或纯路径；
- * 只读双保险：DatabaseSync 以 readOnly:true 打开（引擎级硬约束，写语句直接报错）
- * + guardReadOnlySql 词法守卫（给出友好错误而非引擎报错）。
+ * 只读保障：DatabaseSync 以 readOnly:true 打开（引擎级硬约束，写语句直接报错）。
+ * 词法守卫已移出本层（F2.3 exactly-once：编排层恰好一次词法断言 + 方言执行器
+ * 归一/包裹，见 TASK-109 迁移）。
+ * 超时/取消（登记表 §3.6）：零超时、无取消（mechanism none）——由编排层
+ * 进程侧 watchdog 兜底（Q2.3）。
  */
 
 /** 连接串 → 数据库文件路径（剥 sqlite: 前缀；:memory: 供测试） */
@@ -76,10 +83,11 @@ export const sqliteDialect: DbDialect = {
     }));
   },
 
-  async readOnlyQuery(client, sql, params?: unknown[]) {
-    // 词法守卫（友好报错）→ readOnly 打开模式为引擎级硬约束
-    const finalSql = guardReadOnlySql(sql);
-    return client.query(finalSql, params);
+  async readOnlyQuery(client, sql, params?, _opts?: DialectReadOnlyOptions) {
+    // readOnly 打开模式为引擎级硬约束；SQL 已由编排层断言/方言执行器包裹。
+    // statementTimeoutMs/signal 不落地（登记表：零超时、无取消——watchdog 兜底）。
+    void _opts;
+    return client.query(sql, params);
   },
 
   async ping(client) {

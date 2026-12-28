@@ -80,9 +80,11 @@ Ginkgo 结构化数据源连接、工具装配、安全查询网关与语义层�
   - `PostgresDialect`、`MysqlDialect`、`SqliteDialect`、`ClickhouseDialect`、`DuckDbDialect`；
   - `createDbToolsConnection`：生成标准数据库工具（`execute_sql`、`list_tables`、`describe_table`）。
 - **查询网关与安全守卫（QueryGateway & Guardrails）**：
-  - `QueryGateway`（原名 `McpGateway` 保持兼容别名）：SQL 执行路由器与两阶段发现接口；
-  - `executeSqlWithGuards`：集只读守卫、缓存管理与 EXPLAIN 成本分析于一体的执行管线；
-  - `QueryCacheManager`：基于 LRU 与 TTL 的数据源级别缓存隔离；
+  - `ReadOnlyQueryExecutor`（`gateway/executor`）+ `DialectQueryExecutor`（`connectors/db/dialectExecutor`）：**全平台唯一 SQL 执行路径**（F2.1 单执行器）——agent 工具 / QueryGateway / Schema Card 探针 / distinct / describeTable 样本行五条链全部经此，词法只读断言、缓存、EXPLAIN 预检、超时取消、结果字节预算恰好一次；
+  - `gateway/policy`：`QueryPolicy` 与按用途（purpose）的策略解析——模型面入参白名单仅 `{sql, params}`（F2.5），策略键不可经调用方注入；
+  - `QueryGateway`（原名 `McpGateway` 保持兼容别名）：SQL 执行路由器与两阶段发现接口（内部已接统一执行器）；
+  - `QueryCacheManager`：基于 LRU 与 TTL 的数据源级别缓存隔离（缓存键复合 policy revision，配置写面失效单 owner）；
+  - `executeSqlWithGuards`（`gateway/queryPipeline`）：前代守卫管线，仍保持导出兼容——新调用方请改走 `gateway/executor`（五链统一入口）；
   - `evaluateExplainCost`：执行计划全表扫描与行数超限检测。
 - **本地文件数据源（FileStore）**：
   - 支持 CSV、Excel、Parquet、JSON 文件的 Staging 目录构建与原子生产替换；

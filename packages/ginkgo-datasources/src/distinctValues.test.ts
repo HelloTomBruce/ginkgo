@@ -8,11 +8,15 @@ import {
   type DistinctGateway,
 } from "./distinctValues";
 import type { DynamicSourceConfig } from "./config";
-import type { McpConnection } from "./manager";
+import type { QueryPurpose } from "./gateway/policy";
 
 /**
  * distinct 拉取单元测试：TTL 缓存命中/过期、200 封顶哨兵、参数白名单、
- * 非 db 源 unsupported、未启用源拒绝。callTool mock 计数验证缓存命中。
+ * 非 db 源 unsupported、未启用源拒绝。
+ *
+ * TASK-110 迁移（F2.1 链 4）：SQL 执行面为统一执行器入口
+ * executeWithPurpose（purpose=distinct 由本模块显式声明）——mock 直接以
+ * executeWithPurpose 承载，并断言 purpose 声明与 SQL 形态。
  */
 
 const PG: DynamicSourceConfig = {
@@ -31,23 +35,34 @@ const HTTP_SRC: DynamicSourceConfig = {
   enabled: true,
 };
 
-function mcpRows(rows: Record<string, unknown>[]) {
-  return {
-    content: [{ type: "text", text: JSON.stringify({ rowCount: rows.length, rows }) }],
-  };
+type ExecFn = (
+  sourceId: string,
+  purpose: QueryPurpose,
+  req: { sql: string }
+) => Promise<{ rows: Record<string, unknown>[]; rowCount: number }>;
+
+interface Captured {
+  sourceId: string;
+  purpose: QueryPurpose;
+  sql: string;
 }
 
-type CallToolFn = (name: string, args: Record<string, unknown>) => Promise<unknown>;
-
-function makeGateway(callTool: CallToolFn, sources: DynamicSourceConfig[] = [PG, HTTP_SRC]) {
-  let connectCount = 0;
-  const gateway: DistinctGateway & { connectCount: () => number } = {
+function makeGateway(
+  execute: ExecFn,
+  sources: DynamicSourceConfig[] = [PG, HTTP_SRC]
+) {
+  const captured: Captured[] = [];
+  const gateway: DistinctGateway & {
+    execCount: () => number;
+    captured: Captured[];
+  } = {
     get: (id) => sources.find((s) => s.id === id),
-    connect: async () => {
-      connectCount++;
-      return { callTool } as unknown as McpConnection;
+    executeWithPurpose: async (sourceId, purpose, req) => {
+      captured.push({ sourceId, purpose, sql: req.sql });
+      return execute(sourceId, purpose, req);
     },
-    connectCount: () => connectCount,
+    execCount: () => captured.length,
+    captured,
   };
   return gateway;
 }
@@ -61,33 +76,41 @@ const channelValues = [
 beforeEach(() => clearDistinctCache());
 
 describe("getDistinctValues", () => {
-  it("db 源：拉取去重值（排序 SQL + LIMIT 201）", async () => {
-    let capturedSql = "";
-    const gw = makeGateway(async (_name, args) => {
-      capturedSql = String(args.sql);
-      return mcpRows(channelValues);
-    });
+  it("db 源：经统一执行器（purpose=distinct）拉取去重值（排序 SQL + LIMIT 201）", async () => {
+    const gw = makeGateway(async () => ({
+      rows: channelValues,
+      rowCount: channelValues.length,
+    }));
     const v = await getDistinctValues(gw, "pg1", "channel", "deals");
     expect(v).toMatchObject({ ok: true, values: ["TikTok Ads", "Google Ads", "线下展会"], truncated: false, cached: false });
-    expect(capturedSql).toContain("SELECT DISTINCT channel AS channel FROM deals");
-    expect(capturedSql).toContain(`LIMIT ${DISTINCT_VALUES_CAP + 1}`);
-    expect(capturedSql).toContain("ORDER BY channel");
+    const cap = gw.captured[0];
+    expect(cap.purpose).toBe("distinct");
+    expect(cap.sourceId).toBe("pg1");
+    expect(cap.sql).toContain("SELECT DISTINCT channel AS channel FROM deals");
+    expect(cap.sql).toContain(`LIMIT ${DISTINCT_VALUES_CAP + 1}`);
+    expect(cap.sql).toContain("ORDER BY channel");
   });
 
-  it("TTL 缓存命中：第二次调用不触达连接（cached=true）", async () => {
-    const gw = makeGateway(async () => mcpRows(channelValues));
+  it("TTL 缓存命中：第二次调用不触达执行器（cached=true）", async () => {
+    const gw = makeGateway(async () => ({
+      rows: channelValues,
+      rowCount: channelValues.length,
+    }));
     await getDistinctValues(gw, "pg1", "channel", "deals");
     const v2 = await getDistinctValues(gw, "pg1", "channel", "deals");
     expect(v2).toMatchObject({ ok: true, cached: true });
-    expect(gw.connectCount()).toBe(1);
+    expect(gw.execCount()).toBe(1);
   });
 
   it("TTL 过期（ttlMs=0）→ 重新拉取", async () => {
-    const gw = makeGateway(async () => mcpRows(channelValues));
+    const gw = makeGateway(async () => ({
+      rows: channelValues,
+      rowCount: channelValues.length,
+    }));
     await getDistinctValues(gw, "pg1", "channel", "deals");
     const v2 = await getDistinctValues(gw, "pg1", "channel", "deals", { ttlMs: 0 });
     expect(v2).toMatchObject({ ok: true, cached: false });
-    expect(gw.connectCount()).toBe(2);
+    expect(gw.execCount()).toBe(2);
   });
 
   it("默认 TTL 常量为 5 分钟", () => {
@@ -98,14 +121,17 @@ describe("getDistinctValues", () => {
     const many = Array.from({ length: DISTINCT_VALUES_CAP + 30 }, (_, i) => ({
       channel: `v${i}`,
     }));
-    const gw = makeGateway(async () => mcpRows(many));
+    const gw = makeGateway(async () => ({ rows: many, rowCount: many.length }));
     const v = await getDistinctValues(gw, "pg1", "channel", "deals");
     expect(v.ok && v.values).toHaveLength(DISTINCT_VALUES_CAP);
     expect(v.ok && v.truncated).toBe(true);
   });
 
   it("参数形态不合法 → invalid-params（不触达源）", async () => {
-    const gw = makeGateway(async () => mcpRows(channelValues));
+    const gw = makeGateway(async () => ({
+      rows: channelValues,
+      rowCount: channelValues.length,
+    }));
     const cases = [
       getDistinctValues(gw, "Bad Source", "channel", "deals"),
       getDistinctValues(gw, "pg1", "1field", "deals"),
@@ -114,39 +140,44 @@ describe("getDistinctValues", () => {
     for (const p of cases) {
       expect((await p).ok).toBe(false);
     }
-    expect(gw.connectCount()).toBe(0);
+    expect(gw.execCount()).toBe(0);
   });
 
-  it("非 db 源 → unsupported（不触达连接）", async () => {
-    const gw = makeGateway(async () => mcpRows(channelValues), [HTTP_SRC]);
+  it("非 db 源 → unsupported（不触达执行器）", async () => {
+    const gw = makeGateway(async () => ({
+      rows: channelValues,
+      rowCount: channelValues.length,
+    }), [HTTP_SRC]);
     const v = await getDistinctValues(gw, "gl1", "state", "issues");
     expect(v).toMatchObject({ ok: false, reason: "unsupported" });
-    expect(gw.connectCount()).toBe(0);
+    expect(gw.execCount()).toBe(0);
   });
 
   it("源停用 → source-unavailable", async () => {
     const disabled = { ...PG, enabled: false };
-    const gw = makeGateway(async () => mcpRows(channelValues), [disabled]);
+    const gw = makeGateway(async () => ({
+      rows: channelValues,
+      rowCount: channelValues.length,
+    }), [disabled]);
     const v = await getDistinctValues(gw, "pg1", "channel", "deals");
     expect(v).toMatchObject({ ok: false, reason: "source-unavailable" });
   });
 
-  it("连接失败 → source-unavailable（带 detail）", async () => {
-    const gw: DistinctGateway = {
-      get: () => PG,
-      connect: async () => {
-        throw new Error("ECONNREFUSED");
-      },
-    };
-    const v = await getDistinctValues(gw, "pg1", "channel", "deals");
-    expect(v).toMatchObject({ ok: false, reason: "source-unavailable" });
-  });
-
-  it("execute_sql 失败 → query-failed", async () => {
+  it("执行器失败（含连接建立失败）→ query-failed（带 detail）", async () => {
     const gw = makeGateway(async () => {
-      throw new Error("relation does not exist");
+      throw new Error("ECONNREFUSED");
     });
     const v = await getDistinctValues(gw, "pg1", "channel", "deals");
     expect(v).toMatchObject({ ok: false, reason: "query-failed" });
+    expect(v.ok === false && v.detail).toContain("ECONNREFUSED");
+  });
+
+  it("执行器结果不含行数组 → query-failed", async () => {
+    const gw = makeGateway(async () => ({
+      rows: undefined as unknown as Record<string, unknown>[],
+      rowCount: 0,
+    }));
+    const v = await getDistinctValues(gw, "pg1", "channel", "deals");
+    expect(v).toMatchObject({ ok: false, reason: "query-failed", detail: "结果不含行数组" });
   });
 });

@@ -10,6 +10,10 @@ function makeManager(): DatasourceManager {
     get: vi.fn(() => undefined),
     getSchemaCard: vi.fn(),
     refreshSchemaCard: vi.fn(),
+    // TASK-128：refresh 202 响应体回读 job 快照（真实注册表行为由
+    // schema/refreshJob*.test 与 conformance 覆盖；此处默认无 job）
+    getSchemaCardJob: vi.fn(() => null),
+    cancelSchemaCardJob: vi.fn(() => false),
     ingestFiles: vi.fn(),
     filesManifest: vi.fn(),
   } as unknown as DatasourceManager;
