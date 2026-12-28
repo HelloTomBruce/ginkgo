@@ -67,7 +67,7 @@ IPv4 保留段（192.0.0.0/24、198.18.0.0/15、224/4、240/4、广播）亦未�
 
 **目标设计原则**：
 
-1. **守卫单一事实源**：canonical 实现下沉 harness-core（L1 基础设施）
+1. **守卫单一事实源**：canonical 实现放 app-sdk L0 服务端子出口（纯函数，`./storage`/`./secrets` 同款先例；依赖方向最干净）
 2. **依赖边零新增**：diagram 与 sandbox 的 dependencies **均已包含
    `@ginkgolab/harness-core: workspace:*`**（已核实两包 package.json）——共享守卫
    放 harness-core 不新增任何跨能力包依赖边（「能力包互不依赖」规则完整保留）
@@ -79,35 +79,39 @@ IPv4 保留段（192.0.0.0/24、198.18.0.0/15、224/4、240/4、广播）亦未�
 
 ## 3. S1 实施设计
 
-### 3.1 新共享守卫（harness-core）
+### 3.1 守卫归属决策（三候选评估，2026-12-28 修订）
 
-新模块 `packages/ginkgo-harness-core/src/fs/pathGuard.ts`，导出：
+**候选归属与评估**（依赖边现状已核实：diagram 与 sandbox 的 dependencies 均含
+`@ginkgolab/harness-core: workspace:*`，且两边 import 的是 `zodTool` **运行时函数**
+——边已存在且非纯类型；sandbox 当前**无** app-sdk 依赖边）：
 
-```ts
-export async function assertPathWithinWorkspace(
-  rootDir: string,
-  userPath: string,          // 相对或绝对均可（diagram 语义）
-  opts?: { label?: string }  // 报错文案用
-): Promise<string>           // 返回 realpath（供 fs 直接使用）
-```
+| 候选 | 优点 | 长期维护风险 |
+|---|---|---|
+| **H-1 harness-core**（原方案） | 零新增边（两消费方已依赖） | **主题错位**：harness-core 是「LLM 执行底座」（流/成本/MCP/任务存储），文件路径沙箱守卫是 sandbox 域概念——放执行底座会造成概念归属错误（后来者在错误的层找/改守卫），harness-core 已 53 个出口，继续杂项化 |
+| **H-2 sandbox 自持 + diagram 依赖 sandbox** | 概念归属最正：「工作区路径沙箱」本就是 sandbox 域概念 | **新增跨能力包耦合边**（diagram → sandbox）——需进 K2 白名单、登记发布 DAG；能力包互不依赖原则打开第一个口子 |
+| **H-3 app-sdk L0 服务端子出口**（`./fs-guard`，**选定**） | L0 纯函数（仅 node:fs/path，零第三方依赖）完全符合「app-sdk 纯类型/纯函数」章程；**依赖方向最干净**（L0 是所有层合法下依赖）；`./storage`/`./secrets` 已有服务端 fs 工具子出口先例；宿主 `/api/workspace`（619 行自有路径处理）将来可复用同一守卫 | sandbox 需新增 → app-sdk 边（L0 向，层级最合法）；app-sdk 是客户端 bundle 消费最广的包——fs 子出口必须明确 server-only（./storage 先例同款标注）；H12 类出口登记纪律需遵守 |
 
-语义（与 diagram `assertWithinWorkspace` 对齐，作为全平台唯一实现）：
+**维护风险排序**：H-3 < H-1 ≈ H-2。
 
-1. `rootReal = realpath(resolve(rootDir))`——root 本身可能是软链（macOS /tmp）
-2. `resolved = path.resolve(rootReal, userPath)`
-3. 目标存在 → `real = realpath(resolved)`；不存在（新建文件）→ **向上找最近存在
-   祖先做 realpath，拼回未解析剩余片段**（防止「父目录是软链」的新建逃逸）
-4. `real` 前缀校验 `rootReal`，越界抛 `PathEscapeError`
-5. 返回 `real`
+- 版本偏斜风险：三案均低——本仓单一版本模型（pkg:bump 14 包同版，M26 断言），
+  消费方与被消费方恒同版本
+- **H-1 的长期风险是概念归属**：守卫语义演进（如未来 O_NOFOLLOW 加固）在执行
+  底座里单点演进，但「沙箱路径包含」的域知识寄宿在错误层；harness-core 未来
+  若拆分重构（它是 runtime 供给面最重的包之一），守卫需随迁
+- **H-2 的长期风险是耦合边管理**：K2 白名单一旦为 diagram→sandbox 开口，后续
+  能力包间单向依赖的申请边界模糊化；且 diagram 发布被 sandbox 破坏性变更耦合
+- **H-3 几乎无新增维护面**：纯函数无状态、零传递依赖、最不可能变动；守卫语义
+  演进单点进行；server-only 标注沿用 ./storage 的既有纪律
 
-package.json 增加 exports：`"./path-guard"`（同时补 `publishConfig.exports`，
-规避 H12 类「目录/出口不对齐」问题）。
+**决策：H-3**。契约在 L0、执法在 L2 本就是平台分层模式（contract-first，
+「契约先行：一切扩展点在 app-sdk 声明」）——路径包含契约的实现作为纯函数
+放 L0 与该模式一致。
 
 ### 3.2 三处消费方迁移
 
 | 位置 | 改造 |
 |---|---|
-| `sandbox/tools.ts` read_file / write_file / edit_file | 本地 `assertSafePath` → `await assertPathWithinWorkspace(workspaceDir, targetPath)`（返回 realpath 直接供 fs） |
+| `sandbox/tools.ts` read_file / write_file / edit_file | 本地 `assertSafePath` → `await assertPathWithinWorkspace(workspaceDir, targetPath)`（返回 realpath 直接供 fs）；sandbox **新增 → app-sdk 依赖边**（L0 向，替代既有 harness-core 类型边仍保留） |
 | `sandbox/tools.ts` write_file 的 `fs.mkdir(dirname, recursive)` | dirname 取自 realpath（父目录已在守卫内解析） |
 | `sandbox/checkpoints.ts:154`（恢复写盘） | 同上；record.path 指向外部时 fail-closed 拒绝恢复（单条失败不阻断其余恢复，错误如实上报） |
 | `diagram/pythonRunner.ts` `assertWithinWorkspace` | **函数体替换为委托共享守卫**（保留导出名与签名，调用方零改动；本函数语义与共享实现一致，属去重非行为变更） |
@@ -206,7 +210,7 @@ for (let hop = 0; ; hop++) {
 
 | 提交 | 内容 | 触达包 |
 |---|---|---|
-| 1 | feat(harness-core): pathGuard 共享守卫 + 单测 | harness-core |
+| 1 | feat(app-sdk): fs-guard 共享路径守卫（server-only 子出口）+ 单测 | app-sdk / sandbox / diagram（依赖登记） |
 | 2 | fix(sandbox,diagram): 路径守卫迁移共享实现 + symlink 逃逸负例 + list_dir symlink 语义 | sandbox / diagram |
 | 3 | fix(web): fetch 重定向逐跳 SSRF 复检 + isPrivateHost 加固 | web |
 
