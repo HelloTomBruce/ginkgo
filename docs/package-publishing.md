@@ -82,7 +82,8 @@ tarball 放进 CLI 包（见 §2 末「种子应用链路」）。
 首带五应用不进 npm registry 的也可发布性之外，由 **CLI 种子**完成开箱分发：
 
 - `pnpm cli:assemble` 额外做两件事：① 把 seeds/apps.json 的 seeded 条目逐个
-  `pnpm pack` 物理放进 `packages/ginkgo-cli/seeds/apps/`（`manifest.json` 记录
+  `pnpm pack` 物理放进 `packages/ginkgo-cli/seeds/` 下的 `apps/` 目录
+  （assemble 生成物，gitignored 不入库；`manifest.json` 记录
   version + sha256，坏 tarball / 缺 dist/install.js / workspace 目录缺失都会让组装
   直接失败）；② 把种子应用的**白名单契约依赖闭包**（`contractAllowlist.ts` 的
   CONTRACT ∪ HEAVY——react 系、L2 能力包、`dsh-browser-view`/`playwright-core` 等，

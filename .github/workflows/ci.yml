@@ -37,6 +37,12 @@ jobs:
       - name: Run TypeScript Check
         run: pnpm run typecheck
 
+      # 能力包/应用包产物必须先于单测：O8 硬化后 ginkgo create/verify 的
+      # 契约常量解析（sdk-runtime 通道 3）读 workspace 兄弟包 dist，干净
+      # checkout 无 dist 时 E2E 硬失败；dist 不入库，只能在 CI 现场构建
+      - name: Build workspace packages (tests depend on package dist)
+        run: pnpm -r --filter "./packages/**" run build
+
       - name: Run Unit Tests
         run: pnpm test
 
