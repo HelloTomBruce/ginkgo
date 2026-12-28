@@ -1,4 +1,4 @@
-import { defineApp, type AppPackageDefinition } from "@ginkgolab/app-sdk";
+import { defineApp, type AppPackageDefinition, type ExecutionPolicy } from "@ginkgolab/app-sdk";
 import { generalManifest } from "./manifestMeta";
 import { generalClientData } from "./clientContract";
 import { buildGeneralSystemPrompt } from "./prompt";
@@ -25,6 +25,21 @@ import {
  *   由宿主通用文件产物工作台（FilesWorkbenchPanel）兜底，待 client-runtime
  *   IIFE 通道接入后升级为组件工作台。
  */
+// ===== 执行策略声明（RFC-2 F4.9 actionPolicies，TASK-117 补声明）=====
+// plan-safe 四条件（F6.4）：P1 单点声明 / P2 modeScopes∋plan / P3 sideEffect=
+// read-only / P4 requiredPermissions 无写能力词汇。两个动作均不要求权限
+// （requiredPermissions 缺省 = 无权限要求），P4 自然成立。
+const PLAN_SAFE_BUILD_OK: ExecutionPolicy = {
+  policyVersion: 1,
+  sideEffect: "read-only",
+  modeScopes: ["plan", "build"],
+};
+const BUILD_ONLY_MUTATING: ExecutionPolicy = {
+  policyVersion: 1,
+  sideEffect: "mutating",
+  modeScopes: ["build"],
+};
+
 export const generalInstallPackage: AppPackageDefinition = defineApp({
   manifest: {
     ...generalManifest,
@@ -43,6 +58,16 @@ export const generalInstallPackage: AppPackageDefinition = defineApp({
     },
     getTools: getGeneralTools,
     dispatchAction: dispatchGeneralAction,
+    // actionName → ExecutionPolicy（F4.9；Plan 档未登记动作一律 policy-missing
+    // 拒，Build 档按 grants/approval 判定）：
+    // - browser_status：列目录 + stat 投影，零写点 → read-only + plan-safe
+    //   （RFC-2 附录 A 副作用粗判）；
+    // - browser_capture_screenshot：截图文件写入 workspace/screenshots/ →
+    //   mutating，Plan 档 mode-not-allowed 拒 + 引导切 Build。
+    actionPolicies: {
+      browser_status: PLAN_SAFE_BUILD_OK,
+      browser_capture_screenshot: BUILD_ONLY_MUTATING,
+    },
     // 会话终止钩子：释放该会话的浏览器工具装配缓存（dsh 空闲驱逐兜底）
     onSessionEnd,
     // diagram 能力就绪度由应用自治探测（python3 / sharp / 资产完整性）

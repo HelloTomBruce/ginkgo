@@ -12,6 +12,15 @@ export const generalManifest: AppManifest = {
   description: "多领域知识问答、方案撰写、网页自动化浏览、代码审查与日常工作协同",
   icon: "Bot",
   version: "1.0.0",
+  /**
+   * 权限声明（strict default-deny 前置补齐，RFC-2 §10.1 过渡声明；TASK-116）。
+   * app-kit 四族工具所需最小集：sandbox 原子工具（workspace.read/write +
+   * shell.execute）、browser/web 出网（network.outbound）、diagram 落盘写面
+   * （workspace.write）。platform-seed trust 仍在（D2）——豁免依据是种子身份
+   * 不是权限缺省（C10/F6.8），本声明是「最小集公示」而非「豁免依赖」；
+   * 种子豁免下零运行时变化，纯审计对齐。
+   */
+  permissions: ["workspace.read", "workspace.write", "shell.execute", "network.outbound"],
   /** 平台版本契约（W1）：针对宿主应用 API 0.3.x（PLATFORM_APP_API_VERSION，
    *  非 npm 产品版本）+ 客户端 ABI 2 构建与验证 */
   engines: { platform: ">=0.3.0 <0.4.0" },
