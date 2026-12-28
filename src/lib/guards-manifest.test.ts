@@ -82,4 +82,51 @@ describe("守卫清单元守卫", () => {
       ].join("\n")
     ).toEqual([]);
   });
+
+  // ===== C9 升级（research 清单）：断言弱化机械检测 =====
+
+  it("registered 守卫文件禁用 skip/todo（跳过的守卫 = 没有守卫，弱化即红）", async () => {
+    const skipPatterns = [/\.skip\(/, /\.todo\(/, /\bxit\(/];
+    const offenders: string[] = [];
+    for (const g of GUARDS) {
+      const text = await fs.readFile(path.join(REPO_ROOT, g.file), "utf-8");
+      for (const p of skipPatterns) {
+        if (p.test(text)) offenders.push(`${g.file} 命中 ${p}`);
+      }
+    }
+    expect(offenders, `守卫测试存在 skip/todo（弱化断言即失去守卫意义）：\n${offenders.join("\n")}`).toEqual([]);
+  });
+
+  it("registered 守卫文件必须含断言（零断言 = describe 空壳，红）", async () => {
+    const zeroAssertion: string[] = [];
+    for (const g of GUARDS) {
+      const text = await fs.readFile(path.join(REPO_ROOT, g.file), "utf-8");
+      const assertions = (text.match(/\bexpect\(|\.rejects\.to|\.resolves\.to/g) ?? []).length;
+      if (assertions === 0) zeroAssertion.push(g.file);
+    }
+    expect(
+      zeroAssertion,
+      `守卫测试零断言（describe 空壳）：\n${zeroAssertion.join("\n")}`,
+    ).toEqual([]);
+  });
+
+  it("guards-manifest ↔ architecture-map §10 松同步（登记守卫在地图有身影）", async () => {
+    const mapText = await fs.readFile(
+      path.join(REPO_ROOT, "docs/architecture-map.md"),
+      "utf-8",
+    );
+    const sectionStart = mapText.indexOf("## 10. 架构守卫清单");
+    expect(sectionStart).toBeGreaterThan(-1);
+    const section = mapText.slice(sectionStart, mapText.indexOf("## 11.", sectionStart));
+    const missing: string[] = [];
+    for (const g of GUARDS) {
+      // 松同步：文件名去扩展名（如 docs-path-guard）在 §10 文本有身影即认同步
+      const token = path.basename(g.file).replace(/\.test\.ts$/, "");
+      if (!section.includes(token)) missing.push(token);
+    }
+    expect(
+      missing,
+      `以下守卫未在 architecture-map §10 出现（文档与守卫清单脱同步）：\n${missing.join("\n")}`,
+    ).toEqual([]);
+  });
 });

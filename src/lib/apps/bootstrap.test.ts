@@ -378,4 +378,55 @@ describe("应用启动引导 bootstrapApps", () => {
     expect(appRegistry.has("savedapp")).toBe(true);
     expect(report.devLinks?.source).toBe("config");
   });
+  // ===== C8 升级路径端到端（research 清单）：旧 config 运行态字段 → 启动迁移 =====
+  it("启动即迁移：旧 config/apps.json 的运行态字段迁入 apps-state 且声明面清洗、注册不受影响", async () => {
+    // 旧形态：config/apps.json 条目携带运行态字段（seedVersion/envCheckSnapshot/
+    // installSource/permissions——0.4 前的写面）
+    await installFakePackage("@demo/app");
+    await writeConfig([
+      {
+        id: "demo",
+        package: "@demo/app",
+        enabled: true,
+        seedVersion: "0.4.0",
+        envCheckSnapshot: { ok: true, items: [] },
+        installSource: "registry",
+        permissions: ["workspace.read"],
+      },
+    ]);
+    // 确保迁移前 apps-state 为空态（升级起点）
+    await fs.rm(path.join(tmpHome, "apps-state.json"), { force: true });
+
+    await bootstrapApps();
+
+    // 运行态字段已迁入 state（存储布局：<GINKGO_HOME>/data/apps-state.json）
+    const state = JSON.parse(
+      await fs.readFile(path.join(tmpHome, "data", "apps-state.json"), "utf-8"),
+    );
+    const entry = state.apps.demo;
+    expect(entry).toBeDefined();
+    expect(entry.seedVersion).toBe("0.4.0");
+    expect(entry.installSource).toBe("registry");
+    expect(entry.permissions).toEqual(["workspace.read"]);
+    expect(entry.envCheckSnapshot).toEqual({ ok: true, items: [] });
+
+    // 声明面清洗：config/apps.json 不再携带运行态字段
+    const config = JSON.parse(
+      await fs.readFile(path.join(tmpHome, "config", "apps.json"), "utf-8"),
+    );
+    const configEntry = config.apps.find((a: { id: string }) => a.id === "demo");
+    for (const key of ["seedVersion", "envCheckSnapshot", "installSource", "permissions"]) {
+      expect(configEntry?.[key], `config 残留运行态字段 ${key}`).toBeUndefined();
+    }
+
+    // 幂等：二次启动零迁移（重复迁移 = 升级路径不收敛）
+    const before = JSON.stringify(state);
+    await bootstrapApps();
+    const state2 = JSON.parse(
+      await fs.readFile(path.join(tmpHome, "data", "apps-state.json"), "utf-8"),
+    );
+    expect(JSON.stringify(state2.apps.demo)).toBe(
+      JSON.stringify(JSON.parse(before).apps.demo),
+    );
+  });
 });
