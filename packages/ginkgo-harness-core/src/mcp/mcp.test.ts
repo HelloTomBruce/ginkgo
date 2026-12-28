@@ -254,10 +254,11 @@ describe("MCPClientManager & ToolAdapter", () => {
     }
   });
 
-  it("连接进行中同 id 被重新注册 → 旧连接判为过期并关闭（防孤儿客户端/子进程）", async () => {
-    // 评审 R2 回归：registerServer 对已存在 id 重建条目（每轮 assembleTurn /
-    // 保存配置都会触发）时，在途连接的产物必须判过期并 close——否则 client
-    // 写进孤儿条目，stdio 形态即残留活子进程
+  it("连接进行中同 id 被不同配置重新注册 → 旧连接判为过期并关闭（防孤儿客户端/子进程）", async () => {
+    // 评审 R2 回归：registerServer 对已存在 id 以**不同配置**重建条目（保存
+    // 配置/每轮 assembleTurn 传参变化都会触发）时，在途连接的产物必须判过期
+    // 并 close——否则 client 写进孤儿条目，stdio 形态即残留活子进程。
+    // （配置等价的重复注册已改为复用现存条目，不触发孤儿化——见下一用例）
     const manager = new MCPClientManager();
     manager.registerServer({
       id: "gen-server",
@@ -274,17 +275,90 @@ describe("MCPClientManager & ToolAdapter", () => {
 
     try {
       const inFlight = manager.listTools("gen-server");
-      // 连接在途时同 id 重新注册（旧条目被孤儿化）
+      // 连接在途时同 id 以不同 url 重新注册（旧条目被孤儿化）
       manager.registerServer({
         id: "gen-server",
         transport: "sse",
-        url: "http://127.0.0.1:9999/mcp",
+        url: "http://127.0.0.1:9999/changed",
         timeoutMs: 1000,
       });
       await expect(inFlight).rejects.toThrow(/已过期/);
       expect(closeSpy).toHaveBeenCalled();
       // 新条目不受旧连接失败污染：可独立重连
       expect(manager.getStatus("gen-server")?.lastError).toBeUndefined();
+    } finally {
+      vi.restoreAllMocks();
+    }
+  }, 15_000);
+
+  it("配置等价的重复注册复用现存条目：健康连接不被每轮拆除", async () => {
+    // 回归：registerServer 此前对已存在 id 无条件 disconnect 重建，而
+    // turnAssembly 每轮 assembleTurn 都 registerServers——传输正常时健康
+    // 连接被每轮拆掉重连；传输错配时每轮重付完整 timeoutMs（实测 30s/轮）。
+    // 配置等价（同 id 且配置一致）必须复用条目，连接只建立一次。
+    const manager = new MCPClientManager();
+    const config = {
+      id: "reuse-server",
+      transport: "streamable_http" as const,
+      url: "http://127.0.0.1:9999/mcp",
+      timeoutMs: 1000,
+    };
+    manager.registerServer(config);
+
+    const connectSpy = vi
+      .spyOn(Client.prototype, "connect")
+      .mockResolvedValue(undefined);
+    vi.spyOn(Client.prototype, "listTools").mockResolvedValue({
+      tools: [],
+    } as never);
+
+    try {
+      await manager.listTools("reuse-server");
+      expect(connectSpy).toHaveBeenCalledTimes(1);
+
+      // 每轮 assembleTurn 的重复注册（同 id 同配置）×N：连接保持
+      manager.registerServer(config);
+      manager.registerServer(config);
+      await manager.listTools("reuse-server");
+      await manager.listTools("reuse-server");
+      expect(connectSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  }, 15_000);
+
+  it("连接失败后冷却窗口内快速失败，窗口过后允许重试", async () => {
+    // 回归：连接失败（transport 错配/服务离线需 timeoutMs 判死）后，
+    // connectPromise 在 finally 清空——此后每轮 getClient 都重新全额付费。
+    // 冷却窗口（= config.timeoutMs）内的重试必须即时拒绝。
+    const manager = new MCPClientManager();
+    manager.registerServer({
+      id: "cooldown-server",
+      transport: "sse",
+      url: "http://127.0.0.1:1/mcp",
+      timeoutMs: 60,
+    });
+    const connectSpy = vi
+      .spyOn(Client.prototype, "connect")
+      .mockRejectedValue(new Error("ECONNREFUSED"));
+
+    try {
+      // 首次连接失败（进入冷却窗口；错误文本可能是协商组合错误，不断言形状）。
+      // 自适应协商一次逻辑连接可能触达底层 connect 多次（sse→streamable 降级），
+      // 故按阶段断言调用增量而非绝对次数
+      await expect(manager.listTools("cooldown-server")).rejects.toThrowError();
+      connectSpy.mockClear();
+
+      // 冷却窗口内重试：快速失败（不再触发真实连接），错误带冷却说明
+      await expect(manager.listTools("cooldown-server")).rejects.toThrow(
+        /连接冷却中/
+      );
+      expect(connectSpy).toHaveBeenCalledTimes(0);
+
+      // 窗口过后：允许真实重试（再次到达底层 connect，协商重试同样可能多次）
+      await new Promise((r) => setTimeout(r, 80));
+      await expect(manager.listTools("cooldown-server")).rejects.toThrowError();
+      expect(connectSpy.mock.calls.length).toBeGreaterThan(0);
     } finally {
       vi.restoreAllMocks();
     }

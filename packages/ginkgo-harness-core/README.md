@@ -134,7 +134,7 @@ ai@4.3 的 `asSchema` 对 zod@4（standard schema）做模型侧 JSON Schema 转
   - 统一事件模型覆盖任务全生命周期；
   - 支持 `createConsoleSink`、`createMetricsSink`（Prometheus 指标）与 `createOtelSink`（OpenTelemetry 分布式链路）。
 - **MCP 客户端统一管理（MCPClientManager）**：
-  - 支持 Stdio / SSE / HTTP 传输协议的连接池管理；
+  - 支持 Stdio / SSE / HTTP 传输协议的连接池管理；连接生命周期两原则——**配置等价的重复注册复用现存条目**（健康连接不因每轮装配被拆掉重连），**连接失败进入冷却窗口快速失败**（窗口 = `timeoutMs`，期间重试即时拒绝不再全额重付超时；窗口过后自动恢复真实重试）；
   - 自动将 MCP 规范转换为 Vercel AI SDK 兼容的 CoreTool 实例。
 
 ---

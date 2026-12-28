@@ -17,6 +17,13 @@ interface ManagedClient {
   connectPromise?: Promise<Client>;
   tools: Tool[];
   status: MCPClientStatus;
+  /**
+   * 上次连接失败时刻（快速失败冷却窗口依据）：连接失败（多为 transport
+   * 错配/服务离线，需 timeoutMs 才能判死）后，冷却窗口内的重试直接拒绝，
+   * 不再每轮重付完整 connect 超时——此前每轮 assembleTurn 都全额重试，
+   * 实测传输错配时 30s/轮 ×N 连续烧掉。
+   */
+  lastConnectFailedAt?: number;
 }
 
 /** 工具调用缺省超时（config.timeoutMs 未声明时） */
@@ -68,7 +75,15 @@ export class MCPClientManager {
    * 注册并配置一个 MCP Server（懒连接或即时连接）
    */
   registerServer(config: MCPServerConfig): void {
-    if (this.servers.has(config.id)) {
+    const existing = this.servers.get(config.id);
+    if (existing) {
+      // 配置等价（同 id 且配置 JSON 形态一致）→ 复用现存条目：连接、工具
+      // 缓存与状态全部保活。此前无条件 disconnect 重建——而 turnAssembly
+      // 每轮 assembleTurn 都会 registerServers，健康连接被每轮拆除（传输
+      // 正常时白付重连 RTT；传输错配时每轮重付完整 timeoutMs）。
+      if (JSON.stringify(existing.config) === JSON.stringify(config)) {
+        return;
+      }
       this.disconnect(config.id).catch(() => {});
     }
     this.servers.set(config.id, {
@@ -109,6 +124,22 @@ export class MCPClientManager {
       return managed.connectPromise;
     }
 
+    // 连接失败冷却窗口内的重试快速失败：上次刚以 timeoutMs 判死的连接
+    // （服务离线/transport 错配）不可能在窗口内自愈，重试只会让每轮
+    // assembleTurn 都重付完整超时。窗口取 config.timeoutMs（与判死耗时
+    // 同量级），窗口过后首次调用允许真实重试（自愈/配置修复即时生效）。
+    const cooldownMs = managed.config.timeoutMs ?? DEFAULT_OP_TIMEOUT_MS;
+    if (
+      managed.lastConnectFailedAt !== undefined &&
+      Date.now() - managed.lastConnectFailedAt < cooldownMs
+    ) {
+      throw new Error(
+        `[MCP] 服务 [${serverId}] 连接冷却中（上次失败: ${
+          managed.status.lastError ?? "未知"
+        }），${cooldownMs}ms 窗口后重试`
+      );
+    }
+
     managed.connectPromise = (async () => {
       try {
         const { client, activeTransport } =
@@ -120,6 +151,8 @@ export class MCPClientManager {
         managed.config.transport = activeTransport;
         managed.status.lastConnectedAt = Date.now();
         managed.status.lastError = undefined;
+        // 连接成功即出冷却窗口（此前失败标记作废，后续断线重连不受限）
+        managed.lastConnectFailedAt = undefined;
 
         // 自动拉取工具列表（transport 层悬置时同样无限等——挂起时关闭连接并
         // 抛错，避免「已连接但不可用」的僵尸客户端留在池里）
@@ -164,6 +197,8 @@ export class MCPClientManager {
         managed.status.connected = false;
         managed.status.lastError =
           err instanceof Error ? err.message : String(err);
+        // 记录失败时刻：getClient 冷却窗口快速失败的依据（成功连接时清除）
+        managed.lastConnectFailedAt = Date.now();
         throw err;
       } finally {
         managed.connectPromise = undefined;
