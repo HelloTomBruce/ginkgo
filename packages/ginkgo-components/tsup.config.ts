@@ -12,7 +12,6 @@ const external = [
     "lucide-react",
     "radix-ui",
     "react",
-    "recharts",
     "zod",
     /^@ginkgolab\//,
 ];

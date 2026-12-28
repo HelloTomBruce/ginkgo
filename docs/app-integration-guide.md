@@ -137,14 +137,14 @@
   一切领域逻辑经四接缝注入。
 - 依赖方向单向：`apps → app-sdk + 平台服务包`；app 包**禁止**穿透宿主 `src/`（tsconfig
   不得配置 `@/*` 指向宿主；可复用 UI 原语**一律**从 `@ginkgolab/components/ui/*`
-  消费，禁止在应用包内自持拷贝——原语已全量下沉组件包，宿主 `src/components/ui/`
+  消费，禁止在应用包内自持拷贝——原语已全量下沉组件包（`@ginkgolab/components/ui/*`），宿主不再自持
   已删除）。
 - 应用注册只发生在 bootstrap（dev 源码通道 / 安装解析）与 CLI 种子预装器；`src/lib/apps/registry.ts` 是注册表与 `DEFAULT_APP_ID` 唯一定义，`runtimeServers.ts` 只做注册表透传（**零 appId 分支**）。宿主装配链不得静态 import 应用包（唯一白名单：dev 源码通道两文件）。
 
 ## 2. 应用包结构标准
 
 ```text
-packages/apps/app-`<id>`/
+插件树 `apps/<enc-id>/`（npm 安装布局）
 ├── package.json          # dev exports → src；publishConfig.exports → dist
 │                          # 根出口 "." → install；子出口：./manifest / ./server / ./install /
 │                          # ./definition / ./client / ./client-runtime（可选）/ ./isomorphic（可选）
@@ -574,7 +574,7 @@ server: {
 - **留痕**：报告写入 `config/apps.json` 的 `envCheckSnapshot`（审计用）；
 - **渲染**：宿主 `EnvCheckMatrix` 纯数据驱动（icon/颜色/文案全由 item status 决定），应用零 UI 代码。
 
-参照消费者：`packages/apps/app-video`（首个消费方——Node 硬门槛 + 依赖树版本验货为 required，ffmpeg/浏览器为降级项）。未声明本契约的应用零回归（跳过校验）。
+参照消费者：外仓应用（如演示/视频应用）——Node 硬门槛 + 依赖树版本验货为 required，ffmpeg/浏览器为降级项。未声明本契约的应用零回归（跳过校验）。
 
 ### 4.9 权限声明与工具门禁（权限模型 v2 · strict default-deny）
 
@@ -803,7 +803,7 @@ interface AppHttpHandler {
 
 ## 7. 注册与运行时装配
 
-1. **新增应用**：新建 `packages/apps/app-<id>/` 包，提供 index（dev client 完整定义）与 install（server/安装全量定义）；把 package 加入 `src/lib/apps/workspaceAppsClientDev.ts`（index）与 `src/lib/apps/workspaceAppsInstallDev.ts`（install）映射，并在 `config/apps.json` 增加条目。
+1. **新增应用**：在外仓 `ginkgo-apps/apps/<id>/` 新建应用包（或宿主 `packages/apps/` 内置形态），提供 index（dev client 完整定义）与 install（server/安装全量定义）；安装/接入流程见本指南 §3 与「探索与管理应用中心」。
 2. **dev 注册**：浏览器侧 `registerWorkspaceAppsForClient` 注册 index（含真实插槽组件）；服务端 bootstrap 加载 `workspaceAppsInstallDev` 并用 install 定义富化同一 `appRegistry` 条目的 server 契约。
 3. **安装态注册**：CLI/应用中心把包装进 plugins 树后，bootstrap 从包根 `"."` 加载 install 定义；插槽组件由 `clientEntry` IIFE 下发合并。
 4. **查询**：`resolveRuntimeServer(appId)` 只是 `appRegistry.getEnabled(appId)?.server` 的透传，不需要、也不允许在宿主写 appId 分支。`analyze` 统一读取 `resolveAppPrompt` / `resolveAppTools` / `deliverable` / `onTaskFinish`。
@@ -816,7 +816,7 @@ interface AppHttpHandler {
   工具装配降级 / 跨源注册 / plan·build(+confirm) prompt / pendingPlan 与结构化载荷交接 / 认证口径注入）。
 - **平台机制回归**：`packages/ginkgo-llm/src/handler.test.ts` + `evals/trajectories.test.ts`
   用 `resolveAppTools`/`resolveAppPrompt` stub 驱动（机制与领域解耦验证）。
-- **真实模型评测（Tier B）**：`src/evals/tier-b.real-model.test.ts`（应用包内，缺 Key
+- **真实模型评测（Tier B）**：应用包内 `evals/tier-b.real-model.test.ts`（缺 Key
   自动跳过）：在应用工程内运行其评测脚本。prompt/模型变更前后各跑一次，对比基线合规率与成本。
 - few-shot 示例与组件 schema 的一致性由 `promptExamples.test.ts` 守护（createParser
   全量解析）。

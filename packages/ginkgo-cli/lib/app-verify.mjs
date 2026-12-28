@@ -839,6 +839,107 @@ export async function verifySource(appRoot, contract) {
   return issues;
 }
 
+// ===== C5：bundledDeps ↔ 产物外部 import 一致性（自写 tsup 绕过预设的检查面）=====
+// esbuild 产物一个 import 一行；扫描外部裸包说明符，对照 manifest.bundledDeps：
+// - bundledDeps 条目出现在外部 import = 「声明内联但实际外置」（漂移/绕过预设）
+// - @ginkgolab/* 与 react 系为 runtime 供给面（合法 external，不算漂移）
+
+const BUNDLED_SCAN_ENTRIES = ["install.js", "server.js", "manifestMeta.js"];
+
+const BUNDLED_SPECIFIER_PATTERNS = [
+  /(?:^|\n)\s*(?:import|export)\b[^\n]*?\bfrom\s*["']([^"']+)["']/g,
+  /(?:^|\n)\s*import\s*["']([^"']+)["']/g,
+  /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g,
+];
+
+function packageRootOfSpec(spec) {
+  return spec.startsWith("@") ? spec.split("/").slice(0, 2).join("/") : spec.split("/")[0];
+}
+
+/** 扫描 dist 目录下产物 js 的外部裸包说明符（esbuild 产物形态）。
+ *  仅扫**服务端入口**（install/server/manifestMeta——含 @ginkgolab/* 内联面）；
+ *  client.js 是浏览器 IIFE，其 external 全是 runtime 供给面（react 系/shims），
+ *  不在本扫描范围。node 内置模块（裸名与 node: 前缀）一律滤除。 */
+export async function scanDistExternals(distDir) {
+  const out = new Map(); // root -> 首个出现文件（诊断用）
+  const SERVER_ENTRY_RE = /^(install|server|manifestMeta)(\.js|\.[A-Za-z0-9]+\.js)$/;
+  const NODE_BUILTIN = new Set(["fs", "path", "os", "process", "stream", "events", "crypto", "url", "util", "child_process", "http", "https", "zlib", "buffer", "string_decoder", "timers", "net", "tls", "dns", "readline", "assert", "async_hooks", "worker_threads", "inspector", "module", "querystring", "perf_hooks", "v8", "vm", "tty", "constants", "sys"]);
+  let files = [];
+  async function walk(dir) {
+    let entries;
+    try {
+      entries = await fs.readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) await walk(full);
+      else if (e.name.endsWith(".js") && SERVER_ENTRY_RE.test(e.name)) files.push(full);
+    }
+  }
+  await walk(distDir);
+  const sources = await Promise.all(
+    files.map((f) => fs.readFile(f, "utf-8").catch(() => "")),
+  );
+  for (const src of sources) {
+    for (const re of BUNDLED_SPECIFIER_PATTERNS) {
+      for (const m of src.matchAll(re)) {
+        const spec = m[1];
+        if (!spec || spec.startsWith(".") || spec.startsWith("/")) continue;
+        const root = packageRootOfSpec(spec);
+        if (root === "@ginkgolab" + "/" + "app-sdk" + "" ) { /* app-sdk 可能内联也可能供给，不预设 */ }
+        if (NODE_BUILTIN.has(root) || root.startsWith("node:")) continue;
+        if (!out.has(root)) out.set(root, path.relative(distDir, files[sources.indexOf(src)] ?? distDir));
+      }
+    }
+  }
+  return out;
+}
+
+
+/**
+ * bundledDeps 一致性（build/tarball 模式调用，C5 检查面）：
+ * - bundledDeps 条目若出现在产物外部 import → error「声明内联但实际外置」
+ *   （不经 app-build 预设手写 tsup 时典型的绕过形态；预设的
+ *   assertBundledDeps 在构建期等价拦截，本检查让 verify 成为第二道闸）
+ */
+export async function verifyBundledConsistency(appDir, manifest, error) {
+  const distDir = path.join(appDir, "dist");
+  if (!fssync.existsSync(distDir)) return;
+  let pkg;
+  try {
+    pkg = JSON.parse(await fs.readFile(path.join(appDir, "package.json"), "utf-8"));
+  } catch (e) {
+    // C8 教训同款：静默 return 掩盖写面错误——这里显式留痕后仍跳过（外层
+    // 已有 pkg.name 检查），但错误不再无声
+    console.error("[verifyBundled] package.json 读取失败，跳过 bundled 一致性:", e.message.slice(0, 80));
+    return;
+  }
+  const externals = await scanDistExternals(distDir);
+  const bundled = new Set(manifest.bundledDeps ?? []);
+  // runtime 供给面：宿主/运行时保证可解析的合法 external
+  // 宿主强供给面（无需 dependencies 声明即保证可解析；@ginkgolab/* 与
+  // Tier 2/3 一律走 dependencies 声明判定——声明即供给契约）
+  const SUPPLIED = new Set(["react", "react-dom", "lucide-react"]);
+  for (const [root, file] of externals) {
+    if (bundled.has(root)) {
+      error(
+        "deps.bundled",
+        `manifest.bundledDeps 声明内联 "${root}"，但产物外部 import 了它（${file}）——声明与产物不一致：预设断言被绕过（自写 tsup）或构建配置漂移。请恢复 @ginkgolab/app-build 预设或同步 bundledDeps`
+      );
+    }
+    const declaredDep = (pkg.dependencies ?? {})[root] !== undefined;
+    if (!SUPPLIED.has(root) && !declaredDep) {
+      error(
+        "deps.supply",
+        `产物外部 import "${root}"（${file}）但既非 runtime 供给面也未在 dependencies 声明（Tier 2/3 外置契约）——安装形态运行期必炸`
+      );
+    }
+  }
+}
+
+
 // ===== 模式二：build + IIFE（jsdom+vm 真实求值） =====
 
 /** 探测式运行时桩：求值期可用的最小 __GINKGO_RUNTIME__ 能力面 */
@@ -968,6 +1069,9 @@ export async function verifyBuildIife(appRoot, options = {}) {
       return issues;
     }
   }
+
+  // B2.5 bundledDeps ↔ 产物一致性（C5：自写 tsup 绕过预设的第二道闸）
+  await verifyBundledConsistency(appRoot, manifest, error);
 
   // B3 读产物
   let code;
@@ -1197,6 +1301,9 @@ export async function verifyTarball(appRoot, options = {}) {
     return { issues, artifact };
   }
   const definition = mod?.default ?? mod;
+
+  // C5 bundledDeps ↔ 产物一致性扫描（definition 就绪后；appDir = 安装布局）
+  await verifyBundledConsistency(appDir, definition.manifest, error);
   if (!definition?.manifest || typeof definition !== "object") {
     restoreHome();
     error("tarball.load", `安装根出口默认导出不是 AppPackageDefinition（缺 manifest）：${installEntry}`);

@@ -316,7 +316,7 @@ build.onResolve({ filter: /^@openuidev\/react-lang$/ }, () => ({
 ```
 
 ```ts
-// src/shims/reactLang.ts（官方分发版 = @ginkgolab/app-build/shims，勿自持副本）
+// @ginkgolab/app-build/shims/reactLang.ts（官方分发版，勿自持副本）
 const rt = (globalThis as any).__GINKGO_RUNTIME__;
 export const createLibrary = rt.createLibrary;
 export const defineComponent = rt.defineComponent;
@@ -416,4 +416,4 @@ colSpan 提升至 7 或拆分为独立整行`。
 | [theme-tokens.md](./theme-tokens.md) | 颜色/动效 token（组件取色规范） |
 | `packages/ginkgo-components/README.md` | 引擎实现细节、共享 UI 原语、`primitives/` 约束 |
 | `packages/ginkgo-app-sdk/README.md` | `uiSpecLibrary` / `clientEntry` 契约定义 |
-| `packages/apps/app-ppt/README.md` | 首个完整消费案例（版式预览） |
+| 外仓 `ginkgo-apps/apps/ppt` README | 首个完整消费案例（版式预览） |

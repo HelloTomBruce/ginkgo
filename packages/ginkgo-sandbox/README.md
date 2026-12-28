@@ -15,31 +15,24 @@ const tools = createSandboxTools({
 });
 ```
 
-## 两个正交维度
+## 能力边界（permission 档位，`createSandboxTools` 唯一维度）
 
-### preset —— 工具丰富度
-
-| 预设 | 工具集 |
+| 档位 | 装配工具 |
 | --- | --- |
-| `"atomic"`（默认） | `read_file` / `write_file` / `edit_file` / `run_command` 四把原子工具 |
-| `"explorer"` | atomic + `list_dir`（只读目录树浏览，自动过滤 node_modules 等） |
+| `"full"`（默认） | `read_file` / `list_dir` / `write_file` / `edit_file` / `run_command` / `checkpoint` |
+| `"readonly"` | **只装配**只读工具：`read_file` / `list_dir` / `request_build_permission`（提权申请）——写文件与 shell 不出现，工具集即能力边界，模型幻调未装配工具会收到「工具不存在 + 可用工具列表」反馈（编排层 repair 链路）并自我调整 |
 
-### permission —— 能力边界
+历史形态的 `preset`（atomic/explorer 分档）已移除——`list_dir` 并入全档装配（规划期看目录结构是刚需）。路径安全经共享 realpath 守卫（`@ginkgolab/app-sdk/fs-guard`，research S1 升级后 symlink 逃逸已封堵）。
 
-| 档位 | 行为 |
-| --- | --- |
-| `"full"`（默认） | 全量工具 |
-| `"readonly"` | **只装配**只读工具（`read_file`，explorer 时含 `list_dir`）；写文件与 shell 不出现——工具集即能力边界，模型幻调未装配工具会收到「工具不存在 + 可用工具列表」反馈（编排层 repair 链路）并自我调整 |
-
-「会话阶段 → 权限档位」的映射属**应用策略**（如 plan → readonly），本包不消费 mode、不感知应用语义。
+「会话阶段 → 权限档位」的映射属**应用策略**（如 plan → readonly，`permissionForMode`），本包不消费 mode、不感知应用语义。
 
 ## 工具说明 prompt 片段
 
 ```ts
 import { sandboxToolsPromptSection } from "@ginkgolab/sandbox";
 
-// 与 createSandboxTools 的 preset/permission 同源拼接进应用 system prompt
-const section = sandboxToolsPromptSection("atomic", "readonly");
+// 与 createSandboxTools 的 permission 同源拼接进应用 system prompt
+const section = sandboxToolsPromptSection("readonly");
 ```
 
 刻意精简（反保姆式说教）：工具参数 schema 对模型完整可见（经 harness-core 的 `zodTool` 包装），组合用法模型已充分掌握；readonly 档位会说明只读边界与「确认后解锁」路径。

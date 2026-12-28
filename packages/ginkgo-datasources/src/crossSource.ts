@@ -81,7 +81,8 @@ function parseMappingsFromFile(configPath: string): MappingEntry[] {
     if (!parsed || typeof parsed !== "object") return [];
     const obj = parsed as Record<string, unknown>;
 
-    // 旧版顶层 pair：给旧格式条目补齐源 id
+    // @deprecated 旧版顶层 pair（0.5 前格式）——兼容回落，计划 0.6 移除
+    // （退役追踪：research 清单 H4/H5；移除前须确认无存量 config 条目）
     const legacyPair = obj.pair as Record<string, unknown> | undefined;
     const legacyProjectSource =
       typeof legacyPair?.projectSource === "string"
@@ -99,6 +100,8 @@ function parseMappingsFromFile(configPath: string): MappingEntry[] {
       const e = m as Record<string, unknown>;
       const projectSource = e.projectSource ?? legacyProjectSource;
       const repoSource = e.repoSource ?? legacyRepoSource;
+      // @deprecated zentaoProjectId/gitlabProject 旧字段名（0.5 前格式）——
+      // 兼容回落，计划 0.6 移除（research 清单 H4/H5）
       const project = e.project ?? e.zentaoProjectId;
       const repo = e.repo ?? e.gitlabProject;
       const projectName = e.projectName ?? e.zentaoProjectName;

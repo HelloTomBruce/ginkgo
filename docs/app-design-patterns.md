@@ -4,7 +4,7 @@
 > 与[应用接入规范](./app-integration-guide.md)互补：那份讲「怎么接线」，这份讲「怎么设计」。
 > 每条模式都标注了出处（真实事故或验证场景），不是理论推演。
 
-**参照实现**：[`packages/apps/app-ppt`](https://github.com/ginkgo-ai/ginkgo/tree/main/packages/apps/app-ppt)（演示工坊）——本文所有模式均在其中落地并有测试锚点。
+**参照实现**：演示工坊应用（外仓 `ginkgo-apps/apps/ppt`）——本文所有模式均在其中落地并有测试锚点。
 
 ---
 

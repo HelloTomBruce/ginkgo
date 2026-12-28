@@ -95,3 +95,23 @@ jobs:
       # 产物上验证运行链与导出面；公网版步骤需等待 npm validating 传播
       # （实测最长 58 分钟），且失败会诱导误重跑发布（版本已存在假失败）。
       # 上线核验改由人工：tarball 直链 200 即为准。）
+
+      # F1（research 清单）：发布后公网核验回路——轮询 tarball 直链最长 10 分钟
+      # （npm validating 传播期内 404 属正常）。核验失败只出 warning 不 fail：
+      # 失败常见于传播慢，fail 会诱导误重跑发布（版本已存在假失败）；但告警
+      # 确保不再纯依赖人工记得查。
+      - name: 公网核验（tarball 直链轮询，失败仅告警）
+        if: always()
+        run: |
+          PKG_VER=$(node -p "require('./packages/ginkgo-cli/package.json').version")
+          URL="https://registry.npmjs.org/@ginkgolab/cli/-/cli-${PKG_VER}.tgz"
+          for i in $(seq 1 10); do
+            sleep 60
+            CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 20 "$URL")
+            if [ "$CODE" = "200" ]; then
+              echo "✅ 公网 tarball 直链 200（第 ${i} 分钟）：$URL"
+              exit 0
+            fi
+            echo "第 ${i} 分钟：HTTP $CODE（validating 传播中，继续等待）"
+          done
+          echo "::warning::10 分钟内公网 tarball 直链未 200——请人工核验 npm 上架状态后再决定是否重试（直链 404 + packument 无该版本 ≠ 发布失败）"

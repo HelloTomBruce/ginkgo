@@ -1,6 +1,6 @@
 # @ginkgolab/components
 
-UiSpec 规范展示组件库：聚合展示组件、分析布局模板、图表注册表、筛选联动总线与容错基础设施，经 `createLibrary` 导出为 `analyticsLibrary`，供应用端及大模型流式渲染器消费。
+平台级组件库，三个职责面：**UiSpec 渲染**（展示组件/分析布局模板/容错基础设施，经 `createLibrary` 导出 `analyticsLibrary`，供应用端及大模型流式渲染器消费）、**UI 原语**（`./ui/*` ——宿主与应用包统一消费的通用组件，含 Radix compound 形态与自绘形态）、**主题 token**（`theme.css` 纯 CSS token，全平台唯一颜色事实来源）。
 
 ## 出口分层（强约束，layering-guard 测试固化）
 

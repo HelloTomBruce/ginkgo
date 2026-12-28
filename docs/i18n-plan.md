@@ -168,7 +168,7 @@ interface AppMessages {
 
 ## 5. 第三条轴：AI 输出语言
 
-`packages/apps/app-analytics/src/server/index.ts` 里的会话压缩器即典型硬编码：「把下面的会话历史压缩成一份中文摘要（不超过 1200 字）」。
+analytics 服务端的会话压缩器（现外仓 `ginkgo-apps/apps/analytics`）即典型硬编码：「把下面的会话历史压缩成一份中文摘要（不超过 1200 字）」。
 
 方案：locale 随请求透传（请求头 `x-ginkgo-locale`），应用在 `buildSystemPrompt` 内按 locale 追加语言指令；压缩器这类非交互提示词同样按 locale 选分支。
 
@@ -233,7 +233,7 @@ interface AppMessages {
 `i18n-guard` 只覆盖 `src/components/**/*.tsx`。**不在扫描范围内的用户可见文案仍然存在**，
 必须当作 P1 欠账而不是"已完成"：
 
-- `src/hooks/useDashboardActions.ts`、`src/hooks/useChatSessionController.ts` 等
+- `src/hooks/useChatSessionController.ts` 等
   `"use client"` hook 里还有 **40 条 `toast("…")` 字面量中文**（看板钉选/画布刷新/暂停生成等），
   英文界面下仍显示中文；
 - 这些 hook 由组件调用，文案不经过组件文件，因此**守卫绿 ≠ 全站双语**。
