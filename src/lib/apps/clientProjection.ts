@@ -1,4 +1,5 @@
 import type { AppClientContract } from "@ginkgolab/app-sdk";
+import { auditApprovalRules } from "@ginkgolab/app-sdk";
 
 /**
  * 契约字段处置登记表（W6d，2026-12 评审）：**新增 AppClientContract 字段必须在这里
@@ -30,7 +31,7 @@ const FIELD_DISPOSITION = {
   // ---- derived：由专用逻辑生成（存在性归一 / 函数剥离）----
   hasWorkspace: "derived",
   hasInputAccessory: "derived",
-  approvalRules: "derived", // 剥离 condition 函数后透传
+  approvalRules: "derived", // 收敛纯 JSON 数据面（Q6.1）：condition-only/非法规则显式拒绝+告警，argsMatch 规则透传
   sidebarQuickActions: "derived", // 剥离 onClick/Component 后按宿主能力过滤
   // ---- drop：不可序列化或宿主暂不渲染 ----
   WorkspaceComponent: "drop",
@@ -60,8 +61,10 @@ const DATA_FIELDS = Object.entries(FIELD_DISPOSITION)
  * - 组件引用剥离，并按存在性归一 hasWorkspace/hasInputAccessory（宿主渲染工作台
  *   面板要求组件存在，归一避免出现空转切换钮）；
  * - resolvePresetQueries 函数剥离——客户端回落静态 presetQueries（契约既定语义）；
- * - approvalRules 剥离 condition 函数——投影后的规则语义为「该工具全部调用均需
- *   人工审批」（声明式语义，client 端无函数执行能力）；
+ * - approvalRules 经 auditApprovalRules 收敛纯 JSON 数据面（Q6.1 / TASK-119）：携带
+ *   condition 函数态的规则**显式拒绝**（告警 + 升级指引），不再静默退化为「该工具
+ *   全部调用均需审批」；非法 pattern / 形状残缺的规则同样丢弃 + 告警（该 rule 失效，
+ *   不是静默放行）；合法规则以 argsMatch 纯 JSON 形态透传（id 保留，Q6.1 双向可解析）；
  * - sidebarQuickActions 剥离 onClick/Component——剥离后两者皆无的条目由宿主内置
  *   能力 key 解析，声明了 Component/onClick 的条目整体丢弃（宿主无法渲染）；
  * - settingsSections / uiSpecLibrary / MessageBlockExtension 整体丢弃——组件与
@@ -110,12 +113,7 @@ export function buildClientProjection(
       (hasInputAccessoryComponent || hasClientEntry),
     ...(client.approvalRules !== undefined
       ? {
-          approvalRules: client.approvalRules.map((rule) => {
-            // condition 函数不可序列化：投影语义为「该工具全部调用均需审批」
-            const { condition: _condition, ...rest } = rule;
-            void _condition;
-            return rest;
-          }),
+          approvalRules: projectApprovalRules(client.approvalRules),
         }
       : {}),
     ...(client.sidebarQuickActions !== undefined
@@ -135,4 +133,54 @@ export function buildClientProjection(
   };
 
   return projection;
+}
+
+// ===== approval DSL 纯 JSON 收敛（Q6.1 / TASK-119）=====
+
+const projectionApprovalWarnings = new Set<string>();
+
+/**
+ * 投影面 approval rule 收敛：四面共用分类器（auditApprovalRules）统一处置——
+ * - 合法规则 → 纯 JSON 数据面透传（condition 函数态剥离，argsMatch 权威）；
+ * - 仅 condition 函数态 → **显式拒绝**（不再静默退化为「全量拦截」）：告警 +
+ *   argsMatch 升级指引，规则不进投影；
+ * - 非法 pattern / 形状残缺 → 告警 + 该规则失效（不是静默放行，也不是全量拦截）。
+ */
+function projectApprovalRules(
+  rules: AppClientContract["approvalRules"]
+): AppClientContract["approvalRules"] {
+  const audit = auditApprovalRules(rules);
+  for (const entry of audit.conditionForm) {
+    // 仅 condition 函数态的规则由下方 reject 级 issue 告警（含升级指引），此处不重复；
+    // condition+argsMatch 并存的规则在此提示「dev condition 优先语义不随投影存活」。
+    if (!entry.rule.argsMatch) continue;
+    warnApprovalProjectionOnce(
+      entry.index,
+      entry.rule,
+      `同时声明了 condition 与 argsMatch：condition 函数态不随投影存活（不可序列化），` +
+        `投影面以 argsMatch 为权威；workspace 运行仍以 condition 优先（deprecated 兼容）。`
+    );
+  }
+  for (const issue of audit.issues) {
+    if (issue.severity === "reject") {
+      warnApprovalProjectionOnce(issue.index, undefined, issue.message);
+    }
+  }
+  return audit.data;
+}
+
+function warnApprovalProjectionOnce(
+  index: number,
+  rule: { toolName?: string } | undefined,
+  message: string
+): void {
+  const key = `${rule?.toolName ?? "(anonymous)"}#${index}`;
+  if (projectionApprovalWarnings.has(key)) return;
+  projectionApprovalWarnings.add(key);
+  console.warn(`[approval] 投影面审批规则 [${key}] ${message}`);
+}
+
+/** 测试用：清空投影审批告警去重表 */
+export function resetProjectionApprovalWarningsForTesting(): void {
+  projectionApprovalWarnings.clear();
 }

@@ -1,5 +1,17 @@
 import fs from "node:fs/promises";
-import { buildGenericSummaryPrompt, createAnalyzeHandler } from "@ginkgolab/llm";
+import {
+  buildGenericSummaryPrompt,
+  createAnalyzeHandler,
+  type AnalyzeHandlerOptions,
+  type SessionContextMeta as LlmSessionContextMeta,
+} from "@ginkgolab/llm";
+import {
+  probeV2,
+  type AppServerContext,
+  type AppSessionContextChannel,
+  type AppSessionContextMeta,
+  type AppSessionContextUpdateResult,
+} from "@ginkgolab/app-sdk";
 import { channelsFor } from "@/lib/apps/appContextChannels";
 import {
   compositeSink,
@@ -8,7 +20,11 @@ import {
   ModelPricingTable,
 } from "@ginkgolab/harness-core";
 import { getMcpManager, loadMcpServers } from "@/lib/mcpStore";
-import { sessionStore } from "@/lib/sessionStore";
+import {
+  partitionContextKeys,
+  SESSION_HOST_CONTEXT_KEYS,
+  sessionStore,
+} from "@/lib/sessionStore";
 import { appRegistry, DEFAULT_APP_ID } from "@/lib/apps/registry";
 import { gateAppTools } from "@/lib/apps/permissionGate";
 import { resolveRuntimeServer } from "@/lib/apps/runtimeServers";
@@ -49,6 +65,166 @@ const devModeAuthenticate = async () => ({ principal: "anon" });
 export const analyzeMetrics = createMetricsSink();
 
 /**
+ * onTaskFinish 宿主转发段 outcome 遥测（TASK-124 · O5 等价 result contract）：
+ * T0.4 F6——转发链 fire-and-forget 吞错，坏 hook 无法被发现。本段把「转发是否
+ * 送达 + 应用钩子是否执行成功」以 `[hook-outcome]` 前缀结构化 JSON 落日志
+ * （ok/ok:false 分别走 stdout/stderr，前缀同构可 grep）；hook 内部失败记录后
+ * **重抛**，由 llm 段（finishPipeline，带 runId 的 HOOK_OUTCOME 遥测事件）接力
+ * 记录链路终态——两段覆盖 finishPipeline→analyzeRuntime→resolveRuntimeServer
+ * 全链，失败不再静默。fire-and-forget 语义保持：本段不阻塞流，异常最终由
+ * finishPipeline 的 catch 收口。
+ *
+ * beforeTerminal/afterTerminal 拆分评估（O5）：当前消费者（analytics pendingPlan
+ * 登记 + 组件使用遥测）全部是「流已终结后」的收尾动作，单钩子 + 本 outcome
+ * result contract 已覆盖，不做双钩子拆分（D3 纪律，避免过度工程）。
+ */
+export type TaskFinishEvent = Parameters<
+  NonNullable<AnalyzeHandlerOptions["onTaskFinish"]>
+>[0];
+
+export function createTaskFinishForwarder(): (
+  event: TaskFinishEvent
+) => Promise<void> {
+  return async (event) => {
+    const startedAt = Date.now();
+    // runId 在宿主段不可得（AppTaskFinishEvent 契约不携带），以 sessionId/appId
+    // 关联 llm 段遥测；契约补 runId 留待后续演进（见待裁决项）。
+    const emitOutcome = (ok: boolean, extra: Record<string, unknown>): void => {
+      const line = JSON.stringify({
+        hook: "onTaskFinish",
+        stage: "host-forward",
+        appId: event.appId,
+        sessionId: event.sessionId ?? null,
+        ok,
+        ...extra,
+        durationMs: Date.now() - startedAt,
+      });
+      if (ok) console.log(`[hook-outcome] ${line}`);
+      else console.warn(`[hook-outcome] ${line}`);
+    };
+    const appHook = resolveRuntimeServer(event.appId)?.onTaskFinish;
+    if (!appHook) {
+      // 配置事实留痕：应用未实现 onTaskFinish（如 general），转发正常完成
+      emitOutcome(true, { handled: false });
+      return;
+    }
+    try {
+      await appHook({
+        appId: event.appId,
+        sessionId: event.sessionId,
+        mode: event.mode,
+        confirm: event.confirm,
+        finalText: event.finalText,
+        // 应用通道 appId 隔离（TASK-123）：转发给应用的 sessions 一律经
+        // 收窄包装（apps[appId] 域读写隔离），与 prompt/tools 接缝同语义。
+        sessions: event.sessions
+          ? scopeAppSessionChannel(event.appId, event.sessions)
+          : event.sessions,
+      });
+      emitOutcome(true, { handled: true });
+    } catch (err) {
+      emitOutcome(false, {
+        handled: true,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      throw err;
+    }
+  };
+}
+
+/**
+ * [context-update] funnel 单点（TASK-124 C0-B / TASK-123 命名空间共用）：
+ * sessions 通道的写入失败（宿主原始通道 + 应用收窄通道）统一经此处落结构化
+ * 遥测（可 grep；ok:false 走 stderr），失败不再静默。channel 字段区分两条
+ * 通道：host-raw = llm/客户端原始通道；app-scoped = 应用 appId 隔离通道。
+ */
+function emitContextUpdateLog(entry: {
+  sessionId: string;
+  appId: string | null;
+  keys: string[];
+  ok: boolean;
+  reason?: string;
+  channel?: "host-raw" | "app-scoped";
+  deniedKeys?: string[];
+}): void {
+  console.warn(`[context-update] ${JSON.stringify(entry)}`);
+}
+
+/**
+ * 应用通道的底层通道形状（结构化最小面）：宿主原始通道（llm 注入面）与
+ * app-sdk AppSessionContextChannel 两条来源都满足。
+ */
+interface SessionChannelLike {
+  getContext(sessionId: string): Promise<unknown>;
+  updateContext(
+    sessionId: string,
+    patch: Record<string, unknown>
+  ): Promise<AppSessionContextUpdateResult | void>;
+}
+
+/**
+ * 应用通道 appId 隔离包装（TASK-123 · O5 键域执法，DEC-1798185079292 收口）：
+ * T0.4 §2.2-1 —— 应用（含第三方安装应用）经共享通道今天就能覆写宿主治理键
+ * （lastPromptTokens/summary…）冒充平台状态。包装后：
+ * - getContext：只返回 context.apps[appId] 域键值（宿主治理键与其他应用域
+ *   一律不可见；会话归属应用 ≠ 通道应用时整体不可见——跨 appId 隔离）；
+ * - updateContext：patch 触碰宿主治理键 → 结构化拒绝（400 + reason，经
+ *   [context-update] funnel 遥测）；其余键收窄落 apps[appId] 域（命名空间
+ *   增量写，域内白名单与 64KB 总量预算由存储层执法）。
+ * 装配点：resolveAppPrompt / resolveAppTools / onTaskFinish 转发三接缝——
+ * llm 内部（turnAssembly/contextProjection/hitl/resumable）仍用原始通道。
+ */
+export function scopeAppSessionChannel(
+  appId: string,
+  channel: SessionChannelLike
+): AppSessionContextChannel {
+  const hostKeySet: ReadonlySet<string> = new Set(SESSION_HOST_CONTEXT_KEYS);
+  return {
+    async getContext(sessionId) {
+      const flat = await channel.getContext(sessionId);
+      if (!flat || typeof flat !== "object" || Array.isArray(flat)) {
+        return undefined;
+      }
+      let owner: string | null = null;
+      try {
+        owner = (await sessionStore.get(sessionId))?.appId ?? null;
+      } catch {
+        owner = null; // 归属回查失败按隔离处理（fail-closed，不漏读）
+      }
+      if (owner !== null && owner !== appId) return undefined;
+      const scoped: Record<string, unknown> = {};
+      for (const [key, value] of Object.entries(flat)) {
+        if (!hostKeySet.has(key)) scoped[key] = value;
+      }
+      if (Object.keys(scoped).length === 0) return undefined;
+      return scoped as AppSessionContextMeta;
+    },
+    async updateContext(sessionId, patch) {
+      const keys = Object.keys(patch);
+      const { hostKeys } = partitionContextKeys(keys);
+      if (hostKeys.length > 0) {
+        const reason = `400: 应用通道（context.apps.${appId}）不得写宿主治理键（context.host 为平台独占域）: ${hostKeys.join(", ")}`;
+        emitContextUpdateLog({
+          sessionId,
+          appId,
+          keys,
+          ok: false,
+          reason,
+          channel: "app-scoped",
+          deniedKeys: hostKeys,
+        });
+        return { ok: false, reason };
+      }
+      // 非宿主键 → 收窄落本应用域（apps[appId] 子树浅合并）
+      return await channel.updateContext(
+        sessionId,
+        { apps: { [appId]: patch } } as Record<string, unknown>
+      );
+    },
+  };
+}
+
+/**
  * 薄壳装配：LLM 编排在 @ginkgolab/llm（领域中立），应用 prompt/工具全部经
  * resolveAppPrompt / resolveAppTools 接缝注入（无 appId 特判：general 的沙箱
  * 工具在应用包内消费 ginkgo-sandbox 能力包装配，宿主只按 needsWorkspace 声明
@@ -67,10 +243,37 @@ export const analyzePOST = createAnalyzeHandler({
   sessions: {
     async getContext(sessionId) {
       const record = await sessionStore.get(sessionId);
-      return record?.context;
+      // 投影面零改动（TASK-123）：record.context 是存储层的扁平合并投影
+      // （host 键 + apps[record.appId] 键）。类型桥：宿主 pendingPlan 契约已
+      // 同步 `| null`（DEC-1798185257155③ null=清除），llm 层同键一行同步属
+      // 越界文件未动（待裁决项）——运行时形状一致，此处显式桥接。
+      return record?.context as LlmSessionContextMeta | undefined;
     },
     async updateContext(sessionId, patch) {
-      await sessionStore.update(sessionId, { context: patch });
+      const keys = Object.keys(patch);
+      const verdict = await sessionStore.update(sessionId, { context: patch });
+      if (verdict.ok) return { ok: true };
+      // C0-B verdict 透传（T0.4 F7 元失败点）：宿主校验拒绝（400 形态非法 /
+      // 413 超限 / 404 会话不存在）此前被当成功吞掉——「静默丢键」的机制入口
+      // 在此闭合。失败落 [context-update] 前缀结构化遥测后向调用方回传
+      // verdict（llm 侧 fire-and-forget 调用方可安全忽略返回值，零破坏）。
+      // appId 不在通道签名上（O5 命名空间迁移前保持），失败路径回查会话记录补齐。
+      let appId: string | null = null;
+      try {
+        appId = (await sessionStore.get(sessionId))?.appId ?? null;
+      } catch {
+        // 回查失败不阻断遥测主字段
+      }
+      const reason = `${verdict.status}: ${verdict.errors.join("; ")}`;
+      emitContextUpdateLog({
+        sessionId,
+        appId,
+        keys,
+        ok: false,
+        reason,
+        channel: "host-raw",
+      });
+      return { ok: false, reason };
     },
   },
   // 计费口径与 tokenizer 映射随存储根解析（不再固定 cwd）：存储根外移后仍读同一份配置
@@ -127,9 +330,9 @@ export const analyzePOST = createAnalyzeHandler({
     const workspace = server.needsWorkspace
       ? await resolveWorkspaceForSession(appId, ctx.sessionId)
       : undefined;
-    // S2/S5 通道注入（default deny，按声明）：storage / mcp 只读目录
-    const channels = channelsFor(appId);
-    return server.buildSystemPrompt({
+    // S2/S5 通道注入（strict default deny，按 grants/trust 裁决）：storage / mcp 只读目录
+    const channels = await channelsFor(appId);
+    const appCtx: AppServerContext = {
       appId,
       sessionId: ctx.sessionId,
       ...(workspace ? { workspace } : {}),
@@ -143,8 +346,20 @@ export const analyzePOST = createAnalyzeHandler({
       activeSources: ctx.activeSources,
       ...(ctx.locale ? { locale: ctx.locale } : {}),
       ...(ctx.outputLocale ? { outputLocale: ctx.outputLocale } : {}),
-      sessions: ctx.sessions,
-    });
+      // 应用通道 appId 隔离（TASK-123 · O5 / DEC-1798185079292）：应用只见
+      // apps[appId] 域，宿主治理键写被结构化拒绝；llm 内部仍用原始通道。
+      // （原「sessions 结构失配窄化断言」随 124 verdict 契约对齐 + 本包装
+      // 类型归位一并移除。）
+      sessions: ctx.sessions
+        ? scopeAppSessionChannel(appId, ctx.sessions)
+        : ctx.sessions,
+    };
+    // TASK-122 试点（单行探针）：装配点同步 toV2 投影——在真实装配形态上验证 V2
+    // 分区可无损投影，新增平铺字段未归组在此即抛（静默漂移 → 装配期显式失败）。
+    // 宿主消费面零切换（返回原 ctx 引用，应用自愿迁移 V2，宿主暂仍产旧形态）；
+    // 逐字段无损断言见本目录 analyzeRuntime.contextv2.test.ts 与 app-sdk
+    // contracts/context.test.ts。
+    return server.buildSystemPrompt(probeV2(appCtx));
   },
   resolveAppTools: async (appId, ctx) => {
     const server = resolveRuntimeServer(appId);
@@ -157,7 +372,7 @@ export const analyzePOST = createAnalyzeHandler({
     const workspace = server.needsWorkspace
       ? await resolveWorkspaceForSession(appId, ctx.sessionId)
       : undefined;
-    const channels = channelsFor(appId);
+    const channels = await channelsFor(appId);
     const tools = await server.getTools({
       appId,
       sessionId: ctx.sessionId,
@@ -170,31 +385,21 @@ export const analyzePOST = createAnalyzeHandler({
       userQuery: ctx.userQuery,
       enabledSources: ctx.enabledSources,
       activeSources: ctx.activeSources,
-      sessions: ctx.sessions,
+      // 应用通道 appId 隔离（与 resolveAppPrompt 同一包装，两接缝语义不漂移）
+      sessions: ctx.sessions
+        ? scopeAppSessionChannel(appId, ctx.sessions)
+        : ctx.sessions,
       ...(ctx.warn ? { warn: ctx.warn } : {}),
     });
 
-    // 权限门禁（模型 v1）：声明了 manifest.permissions 的应用按 toolPermissions
-    // 白名单过滤，未映射的工具一律丢弃；内置应用（未声明）不受影响。
-    const gated = gateAppTools(appId, server.toolPermissions, tools);
-    if (Object.keys(gated.stripped).length > 0) {
-      console.warn(
-        `[analyze] 应用 [${appId}] 有 ${Object.keys(gated.stripped).length} 个工具因权限被剥离:`,
-        gated.stripped
-      );
-    }
+    // 权限门禁（strict default-deny，TASK-116）：third-party 按 apps-state grants
+    // 权威判定，trust 通道（种子/dev）豁免剥离；剥离遥测（[permissions] 结构化
+    // 字段）由 gateAppTools 统一发出，此处不再重复打印。
+    const gated = await gateAppTools(appId, server.toolPermissions, tools);
 
     return gated.tools as Record<string, never>;
   },
-  onTaskFinish: (event) =>
-    resolveRuntimeServer(event.appId)?.onTaskFinish?.({
-      appId: event.appId,
-      sessionId: event.sessionId,
-      mode: event.mode,
-      confirm: event.confirm,
-      finalText: event.finalText,
-      sessions: event.sessions,
-    }),
+  onTaskFinish: createTaskFinishForwarder(),
   telemetry: compositeSink(createConsoleSink(), analyzeMetrics.sink),
 });
 

@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import { getAppsStateFile, writeJsonAtomic } from "@/lib/storagePaths";
+import type { ExecutionTrustClass } from "@ginkgolab/app-sdk";
 import type { AppConfigEntry } from "./registry";
 import { loadAppsConfig, saveAppsConfig, withAppsConfigLock } from "./appConfigServer";
 
@@ -10,7 +11,9 @@ import { loadAppsConfig, saveAppsConfig, withAppsConfigLock } from "./appConfigS
  *   - `config/apps.json` = 纯声明（id/name/package/enabled/seeded）——用户可备份、
  *     可贴 issue、可手改；
  *   - 本文件 = 纯运行态（seedVersion 幂等游标、envCheckSnapshot 审计快照、
- *     installSource/permissions 审计留痕）——机器推进，随存储根走。
+ *     installSource/permissions 审计留痕、grants 运行时授权权威面）——机器推进，
+ *     随存储根走。grants 字段族（RFC-2 §6.1，TASK-114）是 evaluator 唯一读取源，
+ *     与 audit-only `permissions` 双轨并存（F6.1），推导与迁移逻辑见 appGrants.ts。
  *
  * 为什么要分家：seedVersion 随每次种子推进、快照随安装写入——它们住在声明配置里
  * 时，seeds 投影必须靠**黑名单剥离**防止本机状态烘进发布包（黑名单的失败模式是
@@ -33,11 +36,77 @@ export const RUNTIME_FIELD_KEYS = [
 
 export type AppRuntimeFieldKey = (typeof RUNTIME_FIELD_KEYS)[number];
 
-/** 运行态字段值类型（与 AppConfigEntry 上的历史字段形状逐一对应） */
-export type AppRuntimeStateEntry = Pick<AppConfigEntry, AppRuntimeFieldKey> & {
-  /** 最后写入时间（审计） */
-  updatedAt?: string;
-};
+// ========== grants 状态模型（RFC-2 §6.1 schema 草案，TASK-114 落位） ==========
+
+/**
+ * grants 状态字段全集（展示投影的事实来源）。
+ *
+ * 为什么不并入 `RUNTIME_FIELD_KEYS`：那四个键是 config 条目上的**历史**运行态
+ * 字段（D2 分家前的遗留形态，registry.ts 的 AppConfigEntry 镜像承载迁移与
+ * 兼容读窗口）——grants 是全新键族，从未写在 config 上，无需 config 侧迁移/
+ * 兜底循环；展示投影经本常量在 `mergeAppStateIntoEntries` 单独并入。
+ */
+export const GRANTS_FIELD_KEYS = [
+  "grantsVersion",
+  "grantedPermissions",
+  "fullAccess",
+  "sourceChannel",
+  "grantsSource",
+  "grantsUpdatedAt",
+] as const;
+
+export type AppGrantsFieldKey = (typeof GRANTS_FIELD_KEYS)[number];
+
+/** grants 最后写入来源（审计；RFC-2 §6.1） */
+export type AppGrantsWriteSource =
+  | "install"
+  | "update"
+  | "bootstrap-derive"
+  | "rollback-restore";
+
+/**
+ * RFC-2 §6.1 schema 草案：宿主内部形状（**不进 app-sdk L0**，RFC §1.1）。
+ *
+ * 权威面语义（F6.1）：`grantedPermissions` 是用户确认的运行时授权集合——
+ * evaluator（TASK-116）唯一读取源；`manifest.permissions` 回归纯声明面。
+ * audit-only `permissions` 快照保留现状（键名/语义/写点零变化），两轨并存：
+ * 「曾经确认过什么」（audit 历史并集）与「当前授权什么」（grants）分离
+ * （RFC-2 §6.2 情形 2 审计列）。
+ */
+export interface AppGrantsState {
+  /**
+   * grants 代际 = 绑定的包版本（package.json 事实，F5.3）。
+   * 与包代际**成对写入**（F6.3.1：同一 `replaceAppState` 调用内落盘，原子）；
+   * 启动期发现 grantsVersion ≠ 盘上版本 → 情形 4 重推导 + 一次性迁移信号，
+   * 不静默沿用失配 grants（`appGrants.ts` reconcileAppGrants）。
+   */
+  grantsVersion?: string;
+  /**
+   * 用户确认的运行时授权集合（权威面；evaluator 唯一读取源，F6.1）。
+   * undefined + fullAccess=true = 全权通配（一切权限要求放行）。
+   * 第三方通道 grants=[] = 全剥（D1，fail-closed）；platform-seed/dev 通道
+   * 照实记录但不参与剥离判定（F6.8——trust 豁免面归 TASK-115，本卡只记录通道）。
+   */
+  grantedPermissions?: string[];
+  /**
+   * 「未声明权限 = 本机完整访问权」的显式确认（RFC-2 §6.2 情形 3 / 安装 W3-L1）。
+   * 现状该确认零持久化（RFC-2 §2 A5 全仓零痕迹）——本字段首次补上落痕。
+   */
+  fullAccess?: boolean;
+  /** 装载通道留痕（词汇 = L0 ExecutionTrustClass 四值；豁免判定归 TASK-115） */
+  sourceChannel?: ExecutionTrustClass;
+  /** grants 最后写入来源（审计） */
+  grantsSource?: AppGrantsWriteSource;
+  /** grants 最后写入时间（审计） */
+  grantsUpdatedAt?: string;
+}
+
+/** 运行态字段值类型（历史 config 字段 + grants 权威字段族的并集） */
+export type AppRuntimeStateEntry = Pick<AppConfigEntry, AppRuntimeFieldKey> &
+  AppGrantsState & {
+    /** 最后写入时间（审计） */
+    updatedAt?: string;
+  };
 
 export interface AppsStateFile {
   version: 1;
@@ -160,9 +229,18 @@ export async function mergeAppStateIntoEntries<
   return entries.map((entry) => {
     const fromState = state.apps[entry.id] ?? {};
     const merged = { ...entry } as T & AppRuntimeStateEntry;
+    // 历史 config 运行态字段（state 优先，config 条目兜底）
     for (const key of RUNTIME_FIELD_KEYS) {
       if (merged[key] === undefined && fromState[key] !== undefined) {
         (merged as Record<string, unknown>)[key] = fromState[key];
+      }
+    }
+    // grants 权威字段族（只来自 state——config 上从未存在 grants 键）
+    const target = merged as Record<string, unknown>;
+    const source = fromState as Record<string, unknown>;
+    for (const key of GRANTS_FIELD_KEYS) {
+      if (target[key] === undefined && source[key] !== undefined) {
+        target[key] = source[key];
       }
     }
     return merged;

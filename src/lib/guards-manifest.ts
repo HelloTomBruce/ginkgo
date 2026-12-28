@@ -115,6 +115,15 @@ export const GUARDS: GuardEntry[] = [
     protects: '"use client" 渲染面禁 import ./server isomorphic 面（RSC 双面安全）',
     layer: "L2",
   },
+  {
+    // TASK-115（trust class 显式化）守卫文件补登记（RFC-2 F4.4/F6.8/DEC-1798179612172）；
+    // 115 结单时漏登记，TASK-117/118 全量回归时由元守卫反向网暴露，代为补齐
+    file: "src/lib/apps/trustClass.guard.test.ts",
+    title: "trust class 防伪造守卫",
+    protects:
+      "豁免判定只读装载通道标注绝不读 manifest（自称 trusted 无效）；四通道词汇完备互异；G10 种子 id 保护区（dev-link 不得覆盖种子 id）",
+    layer: "L4",
+  },
 ];
 
 /**

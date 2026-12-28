@@ -1,20 +1,31 @@
 import { io } from "next/cache";
 import { appRegistry } from "@/lib/apps/registry";
 import type { AppHttpHandler } from "@ginkgolab/app-sdk";
+import {
+  describePlanDenial,
+  evaluateExecutionGate,
+  resolveHttpRequestMode,
+} from "@/lib/apps/executionGate";
 
 /**
  * 应用自治 HTTP 路由面挂载（单一应用模型迁移 Phase 5，§3.3）——宿主**单文件
  * catch-all**：/api/apps/[appId]/[...path]。
  *
- * 门禁三重：
+ * 门禁四重：
  *   1. 应用已注册（has）；
  *   2. 应用已启用（isAppEnabled——停用后路由面立即失效，与动作网关同款）；
  *   3. 路由匹配（按应用声明的 httpHandlers 做 method + pattern 匹配，
- *      `:param` 段捕获并注入 handler）。
+ *      `:param` 段捕获并注入 handler）；
+ *   4. 执行策略执法（RFC-2 F4.8/F6.4，TASK-118 scope 活化）：按 handler 声明
+ *      判定——`policy` 单一声明点优先，缺省走旧 `scope` 糖映射，`"direct"`
+ *      无糖映射不构成 Plan 旁路；Plan 档未声明/不满足 plan-safe 四条件一律
+ *      拒绝（fail-closed 无兼容期，响应带七值枚举 reason + Build 引导；拒绝
+ *      发 [plan-deny] 结构化审计）。轮次档位经 resolveHttpRequestMode 归一
+ *      （x-ginkgo-mode 头 / ?mode= 参数，同一 normalizeTurn 单点，原文不透传）。
  *
- * 权限：应用 REST 面随包分发（安装即信任的种子/第三方应用）；plan 档只读
- * 收敛语义由 handler 自担（与工具装配的 permissionForMode 同一哲学，
- * AppHttpHandler.scope 为预留位）。鉴权由 proxy 统一拦截 /api/*。
+ * 执法边界（F4.5/HC1）：本门只辖应用域 REST 面。宿主管理面（/api/workspace、
+ * /api/datasources、/api/apps/install、/api/apps/[appId]/toggle）另有门禁，
+ * 不受会话 Plan 约束——boundary 守卫测试锁定。
  *
  * cacheComponents：方法卡清单等同步读盘的运行时状态不做声明会被构建期
  * 预渲染固化，分发前先声明请求时 IO。
@@ -57,6 +68,10 @@ async function handle(
   const method = request.method.toUpperCase();
 
   try {
+    // cacheComponents：分发前声明请求时 IO（防构建期预渲染固化运行时状态；
+    // 执行策略门禁也读 apps-state——必须在任何请求时 IO 之前声明）
+    await io();
+
     // 门禁 1/2：注册态 + 启用态（停用后路由面立即失效）
     if (!appRegistry.has(appId)) {
       return Response.json({ error: `App not found: ${appId}` }, { status: 404 });
@@ -65,7 +80,8 @@ async function handle(
       return Response.json({ error: `App disabled: ${appId}` }, { status: 403 });
     }
 
-    const handlers = appRegistry.getEnabled(appId)?.server.httpHandlers;
+    const enabled = appRegistry.getEnabled(appId);
+    const handlers = enabled?.server.httpHandlers;
     if (!handlers || handlers.length === 0) {
       return Response.json(
         { error: `App [${appId}] 未声明 HTTP 路由面` },
@@ -84,8 +100,36 @@ async function handle(
       );
     }
 
-    // cacheComponents：分发前声明请求时 IO（防构建期预渲染固化运行时状态）
-    await io();
+    // 门禁 4：执行策略执法（scope 活化，TASK-118）。拒绝 = 403 + 七值枚举
+    // reason + Build 引导 + [plan-deny] 审计；未声明条目 Build 档按现状放行
+    // （strict 翻转归 TASK-116 统一切换），Plan 档 fail-closed。
+    const turn = resolveHttpRequestMode(request);
+    const target = `${method} /${matched.handler.pattern}`;
+    const decision = await evaluateExecutionGate({
+      appId,
+      face: "http",
+      target,
+      mode: turn.mode,
+      ...(matched.handler.policy !== undefined ? { policy: matched.handler.policy } : {}),
+      ...(matched.handler.scope !== undefined ? { scope: matched.handler.scope } : {}),
+      approvalRules: enabled?.client?.approvalRules,
+      approvalToolName: matched.handler.pattern,
+    });
+    if (!decision.allowed) {
+      return Response.json(
+        {
+          error: describePlanDenial(decision),
+          rejection: {
+            reason: decision.reason ?? "policy-missing",
+            ...(decision.detail !== undefined ? { detail: decision.detail } : {}),
+            mode: turn.mode,
+          },
+          grants: decision.grants,
+          trustClass: decision.trustClass,
+        },
+        { status: 403 }
+      );
+    }
 
     return await matched.handler.handler({ raw: request, params: matched.params });
   } catch (err: unknown) {

@@ -101,14 +101,22 @@ export type GinkgoAppApiResult<T = unknown> =
 export interface GinkgoAppApiClient {
   action(
     name: string,
-    payload?: Record<string, unknown>
+    payload?: Record<string, unknown>,
+    /**
+     * 调用方声明的轮次档位（可选；RFC-2 F6.7 来源 B）：
+     * `mode`/`confirm` 作为 normalizeTurn 单一归一点的输入——**请求原文
+     * （direct/execute 等旧值）不被服务端采信**，ctx.mode 只会是归一后的
+     * plan|build 二值。缺省 = build（现状行为，无调用方需要感知此字段）。
+     * 只增可选参数 = 兼容演进，不 bump CLIENT_RUNTIME_ABI_VERSION。
+     */
+    options?: { mode?: unknown; confirm?: unknown }
   ): Promise<GinkgoAppApiResult>;
 }
 
 /** 归一动作 RPC 客户端（导出即可测） */
 export function createAppApiClient(appId: string, sessionId: string): GinkgoAppApiClient {
   return {
-    async action(name, payload) {
+    async action(name, payload, options) {
       try {
         const res = await fetch(`/api/apps/${encodeURIComponent(appId)}/action`, {
           method: "POST",
@@ -116,6 +124,8 @@ export function createAppApiClient(appId: string, sessionId: string): GinkgoAppA
           body: JSON.stringify({
             action: name,
             ...(payload !== undefined ? { payload } : {}),
+            ...(options?.mode !== undefined ? { mode: options.mode } : {}),
+            ...(options?.confirm !== undefined ? { confirm: options.confirm } : {}),
             sessionId,
           }),
         });

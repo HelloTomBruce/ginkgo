@@ -83,6 +83,8 @@ async function fabricateNodeModules(projectDir: string): Promise<void> {
         ".": "./src/index.ts",
         "./secrets": "./src/secrets.ts",
         "./package-resolution": "./src/packageResolution.ts",
+        // TASK-129 模板新增消费：httpHandlers 教学点用 createAppStorage
+        "./storage": "./src/storage.ts",
       },
     }, null, 2)
   );

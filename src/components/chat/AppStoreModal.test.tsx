@@ -140,6 +140,49 @@ describe("AppStoreModal 应用中心组件", () => {
     expect(screen.getByText("npm install -g claude-data")).toBeDefined();
   });
 
+  it("权限降级（status=degraded）渲染「能力降级」徽标而非「依赖缺失」，指引文案去重", async () => {
+    // 回归：strict default-deny（权限模型 v2）下，已注册应用会以
+    // status="degraded" 降级（如声明 getTools 但缺 toolPermissions 映射）。
+    // 此前 UI 不看 status 一律渲染「依赖缺失 (点击自愈)」，误导用户去装依赖。
+    const degradedApp = {
+      ...mockApps[1],
+      id: "ppt",
+      name: "演示工坊",
+      health: {
+        healthy: false,
+        status: "degraded",
+        missingCapabilities: [],
+        // 宿主现状：message 与 remediationGuide 填同一段文案
+        remediationGuide: "请升级应用补齐工具权限映射后在应用中心重新授权。",
+        message: "请升级应用补齐工具权限映射后在应用中心重新授权。",
+      },
+    };
+    global.fetch = vi.fn().mockImplementation((url: string) => {
+      if (url === "/api/apps") {
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ apps: [mockApps[0], degradedApp] }),
+        });
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+    });
+
+    render(<AppStoreModal isOpen={true} onClose={() => {}} />);
+
+    await waitFor(() => {
+      expect(screen.getByText("能力降级 (点击查看指引)")).toBeDefined();
+    });
+    expect(screen.queryByText("依赖缺失 (点击自愈)")).toBeNull();
+
+    fireEvent.click(screen.getByText("能力降级 (点击查看指引)"));
+    // 标题按 status 区分（不再是「外部依赖自愈建议」）
+    expect(screen.getByText("应用 [演示工坊] 能力降级原因与指引")).toBeDefined();
+    // message 与 remediationGuide 同文时只渲染一遍
+    expect(
+      screen.getAllByText("请升级应用补齐工具权限映射后在应用中心重新授权。").length
+    ).toBe(1);
+  });
+
   it("打开弹窗只发起一次 GET /api/apps（取数逻辑仅一份）", async () => {
     render(<AppStoreModal isOpen={true} onClose={() => {}} />);
 

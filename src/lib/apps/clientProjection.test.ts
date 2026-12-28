@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { buildClientProjection } from "./clientProjection";
 import type { AppClientContract } from "@ginkgolab/app-sdk";
 
@@ -104,7 +104,8 @@ describe("buildClientProjection 客户端契约投影", () => {
     expect(projection.presetQueries).toEqual([{ text: "静态推荐" }]);
   });
 
-  it("approvalRules 剥离 condition 函数（投影语义：该工具全部调用均需审批）", () => {
+  it("approvalRules：condition-only 规则投影显式拒绝（TASK-119 语义，替代旧「静默退化为全量拦截」）", () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const projection = buildClientProjection({
       welcomeMessage: "x",
       presetQueries: [],
@@ -117,11 +118,15 @@ describe("buildClientProjection 客户端契约投影", () => {
           defaultRejectFeedback: "已拒绝",
         },
       ],
-    });
-    const rule = projection.approvalRules?.[0];
-    expect(rule?.toolName).toBe("run_command");
-    expect(rule?.condition).toBeUndefined();
-    expect(rule?.defaultRejectFeedback).toBe("已拒绝");
+    } as never);
+    // 旧语义（已废止）：剥掉 condition 后规则壳静默存活 = 该工具全量拦截。
+    // TASK-119 F4.3：仅 condition 函数态在投影面显式拒绝（丢弃 + 告警指引），
+    // 消除「宣称有审批、实际规则不存在」的静默退化。
+    expect(projection.approvalRules ?? []).toHaveLength(0);
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining("argsMatch")
+    );
+    warnSpy.mockRestore();
   });
 
   it("sidebarQuickActions：声明 Component/onClick 的条目丢弃，纯数据条目保留", () => {

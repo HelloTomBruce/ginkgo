@@ -1,5 +1,9 @@
-import type { AppPermission } from "@ginkgolab/app-sdk";
-import { checkAppCompatibility, currentHostRuntime } from "@ginkgolab/app-sdk";
+import type { AppPermission, AppToolApprovalRule, ApprovalRuleIssue } from "@ginkgolab/app-sdk";
+import {
+  auditApprovalRules,
+  checkAppCompatibility,
+  currentHostRuntime,
+} from "@ginkgolab/app-sdk";
 import type { AppConfigFile } from "./registry";
 import { isSeededEntry } from "./registry";
 
@@ -23,6 +27,14 @@ export interface HandshakeManifestData {
   permissions?: string[];
   engines?: { platform?: string };
   clientAbi?: number;
+  /**
+   * 应用审批规则声明（Q6.1 / TASK-119：approval DSL 纯 JSON 收敛）。
+   * 供安装期规则校验（无效 pattern / 仅 condition 函数态 → 结构化拒绝，F4.3 不降级）。
+   * **接线状态**：staged 通道的静态解析面（StagedManifestData）尚未提取 client 声明，
+   * mock/legacy 通道由调用方传入 `client.approvalRules` 即即插即用；缺省（undefined）
+   * 时本段校验不触发（零行为变化）。
+   */
+  approvalRules?: AppToolApprovalRule[];
 }
 
 export interface HandshakeOptions {
@@ -45,6 +57,8 @@ export type HandshakeVerdict =
         | "permissions_required";
       message: string;
       requiredPermissions?: AppPermission[];
+      /** 审批规则结构化问题清单（code=install_failed 且 approval 校验拒绝时附带） */
+      approvalIssues?: ApprovalRuleIssue[];
     };
 
 /** 兼容性未验证时的弃用告警文案（迁移期关键信号，三通道必须一致发出） */
@@ -100,6 +114,36 @@ export function assertAppHandshake(
   }
   if (compat.unverified) {
     console.warn(`[packageManager] 应用 [${appId}] ${COMPAT_UNVERIFIED_MESSAGE}`);
+  }
+
+  // 1.5 审批规则校验（Q6.1 / TASK-119：DSL 纯 JSON 收敛；F4.1 阶梯第 3 级 invalid
+  // 先于显式声明路径——无效声明安装期拒绝不降级，F4.3）：
+  //   - 无效 pattern / 形状残缺 / 重复 id / 仅 condition 函数态 → 结构化拒绝（安装失败，
+  //     不降级「不拦截」；拒绝信息必附 argsMatch 升级指引）；
+  //   - 词汇外字段 → 放行 + 告警（向前兼容）；
+  //   - condition+argsMatch 并存 → 数据面以 argsMatch 为权威（condition 仅 dev 运行兼容）。
+  // 输入缺省（staged 静态面未接线）时不触发，零行为变化。
+  if (manifest.approvalRules !== undefined) {
+    const approvalAudit = auditApprovalRules(manifest.approvalRules);
+    for (const issue of approvalAudit.issues) {
+      if (issue.severity === "warn") {
+        console.warn(`[packageManager] 应用 [${appId}] 审批规则 #${issue.index} ${issue.message}`);
+      }
+    }
+    const rejects = approvalAudit.issues.filter((issue) => issue.severity === "reject");
+    if (rejects.length > 0) {
+      return {
+        ok: false,
+        appId,
+        name: manifest.name,
+        code: "install_failed",
+        approvalIssues: rejects,
+        message:
+          `应用 [${manifest.name ?? appId}] 的审批规则声明无效（${rejects.length} 项），` +
+          "安装期拒绝不降级（无效规则既不静默放行也不静默全量拦截）。" +
+          rejects.map((issue) => `\n  - #${issue.index} ${issue.message}`).join(""),
+      };
+    }
   }
 
   // 2. 种子保护：动态包不得覆盖平台种子应用

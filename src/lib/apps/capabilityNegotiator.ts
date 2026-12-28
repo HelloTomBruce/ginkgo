@@ -6,6 +6,7 @@ import {
 import { getConfigDir } from "@/lib/storagePaths";
 import { resolveRuntimeServer } from "./runtimeServers";
 import { getPlatformCapabilityProbes } from "./platformCapabilityProbes";
+import { previewToolGateDegradation } from "./permissionGate";
 
 /**
  * 应用能力协商与健康自检调度。
@@ -63,8 +64,29 @@ export async function checkAppHealth(
   }
 
   const result = await computeHealth(app);
-  cache.set(appId, { at: Date.now(), result });
-  return result;
+  // 工具装配降级透出（TASK-116，不只 console）：strict default-deny 下
+  // third-party 应用的 grants 未覆盖 toolPermissions 映射 → 运行时装配将剥离。
+  // 证据与装配执法同一判定源（trust 标注 + grants 权威），经既有 degraded
+  // 展示通道（应用中心徽标 + 自愈指引面板）到达 UI，本文件零判定逻辑。
+  const gate = await previewToolGateDegradation(app);
+  const merged: AppHealthCheckResult = gate.degraded
+    ? {
+        healthy: false,
+        status: "degraded",
+        missingCapabilities: [
+          ...new Set([
+            ...(gate.missingPermissions.map((p) => `grants:${p}`)),
+            ...(result.missingCapabilities ?? []),
+          ]),
+        ],
+        remediationGuide:
+          [gate.message, result.remediationGuide].filter(Boolean).join("；") ||
+          undefined,
+        message: [gate.message, result.message].filter(Boolean).join("；"),
+      }
+    : result;
+  cache.set(appId, { at: Date.now(), result: merged });
+  return merged;
 }
 
 async function computeHealth(

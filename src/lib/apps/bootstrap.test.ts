@@ -327,7 +327,7 @@ describe("应用启动引导 bootstrapApps", () => {
     expect(report.failures).toHaveLength(0);
   });
 
-  it("dev 开启：链接 id 命中种子应用 → 覆盖注册并打 overrideSeeded 标记（config 种子标记不动）", async () => {
+  it("dev 开启：链接 id 命中种子应用 → 拒绝覆盖、种子态零变更并引导换 id（G10/DEC-1798179612172）", async () => {
     await writeConfig([
       { id: "general", package: "@ginkgolab/app-general", enabled: true, seeded: true },
     ]);
@@ -337,13 +337,16 @@ describe("应用启动引导 bootstrapApps", () => {
 
     const report = await bootstrapApps();
 
-    // dev-link 是显式开发者意图：种子应用（general）的开发工作流即
-    // 「dev-link 覆盖种子安装」——注册成功且可诊断
-    expect(appRegistry.getEnabled("general")?.manifest.name).toBe("Linked general");
+    // G10（DEC-1798179612172-6b8f5e）：种子目录 id 受保护，dev-link 不得覆盖
+    // （种子身份不可冒充）——注册被拒绝，种子实现保持原样
+    expect(appRegistry.getEnabled("general")?.manifest.name).not.toBe("Linked general");
     const record = listDevLinks().find((r) => r.appRoot === linkDir);
-    expect(record?.status).toBe("ready");
-    expect(record?.overrideSeeded).toBe(true);
+    expect(record?.status).toBe("error");
+    expect(record?.error).toContain("manifest.id");
+    expect(record?.error).toContain("DEC-1798179612172");
+    // 拒绝不是应用载入失败（dev-link 通道自有诊断面）；config 种子标记不动
     expect(report.failures).toHaveLength(0);
+    expect(report.devLinks?.failed).toBe(1);
   });
 
   it("dev 开启：两个链接同 id 冲突 → 都不注册且可诊断", async () => {

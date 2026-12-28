@@ -14,7 +14,7 @@ import { AppPackageManager } from "./packageManager";
 import { withPluginsDirLock } from "./appTreeLocks";
 import { runEnvironmentCheck } from "./envCheckRunner";
 import { isSeededEntry, type AppConfigEntry } from "./registry";
-import { validateAppDefinition } from "@ginkgolab/app-sdk";
+import { validateAppDefinition, auditApprovalRules } from "@ginkgolab/app-sdk";
 import { upgradeClosureLinks } from "./closureProvision";
 import { migrateLegacyPluginTree } from "./pluginsMigration";
 import {
@@ -389,6 +389,16 @@ export async function preinstallSeedApps(): Promise<SeedPreinstallReport | null>
         if (seedValidation.errors.length > 0) {
           throw new Error(
             `应用定义校验失败:\n  - ${seedValidation.errors.join("\n  - ")}`
+          );
+        }
+        // 审批规则显式告警（TASK-116 前卡移交接线，Q6.1 校验面）：种子通道跳过
+        // 安装握手（平台信任），无效规则在此显式可见（install/种子形态将拒绝、
+        // dev 运行按「不拦截」降级）——只告警不阻断预装，与信任通道语义一致。
+        // （内联实现：bootstrap 的 warnApprovalRuleIssues 反向依赖本模块，禁循环。）
+        for (const issue of auditApprovalRules(installedDef.client?.approvalRules).issues) {
+          console.warn(
+            `[seeds] ${seed.id} 审批规则 #${issue.index}` +
+              `（${issue.severity === "reject" ? "install/种子形态将拒绝" : "warn"}）: ${issue.message}`
           );
         }
         // 私有种子（registry 上不存在）以 `file:` 规格登记并归档 tarball，

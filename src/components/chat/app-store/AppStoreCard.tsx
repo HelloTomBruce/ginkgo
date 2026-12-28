@@ -184,7 +184,14 @@ export function AppStoreCard({
               <AlertTriangle className="w-3.5 h-3.5" />
               <span>
                 {app.isRegistered
-                  ? t("appStore.healthMissing")
+                  ? // 健康契约三分（AppHealthCheckResult.status）：missing_deps =
+                    // 真缺外部依赖（自愈命令）；degraded = 权限/策略降级
+                    // （strict default-deny 下工具面被剥离，需补声明/授权）——
+                    // 两者原因与修复路径不同，徽标文案必须区分（此前一律
+                    // 渲染「依赖缺失」误导用户去装依赖）
+                    app.health.status === "missing_deps"
+                      ? t("appStore.healthMissing")
+                      : t("appStore.healthDegraded")
                   : t("appStore.healthLoadFailed")}
               </span>
             </button>

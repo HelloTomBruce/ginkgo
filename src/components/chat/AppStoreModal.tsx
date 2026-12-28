@@ -795,6 +795,13 @@ export function AppStoreModal({
             <p className="text-11 text-foreground-faint">
               {t("appStore.permissionNote")}
             </p>
+            {/* 将剥离能力清单说明（TASK-116 strict default-deny）：授权集收敛决定装配面 */}
+            <p
+              className="text-11 text-warning-fg"
+              data-testid="permission-strip-note"
+            >
+              {t("appStore.permissionStripNote")}
+            </p>
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -895,15 +902,20 @@ export function AppStoreModal({
           </Dialog>
         )}
 
-        {/* 依赖自愈指引弹窗 */}
+        {/* 依赖自愈 / 能力降级指引弹窗（标题按健康契约 status 区分） */}
         {remediationTarget && (
           <div className="p-3.5 rounded-xl border border-warning-border bg-warning-soft/30 text-xs space-y-2.5 animate-in fade-in-0 duration-base">
             <div className="flex items-center justify-between">
               <span className="font-semibold text-warning-fg flex items-center gap-1.5">
                 <AlertTriangle className="w-4 h-4" />
-                {t("appStore.remediationTitle", {
-                  name: remediationTarget.name,
-                })}
+                {t(
+                  remediationTarget.health.status === "degraded"
+                    ? "appStore.remediationTitleDegraded"
+                    : "appStore.remediationTitle",
+                  {
+                    name: remediationTarget.name,
+                  }
+                )}
               </span>
               <button
                 type="button"
@@ -921,7 +933,11 @@ export function AppStoreModal({
                 {remediationTarget.loadError}
               </p>
             )}
-            {remediationTarget.health.remediationGuide && (
+            {/* 指引块仅在「有独立指引内容」时渲染：宿主在权限降级等场景会把
+                message 与 remediationGuide 填成同一段文案，去重避免同文两遍 */}
+            {remediationTarget.health.remediationGuide &&
+              remediationTarget.health.remediationGuide !==
+                remediationTarget.health.message && (
               <div className="flex items-center justify-between p-2 rounded-lg bg-surface-sunken border border-border font-mono text-11">
                 <code>{remediationTarget.health.remediationGuide}</code>
                 <button

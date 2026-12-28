@@ -5,7 +5,7 @@ import type {
   AppPackageDefinition,
   EnvCheckReport,
 } from "@ginkgolab/app-sdk";
-import { checkAppCompatibility, currentHostRuntime, validateAppDefinition } from "@ginkgolab/app-sdk";
+import { auditApprovalRules, checkAppCompatibility, currentHostRuntime, validateAppDefinition } from "@ginkgolab/app-sdk";
 import { getPluginsDir, getConfigDir, getStoragePath } from "@/lib/storagePaths";
 import { appRegistry, isSeededEntry } from "./registry";
 import type { AppConfigFile } from "./registry";
@@ -31,9 +31,11 @@ import {
 import {
   clearPendingRestart,
   executeUpdatePackage,
+  readInstalledAppVersion,
   type UpdateOptions,
   type UpdateResult,
 } from "./appUpdater";
+import { buildInstallGrants, reconcileAppGrants } from "./appGrants";
 import { withInstallLock, withPluginsDirLock } from "./appTreeLocks";
 import { runEnvironmentCheck, summarizeEnvBlockers } from "./envCheckRunner";
 
@@ -279,6 +281,31 @@ export class AppPackageManager {
             : reason,
         });
       }
+
+      // grants 首读迁移 + 代际复核（RFC-2 §6.2 启动期复核 / F6.3，TASK-114）：
+      // 旧版安装的应用按情形 4 由 audit 留痕一次性物化 grants；代际失配走
+      // fail-safe 重推导（不静默沿用失配 grants、不回落 manifest）。
+      // 失败不阻断启动：写失败保留旧态，迁移幂等，下次装配重试。
+      // （自愈重试成功的分支跳过本轮——同幂等语义，下次启动补齐。）
+      try {
+        const pluginsDir = await this.ensurePluginsDir();
+        const diskVersion = await readInstalledAppVersion(pluginsDir, packageName);
+        const reconcile = await reconcileAppGrants({
+          appId: entry.id,
+          diskVersion,
+          sourceChannel: isSeededEntry(entry) ? "platform-seed" : "third-party",
+        });
+        if (reconcile.written) {
+          console.warn(
+            `[grants] 启动期 grants 物化（${reconcile.reason ?? "unknown"}）：应用 [${entry.id}] @${diskVersion ?? "?"}`
+          );
+        }
+      } catch (err: unknown) {
+        console.warn(
+          `[grants] 启动期 grants 物化失败（保留旧态，下次装配重试）: 应用 [${entry.id}]`,
+          err instanceof Error ? err.message : String(err)
+        );
+      }
     }
 
     return failures;
@@ -375,7 +402,28 @@ export class AppPackageManager {
           // 因此本验证必然后置于 commit——拒装时必须尽力移除刚落地的树，
           // 否则 plugins 根会留下「已安装但未注册」的孤儿（R10 回归实测发现）。
           const validation = validateAppDefinition(loadedApp, "install");
-          if (validation.errors.length > 0) {
+          // 审批规则安装期校验（Q6.1/TASK-119 → TASK-116 接线，F4.3 不降级）：
+          // staged 通道的 client 声明只能载入后获得（握手前不执行包代码是安全
+          // 红线），故在本统一段执法——mock/legacy 通道已在 assertAppHandshake
+          // 前置拒绝，此处为三通道一致的兜底面；无效规则拒绝并随树移除清理。
+          const approvalAudit = auditApprovalRules(loadedApp.client?.approvalRules);
+          for (const issue of approvalAudit.issues) {
+            if (issue.severity === "warn") {
+              console.warn(
+                `[packageManager] 应用 [${appId}] 审批规则 #${issue.index} ${issue.message}`
+              );
+            }
+          }
+          const approvalRejects = approvalAudit.issues.filter(
+            (issue) => issue.severity === "reject"
+          );
+          const approvalRejectMessage =
+            approvalRejects.length > 0
+              ? `审批规则声明无效（${approvalRejects.length} 项，安装期拒绝不降级）:\n  - ${approvalRejects
+                  .map((issue) => `#${issue.index} ${issue.message}`)
+                  .join("\n  - ")}`
+              : null;
+          if (validation.errors.length > 0 || approvalRejectMessage) {
             try {
               await removeAppPackage(pluginsDir, packageName);
             } catch (cleanupErr: unknown) {
@@ -388,7 +436,14 @@ export class AppPackageManager {
               success: false,
               appId,
               code: "install_failed",
-              message: `应用定义校验失败:\n  - ${validation.errors.join("\n  - ")}`,
+              message: [
+                validation.errors.length > 0
+                  ? `应用定义校验失败:\n  - ${validation.errors.join("\n  - ")}`
+                  : null,
+                approvalRejectMessage,
+              ]
+                .filter(Boolean)
+                .join("\n"),
             };
           }
           for (const warning of validation.warnings) {
@@ -416,6 +471,20 @@ export class AppPackageManager {
           });
           // 整体替换（评审 R2）：安装是审计面的全新一代——上一版本的旧快照/
           // 旧权限不得经 merge 语义残留
+          //
+          // grants 权威面（RFC-2 F6.1/F6.3，TASK-114）：安装握手已确认 →
+          // grants = 声明 ∪ 本次确认（有限）或 fullAccess 通配落痕（空声明 +
+          // fullAccess 确认）。与 audit 快照在**同一** replaceAppState 内落盘，
+          // grantsVersion 与包代际成对写入（F6.3.1，原子）。installSource/
+          // permissions/envCheckSnapshot 审计键语义零变化（F6.1）。
+          const installGrants = buildInstallGrants({
+            declaredPermissions: loadedApp?.manifest.permissions ?? [],
+            acknowledgedPermissions: options?.acknowledgedPermissions,
+            acknowledgedFullAccess: options?.acknowledgedFullAccess === true,
+            packageVersion: loadedApp?.manifest.version,
+            // 动态安装恒为第三方通道（种子预装/dev 通道不经 installPackage）
+            sourceChannel: "third-party",
+          });
           await replaceAppState(appId, {
             // 留痕：安装来源（W3-L1c 审计/展示用；npm 裸名=registry，file:/http=tarball）
             installSource,
@@ -423,6 +492,8 @@ export class AppPackageManager {
             ...(loadedApp?.manifest.permissions
               ? { permissions: [...loadedApp.manifest.permissions] }
               : {}),
+            // 权威：运行时授权集合（evaluator 唯一读取源，F6.1）
+            ...installGrants,
             // 留痕：安装期环境校验快照（审计用，不参与运行时判定）
             ...(envCheck
               ? {
@@ -474,6 +545,9 @@ export class AppPackageManager {
               permissions: mocked.manifest.permissions as string[] | undefined,
               engines: mocked.manifest.engines as { platform?: string } | undefined,
               clientAbi: mocked.manifest.clientAbi,
+              // 前卡移交接线（TASK-116）：mock 通道定义已载入内存，直接透传
+              // client.approvalRules 进握手 1.5 段（Q6.1 校验面）
+              approvalRules: mocked.client?.approvalRules,
             },
             config,
             {
@@ -563,6 +637,9 @@ export class AppPackageManager {
                 permissions: legacyApp.manifest.permissions as string[] | undefined,
                 engines: legacyApp.manifest.engines as { platform?: string } | undefined,
                 clientAbi: legacyApp.manifest.clientAbi,
+                // 前卡移交接线（TASK-116）：legacy 定义已载入，透传
+                // client.approvalRules 进握手 1.5 段（Q6.1 校验面）
+                approvalRules: legacyApp.client?.approvalRules,
               },
               legacyConfig,
               {

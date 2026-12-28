@@ -1,4 +1,6 @@
 import path from "node:path";
+import { auditApprovalRules } from "@ginkgolab/app-sdk";
+import type { AppToolApprovalRule } from "@ginkgolab/app-sdk";
 import { appRegistry, isSeededEntry } from "./registry";
 import { isDevWorkspaceSource, resolveWorkspaceInstallDevApp } from "./workspaceAppsInstallDev";
 import { loadAppsConfigWithFallback } from "./appConfigServer";
@@ -6,7 +8,7 @@ import { migrateRuntimeFieldsToState } from "./appStateStore";
 import { AppPackageManager, type InstalledAppLoadFailure } from "./packageManager";
 import { runEnvironmentCheck } from "./envCheckRunner";
 import { withPluginsDirLock } from "./appTreeLocks";
-import { getGinkgoHomeDir, getConfigDir, getPluginsDir } from "@/lib/storagePaths";
+import { getGinkgoHomeDir, getConfigDir, getPluginsDir, getSessionStorageDir } from "@/lib/storagePaths";
 import { sweepOrphanPluginArtifacts } from "./pluginTree";
 import {
   isDevAppsEnabled,
@@ -16,6 +18,16 @@ import {
   type DevLinkRecord,
 } from "./devLinks";
 import { loadDevApp, type DevAppLoadSuccess } from "./devAppLoader";
+import { migrateSessionContextNamespaces } from "../sessionStore";
+import { getSeedAppsDir } from "./seedInstaller";
+import {
+  clearTrustAnnotations,
+  computeSeedProtectedIds,
+  hasTrustAnnotation,
+  readSeedCatalog,
+  recordTrustClass,
+  resolveSeedTrustClass,
+} from "./trustClass";
 
 /**
  * 应用启动引导：让「已安装应用」在进程重启后仍然可用。
@@ -47,6 +59,30 @@ export function getAppsBootstrapReport(): AppsBootstrapReport | null {
   return lastReport;
 }
 
+/**
+ * dev/seed 通道审批规则显式告警（TASK-116 前卡移交接线，Q6.1/TASK-119 校验面）。
+ *
+ * dev-workspace / dev-link / seed 三通道**无安装握手**（平台信任通道，跳过
+ * 交互确认），因此安装期结构化拒绝（assertAppHandshake 1.5 段 / finalize 兜底）
+ * 不覆盖它们——此处按 auditApprovalRules 逐条告警（reject 级在 install/种子
+ * 形态将拒绝、dev 运行按「不拦截」降级），让无效规则在加载点可见，而非静默。
+ * 只告警不阻断：信任通道的运行语义与 TASK-115「只写标注不改行为」一致。
+ */
+export function warnApprovalRuleIssues(
+  appId: string,
+  channel: "dev-workspace" | "dev-link" | "seed",
+  rules: readonly AppToolApprovalRule[] | undefined
+): void {
+  if (rules === undefined) return;
+  const audit = auditApprovalRules(rules);
+  for (const issue of audit.issues) {
+    console.warn(
+      `[apps] ${channel} [${appId}] 审批规则 #${issue.index}` +
+        `（${issue.severity === "reject" ? "install/种子形态将拒绝" : "warn"}）: ${issue.message}`
+    );
+  }
+}
+
 /** 某个应用的载入失败原因（供 GET /api/apps 展示） */
 export function getAppLoadFailure(id: string): string | undefined {
   return lastReport?.failures.find((f) => f.id === id)?.message;
@@ -56,8 +92,42 @@ async function runBootstrap(): Promise<AppsBootstrapReport> {
   const storageRoot = getGinkgoHomeDir();
   const { config, warning } = await loadAppsConfigWithFallback();
 
+  // 0. session context 命名空间迁移（TASK-123，DEC-1798186698486 接线）：
+  //    旧扁平 context → host/apps v2，幂等 + 双读窗口兜底；失败不阻断启动
+  //    （停在旧版可读形态，下次启动重试；[session-migrate] 遥测留痕）。
+  try {
+    const report = await migrateSessionContextNamespaces({
+      dir: getSessionStorageDir(),
+    });
+    if (report.migrations.length > 0 || report.failures.length > 0) {
+      console.warn(
+        `[session-migrate] ${JSON.stringify({
+          migrated: report.migrations.length,
+          failed: report.failures.length,
+          skipped: report.alreadyNamespaced.length,
+        })}`
+      );
+    }
+  } catch (err) {
+    console.warn(
+      `[session-migrate] bootstrap 迁移失败（双读窗口兜底，下次启动重试）:`,
+      err instanceof Error ? err.message : String(err)
+    );
+  }
+
   // 1. 重置注册表（幂等）：只登记顺序与启用态。应用定义注册见下一步。
   appRegistry.initFromConfig(config);
+
+  // 1.1 trust class 标注重置（TASK-115，RFC-2 F4.4）：标注随注册表重建逐通道
+  //     重放——每个已注册应用的 trust class 由**装载通道在注册时赋予**（豁免
+  //     判定只读该标注，绝不读 manifest 字段，F6.8：manifest 自称 trusted 无效；
+  //     未标注 id 一律 third-party，fail-closed 无豁免）。
+  //     种子清单（GINKGO_SEEDS_DIR/manifest.json）在此读取一次，作为
+  //     platform-seed 的来源证明与 G10 种子 id 保护区的事实来源；不可用时为
+  //     null（dev 仓库形态等非安装态），种子条目走安装期持久化来源证明。
+  clearTrustAnnotations();
+  const seedsDir = getSeedAppsDir();
+  const seedCatalog = await readSeedCatalog(seedsDir);
 
   // 1.2 运行态字段迁移（D2 状态/配置分离，幂等）：历史版本把 seedVersion/
   //     envCheckSnapshot/installSource/permissions 写在 config 条目上——搬到
@@ -94,6 +164,11 @@ async function runBootstrap(): Promise<AppsBootstrapReport> {
         },
         { enabled: entry.enabled !== false }
       );
+      // trust 标注（F4.4 dev-workspace 行）：dev 源码通道白名单即推导来源，
+      // 豁免凭通道身份，与 manifest 声明无关
+      recordTrustClass(entry.id, "dev-workspace");
+      // 审批规则显式告警（TASK-116 接线）：dev 通道无安装握手，无效规则在此可见
+      warnApprovalRuleIssues(entry.id, "dev-workspace", installDef.client?.approvalRules);
     }
   }
 
@@ -122,13 +197,47 @@ async function runBootstrap(): Promise<AppsBootstrapReport> {
   // 2. 载入配置声明的第三方应用（单个失败不阻断其余；dev 通道已注册的 id 跳过）
   const failures = await AppPackageManager.registerInstalledApps(config);
 
+  // 2.1 trust class 标注（TASK-115，F4.4「注册时赋予」——安装通道装配完成后
+  //     逐条补标注）：
+  //     - dev-workspace 通道已在 1.5 标注（hasTrustAnnotation 跳过）；
+  //     - 种子条目凭「种子清单 + sha256 来源证明」标注 platform-seed；清单可用
+  //       但证明失效（id 不在清单 / tarball sha256 不匹配）→ 降级 third-party
+  //       （篡改 → 豁免失效，fail-closed）；清单不可用时以 seedInstaller 安装期
+  //       校验通过后写入的 seeded 标记为持久化来源证明；
+  //     - 其余注册条目 = npm 安装通道 → third-party（无豁免，D1 全剥）。
+  //     只写语义（RFC-2 §2 执法矩阵）：豁免的实际消费点在执行策略层
+  //     （TASK-116 起读 getTrustExemption），本标注不改变既有运行时行为。
+  for (const entry of config.apps ?? []) {
+    if (!entry?.id || !appRegistry.has(entry.id) || hasTrustAnnotation(entry.id)) {
+      continue;
+    }
+    if (isSeededEntry(entry)) {
+      const resolution = await resolveSeedTrustClass({
+        entry,
+        catalog: seedCatalog,
+        seedsDir,
+      });
+      recordTrustClass(entry.id, resolution.trustClass);
+      if (resolution.trustClass !== "platform-seed") {
+        console.warn(
+          `[apps] 种子信任降级 [${entry.id}]: ${resolution.downgradeReason} → third-party（豁免失效，fail-closed）`
+        );
+      }
+    } else {
+      recordTrustClass(entry.id, "third-party");
+    }
+  }
+
   // 2.5 dev-link 通道：仅 GINKGO_DEV_APPS=1 时
   //     加载外仓链接应用（CLI supervisor 传入的临时路径或 config/dev-apps.json）。
   //     linked 按 manifest.id 覆盖同 id 的已安装非种子应用（类似 npm link），
   //     种子应用 id 不可覆盖；冲突/失败只记录不阻断其余应用与平台启动。
   let devLinkSummary: AppsBootstrapReport["devLinks"];
   if (isDevAppsEnabled()) {
-    devLinkSummary = await registerDevLinkedApps(config);
+    devLinkSummary = await registerDevLinkedApps(
+      config,
+      computeSeedProtectedIds(config.apps ?? [], seedCatalog)
+    );
   }
 
   const report: AppsBootstrapReport = {
@@ -181,12 +290,15 @@ async function runBootstrap(): Promise<AppsBootstrapReport> {
  * 规则：
  * - 临时路径（GINKGO_DEV_APP_PATHS）优先于 config/dev-apps.json；
  * - 同 id 冲突的两个链接**都不生效**（避免不确定覆盖）；
- * - 种子应用 id 不可覆盖；已安装非种子应用被 linked 覆盖（安装目录不动，
- *   unlink 后重启即回退安装版）；
+ * - 种子应用 id 不可覆盖（G10 / DEC-1798179612172-6b8f5e：种子目录 id 受
+ *   保护，种子身份不可冒充）——冲突时拒绝 dev-link 注册、错误留痕引导换 id、
+ *   种子状态零变更；已安装非种子应用被 linked 覆盖（安装目录不动，unlink 后
+ *   重启即回退安装版）；
  * - 权限/兼容性/环境检查在 loader 内完成；这里只做冲突裁决与注册。
  */
 async function registerDevLinkedApps(
-  config: Awaited<ReturnType<typeof loadAppsConfigWithFallback>>["config"]
+  config: Awaited<ReturnType<typeof loadAppsConfigWithFallback>>["config"],
+  seedProtectedIds: ReadonlySet<string>
 ): Promise<NonNullable<AppsBootstrapReport["devLinks"]>> {
   const { paths, source, warnings } = await resolveDevLinkPaths();
   for (const warn of warnings) {
@@ -233,14 +345,36 @@ async function registerDevLinkedApps(
     byId.delete(id);
   }
 
-  // 注册：任意已有 id（含种子）都允许覆盖——dev-link 是显式开发者意图，
-  // 迁出后的种子应用（analytics 等）开发工作流即「dev-link 覆盖种子安装」；
-  // 新 id 追加。种子覆盖打专属标记与 warn（可诊断，config 种子标记不动）
+  // 注册：G10（DEC-1798179612172-6b8f5e）——种子目录 id 受保护，dev-link 不得
+  // 覆盖：若放行覆盖，开发态代码即冒充 platform-seed 身份获得豁免，击穿
+  // strict default-deny。冲突处理 = 拒绝注册 + 错误留痕引导换 id + 种子状态
+  // 零变更（config/apps.json、apps-state、注册表里的种子定义均不动）；dev-link
+  // 作为独立信任通道须换用不同 id 注册（其豁免只来自 dev-link 通道身份本身，
+  // 不继承任何种子豁免，F6.8）。非种子同 id 已安装应用仍允许覆盖；新 id 追加。
   let ready = 0;
   for (const result of byId.values()) {
     const appId = result.app.manifest.id;
     const existingEntry = config.apps.find((item) => item.id === appId);
-    const overridesSeeded = existingEntry !== undefined && isSeededEntry(existingEntry);
+    if (
+      (existingEntry && isSeededEntry(existingEntry)) ||
+      seedProtectedIds.has(appId)
+    ) {
+      const guidance =
+        `appId "${appId}" 是种子目录保留 id，dev-link 不得覆盖` +
+        `（DEC-1798179612172-6b8f5e：种子身份不可冒充）。` +
+        `请修改链接应用 manifest.id（例如 "${appId}-dev"）后重新 ginkgo link；` +
+        `本次注册已拒绝，种子安装态零变更。`;
+      recordDevLink({
+        appRoot: result.appRoot,
+        packageName: result.packageName,
+        entryPath: result.entryPath,
+        ...(result.clientEntryPath ? { clientEntryPath: result.clientEntryPath } : {}),
+        status: "error",
+        error: guidance,
+      });
+      console.warn(`[apps] dev-link: ${guidance}`);
+      continue;
+    }
     // 环境检查（非阻断，与安装链路同一探测实现）
     try {
       const envCheck = await runEnvironmentCheck(result.app, getConfigDir());
@@ -264,6 +398,11 @@ async function registerDevLinkedApps(
     appRegistry.register(result.app, {
       enabled: existingEntry ? existingEntry.enabled !== false : true,
     });
+    // trust 标注（F4.4 dev-link 行）：独立信任通道，豁免凭 GINKGO_DEV_APPS=1
+    // 显式开发者意图；覆盖非种子已安装应用时标注随之覆盖（后写优先）
+    recordTrustClass(appId, "dev-link");
+    // 审批规则显式告警（TASK-116 接线）：dev-link 通道无安装握手，无效规则在此可见
+    warnApprovalRuleIssues(appId, "dev-link", result.app.client?.approvalRules);
     recordDevLink({
       appRoot: result.appRoot,
       appId,
@@ -272,13 +411,8 @@ async function registerDevLinkedApps(
       ...(result.clientEntryPath ? { clientEntryPath: result.clientEntryPath } : {}),
       status: "ready",
       ...(existingEntry ? { overrideInstalled: true } : {}),
-      ...(overridesSeeded ? { overrideSeeded: true } : {}),
     });
-    if (overridesSeeded) {
-      console.warn(
-        `[apps] dev-link [${appId}] 已覆盖同 id 种子应用（config 种子标记不动；无 dev-link 的启动仍走种子安装）`
-      );
-    } else if (existingEntry) {
+    if (existingEntry) {
       console.log(`[apps] dev-link [${appId}] 已覆盖同 id 已安装应用（${result.appRoot}）`);
     }
     ready += 1;

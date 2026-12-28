@@ -37,6 +37,8 @@ import { GET as distinctGet } from "./[id]/distinct/route";
 import { GET as fileGet, POST as filePost } from "./[id]/file/route";
 import { GET as cardGet } from "./[id]/schema-card/route";
 import { POST as cardRefreshPost } from "./[id]/schema-card/refresh/route";
+import { GET as cardJobGet } from "./[id]/schema-card/job/route";
+import { POST as cardJobCancelPost } from "./[id]/schema-card/job/cancel/route";
 import { GET as crossGet, PUT as crossPut } from "../cross-source/route";
 
 const ID = "pg-a";
@@ -99,11 +101,34 @@ describe("/api/datasources 薄壳委托（方法 + 子路径精确匹配）", ()
     expect(handleDatasources).toHaveBeenCalledWith("GET", `/${ID}/schema-card`);
   });
 
-  it("POST /:id/schema-card/refresh → (POST, \"/<id>/schema-card/refresh\")（三段路径不得漏 refresh）", async () => {
-    await cardRefreshPost(req("POST"), ctx());
+  it("POST /:id/schema-card/refresh → (POST, \"/<id>/schema-card/refresh\")（三段路径不得漏 refresh；原始请求透传）", async () => {
+    const request = req("POST");
+    await cardRefreshPost(request, ctx());
     expect(handleDatasources).toHaveBeenCalledWith(
       "POST",
-      `/${ID}/schema-card/refresh`
+      `/${ID}/schema-card/refresh`,
+      request
+    );
+  });
+
+  it("GET /:id/schema-card/job → (GET, \"/<id>/schema-card/job\")（TASK-128）", async () => {
+    await cardJobGet(req("GET"), ctx());
+    expect(handleDatasources).toHaveBeenCalledWith(
+      "GET",
+      `/${ID}/schema-card/job`
+    );
+  });
+
+  it("POST /:id/schema-card/job/cancel → (POST, \"/<id>/schema-card/job/cancel\") 且透传原始请求（TASK-128）", async () => {
+    const request = new Request("http://localhost:3006/api/x", {
+      method: "POST",
+      body: JSON.stringify({ jobId: "rj1" }),
+    });
+    await cardJobCancelPost(request, ctx());
+    expect(handleDatasources).toHaveBeenCalledWith(
+      "POST",
+      `/${ID}/schema-card/job/cancel`,
+      request
     );
   });
 });

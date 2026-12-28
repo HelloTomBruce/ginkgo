@@ -6,6 +6,7 @@ import type {
   EnvCheckReport,
 } from "@ginkgolab/app-sdk";
 import {
+  auditApprovalRules,
   checkAppCompatibility,
   currentHostRuntime,
 } from "@ginkgolab/app-sdk";
@@ -23,6 +24,11 @@ import {
 } from "./pluginTree";
 import { loadAppsConfig, mutateAppsConfig } from "./appConfigServer";
 import { getAppRuntimeState, replaceAppState } from "./appStateStore";
+import {
+  applyUpdateGrants,
+  ensureAppGrantsMaterialized,
+  evaluateUpdateHandshake,
+} from "./appGrants";
 import { isSeededEntry } from "./registry";
 import { getDevLinkByAppId, isDevAppsEnabled } from "./devLinks";
 import { manifestVersionMismatch } from "./appHandshake";
@@ -405,29 +411,37 @@ export async function executeUpdatePackage(
         }
 
         // ===== 5. 权限握手（盘上零变化）=====
+        // RFC-2 F6.2（TASK-114）：握手基线从 audit permissions 换为 grants 权威字段。
+        // grants 缺席（旧版安装的应用 / 状态重建）先按情形 4 引导物化
+        // （grantsSource=bootstrap-derive 一次性写入；写失败内存兜底）。
+        // audit `permissions` 键语义零变化（F6.1），仅作「旧声明非空」代理与历史并集。
         const existingPerms = runtimeState.permissions ?? [];
         const nextPerms = manifestData.permissions ?? [];
-        if (
-          existingPerms.length > 0 &&
-          nextPerms.length === 0 &&
-          options?.acknowledgedFullAccess !== true
-        ) {
-          // 有限权限 → 本机完整访问权的升级（v2 移除权限清单），必须显式确认
-          return {
-            success: false,
-            appId,
-            code: "full_access_required" as const,
-            status: 409,
-            message:
-              "新版移除了权限清单：更新即授予本机完整访问权（服务端代码执行与文件/网络访问）。请确认后带 acknowledgedFullAccess: true 重试。",
-          };
-        }
-        const acknowledgedSet = new Set([
-          ...existingPerms,
-          ...(options?.acknowledgedPermissions ?? []),
-        ]);
-        const delta = nextPerms.filter((p) => !acknowledgedSet.has(p));
-        if (delta.length > 0) {
+        const grantsBaseline = await ensureAppGrantsMaterialized({
+          appId,
+          runtimeState,
+          diskVersion: await readInstalledAppVersion(pluginsDir, installedPackageName),
+          sourceChannel: runtimeState.sourceChannel ?? "third-party",
+        });
+        const handshake = evaluateUpdateHandshake({
+          priorGrants: grantsBaseline,
+          auditPermissions: existingPerms,
+          nextPermissions: nextPerms,
+          acknowledgedPermissions: options?.acknowledgedPermissions,
+          acknowledgedFullAccess: options?.acknowledgedFullAccess === true,
+        });
+        if (!handshake.ok) {
+          if (handshake.code === "full_access_required") {
+            // 有限权限 → 本机完整访问权的升级（v2 移除权限清单），必须显式确认
+            return {
+              success: false,
+              appId,
+              code: "full_access_required" as const,
+              status: 409,
+              message:
+                "新版移除了权限清单：更新即授予本机完整访问权（服务端代码执行与文件/网络访问）。请确认后带 acknowledgedFullAccess: true 重试。",
+            };
+          }
           return {
             success: false,
             appId,
@@ -436,8 +450,8 @@ export async function executeUpdatePackage(
             status: 409,
             // staged manifest 的 permissions 为 string[]；AppPermission 词表的
             // 合法性由安装期握手与 SDK 类型保证，此处为既有词汇的增补收窄
-            requiredPermissions: delta as AppPermission[],
-            message: `新版申请了 ${delta.length} 项新权限（${delta.join("、")}），需确认后才会更新`,
+            requiredPermissions: handshake.requiredPermissions as AppPermission[],
+            message: `新版申请了 ${handshake.requiredPermissions.length} 项新权限（${handshake.requiredPermissions.join("、")}），需确认后才会更新`,
           };
         }
 
@@ -485,6 +499,35 @@ export async function executeUpdatePackage(
             code: "install_failed" as const,
             status: 500,
             message: "非法的更新包：未找到有效的 manifest.id（已回滚）",
+          };
+        }
+
+        // ===== 7.4 审批规则校验（更新通道对齐安装握手 1.5 段，TASK-116 前卡
+        // 移交接线；F4.3 拒绝不降级）：新代码已载入 staging（client 声明可得），
+        // commit 前执法——无效规则回滚更新树，与 onUpdate 失败同一回滚语义。
+        const approvalAudit = auditApprovalRules(loadedApp.client?.approvalRules);
+        for (const issue of approvalAudit.issues) {
+          if (issue.severity === "warn") {
+            console.warn(
+              `[appUpdater] 应用 [${appId}] 审批规则 #${issue.index} ${issue.message}`
+            );
+          }
+        }
+        const approvalRejects = approvalAudit.issues.filter(
+          (issue) => issue.severity === "reject"
+        );
+        if (approvalRejects.length > 0) {
+          await tx.rollback();
+          return {
+            success: false,
+            appId,
+            code: "install_failed" as const,
+            status: 409,
+            message:
+              `新版审批规则声明无效（${approvalRejects.length} 项），更新期拒绝不降级` +
+              `（代码树未动，仍为 ${currentVersion ?? "旧版"}）:\n  - ${approvalRejects
+                .map((issue) => `#${issue.index} ${issue.message}`)
+                .join("\n  - ")}`,
           };
         }
 
@@ -545,6 +588,18 @@ export async function executeUpdatePackage(
         const mergedPermissions = Array.from(
           new Set([...existingPerms, ...(options?.acknowledgedPermissions ?? [])])
         );
+        // grants 权威面推导（RFC-2 §6.2 四情形，TASK-114）：增=基线∪确认、
+        // 删=∩ 新声明即时 revoke（不继承 union）、移除声明=fullAccess 通配落痕；
+        // grantsVersion 与目标包代际成对（F6.3.1）。写入点在 commit 成功之后
+        // （F6.3.4：onUpdate 失败回滚发生在 commit 前，grants 不被触碰）。
+        const nextGrants = applyUpdateGrants({
+          priorGrants: grantsBaseline,
+          nextPermissions: nextPerms,
+          acknowledgedPermissions: options?.acknowledgedPermissions,
+          acknowledgedFullAccess: options?.acknowledgedFullAccess === true,
+          targetVersion,
+          sourceChannel: grantsBaseline.sourceChannel ?? "third-party",
+        });
         // 配置刷新（D2 分离）：config 只更新声明面（name）并清写残留运行态字段；
         // 权限留痕（旧集合 ∪ 本次确认）与环境快照 → data/apps-state.json
         await mutateAppsConfig((cfg) => {
@@ -558,10 +613,12 @@ export async function executeUpdatePackage(
           delete (next as { seedVersion?: string }).seedVersion;
           cfg.apps[index] = next;
         });
-        // 整体替换（评审 R2）：显式携带既有 installSource，未产出 envCheck 时旧快照随之清除
+        // 整体替换（评审 R2）：显式携带既有 installSource，未产出 envCheck 时旧快照随之清除；
+        // grants 权威字段与审计快照同一调用内原子落盘（F6.3.1 成对写入）
         await replaceAppState(appId, {
           ...(runtimeState.installSource ? { installSource: runtimeState.installSource } : {}),
           ...(mergedPermissions.length > 0 ? { permissions: mergedPermissions } : {}),
+          ...nextGrants,
           ...(envCheck
             ? {
                 envCheckSnapshot: {
