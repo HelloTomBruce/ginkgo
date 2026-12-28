@@ -68,7 +68,11 @@ factory 级测试 + 接入规范增量章节。
 > `config/apps.json` 注册内置与第三方应用；能力协商闭环落地为
 > `PLATFORM_PROVIDED_CAPABILITIES` + 应用自治 `server.healthCheck`（宿主零领域语义）；
 > 权限模型 v1 落地为 `manifest.permissions` + `server.toolPermissions` + default-deny
-> 工具门禁（`src/lib/apps/permissionGate.ts`）。
+> 工具门禁（`src/lib/apps/permissionGate.ts`）；
+> **权限判定 v2 已落地（TASK-116，RFC-2 F4.1/F6.1）**：判定源从 manifest 声明翻转为
+> 用户授权 grants（apps-state 权威字段 + 安装/更新握手物化）+ trustClass 通道豁免 +
+> strict default-deny fail-closed——注意与本文件 §P2 的「权限模型 v2」（数据面粒度
+> 源级/字段级脱敏）是两层不同演进，数据面粒度仍未落地。
 > **装配配置驱动（2026-12 已决策豁免）**：`runtimeServers` 的工厂装配保持 appId 分支——
 > 经对抗评审论证（19 条发现全带代码锚点），配置驱动装配的收益（配置加能力）与成本
 > （间接层排查、options 类型安全降级、prompt 宣称一致性、permissionGate 交互重构）不成比例。

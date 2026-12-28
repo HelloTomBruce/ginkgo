@@ -1,0 +1,284 @@
+{
+  "taskCard": "TASK-100",
+  "phase": "phase-0 / T0.5",
+  "generatedAt": "2026-12-25T03:45:54Z",
+  "evidenceChannels": {
+    "externalSourceRepo": "/Users/zhangbei/code/ginkgo-apps/apps/{analytics,design,ppt,video,zentao}",
+    "mainRepoBuiltin": "/Users/zhangbei/code/ginkgo/packages/apps/app-general",
+    "installedState": "~/.ginkgo/config/apps.json + ~/.ginkgo/plugins/apps/_ginkgolab_app-{general,video}",
+    "cliSeeds": "packages/ginkgo-cli/seeds/apps/manifest.json + seeds/apps.json"
+  },
+  "decisionBaseline": {
+    "D1_default_deny_strip": "第三方应用（含旧已安装包）manifest 未声明 permissions ⇒ 运行时 grants=[] ⇒ 全部模型工具与受保护通道（ctx.storage/ctx.mcp）剥离",
+    "D2_seed_exemption": "平台种子（seeded）凭平台种子清单（seeds/apps/manifest.json + sha256 安装来源证明）豁免，不因 permissions 缺省而剥离",
+    "D3_dev_trust_channel": "dev workspace 源码通道与 dev-link 属平台信任通道，不落入第三方 default-deny",
+    "D4_plan_tighten_action_http": "Plan 模式收紧 action/HTTP：未声明 scope/policy 一律拒绝；本清单对每个入口标注 Plan 下预期行为"
+  },
+  "mechanismAnchors": {
+    "filterToolsByPermission": "packages/ginkgo-app-sdk/src/permissions.ts —— 现行规则保留「未声明 permissions ⇒ 不过滤（视为平台内置/受信）」分支；TASK-116 将移除该分支。已声明 ⇒ 工具须在 server.toolPermissions 有映射且所需权限 ∈ manifest.permissions，否则剥离（default deny）",
+    "hostGate": "src/lib/apps/permissionGate.ts gateAppTools（宿主薄封装）",
+    "protectedChannels": "ctx.storage 需声明 app.storage、ctx.mcp 需声明 mcp.access（app-sdk contracts/storage.ts、contracts/mcp.ts，已 default deny）；本清单 7 个入口均未声明、均未消费",
+    "httpCatchAllGate": "src/app/api/apps/[appId]/[...path]/route.ts 三重门禁（已注册/已启用/路由匹配）；AppHttpHandler.scope（\"direct\"|\"plan\"|\"execute\"）为 L0 预留字段，现行无应用声明、宿主不做模式过滤",
+    "actionGatewayGate": "src/app/api/apps/[appId]/action/route.ts（已注册/已启用两道门禁，无权限/模式过滤）",
+    "sandboxToolKeys": "read_file/list_dir（全档）+ write_file/edit_file/run_command/checkpoint（非只读档）+ request_build_permission（只读档）——packages/ginkgo-sandbox/src/tools.ts"
+  },
+  "apps": [
+    {
+      "appId": "general",
+      "package": "@ginkgolab/app-general",
+      "version": "0.5.0",
+      "versionNote": "包版本 0.5.0（package.json 与种子 tarball 一致）；manifest 内嵌自述 version=1.0.0 与包版本漂移（源码态与安装态 dist/manifestMeta.js 均如此）",
+      "sourceChannel": "platform-seed",
+      "channelNotes": "主仓内置（platform-builtin，packages/apps/app-general）+ CLI 种子 tarball 安装（seeds/apps/manifest.json 唯一条目，sha256=187079632881156cbb07fb2f4217fcc4d04a4caea47f4d32cd42b641e2d4936c）；dev workspace 源码通道同属平台信任（决策 D3）",
+      "installedState": {
+        "configAppsJson": { "seeded": true, "enabled": true },
+        "pluginDir": "~/.ginkgo/plugins/apps/_ginkgolab_app-general",
+        "dependencySpec": "file:.seed-tarballs/ginkgolab-app-general-0.5.0.tgz",
+        "readableFields": "安装态可辨：package.json(version=0.5.0)、dist/manifestMeta.js(permissions 缺省、engines>=0.3.0<0.4.0、clientAbi=2、bundledDeps 7 项)、dist/install.js(actions 与能力组合 spec)"
+      },
+      "manifestPermissions": null,
+      "toolPermissions": null,
+      "exemptionBasis": "seeded 平台种子身份 + 种子清单 sha256 安装来源证明（决策 D2）——豁免依据不是 permissions 缺省，如实标注：manifest 未声明任何 permissions",
+      "tools": [
+        "沙箱原子工具（read_file/list_dir/write_file/edit_file/run_command/checkpoint——经 @ginkgolab/app-kit composeCapabilityTools{sandbox:\"full\"}）",
+        "浏览器核心工具（@ginkgolab/browser createBrowserTools{browser:\"core\"}，含 browser_screenshot 等，具体键由能力包装配）",
+        "web 工具（@ginkgolab/web，含 web_fetch；web_search 仅在配置了搜索后端时装配）",
+        "diagram 工具（@ginkgolab/diagram，diagram_* 族）"
+      ],
+      "actions": ["browser_status", "browser_capture_screenshot"],
+      "httpRoutes": [],
+      "storageMcpChannelsDeclared": false,
+      "expectedUnderEmptyGrants": {
+        "appliesTo": false,
+        "toolsMounted": [],
+        "toolsMountedNote": "种子豁免生效时全部工具照常装配；toolsMounted=[] 仅描述「假设豁免被撤销」的假想剥离面（届时 app-kit 四族工具全剥）",
+        "channelsInjected": false,
+        "planActionHttp": "豁免入口不受 Plan 收紧影响；2 个 action（browser_status/browser_capture_screenshot）行为随既有模式语义。若豁免撤销则按「默认拒绝除非声明只读」处理"
+      },
+      "promptUiClaimsAffected": "welcome 宣称「网页自动化浏览、代码审查、多领域问答」——若误按第三方剥离，浏览器/沙箱/图表能力全失，宣称与能力脱节；种子豁免下不受影响",
+      "upgradeGuidance": "无需迁移动作。建议顺手修复 manifest 内嵌 version（1.0.0 → 与包版本对齐），避免升级校验歧义；种子豁免依据（seeds/apps/manifest.json sha256）应成为后续种子完整性校验的输入"
+    },
+    {
+      "appId": "analytics",
+      "package": "@ginkgolab/app-analytics",
+      "version": "0.5.1",
+      "sourceChannel": "external-supported",
+      "channelNotes": "外仓源码态（/Users/zhangbei/code/ginkgo-apps/apps/analytics）；本机未安装（plugins 目录无条目）；npm 最新发布版本未在本卡核实（联动 TASK-096）",
+      "manifestPermissions": null,
+      "toolPermissions": null,
+      "tools": [
+        "数据源动态工具（datasources.resolveActive 逐激活源装配，工具名运行时确定——静态清单不含具体名）",
+        "沙箱原子工具（read_file/list_dir/write_file/edit_file/run_command/checkpoint）",
+        "cross_source_link（跨源映射配对成立时条件装配）"
+      ],
+      "actions": ["preview_query", "create_from_template"],
+      "httpRoutes": [
+        { "method": "GET", "pattern": "dashboards", "scopeDeclared": false },
+        { "method": "POST", "pattern": "dashboards", "scopeDeclared": false },
+        { "method": "GET", "pattern": "dashboards/:id", "scopeDeclared": false },
+        { "method": "PUT", "pattern": "dashboards/:id", "scopeDeclared": false },
+        { "method": "DELETE", "pattern": "dashboards/:id", "scopeDeclared": false },
+        { "method": "POST", "pattern": "dashboards/export", "scopeDeclared": false },
+        { "method": "POST", "pattern": "dashboards/:id/refresh", "scopeDeclared": false },
+        { "method": "POST", "pattern": "dashboards/:id/save-as-template", "scopeDeclared": false },
+        { "method": "POST", "pattern": "dashboards/preview-query", "scopeDeclared": false },
+        { "method": "POST", "pattern": "dashboards/from-template", "scopeDeclared": false },
+        { "method": "GET", "pattern": "methodology", "scopeDeclared": false },
+        { "method": "GET", "pattern": "usage/replay-stats", "scopeDeclared": false },
+        { "method": "GET", "pattern": "usage/components", "scopeDeclared": false },
+        { "method": "GET", "pattern": "recommendations", "scopeDeclared": false },
+        { "method": "GET", "pattern": "profile", "scopeDeclared": false }
+      ],
+      "storageMcpChannelsDeclared": false,
+      "expectedUnderEmptyGrants": {
+        "appliesTo": true,
+        "toolsMounted": [],
+        "channelsInjected": false,
+        "planActionHttp": "默认拒绝除非声明只读：15 条 HTTP 路由全部未声明 scope ⇒ Plan 下一律拒绝；GET dashboards/methodology/usage/replay-stats/usage/components/recommendations/profile 为只读语义候选，升级时应补 scope:\"plan\"；其余 8 条含写副作用（POST/PUT/DELETE）应在 execute 档放行",
+        "routeCount": 15
+      },
+      "promptUiClaimsAffected": "welcomeMessage 宣称「连接你的数据库与数据源，通过自然语言生成指标看板、归因漏斗与业务复盘报告」——数据源工具剥离后全部宣称落空；systemPrompt 的数据源纪律段（datasourceToolsSection 同源判定）随工具集收敛",
+      "upgradeGuidance": "升级到 default-deny 契约需：① manifest 声明 permissions（至少 datasources.read、workspace.write——沙箱写看板 + 数据源查询）；② server 补 toolPermissions 映射（数据源动态工具需按数据源 id/绑定名逐个登记，宿主不猜类别）；③ 15 条 httpHandlers 逐条声明 scope（GET 只读族 → plan，写族 → execute）。剥离后工作台看板 CRUD/方法卡/遥测投影全部 404 化"
+    },
+    {
+      "appId": "design",
+      "package": "@ginkgolab/app-design",
+      "version": "0.5.1",
+      "sourceChannel": "external-supported",
+      "channelNotes": "外仓源码态；本机未安装；npm 最新发布版本未在本卡核实",
+      "manifestPermissions": null,
+      "toolPermissions": null,
+      "tools": [
+        "沙箱原子工具（read_file/list_dir/write_file/edit_file/run_command/checkpoint）",
+        "design_canvas_init", "design_canvas_check", "design_canvas_serve", "design_canvas_stop",
+        "design_system_init", "design_system_check", "design_system_serve", "design_system_stop", "design_system_audit"
+      ],
+      "actions": ["status", "artifacts", "serve", "stop", "serve_system", "stop_system", "audit", "token_diff"],
+      "httpRoutes": [],
+      "storageMcpChannelsDeclared": false,
+      "expectedUnderEmptyGrants": {
+        "appliesTo": true,
+        "toolsMounted": [],
+        "channelsInjected": false,
+        "planActionHttp": "默认拒绝除非声明只读：8 个 action 全部未声明 policy ⇒ Plan 下一律拒绝；status/artifacts 为只读语义候选（可声明 plan 档放行），serve/stop/serve_system/stop_system/audit/token_diff 涉及 CLI 进程与写面 → execute 档"
+      },
+      "promptUiClaimsAffected": "welcomeMessage 宣称「创建交互式视觉画板（多视口）、建立与管理 Design System Token、审计前端样式合规度」——设计域 9 工具依赖沙箱写与 cliBridge（经 run_command 调 claude-design CLI），剥离后画板初始化/预览/审计全部失效，宣称完全落空",
+      "upgradeGuidance": "升级需：① manifest 声明 permissions（workspace.read/workspace.write/shell.execute——cliBridge 是硬依赖，声明缺 shell.execute 则 serve/audit 即使在 grants 内也会被 toolPermissions 挡）；② server 补 toolPermissions 映射（沙箱 6 键 + 设计域 9 键逐个登记，shell 域键归 shell.execute）；③ dispatchAction 8 键声明 policy（只读族 status/artifacts → plan）。注意 designService.resolveWorkspaceRoot 自推导 workspace 路径的兜底分支与权限域无耦合，不受本次剥离影响"
+    },
+    {
+      "appId": "ppt",
+      "package": "@ginkgolab/app-ppt",
+      "version": "0.5.1",
+      "sourceChannel": "external-supported",
+      "channelNotes": "外仓源码态；本机未安装；npm 最新发布版本未在本卡核实",
+      "manifestPermissions": null,
+      "toolPermissions": null,
+      "tools": [
+        "沙箱原子工具（read_file/list_dir/write_file/edit_file/run_command/checkpoint）",
+        "get_template（模板库只读，锚定 ppt-templates/）",
+        "save_template（模板库写，仅 full 档装配）",
+        "deck_status", "validate_deck",
+        "compile_deck（full 档装配，shell 依赖）", "generate_image（full 档装配）",
+        "diagram_* 族（@ginkgolab/diagram，readonly 档不装配 diagram_export）"
+      ],
+      "actions": ["deck_status", "brand-style-save", "brand-style-list", "brand-style-delete", "deck-template-designed-save", "deck-template-list", "deck-template-delete", "usage_stats", "page_regen_start", "page_regen_verify", "page_regen_cancel"],
+      "httpRoutes": [],
+      "storageMcpChannelsDeclared": false,
+      "expectedUnderEmptyGrants": {
+        "appliesTo": true,
+        "toolsMounted": [],
+        "channelsInjected": false,
+        "planActionHttp": "默认拒绝除非声明只读：11 个 action 全部未声明 policy ⇒ Plan 下一律拒绝；deck_status/brand-style-list/deck-template-list/usage_stats 为只读候选（plan 档），brand-style-save/delete、deck-template-designed-save/delete、page_regen_start/verify/cancel 为写/流程动作 → execute 档"
+      },
+      "promptUiClaimsAffected": "welcomeMessage 宣称「先规划叙事大纲……最终交付可在 PowerPoint/WPS 打开继续编辑的 .pptx（附可放映网页版）」——compile_deck（shell）与沙箱写面剥离后交付链完全断裂，网页版预览（沙箱产物）同样消失，宣称完全落空",
+      "upgradeGuidance": "升级需：① manifest 声明 permissions（workspace.read/workspace.write/shell.execute——compile_deck 经 run_command 调外部编译链）；② server 补 toolPermissions 映射（沙箱 6 键 + get_template/save_template/deck_status/validate_deck/compile_deck/generate_image + diagram_* 逐键登记；save_template 锚定库目录的收敛写面可映射 workspace.write）；③ 11 个 action 声明 policy。模板库（ppt-templates/）在空 grants 下不可读写，历史模板引用链失效需在 UI 明示"
+    },
+    {
+      "appId": "video",
+      "package": "@ginkgolab/app-video",
+      "version": "0.5.1",
+      "sourceChannel": "external-supported",
+      "channelNotes": "外仓源码态（安装态另列条目）；CHANGELOG 头部 0.5.0，0.5.1 为源码未发版状态（联动 TASK-096 核实）",
+      "manifestPermissions": ["workspace.read", "workspace.write", "shell.execute", "network.outbound"],
+      "toolPermissions": {
+        "read_file": "workspace.write",
+        "list_dir": "workspace.write",
+        "request_build_permission": "workspace.write",
+        "write_file": "workspace.write",
+        "edit_file": "workspace.write",
+        "run_command": "shell.execute",
+        "checkpoint": "workspace.write",
+        "video_register_project": "workspace.write",
+        "video_check": "workspace.read",
+        "video_timeline": "workspace.read",
+        "video_render_status": "workspace.read",
+        "video_stage": "workspace.read",
+        "video_snapshot": "shell.execute",
+        "video_snapshot_strip": "shell.execute",
+        "video_render": "shell.execute",
+        "video_preview_link": "shell.execute"
+      },
+      "toolPermissionsNote": "16 键全映射（唯一完成 toolPermissions 配对声明的第三方应用）；注意 4 个只读工具（video_check/timeline/render_status/stage）因 AppPermission 无只读桶被归入 workspace.read",
+      "tools": [
+        "沙箱原子工具（read_file/list_dir/write_file/edit_file/run_command/checkpoint/request_build_permission）",
+        "video_register_project", "video_check", "video_timeline", "video_render_status", "video_stage",
+        "video_snapshot", "video_snapshot_strip", "video_render", "video_preview_link"
+      ],
+      "actions": ["video_render_failure", "video_timeline", "video_list_projects", "video_list_renders", "video_list_snapshots", "video_preview_link", "video_preview_stop", "video_check", "video_render_status", "video_list_variables", "video_save_variables"],
+      "httpRoutes": [],
+      "storageMcpChannelsDeclared": false,
+      "expectedUnderEmptyGrants": {
+        "appliesTo": true,
+        "toolsMounted": [],
+        "toolsMountedNote": "video 已声明 permissions：grants 是否为空取决于安装握手用户确认（diffUnacknowledgedPermissions）；用户确认全部 4 项权限时 16 键工具全量放行（toolPermissions 无未映射键），空 grants 时 16 键全剥",
+        "channelsInjected": false,
+        "planActionHttp": "默认拒绝除非声明只读：11 个 action 未声明 policy ⇒ Plan 下一律拒绝；video_list_projects/list_renders/list_snapshots/list_variables/render_status/check/timeline 为只读候选（plan 档），video_save_variables/video_preview_link/video_preview_stop/video_render_failure 为写/流程动作 → execute 档。network.outbound 权限覆盖 HyperFrames CLI 的 Chrome/字体下载，属于 CLI 子进程行为而非工具键——宿主 current toolPermissions 机制不覆盖子进程网络，需后续阶段明确口径"
+      },
+      "promptUiClaimsAffected": "welcomeMessage 宣称「方案卡 → 风格帧 → 关键帧故事板 → 渲染……确定性渲染 MP4」——grants 完备时宣称成立；空 grants 时渲染/快照/预览全失，仅剩对话能力，宣称落空；安装 UI（TASK-116）应展示缺失权限与受影响能力清单",
+      "upgradeGuidance": "video 是迁移样板：权限声明与 toolPermissions 已齐备，主要缺口是 ① dispatchAction 11 键无 policy 声明（Plan 收紧后全拒，需按只读/写分档补声明）；② 安装态 0.5.0 的 manifest 内嵌 version=0.1.9 与包版本漂移（见安装态条目），升级校验应以 package.json 为准并修复自述版本；③ network.outbound 的实际执行面（CLI 子进程）超出工具键门禁覆盖，属阶段 3 需补的口径"
+    },
+    {
+      "appId": "video",
+      "package": "@ginkgolab/app-video",
+      "version": "0.5.0",
+      "sourceChannel": "third-party-installed",
+      "channelNotes": "本机安装态：~/.ginkgo/config/apps.json enabled=true 且无 seeded 标记 ⇒ 非种子第三方条目；npm registry 安装（依赖 spec \"0.5.0\"）",
+      "installedState": {
+        "configAppsJson": { "seeded": null, "enabled": true },
+        "pluginDir": "~/.ginkgo/plugins/apps/_ginkgolab_app-video",
+        "readableFields": "安装态可辨：package.json(version=0.5.0)、dist/manifestMeta.js(permissions 4 项、engines>=0.3.0<0.5.0、clientAbi=2、自述 version=0.1.9)、dist/install.js(toolPermissions 16 键与源码态逐一相同)"
+      },
+      "versionDrift": "包版本 0.5.0，manifest 内嵌自述 version=0.1.9（发布工件内的陈旧自述版本）——升级比对不得以 manifest 自述版本为准",
+      "manifestPermissions": ["workspace.read", "workspace.write", "shell.execute", "network.outbound"],
+      "toolPermissions": {
+        "read_file": "workspace.write",
+        "list_dir": "workspace.write",
+        "request_build_permission": "workspace.write",
+        "write_file": "workspace.write",
+        "edit_file": "workspace.write",
+        "run_command": "shell.execute",
+        "checkpoint": "workspace.write",
+        "video_register_project": "workspace.write",
+        "video_check": "workspace.read",
+        "video_timeline": "workspace.read",
+        "video_render_status": "workspace.read",
+        "video_stage": "workspace.read",
+        "video_snapshot": "shell.execute",
+        "video_snapshot_strip": "shell.execute",
+        "video_render": "shell.execute",
+        "video_preview_link": "shell.execute"
+      },
+      "tools": [
+        "沙箱原子工具", "video_register_project", "video_check", "video_timeline", "video_render_status", "video_stage",
+        "video_snapshot", "video_snapshot_strip", "video_render", "video_preview_link"
+      ],
+      "toolsNote": "安装态 dist 可辨键集与源码态一致；video_list_* 等为 action 非工具",
+      "actions": ["video_render_failure", "video_timeline", "video_list_projects", "video_list_renders", "video_list_snapshots", "video_preview_link", "video_preview_stop", "video_check", "video_render_status", "video_list_variables", "video_save_variables"],
+      "httpRoutes": [],
+      "storageMcpChannelsDeclared": false,
+      "expectedUnderEmptyGrants": {
+        "appliesTo": true,
+        "toolsMounted": [],
+        "channelsInjected": false,
+        "planActionHttp": "默认拒绝除非声明只读：同源码态条目——11 个 action 未声明 policy，Plan 下一律拒绝；权限握手 ack 态若为空（用户未确认任何权限）则 16 键工具全剥，与源码态行为一致"
+      },
+      "promptUiClaimsAffected": "同源码态：空 grants 时 MP4 渲染宣称落空；本机现存安装是「旧已安装包」——TASK-116 移除未声明放行分支时，video 因已声明 permissions 不受「自动剥离」波及，但受握手 ack 态影响",
+      "upgradeGuidance": "升级到 0.5.1+ 前先补 action policy 声明；安装态 manifest 自述版本漂移需在发版链修复（assertManifestVersion 类断言候选）；本条目与 external-supported 条目合并消费时以安装态 package.json 版本为准"
+    },
+    {
+      "appId": "zentao",
+      "package": "@ginkgolab/app-zentao",
+      "version": "0.1.0",
+      "sourceChannel": "external-supported",
+      "channelNotes": "外仓源码态（骨架阶段）；本机未安装",
+      "manifestPermissions": null,
+      "toolPermissions": null,
+      "tools": [],
+      "toolsNote": "骨架阶段 getTools 未实现（T3 计划 zentao_* 领域工具族）；无工具即无剥离面",
+      "actions": ["ping"],
+      "actionsNote": "动作网关骨架仅 ping 冒烟 + 未知动作拒绝",
+      "httpRoutes": [],
+      "httpRoutesNote": "T4 计划工作台数据路由（直读禅道 REST），尚未实现",
+      "storageMcpChannelsDeclared": false,
+      "expectedUnderEmptyGrants": {
+        "appliesTo": true,
+        "toolsMounted": [],
+        "channelsInjected": false,
+        "planActionHttp": "默认拒绝除非声明只读：ping 为连通冒烟（只读语义候选，Plan 档可放行）；T3/T4 落地时必须同步 manifest permissions + toolPermissions + action policy 三件套，否则落地即全剥"
+      },
+      "promptUiClaimsAffected": "welcomeMessage 宣称「查 Bug、追任务、管需求——数据实时读写你的禅道」——骨架期工具未接入，宣称本就超前于能力；T3 落地时若走 default-deny 且未声明权限，宣称将永久落空",
+      "upgradeGuidance": "骨架期是低成本窗口：在 T2/T3/T4 落地前先把权限模型纳入规划（manifest permissions 需 network.outbound——zentao 客户端层直连 ZenTao REST API；工具面按 19 模块读写分域声明 toolPermissions；写动作按规划一律过确认流）。避免重蹈四兄弟应用「先无声明后补迁移」的债务"
+    }
+  ],
+  "unverified": [
+    "tasks/architecture-optimization-plan.md 全文（含 §10.2、§13 T0.5）在主仓与外仓均不存在（文件未落盘）——判定基准以委托方移交的 4 条已确认决策为准，计划原文表述无法比对",
+    "外仓四应用（analytics/design/ppt/video 0.5.1、zentao 0.1.0）的 npm registry 实际发布状态未核实（CHANGELOG 头部均停在 0.5.0）——版本矩阵联动 TASK-096 结论",
+    "analytics 数据源动态工具的具体工具名：随 datasources.resolveActive 运行时装配，静态不可辨（机制锚点已记录：loadDataTools → datasources.tools(conf) → toAiTools）",
+    "安装态 video manifest 内嵌 version=0.1.9 与包版本 0.5.0 漂移的成因未考（疑似发版时 manifestMeta 未随版本提升重生成）；general 同型漂移（自述 1.0.0 / 包 0.5.0）",
+    "安装握手 ack 态（用户已确认权限）的持久化位置未盘点——app-sdk 存在 diffUnacknowledgedPermissions（安装握手用），但 ack 存储字段/文件未定位；video 安装条目在「空 grants」下的真实运行时行为依赖该状态",
+    "zentao T3/T4 计划的工具面与路由面未实现，清单按骨架现状如实为空；规划中的 19 模块工具族不在本卡证据范围",
+    "AppHttpHandler.scope 的「只读」判定语义与宿主 Plan 收紧的具体实现（宿主 v1 不做模式过滤、handler 自担）尚无代码——planActionHttp 各条为按决策 D4 的预期行为标注，非现状行为",
+    "network.outbound 的执行面覆盖：video 的 Chrome/字体下载发生在 HyperFrames CLI 子进程内，现行工具键级 toolPermissions 门禁不覆盖子进程网络行为——该口径是否纳入阶段 3 属未决",
+    "~/.ginkgo/plugins/apps 之外是否存在其他第三方安装（如历史残留目录、多 GINKGO_HOME 场景）未扫描——本卡仅覆盖默认 GINKGO_HOME 与委托方给定的两个插件目录"
+  ]
+}

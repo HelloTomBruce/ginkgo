@@ -42,8 +42,9 @@
 | `server.buildSystemPrompt` | 服务端接缝 | 领域 System Prompt 生成器（应用自治；平台只追加注入防御段） | 指南 §4.2（四接缝） |
 | `server.noApiKeyMessage` | 服务端接缝 | 无 API Key 降级流文案（缺省由编排层供给中立引导） | 指南 §4 |
 | `server.summaryPromptBuilder` | 服务端接缝 | 会话摘要提示词构造器（结构子集类型，零 ai 依赖） | 指南 §4 |
-| `server.getTools` | 服务端接缝 | 应用工具集装配（领域工具全自持；plan 档副作用工具标 mutating） | 指南 §4.2（四接缝） |
+| `server.getTools` | 服务端接缝 | 应用工具集装配（领域工具全自持；plan 档副作用工具标 mutating；入参为 AppToolsContext——AppServerContext + 可选 warn 遥测出口，仅本接缝注入） | 指南 §4.2（四接缝） |
 | `server.toolPermissions` | 服务端接缝 | 工具 → 权限映射（配合 manifest.permissions；未声明的工具 default deny 丢弃） | 指南 §4.9 |
+| `server.actionPolicies` | 服务端接缝 | actionName → ExecutionPolicy 显式映射（RFC-2 F4.9；Plan 档未登记动作 policy-missing 拒，Build 档按 grants/approval 判定） | RFC-2 §5.1（T3.1 执行策略契约） |
 | `server.healthCheck` | 服务端接缝 | 运行前健康检查（外部依赖探测归应用，宿主调用与展示） | 指南 §4.8 |
 | `server.checkEnvironment` | 服务端接缝 | 安装/升级期环境校验（应用侧写探测，底座执行时机与守卫，非阻断） | 指南 §4.8.1 |
 | `server.deliverable` | 服务端接缝 | 交付物契约（finish_task 终态语义与证据标记） | 指南 §4.2（四接缝） |
@@ -103,6 +104,7 @@
 | `runtime.httpMount` | 运行时注入 | /api/apps/[appId]/[...path]——httpHandlers 的宿主 catch-all 挂载命名空间 | 指南 §4.13 |
 | `runtime.clientEntryRoute` | 运行时注入 | GET /api/apps/[appId]/client-entry——客户端 IIFE 下发通道（manifest.clientEntry 指向的产物） | 指南 §3.0 |
 | `runtime.artifactPanel` | 运行时注入 | 产物面板与徽章计数（消费 listArtifacts/refreshArtifact 投影） | 指南 §6 |
+| `runtime.AppResolutionContext.warn` | 运行时注入 | 平台遥测告警出口（DEC-1798185079292④ 契约化）：llm 装配期创建，宿主经 getTools 通道注入 AppToolsContext.warn；应用工具装配期异常经此入遥测事件流 | 指南 §4.2（四接缝） |
 <!-- CAPABILITY-MATRIX:END -->
 
 ## 1. 平台架构总览
@@ -574,13 +576,13 @@ server: {
 
 参照消费者：`packages/apps/app-video`（首个消费方——Node 硬门槛 + 依赖树版本验货为 required，ffmpeg/浏览器为降级项）。未声明本契约的应用零回归（跳过校验）。
 
-### 4.9 权限声明与工具门禁（权限模型 v1）
+### 4.9 权限声明与工具门禁（权限模型 v2 · strict default-deny）
 
-第三方应用若需要读取数据源、写工作区、执行命令等，必须显式申请权限，**未声明的工具不会被挂载（default deny）**。
+第三方应用若需要读取数据源、写工作区、执行命令等，必须显式申请权限；**运行时判定源是用户授权（grants），不是 manifest 声明**——宿主只做集合判定，不猜工具语义。
 
 ```ts
 manifest: {
-  permissions: ["datasources.read", "workspace.write"],   // 申请
+  permissions: ["datasources.read", "workspace.write"],   // 申请（安装期确认后物化为 grants）
 },
 server: {
   toolPermissions: {          // 工具 → 所需权限（宿主据此过滤）
@@ -590,15 +592,36 @@ server: {
 },
 ```
 
-规则：
+规则（strict default-deny；v1 的「未声明 permissions = 平台内置放行」分支已移除）：
 
 | 情况 | 宿主行为 |
 | --- | --- |
-| 未声明 `permissions`（平台内置应用） | 不过滤（零回归） |
-| 声明了 `permissions` | 只放行「已声明 `toolPermissions` 且该权限在 `permissions` 内」的工具 |
-| 工具没写进 `toolPermissions` | **丢弃**（default deny） |
+| trust 豁免通道（platform-seed / dev-workspace / dev-link） | 豁免工具剥离（信任来自**通道身份**，manifest 自称 trusted 无效） |
+| third-party：工具没写进 `toolPermissions` | **丢弃**（`policy-missing`，default deny） |
+| third-party：已映射但所需权限不在 grants | **丢弃**（`permission-not-granted`） |
+| grants.fullAccess = true | 全权通配（一切权限要求放行） |
 
-安装时是**两段握手**：首次提交返回 `409` + 权限清单，用户在应用中心确认后带 `acknowledgedPermissions` 重试才会注册启用；确认结果留痕在 `config/apps.json`。包在确认前已下载但**不注册、不启用**。
+**可用权限词汇（`AppPermission` 七值枚举）**——权威源 `@ginkgolab/app-sdk` `contracts/manifest.ts`；「用户侧展示名」来自 `APP_PERMISSION_LABELS`（安装确认面板与降级徽标的渲染源）：
+
+| 枚举值 | 用户侧展示名 | 门禁的实际效果 | 写能力（F6.5） |
+| --- | --- | --- | --- |
+| `datasources.read` | 读取数据源（查询结果进入模型上下文） | 数据类应用查询数据源的前提；纯读面 | — |
+| `workspace.read` | 读取会话工作区（只读文件列表/产物查看，无副作用） | 只读工具（`read_file`/`list_dir` 类）与只读动作的所需权限 | — |
+| `workspace.write` | 写入会话工作区（创建/修改文件） | sandbox 写面工具（`write_file`/`edit_file`/编译交付类）与写动作 | ✅ |
+| `shell.execute` | 在工作区执行 shell 命令 | `run_command` 类工具；内部 spawn 子进程的工具（如图源导入的 python3 增强） | ✅ |
+| `network.outbound` | 发起外部网络请求 | 出网型工具/动作（外部 API、网页抓取类） | ✅ |
+| `mcp.access` | 访问已配置的 MCP 服务 | **通道注入闸口**：未声明 → `ctx.mcp` 缺席（只读目录：listTools 元数据，非连接句柄） | — |
+| `app.storage` | 持久化应用私有数据（平台存储区 `data/apps/<appId>/`） | **通道注入闸口**：未声明 → `ctx.storage` 缺席；数据区落盘工具/动作（模板库等） | ✅ |
+
+- 「写能力 ✅」= 计入 `EXECUTION_WRITE_CAPABLE_PERMISSIONS`（F6.5）：`sideEffect: "read-only"` 策略的 `requiredPermissions` 不得出现这些词，声明自相矛盾即拒绝。
+- 「通道注入闸口」语义：`ctx` 可选通道按声明注入（default deny），未声明时对应字段为 `undefined`——应用侧应按可选通道防御式消费（模板的 `ctx.warn` 告警示例即此用法）。
+- 运行时自查：`ginkgo capabilities`（能力目录含全部 `perm.*` 条目）。
+
+- 判定源 = apps-state 的 `grantedPermissions` 权威字段（安装/更新握手物化，F6.1）；**grants 空集 = 全剥（fail-closed）**，绝不回落 manifest 声明。
+- 拒绝原因走 `ExecutionRejectionCode` 七值枚举（F4.2，禁止自由文本）；每次剥离落 `[permissions]` 结构化遥测（appId/toolName/reason/trustClass），应用中心「能力降级」徽标与执法同一判定源。
+- 发布顺序（F5.4）：宿主 strict 执法不先于声明补齐——过渡期 Build 档未声明条目放行并留 detail；Plan 档一律按 `server.actionPolicies` / grants / approval 阶梯判定（见能力矩阵 `server.actionPolicies` 条目）。
+
+安装时是**两段握手**：首次提交返回 `409` + 权限清单，用户确认后带 `acknowledgedPermissions` 重试；确认结果**物化为 grants**（`grantedPermissions` + `grantsVersion` 与包代际配对，留痕 `config/apps.json`）。更新走 409 delta 握手：权限收缩即时 revoke 无需确认，扩权需用户确认；grants 与盘上版本失配时 fail-safe 重推导（audit 优先），绝不静默沿用失配 grants。包在确认前已下载但**不注册、不启用**。
 
 ### 4.10 出口形态（单一应用模型，2026-12 落地）
 

@@ -46,8 +46,9 @@ source wording.
 | `server.buildSystemPrompt` | 服务端接缝 | 领域 System Prompt 生成器（应用自治；平台只追加注入防御段） | 指南 §4.2（四接缝） |
 | `server.noApiKeyMessage` | 服务端接缝 | 无 API Key 降级流文案（缺省由编排层供给中立引导） | 指南 §4 |
 | `server.summaryPromptBuilder` | 服务端接缝 | 会话摘要提示词构造器（结构子集类型，零 ai 依赖） | 指南 §4 |
-| `server.getTools` | 服务端接缝 | 应用工具集装配（领域工具全自持；plan 档副作用工具标 mutating） | 指南 §4.2（四接缝） |
+| `server.getTools` | 服务端接缝 | 应用工具集装配（领域工具全自持；plan 档副作用工具标 mutating；入参为 AppToolsContext——AppServerContext + 可选 warn 遥测出口，仅本接缝注入） | 指南 §4.2（四接缝） |
 | `server.toolPermissions` | 服务端接缝 | 工具 → 权限映射（配合 manifest.permissions；未声明的工具 default deny 丢弃） | 指南 §4.9 |
+| `server.actionPolicies` | 服务端接缝 | actionName → ExecutionPolicy 显式映射（RFC-2 F4.9；Plan 档未登记动作 policy-missing 拒，Build 档按 grants/approval 判定） | RFC-2 §5.1（T3.1 执行策略契约） |
 | `server.healthCheck` | 服务端接缝 | 运行前健康检查（外部依赖探测归应用，宿主调用与展示） | 指南 §4.8 |
 | `server.checkEnvironment` | 服务端接缝 | 安装/升级期环境校验（应用侧写探测，底座执行时机与守卫，非阻断） | 指南 §4.8.1 |
 | `server.deliverable` | 服务端接缝 | 交付物契约（finish_task 终态语义与证据标记） | 指南 §4.2（四接缝） |
@@ -107,6 +108,7 @@ source wording.
 | `runtime.httpMount` | 运行时注入 | /api/apps/[appId]/[...path]——httpHandlers 的宿主 catch-all 挂载命名空间 | 指南 §4.13 |
 | `runtime.clientEntryRoute` | 运行时注入 | GET /api/apps/[appId]/client-entry——客户端 IIFE 下发通道（manifest.clientEntry 指向的产物） | 指南 §3.0 |
 | `runtime.artifactPanel` | 运行时注入 | 产物面板与徽章计数（消费 listArtifacts/refreshArtifact 投影） | 指南 §6 |
+| `runtime.AppResolutionContext.warn` | 运行时注入 | 平台遥测告警出口（DEC-1798185079292④ 契约化）：llm 装配期创建，宿主经 getTools 通道注入 AppToolsContext.warn；应用工具装配期异常经此入遥测事件流 | 指南 §4.2（四接缝） |
 <!-- CAPABILITY-MATRIX:END -->
 
 ## 1. Platform Architecture Overview
@@ -657,14 +659,15 @@ Reference consumer: `packages/apps/app-video` (the first consumer — Node as a 
 dependency-tree version verification as required, ffmpeg/browser as degraded items). Apps that
 don't declare this contract see zero regression (the check is skipped).
 
-### 4.9 Permission Declaration and Tool Gating (Permission Model v1)
+### 4.9 Permission Declaration and Tool Gating (Permission Model v2 · strict default-deny)
 
 Third-party apps that need to read datasources, write the workspace, execute commands, etc., must
-request permissions explicitly; **undeclared tools are never mounted (default deny)**.
+request permissions explicitly; **the runtime decision source is the user grant (grants), not the
+manifest declaration** — the host only performs set membership, it never guesses tool semantics.
 
 ```ts
 manifest: {
-  permissions: ["datasources.read", "workspace.write"],   // request
+  permissions: ["datasources.read", "workspace.write"],   // request (materialized into grants after install-time confirmation)
 },
 server: {
   toolPermissions: {          // tool → required permission (the host filters on this)
@@ -674,18 +677,59 @@ server: {
 },
 ```
 
-Rules:
+Rules (strict default-deny; the v1 branch "no `permissions` declared = platform built-in,
+unfiltered" has been removed):
 
 | Case | Host behavior |
 | --- | --- |
-| No `permissions` declared (platform built-in apps) | No filtering (zero regression) |
-| `permissions` declared | Only tools with a declared `toolPermissions` entry whose permission is inside `permissions` are let through |
-| Tool not listed in `toolPermissions` | **Dropped** (default deny) |
+| Trust-exempt channel (platform-seed / dev-workspace / dev-link) | Exempt from tool stripping (trust comes from the **channel identity**; a manifest claiming trusted is ignored) |
+| Third-party: tool not listed in `toolPermissions` | **Dropped** (`policy-missing`, default deny) |
+| Third-party: mapped but required permission not in grants | **Dropped** (`permission-not-granted`) |
+| grants.fullAccess = true | Full wildcard (every permission requirement passes) |
+
+**Available permission vocabulary (the seven-value `AppPermission` enum)** — authoritative
+source `@ginkgolab/app-sdk` `contracts/manifest.ts`; the "user-facing label" column comes from
+`APP_PERMISSION_LABELS` (rendered by the install confirmation panel and the degraded badge):
+
+| Value | User-facing label (zh) | What it gates | Write-capable (F6.5) |
+| --- | --- | --- | --- |
+| `datasources.read` | 读取数据源（查询结果进入模型上下文） | Prerequisite for datasource queries by data apps; read-only surface | — |
+| `workspace.read` | 读取会话工作区（只读文件列表/产物查看，无副作用） | Required by read-only tools (`read_file`/`list_dir` class) and read-only actions | — |
+| `workspace.write` | 写入会话工作区（创建/修改文件） | Sandbox write-surface tools (`write_file`/`edit_file`/compile-and-deliver class) and write actions | ✅ |
+| `shell.execute` | 在工作区执行 shell 命令 | `run_command` class tools; tools that spawn subprocesses internally (e.g. the python3 import enhancement of diagram sources) | ✅ |
+| `network.outbound` | 发起外部网络请求 | Outbound tools/actions (external APIs, web scraping) | ✅ |
+| `mcp.access` | 访问已配置的 MCP 服务 | **Channel injection gate**: undeclared → `ctx.mcp` absent (read-only directory: listTools metadata, not connection handles) | — |
+| `app.storage` | 持久化应用私有数据（平台存储区 `data/apps/<appId>/`） | **Channel injection gate**: undeclared → `ctx.storage` absent; data-area write tools/actions (template libraries etc.) | ✅ |
+
+- "Write-capable ✅" = included in `EXECUTION_WRITE_CAPABLE_PERMISSIONS` (F6.5): the
+  `requiredPermissions` of a `sideEffect: "read-only"` policy must not contain these words —
+  a self-contradictory declaration is rejected.
+- "Channel injection gate" semantics: optional `ctx` channels are injected per declaration
+  (default deny); when undeclared the corresponding field is `undefined` — apps should consume
+  them defensively as optional channels (see the template's `ctx.warn` warning example).
+- Runtime self-inspection: `ginkgo capabilities` (the capability catalog includes every
+  `perm.*` entry).
+
+- Decision source = the authoritative `grantedPermissions` field in apps-state (materialized by
+  the install/update handshake, F6.1); **an empty grants set strips everything (fail-closed)** —
+  it never falls back to the manifest declaration.
+- Rejection reasons use the `ExecutionRejectionCode` seven-value enum (F4.2, free text
+  forbidden); every strip emits structured `[permissions]` telemetry
+  (appId/toolName/reason/trustClass), and the App Center "degraded" badge shares the same
+  decision source.
+- Rollout order (F5.4): host strict enforcement never precedes declaration completion — during
+  the transition, undeclared entries pass in Build mode with a detail note; Plan mode always
+  judges against the `server.actionPolicies` / grants / approval ladder (see the
+  `server.actionPolicies` entry in the capability matrix).
 
 Installation is a **two-step handshake**: the first submission returns `409` + the permission
-list; the app is registered and enabled only after the user confirms in the App Center and
-retries with `acknowledgedPermissions`; the confirmation is recorded in `config/apps.json`. The
-package is downloaded before confirmation but is **neither registered nor enabled**.
+list; the user confirms and retries with `acknowledgedPermissions`; the confirmation is
+**materialized into grants** (`grantedPermissions` + `grantsVersion` paired with the package
+generation, recorded in `config/apps.json`). Updates use the 409 delta handshake: permission
+shrinkage revokes immediately without confirmation, expansion requires user confirmation; on a
+grants/version mismatch the host re-derives fail-safe (audit first) and never silently reuses
+mismatched grants. The package is downloaded before confirmation but is **neither registered nor
+enabled**.
 
 ### 4.10 Export Form (Single-App Model, landed 2026-12)
 

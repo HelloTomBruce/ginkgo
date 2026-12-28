@@ -436,7 +436,7 @@ harness-core 配置面：约 40 个 `HARNESS_*` 变量（含 `LLM_*` 兼容别�
 | 安装门禁 | 安装/更新接口的高危开关必须存在 |
 | 文档回潮 | 根 `package.json`/`README.md`/`AGENTS.md` 不得引用非 workspace 且非白名单的 `@ginkgolab/*` 包 |
 
-外围守卫测试（同在 `src/lib/`）：`theme-contract`（禁硬编码色板类/任意值绕过）、`theme-contrast`（亮暗 34 组合 ≥4.5:1）、`ui-contract`（禁裸 ms 动效/定值 px 字号）、`i18n-guard` / `i18n-contract`、`docs-contract`、`capability-matrix-guard`、`packaging-guards`（config↔seeds 漂移）、`cli-seeds-guard`、`cli-template-guard`；components 包内 `layering-guard`（出口分层）。
+外围守卫测试（同在 `src/lib/`）：`theme-contract`（禁硬编码色板类/任意值绕过）、`theme-contrast`（亮暗 34 组合 ≥4.5:1）、`ui-contract`（禁裸 ms 动效/定值 px 字号）、`i18n-guard` / `i18n-contract`、`docs-contract`、`capability-matrix-guard`、`packaging-guards`（config↔seeds 漂移）、`cli-seeds-guard`、`cli-template-guard`；`src/lib/apps/trustClass.guard.test.ts`（trust class 防伪造/G10 种子 id 保护区）；components 包内 `layering-guard`（出口分层）。
 
 ---
 
