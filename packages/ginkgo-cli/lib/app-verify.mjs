@@ -1218,7 +1218,7 @@ export async function verifyTarball(appRoot, options = {}) {
   await copyDir(path.join(staging, "package"), appDir);
   artifact.installedAt = appDir;
 
-  // T3 依赖闭包供给（宿主 runtime hoisted 供给的开发态等价物：符号链接）。
+  // T3 依赖闭包供给（宿主 runtime hoisted 供给的开发态等价物）。
   // 供给根顺序 = 宿主真实供给优先级：runtime assemble 闭包（dist 形态，可执行）
   // → cli 包根 → 应用目录 → cwd。**runtime 优先是正确性要求**：workspace 兄弟
   // 包是 TS 源码形态（exports → src/*.ts），Node ESM 无法执行无扩展名相对导入；
@@ -1229,12 +1229,11 @@ export async function verifyTarball(appRoot, options = {}) {
     appRoot,
     process.cwd(),
   ];
-  const deps = Object.keys(pkg.dependencies ?? {});
   const missingSupply = [];
   // @ginkgolab/* 特例 staging（宿主 resolveRuntimePackageSource 同款语义）：
   // 未进 runtime hoisted 闭包的 heavy L2（diagram 等）以 dist 形态 staging 在
   // runtime/packages/<ginkgo-*>——verify 供给面与宿主逐一对齐。
-  const resolveSupply = (dep) => {
+  const resolveSupply = (dep, extraRoots = []) => {
     if (dep.startsWith("@ginkgolab/")) {
       const staging = path.join(
         cliPkgRoot,
@@ -1244,19 +1243,77 @@ export async function verifyTarball(appRoot, options = {}) {
       );
       if (fssync.existsSync(path.join(staging, "package.json"))) return staging;
     }
-    return resolveDependencyDir(dep, supplyRoots);
+    return resolveDependencyDir(dep, [...extraRoots, ...supplyRoots]);
   };
-  for (const dep of deps) {
-    const real = resolveSupply(dep);
+  // BFS 全闭包落位（npm 平铺安装同构）：直接 + 传递依赖全部进入 appNodeModules。
+  // 仅符号链接直接依赖不够——runtime 闭包缺席（干净 checkout / CI 未 assemble）
+  // 时传递依赖会沿 realpath 穿透回 workspace 源码形态（exports → src/*.ts，
+  // Node strip-only 模式拒执行）。src 形态包（publishConfig.exports → dist）
+  // 物化为真目录：dist 真实拷贝（防 realpath 穿透），publishConfig 引用的
+  // 非 dist 顶层条目（components 的 src/styles、app-build 的根 mjs）软链补齐。
+  const seen = new Set();
+  // 队列元素携带解析来源目录：pnpm 不 hoist 传递依赖到根 node_modules，
+  // 传递依赖从**依赖者自身 node_modules** 解析（pnpm 布局的确定性位置）。
+  // 两个纪律：① fromDir 必须 realpath——node_modules/<pkg> 是指向 .pnpm
+  // 虚拟店的符号链接，不实解则传递依赖的兄弟目录（.pnpm/<pkg>/node_modules
+  // 下的同层依赖）永远找不到；② 解析失败不标 seen——同一依赖从另一父级
+  // 的 node_modules 可能解析成功（失败只记 missing，允许后续父级重试）。
+  const queue = Object.keys(pkg.dependencies ?? {}).map((name) => ({ name, fromDir: appRoot }));
+  while (queue.length > 0) {
+    const { name: dep, fromDir } = queue.shift();
+    if (seen.has(dep)) continue;
+    const real = resolveSupply(dep, fromDir ? [fromDir] : []);
     if (!real) {
-      missingSupply.push(dep);
+      if (!missingSupply.includes(dep)) missingSupply.push(dep);
       continue;
     }
+    seen.add(dep);
+    const realCanonical = fssync.realpathSync(real);
     const linkPath = path.join(appNodeModules, dep);
     await fs.mkdir(path.dirname(linkPath), { recursive: true });
-    await fs
-      .symlink(await fs.realpath(real), linkPath, process.platform === "win32" ? "junction" : "dir")
-      .catch(() => {});
+    let depPkg = null;
+    try {
+      depPkg = JSON.parse(await fs.readFile(path.join(real, "package.json"), "utf-8"));
+    } catch {
+      // 无 package.json 的目录按普通符号链接处理
+    }
+    const pubExports = depPkg?.publishConfig?.exports;
+    if (pubExports && fssync.existsSync(path.join(real, "dist"))) {
+      await fs.mkdir(linkPath, { recursive: true });
+      const outPkg = { ...depPkg, exports: pubExports };
+      delete outPkg.publishConfig;
+      await fs.writeFile(
+        path.join(linkPath, "package.json"),
+        JSON.stringify(outPkg, null, 2)
+      );
+      await copyDir(path.join(real, "dist"), path.join(linkPath, "dist"));
+      // publishConfig exports 引用的非 dist 顶层条目软链（叶子资产；
+      // dist 必须真拷贝——软链会被 realpath 穿透回 workspace 源码形态）
+      const collectRefs = (v, acc) => {
+        if (typeof v === "string") acc.push(v);
+        else if (v && typeof v === "object") Object.values(v).forEach((x) => collectRefs(x, acc));
+        return acc;
+      };
+      const topRefs = new Set(
+        collectRefs(pubExports, [])
+          .filter((r) => r.startsWith("./") && !r.startsWith("./dist") && r !== "./package.json")
+          .map((r) => r.slice(2).split("/")[0])
+      );
+      for (const top of topRefs) {
+        const srcEntry = path.join(real, top);
+        if (!fssync.existsSync(srcEntry)) continue;
+        await fs
+          .symlink(srcEntry, path.join(linkPath, top), process.platform === "win32" ? "junction" : "dir")
+          .catch(() => {});
+      }
+    } else {
+      await fs
+        .symlink(await fs.realpath(real), linkPath, process.platform === "win32" ? "junction" : "dir")
+        .catch(() => {});
+    }
+    for (const next of Object.keys(depPkg?.dependencies ?? {})) {
+      if (!seen.has(next)) queue.push({ name: next, fromDir: realCanonical });
+    }
   }
   if (missingSupply.length > 0) {
     warn(

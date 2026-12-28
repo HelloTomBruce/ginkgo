@@ -22,9 +22,7 @@ describe("verifyBundledConsistency（bundledDeps ↔ 产物一致性）", () => 
     );
     await fs.writeFile(
       path.join(appDir, "dist", "install.js"),
-      Object.entries(files)
-        .map(([name, code]) => code)
-        .join("\n"),
+      Object.values(files).join("\n"),
     );
     return { appDir, manifest };
   }
