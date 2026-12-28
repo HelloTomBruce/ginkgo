@@ -1121,6 +1121,35 @@ async function main() {
     }
   }
 
+  // 9.6c+ 供给完整性自检（结构防线）：六个有状态 L2 声明的每个运行时依赖
+  // 必须在 runtime 供给内可解析（顶层平铺或 .pnpm 店内条目）——缺失即组装
+  // 失败。背景：datasources→exceljs 曾从 runtime 消失（L2 镜像不跟随依赖），
+  // 「装了数据类应用才炸」的运行期问题必须在此变成构建期红线。
+  {
+    const runtimeNm = path.join(CLI_RUNTIME_DIR, "node_modules");
+    const runtimePnpm = path.join(runtimeNm, ".pnpm");
+    const pnpmEntries = fssync.existsSync(runtimePnpm) ? await fs.readdir(runtimePnpm) : [];
+    const missing = [];
+    for (const rel of RUNTIME_SUPPLIED_L2) {
+      const manifest = JSON.parse(
+        await fs.readFile(path.join(REPO_ROOT, rel, "package.json"), "utf8"),
+      );
+      for (const dep of Object.keys(manifest.dependencies ?? {})) {
+        if (dep.startsWith("@ginkgolab/")) continue; // 内部互引由 L2 镜像物化
+        const topOk = fssync.existsSync(path.join(runtimeNm, dep));
+        const storePrefix = `${dep.replace("/", "+")}@`;
+        const storeOk = pnpmEntries.some((e) => e.startsWith(storePrefix));
+        if (!topOk && !storeOk) missing.push(`${rel} → ${dep}`);
+      }
+    }
+    if (missing.length > 0) {
+      throw new Error(
+        `组装校验失败：runtime 供给缺口（L2 运行时依赖不可解析，安装形态必炸）：\n  ${missing.join("\n  ")}`
+      );
+    }
+    console.log(`     ✓ 供给完整性自检：L2 运行时依赖全部可解析`);
+  }
+
   // 9.6b 外仓 hoisted 布局闭包物化（过渡态 vendor）：ginkgo-apps 单仓
   // nodeLinker=hoisted——依赖平铺在单仓根 node_modules，应用目录内没有软链
   // 条目（上方 .pnpm BFS 扫不到）。按应用声明的依赖闭包从单仓根逐包物化到

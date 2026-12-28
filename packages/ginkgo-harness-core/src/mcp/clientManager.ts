@@ -24,6 +24,13 @@ interface ManagedClient {
    * 实测传输错配时 30s/轮 ×N 连续烧掉。
    */
   lastConnectFailedAt?: number;
+  /**
+   * 注册时声明形态的冻结快照（复用比较基线）：connectWithAdaptiveTransport
+   * 会**原地改写** config.transport（协商产物回写），直接 stringify 比较存量
+   * config 会被协商副作用误判为「配置变更」→ 复用失效退回每轮重建。快照在
+   * 注册时定格，比较只认声明形态。
+   */
+  declaredJson?: string;
 }
 
 /** 工具调用缺省超时（config.timeoutMs 未声明时） */
@@ -75,19 +82,23 @@ export class MCPClientManager {
    * 注册并配置一个 MCP Server（懒连接或即时连接）
    */
   registerServer(config: MCPServerConfig): void {
+    const incomingJson = JSON.stringify(config);
     const existing = this.servers.get(config.id);
     if (existing) {
-      // 配置等价（同 id 且配置 JSON 形态一致）→ 复用现存条目：连接、工具
-      // 缓存与状态全部保活。此前无条件 disconnect 重建——而 turnAssembly
-      // 每轮 assembleTurn 都会 registerServers，健康连接被每轮拆除（传输
-      // 正常时白付重连 RTT；传输错配时每轮重付完整 timeoutMs）。
-      if (JSON.stringify(existing.config) === JSON.stringify(config)) {
+      // 声明形态快照相等 → 复用现存条目：连接、工具缓存与状态全部保活。
+      // 此前无条件 disconnect 重建——而 turnAssembly 每轮 assembleTurn 都会
+      // registerServers，健康连接被每轮拆除（传输正常时白付重连 RTT；传输
+      // 错配时每轮重付完整 timeoutMs）。比较基线用**注册时快照**而非存量
+      // config：协商会原地改写 config.transport，活值比较会被自身副作用
+      // 误判为「配置变更」→ 复用静默失效退回每轮重建。
+      if (existing.declaredJson === incomingJson) {
         return;
       }
       this.disconnect(config.id).catch(() => {});
     }
     this.servers.set(config.id, {
       config,
+      declaredJson: incomingJson,
       tools: [],
       status: {
         serverId: config.id,

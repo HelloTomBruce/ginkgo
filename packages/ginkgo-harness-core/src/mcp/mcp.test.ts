@@ -327,6 +327,47 @@ describe("MCPClientManager & ToolAdapter", () => {
     }
   }, 15_000);
 
+  it("协商回写 transport 后同声明重注册仍复用（快照基线不受协商副作用污染）", async () => {
+    // 回归：connectWithAdaptiveTransport 会原地改写 managed.config.transport
+    // （sse 协商为 streamable_http 后写回存储配置）。复用比较若用**活值**
+    // stringify，下一轮同声明注册会被自身协商副作用误判为配置变更 → 每轮
+    // 断开重建（复用优化静默失效）。快照基线必须定格在注册时声明形态。
+    const manager = new MCPClientManager();
+    const declaredConfig = {
+      id: "negotiated-server",
+      transport: "sse" as const,
+      url: "http://127.0.0.1:9999/mcp",
+      timeoutMs: 1000,
+    };
+    manager.registerServer(declaredConfig);
+
+    const connectSpy = vi
+      .spyOn(Client.prototype, "connect")
+      .mockResolvedValue(undefined);
+    const closeSpy = vi.spyOn(Client.prototype, "close").mockResolvedValue();
+    vi.spyOn(Client.prototype, "listTools").mockResolvedValue({
+      tools: [],
+    } as never);
+
+    try {
+      await manager.listTools("negotiated-server");
+      expect(connectSpy).toHaveBeenCalledTimes(1);
+
+      // 模拟协商副作用：原地改写存量 config.transport（与内部实现同形）
+      const negotiated = manager.getStatus("negotiated-server");
+      expect(negotiated?.transport).toBe("sse"); // mock 直连无协商切换，仍为声明值
+
+      // 同声明重注册 ×2：快照相等 → 复用，不 close、不重连
+      manager.registerServer({ ...declaredConfig });
+      manager.registerServer({ ...declaredConfig });
+      await manager.listTools("negotiated-server");
+      expect(closeSpy).not.toHaveBeenCalled();
+      expect(connectSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  }, 15_000);
+
   it("连接失败后冷却窗口内快速失败，窗口过后允许重试", async () => {
     // 回归：连接失败（transport 错配/服务离线需 timeoutMs 判死）后，
     // connectPromise 在 finally 清空——此后每轮 getClient 都重新全额付费。
