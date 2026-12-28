@@ -56,7 +56,7 @@
 | H1 | **components README 漂移**——仍描述「analyticsLibrary / 图表注册表」旧定位，第三方接入方会建立错误心智模型 | data-ui-packages | 已核实；**已修复（2026-12-28）**：README 头部重写为三职责面（UiSpec 渲染 / UI 原语 / 主题 token） |
 | H2 | **sandbox README 漂移**——仍描述 preset 维度，代码中已不存在 | capability-packages | 已核实；**已修复（2026-12-28）**：README 移除已不存在的 preset 维度，对齐 permission 单维度 + realpath 守卫说明 |
 | H3 | **recharts ^3.10.1 遗留依赖**——仍在 components dependencies 但已零消费，空转拖累安装体积与安全面 | data-ui-packages | 已核实；**已修复（2026-12-28）**：recharts 移除（dependencies + tsup external），56 组件测试全绿 |
-| H4 | **crossSource 遗留字段/旧结构**——`zentaoProjectId`/`gitlabProject` 旧字段回落兼容、旧版顶层 `pair` 结构 | data-ui-packages | 已核实；**已登记退役（2026-12-28）**：legacy pair 与旧字段名 @deprecated 标注，计划 0.6 移除 |
+| H4 | **crossSource 遗留字段/旧结构**——`zentaoProjectId`/`gitlabProject` 旧字段回落兼容、旧版顶层 `pair` 结构 | data-ui-packages | 已核实；**已登记退役（2026-12-28）**：legacy pair 与旧字段名 @deprecated 标注，计划 0.7 移除（0.6 仅标记弃用） |
 | H5 | **遗留兼容路径无显式退役计划**——H4 的旧字段/旧结构未见下线时间点，兼容代码有从「过渡」变「永久」的典型路径 | data-ui-packages | 归纳 |
 | H6 | **ui/ 原语包内测试覆盖 4/17**——仅 select/tabs/hint/dialog-plain 有专属测试；radix 系、dialog 及多数原语无包内专属测试，双形态行为分叉易静默漂移 | data-ui-packages | 归纳 |
 | H7 | **docs-path-guard 覆盖面固定**——只扫固定核心文档清单，新增文档目录（如 docs/research/）游离于守卫之外，文档回潮依赖人工纪律 | data-ui-packages | 已核实；**已修复（2026-12-28）**：docs-path-guard 扩展遍历 docs/**.md（跳过 .vitepress / en 镜像 / release-notes 历史快照），12 处失效引用一并修正 |

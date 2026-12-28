@@ -1304,10 +1304,18 @@ describe("M·发布顺序（静态断言）", () => {
       const unique = new Set(versions.values());
       expect([...unique]).toHaveLength(1); // bump-version.mjs currentVersion 同款不变量
       // 种子清单代际配对：manifest 条目 version ≡ app-general package.json version
+      // 与 packaging-guards「私有种子 private 标记」同款容忍：seeds/apps/
+      // 是 gitignore 的 assemble 产物，CI 干净 checkout 未 assemble 时缺席——
+      // 此断言在 assemble 后（发布链路）才有意义
       const generalVersion = versions.get("@ginkgolab/app-general");
-      const seedsManifest = JSON.parse(
-        await fs.readFile("packages/ginkgo-cli/seeds/apps/manifest.json", "utf-8")
-      ) as { apps: Array<{ id: string; version: string }> };
+      let seedsManifest: { apps: Array<{ id: string; version: string }> } | null = null;
+      try {
+        seedsManifest = JSON.parse(
+          await fs.readFile("packages/ginkgo-cli/seeds/apps/manifest.json", "utf-8")
+        ) as { apps: Array<{ id: string; version: string }> };
+      } catch {
+        return; // CI 干净 checkout 未 assemble：跳过代际配对（静态单版本断言已在上方执行）
+      }
       const seedEntry = seedsManifest.apps.find((a) => a.id === "general");
       expect(seedEntry?.version).toBe(generalVersion);
     }

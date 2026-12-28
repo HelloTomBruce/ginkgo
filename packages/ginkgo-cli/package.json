@@ -1,6 +1,6 @@
 {
   "name": "@ginkgolab/cli",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "CLI launcher and standalone distribution for Ginkgo Agent Platform",
   "license": "MIT",
   "type": "module",
@@ -254,7 +254,6 @@
     "extend",
     "fast-csv",
     "fast-deep-equal",
-    "fast-json-stable-stringify",
     "fast-uri",
     "fdir",
     "finalhandler",
@@ -582,7 +581,6 @@
     "unist-util-visit-parents",
     "unpipe",
     "unzipper",
-    "uri-js",
     "use-sync-external-store",
     "util-deprecate",
     "uuid",
