@@ -19,8 +19,8 @@
 
 | # | 问题 | 来源 | 口径 |
 |---|------|------|------|
-| S1 | **sandbox `assertSafePath` 不解析 symlink**——路径守卫按字面路径校验，软链可指向沙箱外；diagram 包内同类实现反而用了 realpath，两处守卫强度不一致 | capability-packages | 已核实 |
-| S2 | **web fetch 重定向不复检私网**——SSRF 防护只在首跳生效，重定向逐跳未复检，存在私网探测缝隙 | capability-packages | 已核实 |
+| S1 | ~~sandbox `assertSafePath` 不解析 symlink~~ **已修复（2026-12-28）**：realpath 守卫下沉 app-sdk/fs-guard，sandbox/diagram/宿主统一消费（docs/security-p0-plan.md） | capability-packages | 已修复 |
+| S2 | ~~web fetch 重定向不复检私网~~ **已修复（2026-12-28）**：redirect 改 manual 逐跳复检 + isPrivateHost 补 IPv4-mapped IPv6/保留段（packages/ginkgo-web fetchRedirect.test 七例锁定） | capability-packages | 已修复 |
 
 **建议**：统一两处路径守卫实现（以 realpath 语义为准）；web fetch 重定向逐跳复检 SSRF 策略。
 
