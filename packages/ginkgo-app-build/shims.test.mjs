@@ -31,17 +31,18 @@ describe("shims ↔ 宿主运行时机械同源（C6）", () => {
         expect(value).toBe(React); // default = 宿主同一 React 实例（同源断言）
         continue;
       }
-      expect(React[name] ?? React.Fragment, `react shim 导出 ${name} 在宿主 React 上不存在`).toBeDefined();
+      // 不做 ?? 兜底——兜底会让「宿主 React 移除该 API」的漂移恒绿，
+      // 正是本测试要拦截的形态
+      expect(React[name], `react shim 导出 ${name} 在宿主 React 上不存在`).toBeDefined();
+      expect(value, `react shim 导出 ${name} 与宿主 React 引用不同源`).toBe(React[name]);
     }
   });
 
   it("jsxRuntime shim：导出与宿主 jsxRuntime 同源", async () => {
     const mod = await import("./shims/jsxRuntime.ts");
     for (const [name, value] of Object.entries(mod)) {
-      expect(jsxRuntime[name] ?? value, `jsxRuntime shim 导出 ${name} 在宿主 jsx-runtime 上不存在`).toBeDefined();
-      if (jsxRuntime[name] !== undefined) {
-        expect(value).toBe(jsxRuntime[name]);
-      }
+      expect(jsxRuntime[name], `jsxRuntime shim 导出 ${name} 在宿主 jsx-runtime 上不存在`).toBeDefined();
+      expect(value, `jsxRuntime shim 导出 ${name} 与宿主引用不同源`).toBe(jsxRuntime[name]);
     }
   });
 

@@ -27,6 +27,23 @@ const appsConfigFile = path.join(storageRoot, "config", "apps.json");
 const pnpmStore = path.join(repoRoot, "node_modules", ".pnpm");
 const log = (msg) => console.log(`[dev-apps] ${msg}`);
 const warn = (msg) => console.warn(`[dev-apps] ⚠ ${msg}`);
+
+// ---------- F4：失败指引（research 清单）----------
+// 本脚本失败会经 pnpm dev 的 && 链中断整个 dev 启动，而 Next 的报错输出会把
+// 排查引向错误方向——失败时显式指路（保持非零退出，不吞错）。
+// 必须最先注册：主体全是同步 API，异常一旦先于注册发生，处理器就是死代码。
+process.on("uncaughtException", (err) => {
+  console.error("\n[dev] 应用装配失败（pnpm dev 链条的第一段）——这就是 dev 没起来的原因。");
+  console.error("[dev] 排查：单独运行 node scripts/dev-install-apps.mjs 看完整错误；");
+  console.error("[dev] 常见原因：外仓路径不存在 / tarball 安装失败 / plugins 目录权限。\n");
+  console.error(err?.stack || err);
+  process.exit(1);
+});
+process.on("unhandledRejection", (err) => {
+  console.error("\n[dev] 应用装配失败（Promise 拒绝）——同上排查。");
+  console.error(err?.stack || err);
+  process.exit(1);
+});
 const onlyArg = process.argv.slice(2);
 
 // ---------- 仓库根 dev 短路：应用全走 dev 源码通道，plugins 装配纯冗余 ----------
@@ -345,19 +362,3 @@ try {
 }
 
 process.exit(0);
-
-// ---------- F4：失败指引（research 清单）----------
-// 本脚本失败会经 pnpm dev 的 && 链中断整个 dev 启动，而 Next 的报错输出会把
-// 排查引向错误方向——失败时显式指路（保持非零退出，不吞错）。
-process.on("uncaughtException", (err) => {
-  console.error("\n[dev] 应用装配失败（pnpm dev 链条的第一段）——这就是 dev 没起来的原因。");
-  console.error("[dev] 排查：单独运行 node scripts/dev-install-apps.mjs 看完整错误；");
-  console.error("[dev] 常见原因：外仓路径不存在 / tarball 安装失败 / plugins 目录权限。\n");
-  console.error(err?.stack || err);
-  process.exit(1);
-});
-process.on("unhandledRejection", (err) => {
-  console.error("\n[dev] 应用装配失败（Promise 拒绝）——同上排查。");
-  console.error(err?.stack || err);
-  process.exit(1);
-});

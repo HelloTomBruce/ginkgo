@@ -99,9 +99,10 @@ jobs:
       # F1（research 清单）：发布后公网核验回路——轮询 tarball 直链最长 10 分钟
       # （npm validating 传播期内 404 属正常）。核验失败只出 warning 不 fail：
       # 失败常见于传播慢，fail 会诱导误重跑发布（版本已存在假失败）；但告警
-      # 确保不再纯依赖人工记得查。
+      # 确保不再纯依赖人工记得查。仅发布成功后才轮询（前置步骤失败时轮询
+      # 一个永不存在的版本只会白等 10 分钟再误告警）。
       - name: 公网核验（tarball 直链轮询，失败仅告警）
-        if: always()
+        if: success()
         run: |
           PKG_VER=$(node -p "require('./packages/ginkgo-cli/package.json').version")
           URL="https://registry.npmjs.org/@ginkgolab/cli/-/cli-${PKG_VER}.tgz"

@@ -842,9 +842,8 @@ export async function verifySource(appRoot, contract) {
 // ===== C5：bundledDeps ↔ 产物外部 import 一致性（自写 tsup 绕过预设的检查面）=====
 // esbuild 产物一个 import 一行；扫描外部裸包说明符，对照 manifest.bundledDeps：
 // - bundledDeps 条目出现在外部 import = 「声明内联但实际外置」（漂移/绕过预设）
-// - @ginkgolab/* 与 react 系为 runtime 供给面（合法 external，不算漂移）
-
-const BUNDLED_SCAN_ENTRIES = ["install.js", "server.js", "manifestMeta.js"];
+// - external 合法性判定：react 系为宿主强供给面；@ginkgolab/* 与 Tier 2/3
+//   一律走 dependencies 声明判定（声明即供给契约）
 
 const BUNDLED_SPECIFIER_PATTERNS = [
   /(?:^|\n)\s*(?:import|export)\b[^\n]*?\bfrom\s*["']([^"']+)["']/g,
@@ -882,15 +881,14 @@ export async function scanDistExternals(distDir) {
   const sources = await Promise.all(
     files.map((f) => fs.readFile(f, "utf-8").catch(() => "")),
   );
-  for (const src of sources) {
+  for (const [i, src] of sources.entries()) {
     for (const re of BUNDLED_SPECIFIER_PATTERNS) {
       for (const m of src.matchAll(re)) {
         const spec = m[1];
         if (!spec || spec.startsWith(".") || spec.startsWith("/")) continue;
         const root = packageRootOfSpec(spec);
-        if (root === "@ginkgolab" + "/" + "app-sdk" + "" ) { /* app-sdk 可能内联也可能供给，不预设 */ }
         if (NODE_BUILTIN.has(root) || root.startsWith("node:")) continue;
-        if (!out.has(root)) out.set(root, path.relative(distDir, files[sources.indexOf(src)] ?? distDir));
+        if (!out.has(root)) out.set(root, path.relative(distDir, files[i] ?? distDir));
       }
     }
   }
@@ -1301,14 +1299,14 @@ export async function verifyTarball(appRoot, options = {}) {
     return { issues, artifact };
   }
   const definition = mod?.default ?? mod;
-
-  // C5 bundledDeps ↔ 产物一致性扫描（definition 就绪后；appDir = 安装布局）
-  await verifyBundledConsistency(appDir, definition.manifest, error);
   if (!definition?.manifest || typeof definition !== "object") {
     restoreHome();
     error("tarball.load", `安装根出口默认导出不是 AppPackageDefinition（缺 manifest）：${installEntry}`);
     return { issues, artifact };
   }
+
+  // C5 bundledDeps ↔ 产物一致性扫描（definition 就绪后；appDir = 安装布局）
+  await verifyBundledConsistency(appDir, definition.manifest, error);
 
   // T5 manifest 交叉一致（tarball 内 package.json 是 npm pack 改写后的权威面）
   const tarballPkg = JSON.parse(await fs.readFile(path.join(appDir, "package.json"), "utf-8"));
