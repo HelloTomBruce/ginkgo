@@ -170,7 +170,7 @@ async function handleAttachmentUpload(req: Request): Promise<Response> {
   const storedName = `${Date.now().toString(36)}-${randomUUID().slice(0, 8)}-${sanitizedBase}${ext}`;
   const relativePath = `attachments/${storedName}`;
   await fs.mkdir(path.join(ws.sandboxDir, "attachments"), { recursive: true });
-  await fs.writeFile(resolveSafeWorkspacePath(ws.sandboxDir, relativePath), buffer);
+  await fs.writeFile(await resolveSafeWorkspacePath(ws.sandboxDir, relativePath), buffer);
 
   const url =
     `/api/workspace?appId=${encodeURIComponent(appId)}` +
@@ -350,7 +350,7 @@ export async function GET(req: Request) {
         }
       }
       const ext = path.extname(relFilePath).toLowerCase();
-      const safeFile = resolveSafeWorkspacePath(ws.sandboxDir, relFilePath);
+      const safeFile = await resolveSafeWorkspacePath(ws.sandboxDir, relFilePath);
 
       // 支持 raw=true 直接输出二进制或原始文件体（如浏览器截图预览、图片展示）
       if (raw) {

@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import { z } from "zod";
 import type { Tool } from "ai";
 import { zodTool, type ToolModeCapability } from "@ginkgolab/harness-core";
+import { assertPathWithinWorkspace } from "@ginkgolab/app-sdk/fs-guard";
 import type { SandboxPermission } from "./permission";
 import {
   recordFileCheckpoint,
@@ -66,16 +67,6 @@ function withOwnTimeout(tool: Tool): Tool {
 /**
  * 校验并解析目标路径，必须严格在 sandboxDir 范围内
  */
-export function assertSafePath(workspaceDir: string, relativePath: string): string {
-  const root = path.resolve(workspaceDir);
-  const clean = relativePath.startsWith("/") ? relativePath.slice(1) : relativePath;
-  const resolved = path.resolve(root, clean);
-
-  if (resolved !== root && !resolved.startsWith(root + path.sep)) {
-    throw new Error(`越权访问被拒绝：路径 "${relativePath}" 超出了工作区范围`);
-  }
-  return resolved;
-}
 
 /**
  * run_command 子进程环境白名单：只透传跨工具链必需的基础键与代理配置。
@@ -123,6 +114,16 @@ interface SandboxToolDeps {
   extraEnv?: Record<string, string>;
 }
 
+
+/**
+ * @deprecated 同步字面校验已废弃（research S1：不解析 symlink 可逃逸）。
+ * 保留名字导出 = 强制存量消费方（/api/workspace 包装、外仓 ppt compileDeck、
+ * analytics dispatchAction）在类型层显式迁移到 async 共享守卫
+ * {@link assertPathWithinWorkspace}——静默不迁移会把 Promise 当路径用，
+ * 运行时绕过守卫（安全红线，宁可编译期红）。
+ */
+export const assertSafePath = assertPathWithinWorkspace;
+
 function buildReadFileTool({ workspaceDir }: SandboxToolDeps) {
   return zodTool({
     description:
@@ -134,7 +135,7 @@ function buildReadFileTool({ workspaceDir }: SandboxToolDeps) {
     }),
     execute: async ({ path: targetPath, startLine, endLine }) => {
       try {
-        const safePath = assertSafePath(workspaceDir, targetPath);
+        const safePath = await assertPathWithinWorkspace(workspaceDir, targetPath);
         const raw = await fs.readFile(safePath, "utf-8");
         const lines = raw.split("\n");
         const totalLines = lines.length;
@@ -178,7 +179,7 @@ function buildWriteFileTool({ workspaceDir }: SandboxToolDeps) {
     }),
     execute: async ({ path: targetPath, content }) => {
       try {
-        const safePath = assertSafePath(workspaceDir, targetPath);
+        const safePath = await assertPathWithinWorkspace(workspaceDir, targetPath);
         // 变更前快照（尽力而为的安全网；失败不阻断写入，结果如实标注）
         const checkpointed = await recordFileCheckpoint(
           workspaceDir,
@@ -214,7 +215,7 @@ function buildEditFileTool({ workspaceDir }: SandboxToolDeps) {
     }),
     execute: async ({ path: targetPath, target, replacement }) => {
       try {
-        const safePath = assertSafePath(workspaceDir, targetPath);
+        const safePath = await assertPathWithinWorkspace(workspaceDir, targetPath);
         const original = await fs.readFile(safePath, "utf-8");
 
         if (!original.includes(target)) {
@@ -354,13 +355,13 @@ function buildListDirTool({ workspaceDir }: SandboxToolDeps) {
     }),
     execute: async ({ path: dirPath = "", depth = 2 }) => {
       try {
-        const safeRoot = assertSafePath(workspaceDir, dirPath);
+        const safeRoot = await assertPathWithinWorkspace(workspaceDir, dirPath);
         await fs.mkdir(safeRoot, { recursive: true });
 
         interface FileEntry {
           name: string;
           path: string;
-          type: "file" | "directory";
+          type: "file" | "directory" | "symlink";
           size?: number;
         }
 
@@ -374,7 +375,11 @@ function buildListDirTool({ workspaceDir }: SandboxToolDeps) {
             const full = path.join(currentDir, entry.name);
             const rel = path.relative(workspaceDir, full);
 
-            if (entry.isDirectory()) {
+            // symlink 条目如实标注（不跟随、不递归、不泄露目标 size）——
+            // 防 readdir 层经软链列外部文件（research S1 配套）
+            if (entry.isSymbolicLink()) {
+              list.push({ name: entry.name, path: rel, type: "symlink" });
+            } else if (entry.isDirectory()) {
               list.push({ name: entry.name, path: rel, type: "directory" });
               const sub = await scan(full, currentDepth + 1);
               list.push(...sub);

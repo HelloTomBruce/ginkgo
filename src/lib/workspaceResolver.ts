@@ -75,9 +75,10 @@ export async function resolveWorkspaceForSession(
 
 /**
  * 安全校验：将入参相对路径解析至工作区内，严防路径穿越（Path Traversal）。
- * 实现委托 ginkgo-sandbox 的 assertSafePath（唯一实现），本导出仅为存量
- * 消费方（/api/workspace 等）保持稳定入口。
+ * 实现委托 ginkgo-sandbox 的共享 realpath 守卫（research S1 升级：字面校验
+ * 不解析 symlink 可逃逸——升级后软链指向外部即拒）。async 语义：消费方
+ * （/api/workspace、analyzeRuntime）均已处于 async 上下文。
  */
-export function resolveSafeWorkspacePath(workspaceDir: string, targetPath: string): string {
+export async function resolveSafeWorkspacePath(workspaceDir: string, targetPath: string): Promise<string> {
   return assertSafePath(workspaceDir, targetPath);
 }

@@ -41,16 +41,23 @@ describe("workspaceResolver", () => {
   });
 
   describe("resolveSafeWorkspacePath", () => {
-    it("正常相对路径解析至工作区绝对路径", () => {
+    it("正常相对路径解析至工作区绝对路径（realpath 语义）", async () => {
       const root = path.join(tempDir, "root");
-      const safe = resolveSafeWorkspacePath(root, "src/index.ts");
+      await fs.mkdir(root, { recursive: true });
+      const safe = await resolveSafeWorkspacePath(root, "src/index.ts");
+      // 返回词法形态（与既有消费方一致）；symlink 校验在守卫内部经 realpath 完成
       expect(safe).toBe(path.join(root, "src", "index.ts"));
     });
 
-    it("阻止跨越上级的路径穿越攻击 (../)", () => {
+    it("阻止跨越上级的路径穿越攻击 (../)（async 守卫）", async () => {
       const root = path.join(tempDir, "root");
-      expect(() => resolveSafeWorkspacePath(root, "../outside.txt")).toThrow("越权访问被拒绝");
-      expect(() => resolveSafeWorkspacePath(root, "../../etc/passwd")).toThrow("越权访问被拒绝");
+      await fs.mkdir(root, { recursive: true });
+      await expect(resolveSafeWorkspacePath(root, "../outside.txt")).rejects.toThrow(
+        "越权访问被拒绝",
+      );
+      await expect(resolveSafeWorkspacePath(root, "../../etc/passwd")).rejects.toThrow(
+        "越权访问被拒绝",
+      );
     });
   });
 });

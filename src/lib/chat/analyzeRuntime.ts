@@ -287,7 +287,7 @@ export const analyzePOST = createAnalyzeHandler({
     }
     try {
       const workspace = await resolveWorkspaceForSession(appId, sessionId);
-      const safeFile = resolveSafeWorkspacePath(workspace.sandboxDir, filePath);
+      const safeFile = await resolveSafeWorkspacePath(workspace.sandboxDir, filePath);
       const buffer = await fs.readFile(safeFile);
       const ext = filePath.slice(filePath.lastIndexOf(".")).toLowerCase();
       const mime: Record<string, string> = {

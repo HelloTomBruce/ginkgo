@@ -777,6 +777,9 @@ importers:
 
   packages/ginkgo-sandbox:
     dependencies:
+      '@ginkgolab/app-sdk':
+        specifier: workspace:*
+        version: link:../ginkgo-app-sdk
       '@ginkgolab/harness-core':
         specifier: workspace:*
         version: link:../ginkgo-harness-core

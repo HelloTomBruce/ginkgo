@@ -11,7 +11,7 @@
  */
 import fs from "node:fs/promises";
 import path from "node:path";
-import { assertSafePath } from "./tools";
+import { assertPathWithinWorkspace } from "@ginkgolab/app-sdk/fs-guard";
 
 const CHECKPOINT_DIR = ".checkpoints";
 
@@ -45,7 +45,7 @@ let checkpointCounter = Math.floor(Math.random() * 0xffff);
 /**
  * 变更前快照（write/edit 落盘前调用）。尽力而为的安全网：快照自身失败不阻断
  * 主操作，返回 false 供调用方在结果里如实标注（checkpointed 字段）。
- * @param absPath 已通过 assertSafePath 的绝对路径（调用方持有）
+ * @param absPath 已通过 assertPathWithinWorkspace 的绝对路径（调用方持有）
  * @param relPath 相对路径（快照记录用）
  * @param priorContent 调用方已读到的变更前内容（edit_file 已读原文，免二次 IO）
  */
@@ -151,7 +151,7 @@ export async function restoreFileCheckpoint(
   ) {
     throw new Error(`检查点 ${seq} 记录损坏（schema 校验失败），跳过恢复（可 list 后选其他序号）`);
   }
-  const absPath = assertSafePath(workspaceDir, record.path);
+  const absPath = await assertPathWithinWorkspace(workspaceDir, record.path);
   if (record.existed && record.content !== null) {
     await fs.mkdir(path.dirname(absPath), { recursive: true });
     await fs.writeFile(absPath, record.content, "utf-8");

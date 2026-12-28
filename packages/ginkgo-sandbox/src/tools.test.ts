@@ -16,10 +16,27 @@ describe("createSandboxTools", () => {
     await fs.rm(tempDir, { recursive: true, force: true });
   });
 
-  it("assertSafePath 拒绝目录逃逸", () => {
-    expect(() => assertSafePath(tempDir, "../escape.txt")).toThrow("越权访问被拒绝");
-    expect(() => assertSafePath(tempDir, "../../etc/passwd")).toThrow("越权访问被拒绝");
-    expect(assertSafePath(tempDir, "src/index.ts")).toBe(path.join(tempDir, "src", "index.ts"));
+  it("assertSafePath 拒绝目录逃逸（realpath 守卫，research S1 升级）", async () => {
+    await expect(assertSafePath(tempDir, "../escape.txt")).rejects.toThrow("越权访问被拒绝");
+    await expect(assertSafePath(tempDir, "../../etc/passwd")).rejects.toThrow("越权访问被拒绝");
+    expect(await assertSafePath(tempDir, "src/index.ts")).toBe(
+      path.join(tempDir, "src", "index.ts"),
+    );
+  });
+
+  it("assertSafePath 拒绝 symlink 逃逸（工作区内软链指向外部，research S1 负例）", async () => {
+    const outside = await fs.mkdtemp(path.join(os.tmpdir(), "sandbox-escape-"));
+    await fs.writeFile(path.join(outside, "secret.txt"), "top-secret");
+    const link = path.join(tempDir, "escape.txt");
+    await fs.symlink(path.join(outside, "secret.txt"), link);
+    await expect(assertSafePath(tempDir, "escape.txt")).rejects.toThrow(/越权访问/);
+    // 软链目录下的新建文件：realpath 穿透软链 → 落点在外部 → 拒绝
+    const subLink = path.join(tempDir, "sub");
+    await fs.symlink(outside, subLink, "dir");
+    await expect(assertSafePath(tempDir, path.join("sub", "escape.txt"))).rejects.toThrow(
+      /越权访问/,
+    );
+    await fs.rm(outside, { recursive: true, force: true });
   });
 
   it("默认装配六件套：四把原子工具 + list_dir + checkpoint", () => {
