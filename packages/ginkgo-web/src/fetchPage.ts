@@ -48,7 +48,8 @@ export type FetchPageErrorCode =
   | "FETCH_FAILED"
   | "HTTP_STATUS"
   | "UNSUPPORTED_CONTENT"
-  | "TOO_LARGE";
+  | "TOO_LARGE"
+  | "TOO_MANY_REDIRECTS";
 
 export class FetchPageError extends Error {
   constructor(
@@ -75,23 +76,39 @@ function isPrivateHost(hostname: string): boolean {
   }
   if (host.includes(":")) {
     // IPv6：环回、链路本地 fe80::/10、ULA fc00::/7、未指定 ::
-    const bare = host.replace(/^\[|\]$/g, "");
-    return (
-      bare === "::1" ||
-      bare === "::" ||
-      /^fe[89ab][0-9a-f]:/i.test(bare) ||
-      /^f[cd][0-9a-f]{2}:/i.test(bare)
-    );
+    const bare = host.replace(/^\[|\]$/g, "").replace(/^\./, "");
+    if (bare === "::1" || bare === "::") return true;
+    if (/^fe[89ab][0-9a-f]:/i.test(bare) || /^f[cd][0-9a-f]{2}:/i.test(bare)) return true;
+    // IPv4-mapped IPv6（::ffff:0:0/96）——research S2 新缺口：URL 解析器
+    // 保留十六进制形态（[::ffff:7f00:1] 不折叠为点分），字符串匹配会漏
+    const mapped = bare.match(/^::ffff:(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/i);
+    if (mapped) return isPrivateIPv4(mapped.slice(1).map(Number));
+    const hexMapped = bare.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i);
+    if (hexMapped) {
+      const hi = parseInt(hexMapped[1], 16);
+      return isPrivateIPv4([hi >>> 8, hi & 0xff, parseInt(hexMapped[2], 16) >>> 8, parseInt(hexMapped[2], 16) & 0xff]);
+    }
+    return false;
   }
   const m = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (m) {
-    const [a, b] = [Number(m[1]), Number(m[2])];
-    if (a === 127 || a === 10 || a === 0) return true;
-    if (a === 169 && b === 254) return true; // link-local
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+    return isPrivateIPv4(m.slice(1).map(Number));
   }
+  return false;
+}
+
+/** IPv4 私有/保留段判定（含 research S2 补充：CGNAT 之外补 192.0.0.0/24、
+ *  198.18.0.0/15、224/4 组播、240/4 保留、有限广播） */
+function isPrivateIPv4(octets: number[]): boolean {
+  const [a, b, c, dd] = octets;
+  if (a === 127 || a === 10 || a === 0) return true;
+  if (a === 169 && b === 254) return true; // link-local
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 192 && b === 0 && c === 0) return true; // 192.0.0.0/24
+  if (a === 198 && (b === 18 || b === 19)) return true; // 198.18.0.0/15 基准测试
+  if (a >= 224) return true; // 组播 224/4 + 保留 240/4 + 广播
+  if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
   return false;
 }
 
@@ -196,17 +213,49 @@ export async function fetchPage(
     );
   }
 
+  // 逐跳重定向（research S2）：redirect: "manual" + 每跳完整复用守卫
+  // （协议/私网校验）——follow 委托 undici 内部跟随，重定向目标不过守卫，
+  // 公网 URL 30x → 内网端点即穿透（首跳校验形同虚设）
+  const MAX_REDIRECTS = 5;
+  let current = url;
   let res: Response;
   try {
-    res = await doFetch(url.toString(), {
-      redirect: "follow",
-      signal: AbortSignal.timeout(timeoutMs),
-      headers: { accept: "text/html,text/plain,application/json;q=0.9,*/*;q=0.5" },
-    });
+    let hop = 0;
+    for (;;) {
+      if (current.protocol !== "http:" && current.protocol !== "https:") {
+        throw new FetchPageError(
+          "INVALID_URL",
+          `仅支持 http/https 协议，收到 ${current.protocol.replace(":", "")}（重定向链第 ${hop} 跳）`
+        );
+      }
+      if (!options.allowPrivateHosts && isPrivateHost(current.hostname)) {
+        throw new FetchPageError(
+          "PRIVATE_HOST",
+          `私有/环回地址被拒绝：${current.hostname}（重定向链第 ${hop} 跳，web_fetch 仅访问公网资源）`
+        );
+      }
+      if (hop > MAX_REDIRECTS) {
+        throw new FetchPageError("TOO_MANY_REDIRECTS", `重定向超过 ${MAX_REDIRECTS} 跳：${current.toString()}`);
+      }
+      res = await doFetch(current.toString(), {
+        redirect: "manual",
+        signal: AbortSignal.timeout(timeoutMs),
+        headers: { accept: "text/html,text/plain,application/json;q=0.9,*/*;q=0.5" },
+      });
+      if (res.status >= 300 && res.status < 400) {
+        const location = res.headers.get("location");
+        if (!location) break; // 无 Location 的 3xx：按终态处理
+        void res.body?.cancel().catch(() => {});
+        current = new URL(location, current);
+        hop += 1;
+        continue;
+      }
+      break;
+    }
   } catch (err) {
     const name = err instanceof Error ? err.name : "";
     if (name === "TimeoutError" || name === "AbortError") {
-      throw new FetchPageError("TIMEOUT", `抓取超时（>${timeoutMs}ms）：${url.hostname}`);
+      throw new FetchPageError("TIMEOUT", `抓取超时（>${timeoutMs}ms）：${current.hostname}`);
     }
     throw new FetchPageError(
       "FETCH_FAILED",
@@ -215,7 +264,7 @@ export async function fetchPage(
   }
 
   if (res.status >= 400) {
-    throw new FetchPageError("HTTP_STATUS", `HTTP ${res.status}（${url.hostname}）`);
+    throw new FetchPageError("HTTP_STATUS", `HTTP ${res.status}（${current.hostname}）`);
   }
 
   const contentType = (res.headers.get("content-type") ?? "").trim();
@@ -253,7 +302,7 @@ export async function fetchPage(
   }
 
   return {
-    url: res.url || url.toString(),
+    url: current.toString(), // 逐跳循环的最终 URL（manual 模式下 res.url 不可靠）
     status: res.status,
     contentType: contentType || mime,
     title,
