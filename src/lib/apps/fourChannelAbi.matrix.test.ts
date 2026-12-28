@@ -1239,18 +1239,19 @@ describe.skipIf(!canPack)("M·dev-link×新包", () => {
   );
 
   it(
-    "M24 [pin] 豁免通道显式 requiredPermissions × grants 恒空 → permission-not-granted（Build 档）；Plan 档先命中 P4（read-only 前置检查不适用于 mutating 声明的写能力词汇 → mode-not-allowed）——阶梯第 4 级 grants 判定不对豁免通道放行（现状语义，待裁决项见矩阵文档）",
+    "M24 [已裁决：方案 A，DEC-1798438925421] 豁免通道显式 requiredPermissions × grants 恒空 → Build 档放行（第 4 级对豁免通道不生效，F4.5 通道信任）；Plan 档仍 P4 mode-not-allowed（F6.8 不豁免 plan 门槛）",
     async () => {
       const fx = await fixtures();
       await useTempHome();
       await bootstrapWithDevLinks([fx.mlinkDir]);
-      // video_save_variables 声明 requiredPermissions:["workspace.write"]；dev-link 无安装
-      // 握手 → grants=[]（apps-state 无条目）→ 显式声明路径的 grants 判定拒绝
-      await expectPlanDenied(await callAction(FX.mlinkId, { action: "video_save_variables" }), {
-        reason: "permission-not-granted",
-        trustClass: "dev-link",
-      });
-      // Plan 档：P4 词汇层验证先于 grants 判定（写能力词汇混入 → mode-not-allowed）
+      // Build 档：dev-link 通道跳过第 4 级 grants 判定（apps-state 无条目 → 读视图
+      // 空集不再误伤豁免通道的合法声明）——video_save_variables 合法放行（echo 回显）
+      const res = await callAction(FX.mlinkId, { action: "video_save_variables" });
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as Record<string, unknown>;
+      expect(body.action).toBe("video_save_variables");
+      expect(body.mode).toBe("build");
+      // Plan 档：P4 词汇层验证照旧拒绝（写能力词汇混入 → mode-not-allowed）
       await expectPlanDenied(
         await callAction(FX.mlinkId, { action: "video_save_variables", mode: "plan" }),
         { reason: "mode-not-allowed" }

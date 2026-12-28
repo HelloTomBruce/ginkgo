@@ -44,6 +44,8 @@ function invalidPolicy(patch: Record<string, unknown>): ExecutionPolicy {
   return { ...PLAN_SAFE, ...patch } as unknown as ExecutionPolicy;
 }
 
+const DEV_LINK: ExecutionGateInput["trustClass"] = "dev-link";
+
 function gateInput(overrides: Partial<ExecutionGateInput>): ExecutionGateInput {
   return {
     appId: "probe-app",
@@ -341,5 +343,62 @@ describe("resolveHttpRequestMode（F6.7 来源 B：同一 normalizeTurn 单点�
     expect(resolveHttpRequestMode(req("?confirm=true")).confirm).toBe(true);
     expect(resolveHttpRequestMode(req("?mode=build&confirm=true")).confirm).toBe(true);
     expect(resolveHttpRequestMode(req("?mode=build&confirm=false")).confirm).toBe(false);
+  });
+});
+
+// ===== F4.1 第 4 级 trust 通道豁免（dev-link grants 未物化场景，2026-12-28 回归）=====
+
+const APP_STORAGE_POLICY: ExecutionPolicy = {
+  policyVersion: 1,
+  sideEffect: "mutating",
+  modeScopes: ["build"],
+  requiredPermissions: ["app.storage"],
+};
+
+describe("Build 档第 4 级 grants 判定的通道豁免（F4.5 通道信任语义）", () => {
+  it("third-party + requiredPermissions + 空 grants → permission-not-granted（严格不变）", () => {
+    const d = evaluateExecutionPolicy(
+      gateInput({ policy: APP_STORAGE_POLICY, grants: EMPTY_GRANTS, trustClass: THIRD_PARTY }),
+    );
+    expect(d.allowed).toBe(false);
+    expect(d.reason).toBe("permission-not-granted");
+  });
+
+  it("dev-link + requiredPermissions + 空 grants（apps-state 无条目）→ Build 档放行（通道信任）", () => {
+    const d = evaluateExecutionPolicy(
+      gateInput({ policy: APP_STORAGE_POLICY, grants: EMPTY_GRANTS, trustClass: DEV_LINK }),
+    );
+    expect(d.allowed).toBe(true);
+    expect(d.reason).toBeUndefined();
+  });
+
+  it("platform-seed + requiredPermissions + 空 grants → Build 档放行（同豁免语义）", () => {
+    const d = evaluateExecutionPolicy(
+      gateInput({ policy: APP_STORAGE_POLICY, grants: EMPTY_GRANTS, trustClass: SEED }),
+    );
+    expect(d.allowed).toBe(true);
+  });
+
+  it("豁免通道 Plan 档不豁免：mutating 策略仍 mode-not-allowed（F6.8）", () => {
+    const d = evaluateExecutionPolicy(
+      gateInput({ policy: APP_STORAGE_POLICY, grants: EMPTY_GRANTS, trustClass: DEV_LINK, mode: "plan" }),
+    );
+    expect(d.allowed).toBe(false);
+    expect(d.reason).toBe("mode-not-allowed");
+  });
+
+  it("describeExecutionDenial 按档位分档：Build 拒绝不再误称 Plan 模式", async () => {
+    const { describeExecutionDenial } = await import("./executionGate");
+    const d = evaluateExecutionPolicy(
+      gateInput({ policy: APP_STORAGE_POLICY, grants: EMPTY_GRANTS, trustClass: THIRD_PARTY }),
+    );
+    const text = describeExecutionDenial(d);
+    expect(text).toContain("Build 模式");
+    expect(text).toContain("授权不足");
+    expect(text).not.toContain("Plan 模式");
+    const planDenied = evaluateExecutionPolicy(
+      gateInput({ policy: PLAN_SAFE, trustClass: THIRD_PARTY, mode: "plan" }),
+    );
+    expect(describeExecutionDenial(planDenied)).toContain("Plan 模式");
   });
 });

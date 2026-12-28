@@ -319,9 +319,16 @@ export function evaluateExecutionPolicy(input: ExecutionGateInput): ExecutionDec
       `modeScopes=[${modeScopes.join(",")}] 不含当前档位 ${input.mode}`
     );
   }
-  // ② grants ⊇ requiredPermissions（F6.1 权威面）
+  // ② grants ⊇ requiredPermissions（F6.1 权威面）。
+  //    **trust 豁免通道（第 5 级同源语义）跳过本级**：信任来自通道身份
+  //    （F4.5）——dev-workspace/dev-link 是开发者自己的代码与本地环境，
+  //    grants 未物化（apps-state 无条目 → 空集 fail-closed）不应把 dev
+  //    通道的合法声明变成全面禁用（否则 dev-link 失去意义，且与工具面
+  //    「豁免通道全部放行」不一致：形状非法的声明在豁免通道反而放行，
+  //    合法声明带 requiredPermissions 却被拒——倒挂）。third-party 严格
+  //    按 grants 判定不变；Plan 门槛（P1–P4）对豁免通道完整执法（F6.8）。
   const required = policy.requiredPermissions ?? [];
-  if (required.length > 0) {
+  if (required.length > 0 && !exempt) {
     const missing = required.filter(
       (permission) =>
         input.grants.fullAccess !== true &&
@@ -465,9 +472,19 @@ export function resolveHttpRequestMode(request: Request): NormalizedTurn {
   return normalizeTurn(rawMode, rawConfirm);
 }
 
-/** 拒绝响应的人读文案（含 Build 引导；reason 枚举仍是机器判定的唯一事实） */
-export function describePlanDenial(decision: ExecutionDecision): string {
+/** 拒绝响应的人读文案（**按实际档位分档**；reason 枚举仍是机器判定的唯一事实）。
+ *  此前硬编码「Plan 模式」——Build 档的 grants 拒绝会误导用户去切模式。 */
+export function describeExecutionDenial(decision: ExecutionDecision): string {
   const reasonText = decision.reason ?? "policy-missing";
   const detailText = decision.detail ? `：${decision.detail}` : "";
+  if (decision.mode === "build") {
+    if (decision.reason === "permission-not-granted") {
+      return `当前会话处于 Build 模式，该请求因授权不足被拒（${reasonText}${detailText}）。请在应用中心对该应用执行授权（安装/更新握手物化 grants）后重试；本地开发请以 ginkgo dev（dev-link 通道）方式运行。`;
+    }
+    return `当前会话处于 Build 模式，该请求被执行策略拒绝（${reasonText}${detailText}）。`;
+  }
   return `当前会话处于 Plan 模式，该请求被执行策略拒绝（${reasonText}${detailText}）。${BUILD_GUIDANCE}`;
 }
+
+/** 兼容别名（历史调用方；内部按 decision.mode 分档） */
+export const describePlanDenial = describeExecutionDenial;
