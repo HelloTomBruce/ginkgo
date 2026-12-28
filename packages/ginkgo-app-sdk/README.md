@@ -105,10 +105,11 @@ export const myAppPackage = defineApp({
 接入全景见 [docs/app-integration-guide.md](../../docs/app-integration-guide.md)。
 
 
-## 权限声明与工具门禁（权限模型 v1）
+## 权限声明与工具门禁（权限模型 v2 · strict default-deny）
 
-应用申请能力、宿主执行门禁，**default deny**：`manifest.permissions` 声明申请，
-`server.toolPermissions` 声明「工具名 → 所需权限」。宿主只做集合判定，不猜工具语义。
+应用申请能力、宿主执行门禁，**default deny**：`manifest.permissions` 声明申请（安装期
+确认后物化为用户授权 grants），`server.toolPermissions` 声明「工具名 → 所需权限」。
+宿主只做集合判定，不猜工具语义；**运行时判定源是 grants（用户授权），不是 manifest**。
 
 ```ts
 export default defineApp({
@@ -117,11 +118,11 @@ export default defineApp({
     name: "我的应用",
     description: "…",
     icon: "Bot",
-    // 申请（安装时向用户展示并二次确认）
+    // 申请（安装时向用户展示并二次确认，确认后物化为 grants）
     permissions: ["datasources.read", "workspace.write"],
   },
   server: {
-    // 工具 → 所需权限；未在此声明的工具**不会被挂载**
+    // 工具 → 所需权限；未在此声明的工具**不会被挂载**（policy-missing）
     toolPermissions: {
       my_query: "datasources.read",
       my_write: "workspace.write",
@@ -133,12 +134,14 @@ export default defineApp({
 
 | 情况 | 宿主行为 |
 | --- | --- |
-| 未声明 `permissions`（平台内置应用） | 不过滤 |
-| 声明了 `permissions` | 只放行「已声明 toolPermissions 且权限已授予」的工具 |
-| 工具未写入 `toolPermissions` | 丢弃（default deny） |
+| trust 豁免通道（platform-seed / dev-workspace / dev-link） | 豁免剥离（信任来自通道身份，宿主装配面裁决，本模块不做通道推断） |
+| 工具未写入 `toolPermissions` | 丢弃（`policy-missing`，default deny） |
+| 已映射但所需权限不在 grants | 丢弃（`permission-not-granted`） |
+| grants.fullAccess = true | 全权通配 |
 
 可用的权限值见 `APP_PERMISSION_LABELS`；`filterToolsByPermission()` 与
-`diffUnacknowledgedPermissions()` 是本模型的公开纯函数。
+`diffUnacknowledgedPermissions()` 是本模型的公开纯函数（L0 不读宿主存储，grants 视图
+由宿主装配面传入；拒绝原因走 `ExecutionRejectionCode` 七值枚举）。
 
 ## 健康检查（`server.healthCheck`）
 

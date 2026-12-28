@@ -65,6 +65,15 @@ export interface AppToolRendererSpec {
 
 /** 人机协同审批规则声明（Human-in-the-Loop） */
 export interface AppToolApprovalRule {
+  /**
+   * 规则稳定 id（**Q6.1 定案词汇**，RFC-2 §9）：
+   * `ExecutionPolicy.approvalRuleId` 引用位的同一性词汇就是本字段——
+   * 同一字符串双向可解析（policy.approvalRuleId ↔ approvalRules[].id）。
+   * id 由应用作者在声明处显式给出（声明式常量；宿主从不生成/改写，
+   * 升级不改 id）；同一应用内重复 id = 安装期拒绝。三形态（dev/install/seed）
+   * schema 一致；被 policy 引用的规则必须带 id（解析原语见 `findApprovalRuleById`）。
+   */
+  id?: string;
   /** 需要拦截审批的工具名称（如 "run_command", "write_file", "execute_sql"） */
   toolName: string;
   /** 风险级别：决定卡片视觉警告程度 */
@@ -75,19 +84,25 @@ export interface AppToolApprovalRule {
    * 触发审批的条件谓词（可选）：
    * 不配置时全量拦截；配置时仅在特定参数下拦截（如匹配到某些高危命令或路径）。
    *
-   * **仅 workspace 源码形态可用**：函数不可 JSON 序列化，经 `GET /api/apps`
-   * 投影或随 npm 安装定义交付时会丢失。跨形态（安装/种子）必须改用
-   * `argsMatch` 声明同一判定；两者并存时宿主以 `condition` 优先。
+   * **仅 workspace 源码形态可用（deprecated，approval DSL 已收敛纯 JSON）**：
+   * 函数不可 JSON 序列化，经 `GET /api/apps` 投影或随 npm 安装定义交付时会丢失。
+   * 投影面丢弃仅携带本形态的规则（不再静默退化为「全量拦截」，升级指引见
+   * `clientProjection`）；安装校验面对其结构化拒绝（F4.3 不降级）。
+   * 跨形态（安装/种子）必须改用 `argsMatch` 声明同一判定；两者并存时
+   * workspace 运行仍以 `condition` 优先（兼容保留），数据面权威是 `argsMatch`。
    */
   condition?: (args: Record<string, unknown>) => boolean;
   /**
-   * 触发审批的**可序列化**条件（可选）：对工具参数 `args[field]` 的字符串值
-   * 做正则匹配，命中才拦截。等价于声明式的 `condition`，能在安装形态与
-   * 客户端投影中完整存活（§3.1 契约先行 / 语义声明化的具体落地）。
-   *
-   * 约定：`pattern` 必须是无状态、线性风险的简单正则（逐次以 `new RegExp` 编译，
-   * 不使用 `g`/`y` 标志）；非法正则按"不拦截"降级并留遥测告警。
-   */
+    * 触发审批的**可序列化**条件（可选）：对工具参数 `args[field]` 的字符串值
+    * 做正则匹配，命中才拦截。等价于声明式的 `condition`，能在安装形态与
+    * 客户端投影中完整存活（§3.1 契约先行 / 语义声明化的具体落地）。
+    *
+    * 约定：`pattern` 必须是无状态、线性风险的简单正则（逐次以 `new RegExp` 编译，
+    * 不使用 `g`/`y` 标志）。**无效 pattern 不再「不拦截」降级**（Q6.1 定案纪律）：
+    * 安装/升级校验面结构化拒绝（F4.3 安装期拒绝不降级）；dev/投影面显式告警 +
+    * 该规则失效（不是静默放行）；服务端 evaluator（`evaluateApprovalRule`）
+    * fail-closed 拦截并带 reason（G6 升格执法口径，T0.3）。
+    */
   argsMatch?: {
     /** 参与匹配的参数键（如 "command" / "path"） */
     field: string;

@@ -10,8 +10,14 @@
  * **键集合相等性守卫（type-level）**：client-slot / server-seam / lifecycle /
  * manifest-field 的 name 集合与对应契约 keyof 逐项相等——契约新增接缝而
  * 目录未登记时 typecheck 直接失败（根 tsconfig 覆盖本包 src）。
+ *
+ * **FieldMeta 元数据层（TASK-125，O4/T4.4 consumer conformance）**：每条目携带
+ * 机器可读运行时数据面语义（复用 contracts/context.ts 的 FieldMeta 词表）与
+ * 审计状态。逐条目消费面 grep 审计 + 消费点存在性探针（缺失即红）常驻于
+ * capabilityCatalog.conformance.test.ts。
  */
 import type { AppClientContract } from "./contracts/client";
+import type { FieldMeta } from "./contracts/context";
 import type {
   AppLifecycleContract,
   AppManifest,
@@ -52,6 +58,18 @@ export interface CapabilityCatalogEntry {
   stability: "stable" | "experimental";
   /** 仅 platform-capability：宿主内置判定（其余由应用 healthCheck 探测） */
   platformProvided?: boolean;
+  /**
+   * 机器可读运行时数据面元数据（TASK-125/O4 词表对齐）。缺省由 kind 基准
+   * （KIND_FIELD_META）补齐；条目真实消费面与基准不符时逐条覆写。
+   * provenance 语义见文件头与 {@link KIND_FIELD_META} 注释。
+   */
+  fieldMeta?: FieldMeta;
+  /**
+   * 元数据审计状态：`audited` = 消费面（consumer）经 TASK-125 全量 grep 审计
+   * 核对（探针在 conformance 测试中机器常驻复核）；`unaudited` = 按约定映射
+   * 填写、未经核对——新增条目缺省 unaudited，补审计后改 audited。
+   */
+  provenance?: "audited" | "unaudited";
 }
 
 // ---------- type-level 键集合相等性守卫 ----------
@@ -334,8 +352,10 @@ const SERVER_SEAM_ENTRIES = [
     id: "server.getTools",
     kind: "server-seam",
     name: "getTools",
-    summary: "应用工具集装配（领域工具全自持；plan 档副作用工具标 mutating）",
-    signature: "(ctx: AppServerContext) => Promise<Record<string, unknown>> | Record<string, unknown>",
+    summary:
+      "应用工具集装配（领域工具全自持；plan 档副作用工具标 mutating；入参为 AppToolsContext——AppServerContext + 可选 warn 遥测出口，仅本接缝注入）",
+    signature:
+      "(ctx: AppToolsContext) => Promise<Record<string, unknown>> | Record<string, unknown>",
     guideRef: "指南 §4.2（四接缝）",
     stability: "stable",
   },
@@ -346,6 +366,15 @@ const SERVER_SEAM_ENTRIES = [
     summary: "工具 → 权限映射（配合 manifest.permissions；未声明的工具 default deny 丢弃）",
     signature: "Record<string, AppPermission>",
     guideRef: "指南 §4.9",
+    stability: "stable",
+  },
+  {
+    id: "server.actionPolicies",
+    kind: "server-seam",
+    name: "actionPolicies",
+    summary: "actionName → ExecutionPolicy 显式映射（RFC-2 F4.9；Plan 档未登记动作 policy-missing 拒，Build 档按 grants/approval 判定）",
+    signature: "AppActionExecutionPolicies",
+    guideRef: "RFC-2 §5.1（T3.1 执行策略契约）",
     stability: "stable",
   },
   {
@@ -365,6 +394,13 @@ const SERVER_SEAM_ENTRIES = [
     signature: "(ctx: AppHealthCheckContext) => Promise<EnvCheckReport>",
     guideRef: "指南 §4.8.1",
     stability: "stable",
+    // 覆写：安装/升级期执行（非逐轮），生命周期归会话/安装域
+    fieldMeta: {
+      producer: "host-authority",
+      consumer: "platform",
+      lifecycle: "per-session",
+      trustLevel: "platform-authority",
+    },
   },
   {
     id: "server.deliverable",
@@ -410,6 +446,13 @@ const SERVER_SEAM_ENTRIES = [
     signature: "(sessionId: string) => Promise<void>",
     guideRef: "指南 §4.5",
     stability: "stable",
+    // 覆写：会话终止期执行（非逐轮）
+    fieldMeta: {
+      producer: "host-authority",
+      consumer: "platform",
+      lifecycle: "per-session",
+      trustLevel: "platform-authority",
+    },
   },
   {
     id: "server.listArtifacts",
@@ -419,6 +462,16 @@ const SERVER_SEAM_ENTRIES = [
     signature: "(ctx: AppWorkspaceContext) => Promise<AppArtifactItem[]> | AppArtifactItem[]",
     guideRef: "指南 §6",
     stability: "stable",
+    // TASK-125 审计（真实漂移，待裁决）：summary 声称的宿主产物面板消费面
+    // **未落地**——全仓零调用点（宿主无产物面板实现），故 consumer 如实登记
+    // "none"。若宿主落地产物面板，改回 "platform" 时消费面探针（conformance
+    // 测试）会自动要求真实调用点存在。
+    fieldMeta: {
+      producer: "host-authority",
+      consumer: "none",
+      lifecycle: "per-turn",
+      trustLevel: "platform-authority",
+    },
   },
   {
     id: "server.refreshArtifact",
@@ -428,6 +481,14 @@ const SERVER_SEAM_ENTRIES = [
     signature: "(input: { artifactId }) => Promise<AppArtifactRefreshVerdict>",
     guideRef: "指南 §6",
     stability: "stable",
+    // TASK-125 审计（真实漂移，待裁决）：同 server.listArtifacts——宿主消费
+    // 面未落地，consumer 如实登记 "none"。
+    fieldMeta: {
+      producer: "host-authority",
+      consumer: "none",
+      lifecycle: "per-turn",
+      trustLevel: "platform-authority",
+    },
   },
   {
     id: "server.httpHandlers",
@@ -604,6 +665,14 @@ const MANIFEST_FIELD_ENTRIES = [
     summary: "标签",
     guideRef: "指南 §3",
     stability: "stable",
+    // TASK-125 审计（真实漂移，待裁决）：同 manifest.author——全仓零读取点，
+    // consumer 如实登记 "none"。
+    fieldMeta: {
+      producer: "host-assembly",
+      consumer: "none",
+      lifecycle: "per-session",
+      trustLevel: "host-normalized",
+    },
   },
   {
     id: "manifest.author",
@@ -612,6 +681,15 @@ const MANIFEST_FIELD_ENTRIES = [
     summary: "作者或团队",
     guideRef: "指南 §3",
     stability: "stable",
+    // TASK-125 审计（真实漂移，待裁决）：全仓零读取点（安装器/注册表/应用
+    // 中心均未消费）——consumer 如实登记 "none"。裁决二选一：应用中心展示
+    // author（落消费面）或从 manifest 契约退役该字段。
+    fieldMeta: {
+      producer: "host-assembly",
+      consumer: "none",
+      lifecycle: "per-session",
+      trustLevel: "host-normalized",
+    },
   },
   {
     id: "manifest.clientEntry",
@@ -714,6 +792,7 @@ const PLATFORM_CAPABILITY_ENTRIES: readonly CapabilityCatalogEntry[] =
   }));
 
 // ---------- 运行时注入（无类型锚点：宿主面服务与上下文） ----------
+// 本区条目逐条带显式 fieldMeta（TASK-125 逐条目消费面审计结论），不用 kind 基准。
 
 const RUNTIME_INJECTION_ENTRIES = [
   {
@@ -723,6 +802,13 @@ const RUNTIME_INJECTION_ENTRIES = [
     summary: "宿主注入的客户端运行时（React 同一实例/locale；IIFE 经构建期 shim 消费，禁止自带第二份 React）",
     guideRef: "指南 §3.0（IIFE 通道）",
     stability: "stable",
+    fieldMeta: {
+      producer: "host-channel",
+      // 客户端 IIFE 模板（ginkgo-cli templates clientRuntime）经 shim 消费
+      consumer: "app-both",
+      lifecycle: "per-turn",
+      trustLevel: "platform-authority",
+    },
   },
   {
     id: "runtime.AppServerContext",
@@ -731,6 +817,13 @@ const RUNTIME_INJECTION_ENTRIES = [
     summary: "服务端契约入参（workspace/mode/confirm/locale/outputLocale/enabledSources/sessions/activeSources/schemaDigestText 等，随请求透传）",
     guideRef: "指南 §4.1（字段全景）",
     stability: "stable",
+    fieldMeta: {
+      producer: "host-authority",
+      // analyzeRuntime 装配，buildSystemPrompt + getTools 双接缝消费
+      consumer: "app-both",
+      lifecycle: "per-turn",
+      trustLevel: "platform-authority",
+    },
   },
   {
     id: "runtime.AppInstallContext",
@@ -739,6 +832,13 @@ const RUNTIME_INJECTION_ENTRIES = [
     summary: "生命周期钩子入参（workspaceDir/configDir/pluginsDir）",
     guideRef: "指南 §4.8",
     stability: "stable",
+    fieldMeta: {
+      producer: "host-authority",
+      // 安装器（packageManager）构造并在 onInstall/onUninstall/onUpdate 调用
+      consumer: "platform",
+      lifecycle: "per-session",
+      trustLevel: "platform-authority",
+    },
   },
   {
     id: "runtime.actionGateway",
@@ -747,6 +847,13 @@ const RUNTIME_INJECTION_ENTRIES = [
     summary: "POST /api/apps/[appId]/action——dispatchAction 的宿主网关（校验已注册/已启用后转发）",
     guideRef: "指南 §4.4",
     stability: "stable",
+    fieldMeta: {
+      producer: "host-route",
+      // 网关校验后转发给应用 dispatchAction（应用消费转发调用）
+      consumer: "app-both",
+      lifecycle: "per-turn",
+      trustLevel: "platform-authority",
+    },
   },
   {
     id: "runtime.httpMount",
@@ -755,6 +862,13 @@ const RUNTIME_INJECTION_ENTRIES = [
     summary: "/api/apps/[appId]/[...path]——httpHandlers 的宿主 catch-all 挂载命名空间",
     guideRef: "指南 §4.13",
     stability: "stable",
+    fieldMeta: {
+      producer: "host-route",
+      // catch-all 路由匹配后调用应用 httpHandlers
+      consumer: "app-both",
+      lifecycle: "per-turn",
+      trustLevel: "platform-authority",
+    },
   },
   {
     id: "runtime.clientEntryRoute",
@@ -763,6 +877,13 @@ const RUNTIME_INJECTION_ENTRIES = [
     summary: "GET /api/apps/[appId]/client-entry——客户端 IIFE 下发通道（manifest.clientEntry 指向的产物）",
     guideRef: "指南 §3.0",
     stability: "stable",
+    fieldMeta: {
+      producer: "host-route",
+      // 浏览器加载客户端 IIFE 产物（应用客户端面消费）
+      consumer: "app-both",
+      lifecycle: "per-turn",
+      trustLevel: "platform-authority",
+    },
   },
   {
     id: "runtime.artifactPanel",
@@ -771,10 +892,115 @@ const RUNTIME_INJECTION_ENTRIES = [
     summary: "产物面板与徽章计数（消费 listArtifacts/refreshArtifact 投影）",
     guideRef: "指南 §6",
     stability: "stable",
+    // TASK-125 审计（真实漂移，待裁决）：宿主产物面板 UI 未实现（server.
+    // listArtifacts/refreshArtifact 同样零调用点）——consumer 如实登记 "none"。
+    fieldMeta: {
+      producer: "host-authority",
+      consumer: "none",
+      lifecycle: "per-session",
+      trustLevel: "platform-authority",
+    },
+  },
+  {
+    id: "runtime.AppResolutionContext.warn",
+    kind: "runtime-injection",
+    name: "warn",
+    summary:
+      "平台遥测告警出口（DEC-1798185079292④ 契约化）：llm 装配期创建，宿主经 getTools 通道注入 AppToolsContext.warn；应用工具装配期异常经此入遥测事件流",
+    signature: "(code: string, detail: string) => void",
+    guideRef: "指南 §4.2（四接缝）",
+    stability: "stable",
+    fieldMeta: {
+      // llm turnAssembly 装配期创建回调（遥测事件 type: "warn"）
+      producer: "host-channel",
+      // 契约指定消费面 = getTools 接缝应用侧；宿主注入链三点审计通过
+      // （llm contracts 声明 / turnAssembly 工厂 / analyzeRuntime 注入）。
+      // 注：应用侧读者当前为 0（见 TASK-125 报告待裁决项）。
+      consumer: "app-tools",
+      lifecycle: "per-turn",
+      trustLevel: "platform-authority",
+    },
   },
 ] as const satisfies readonly CapabilityCatalogEntry[];
 
 // ---------- 汇总 ----------
+
+/**
+ * kind 级 FieldMeta 基准（TASK-125 全量消费面 grep 审计后的约定映射）。
+ *
+ * 词表复用 contracts/context.ts 的 FieldMeta（O4，只读引用），按扩展点语义适配：
+ * - `producer` = 平台侧把数据/调用供给到该扩展点的位置（声明面条目 = 装配期
+ *   收集进注册表 → host-assembly；接缝/钩子 = 宿主编排层发起 → host-authority；
+ *   通道对象 = 宿主按声明注入 → host-channel）；
+ * - `consumer` = 运行时消费方（client-slot/manifest/permission 供宿主消费 →
+ *   platform；平台能力供应用工具面组合消费 → app-tools；接缝由宿主编排层
+ *   唯一调用 → platform）；
+ * - `lifecycle` = per-turn（逐轮请求态）/ per-session（声明态、安装/会话域）；
+ * - `trustLevel` = platform-authority（平台权威供给/权威判定）/ host-normalized
+ *   （宿主注册校验归一后形状可信）。
+ *
+ * 条目真实消费面与基准不符时逐条覆写（见各条目 fieldMeta 注释）；消费点
+ * 存在性探针在 capabilityCatalog.conformance.test.ts 机器常驻复核（缺失即红）。
+ */
+const KIND_FIELD_META: Record<CapabilityKind, FieldMeta> = {
+  "client-slot": {
+    producer: "host-assembly",
+    consumer: "platform",
+    lifecycle: "per-session",
+    trustLevel: "host-normalized",
+  },
+  "server-seam": {
+    producer: "host-authority",
+    consumer: "platform",
+    lifecycle: "per-turn",
+    trustLevel: "platform-authority",
+  },
+  lifecycle: {
+    producer: "host-authority",
+    consumer: "platform",
+    lifecycle: "per-session",
+    trustLevel: "platform-authority",
+  },
+  "manifest-field": {
+    producer: "host-assembly",
+    consumer: "platform",
+    lifecycle: "per-session",
+    trustLevel: "host-normalized",
+  },
+  "platform-capability": {
+    producer: "host-assembly",
+    consumer: "app-tools",
+    lifecycle: "per-session",
+    trustLevel: "platform-authority",
+  },
+  permission: {
+    producer: "host-assembly",
+    consumer: "platform",
+    lifecycle: "per-session",
+    trustLevel: "platform-authority",
+  },
+  "runtime-injection": {
+    producer: "host-channel",
+    consumer: "platform",
+    lifecycle: "per-turn",
+    trustLevel: "platform-authority",
+  },
+};
+
+/**
+ * kind 级审计状态：本卡（TASK-125）对该 kind 全部条目做过逐条消费面 grep
+ * 审计 → 缺省 provenance "audited"；审计明细由 conformance 测试探针机器
+ * 常驻复核。未列入的 kind（新增 kind）缺省 "unaudited"。
+ */
+const KIND_AUDITED: ReadonlySet<CapabilityKind> = new Set<CapabilityKind>([
+  "client-slot",
+  "server-seam",
+  "lifecycle",
+  "manifest-field",
+  "platform-capability",
+  "permission",
+  "runtime-injection",
+]);
 
 export const CAPABILITY_CATALOG: readonly CapabilityCatalogEntry[] = [
   ...CLIENT_SLOT_ENTRIES,
@@ -784,7 +1010,13 @@ export const CAPABILITY_CATALOG: readonly CapabilityCatalogEntry[] = [
   ...PERMISSION_ENTRIES,
   ...PLATFORM_CAPABILITY_ENTRIES,
   ...RUNTIME_INJECTION_ENTRIES,
-];
+].map((entry: CapabilityCatalogEntry) => ({
+  ...entry,
+  // kind 基准补齐（条目显式覆写优先）；审计状态 kind 级缺省 + 条目覆写
+  fieldMeta: entry.fieldMeta ?? KIND_FIELD_META[entry.kind],
+  provenance:
+    entry.provenance ?? (KIND_AUDITED.has(entry.kind) ? "audited" : "unaudited"),
+}));
 
 /** 按 kind 分组（ginkgo capabilities 渲染与 CONTRACT.md 生成共用） */
 export function groupCatalogByKind(

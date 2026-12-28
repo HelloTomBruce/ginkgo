@@ -234,8 +234,13 @@ export interface AppSessionContextMeta {
   summaryUptoMessageId?: string;
   /** 缓存的会话摘要文本（宿主读写） */
   summary?: string;
-  /** 规划待执行状态：plan 阶段产出、execute 阶段消费（应用读写，如方法卡 id 列表） */
-  pendingPlan?: { methodIds?: string[] } & Record<string, unknown>;
+  /**
+   * 规划待执行状态：plan 阶段产出、execute 阶段消费（应用读写，如方法卡 id 列表）。
+   * null = 显式清除（DEC-1798185257155③：三状态键统一 null=清除语义，三层契约
+   * 同步 `| null`——宿主 sessionStore 与 app-sdk 本文件已同步；llm 层一行同步
+   * 归 TASK-123 收口报告的待裁决项）。历史置空写法 `{methodIds: []}` 继续有效。
+   */
+  pendingPlan?: ({ methodIds?: string[] } & Record<string, unknown>) | null;
   /**
    * HITL 挂起标记：模型发起 request_human_input 后写入（llm 读写）；用户回应后的
    * 下一 run 消费（注入系统段）并清除。卡片渲染数据经时间线注解并行下发。
@@ -246,14 +251,62 @@ export interface AppSessionContextMeta {
     instruction: string;
     askedAt: string;
   } | null;
+  /**
+   * 断点续跑标记（平台级状态，llm 读写；宿主持久化）：run 以非正常终态结束
+   * （预算熔断/步数截断/中止）时写入 { runId, reason, at }；正常终态写 null 清除。
+   * T0.4 评级 low——「继续」入口未落地（消费侧缺位），键位先补齐收敛四层漂移
+   * （TASK-124 C0-A：app-sdk 契约为键集唯一事实）。
+   */
+  resumable?: { runId: string; reason: string; at: string } | null;
   [key: string]: unknown;
+}
+
+/**
+ * updateContext 结果 verdict（TASK-124 C0-B 失败语义）：宿主适配器回传写入是否
+ * 真正落盘。此前宿主校验拒绝（400 形态非法/413 超限）被当成功吞掉——「静默丢键」
+ * 的机制入口（T0.4 F7）。`| void` 联合保持既有返回 void 的实现与忽略返回值的
+ * 调用方零破坏；失败可见性由宿主组合根单点收口（[context-update] 结构化遥测）。
+ */
+export interface AppSessionContextUpdateResult {
+  ok: boolean;
+  /** ok=false 时的失败原因（如 "400: context.summary ..."）；ok=true 时缺省 */
+  reason?: string;
 }
 
 /**
  * 会话上下文读写通道（宿主注入）：应用编排状态（如 pendingPlan）的
  * 持久化经此通道落盘，update 为增量合并语义。
+ *
+ * 命名空间语义（TASK-123 · O5）：宿主注入给应用的本通道是 **appId 绑定的
+ * 收窄视图**（组合根在 resolveAppPrompt / resolveAppTools / onTaskFinish 三接缝
+ * 按 appId 包装）——
+ * - `getContext` 只返回 `context.apps[appId]` 域的键值（宿主治理键
+ *   context.host.* 与其他应用域一律不可见；跨 appId 隔离）；
+ * - `updateContext` 的 patch 只允许落 `context.apps[appId]` 域：触碰宿主治理键
+ *   （lastPromptTokens/summary/summaryUptoMessageId/pendingHumanInput/resumable）
+ *   被结构化拒绝（verdict { ok:false, reason:"400: ..." }，堵死 T0.4 §2.2-1
+ *   「应用覆写宿主治理态」权限缺口，DEC-1798185079292）；
+ * - patch 键域 = 应用自有键（白名单校验按域执行：宿主键拒绝、其余键透传，
+ *   大小由宿主 64KB context 总量预算约束）。
  */
 export interface AppSessionContextChannel {
   getContext(sessionId: string): Promise<AppSessionContextMeta | undefined>;
-  updateContext(sessionId: string, patch: Partial<AppSessionContextMeta>): Promise<void>;
+  /**
+   * 增量合并语义（只更新 patch 中出现的字段）；返回 verdict（调用方可安全
+   * 忽略返回值，fire-and-forget 零破坏）。
+   */
+  updateContext(
+    sessionId: string,
+    patch: Partial<AppSessionContextMeta>
+  ): Promise<AppSessionContextUpdateResult | void>;
+  /**
+   * 应用迁移 hook（可选，TASK-123 命名空间迁移）：宿主把该应用在旧扁平
+   * context 下的存量键迁移进 `context.apps[appId]` 域前回调——
+   * - 未声明：旧键**原样保留**落入本应用域（不丢弃，缺省语义）；
+   * - 返回对象：以其作为本应用域迁移后内容（应用自行裁剪/改形旧键）；
+   * - 返回 null：**显式丢弃**整个旧键集（应用自担后果）。
+   * 输入 `legacy` 即旧扁平 context 中归属本应用的键集（宿主键已先行剥离）。
+   * 消费点：宿主 `migrateSessionContextNamespaces` 迁移管线（dry-run 报告同源）。
+   */
+  migrate?(legacy: Record<string, unknown>): Record<string, unknown> | null;
 }

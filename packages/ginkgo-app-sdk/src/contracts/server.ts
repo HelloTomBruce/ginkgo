@@ -20,6 +20,12 @@ import type {
 import type { AppStorageChannel } from "./storage";
 import type { AppMcpChannel } from "./mcp";
 import type { AppTaskFinishEvent, TurnMode } from "./turn";
+import type {
+  AppActionExecutionPolicies,
+  ExecutionDecision,
+  ExecutionPolicy,
+  LegacyHttpScope,
+} from "./execution";
 
 export interface AppServerContext {
   /** 当前应用 ID */
@@ -83,6 +89,32 @@ export interface AppServerContext {
 }
 
 /**
+ * getTools 接缝的运行时上下文（AppServerContext + 观测扩展，semver 兼容增量）。
+ *
+ * TASK-125（DEC-1798185079292④ 前序裁决挂钩）：宿主此前在 getTools 通道
+ * 运行时注入 `warn` 遥测回调，但 L0 契约未声明——注入面靠 TS 展开逃逸多余
+ * 属性检查存续，应用侧类型不可见。本接口把该注入面收编进契约：
+ *
+ * - **不进 AppServerContext 平铺字段集**：平铺新增字段会打穿
+ *   contracts/context.ts 的 V2 分区哨兵（AppContextPartitionDrift / probeV2 /
+ *   FieldMeta 登记表，TASK-122 冻结面）——warn 若未来迁入平铺（observability
+ *   组），须经 122 冻结文件协同改组，不属接缝级增量；
+ * - **方差兼容**：AppToolsContext 是 AppServerContext 的子类型，既有按
+ *   AppServerContext 收参的 getTools 实现仍然可赋值，存量应用零迁移；
+ * - **通道分离**：仅 getTools 接缝注入（宿主 analyzeRuntime resolveAppTools
+ *   字面量），buildSystemPrompt 通道不注入——与宿主运行时行为 1:1 对齐。
+ */
+export interface AppToolsContext extends AppServerContext {
+  /**
+   * 平台遥测告警出口（可选）：llm 装配期创建（turnAssembly warn 工厂，遥测
+   * 事件 type: "warn"），宿主经 getTools 通道注入。应用在工具装配期发现
+   * 配置/依赖异常时经此入平台遥测事件流，不抛断、不阻塞装配。
+   * 宿主创建的回调（非请求数据，platform-authority）；逐轮有效不持久化。
+   */
+  warn?: (code: string, detail: string) => void;
+}
+
+/**
  * 应用交付物契约：宿主编排层（如 finish_task 终态不变量）据此适配
  * 应用领域的交付物语义。全部可选——未提供的字段由宿主使用中立缺省。
  */
@@ -120,6 +152,19 @@ export interface AppActionContext {
   storage?: AppStorageChannel;
   /** MCP 只读目录通道（可选，S5；注入语义同 AppServerContext.mcp） */
   mcp?: AppMcpChannel;
+  /**
+   * 服务端解析的轮次档位（RFC-2 F6.7 双来源规则；F4.6 服务端权威）：
+   * 来源 A（轮次内）= normalizeTurn 产出的轮次档位，忽略请求携带的任何 mode；
+   * 来源 B（UI 直调 RPC）= 请求 mode/confirm 经宿主单一归一点 normalizeTurn
+   * 收敛后的 plan|build 二值——**请求原文（direct/execute 等旧值）永不透传**。
+   * 缺省/非法 → build。
+   */
+  mode?: TurnMode;
+  /**
+   * 宿主 evaluator 解析结果（RFC-2 F4.6：应用侧唯一透出口；审计 + 应用自收敛
+   * 输入）。allowed=false 时应用不会收到本 ctx——分发前置 gate 已拒绝。
+   */
+  execution?: ExecutionDecision;
 }
 
 export interface AppServerContract {
@@ -152,8 +197,12 @@ export interface AppServerContract {
   /**
    * 应用自治声明并装配的工具集（Tools）。
    * 属于应用的底层能力（如数据库探查 SQL、文件提取等）在此自理，不泄漏给宿主。
+   *
+   * 入参 ctx 为 {@link AppToolsContext}（AppServerContext + 观测扩展）——
+   * 宿主在本接缝运行时注入可选 `warn` 遥测出口（TASK-125 /
+   * DEC-1798185079292④ 契约化；`buildSystemPrompt` 通道不注入）。
    */
-  getTools?: (ctx: AppServerContext) => Promise<Record<string, unknown>> | Record<string, unknown>;
+  getTools?: (ctx: AppToolsContext) => Promise<Record<string, unknown>> | Record<string, unknown>;
 
   /**
    * 工具 → 所需权限的显式声明（权限模型 v1）。
@@ -163,6 +212,16 @@ export interface AppServerContract {
    * 归属判断完全由应用自己声明。
    */
   toolPermissions?: Record<string, AppPermission>;
+
+  /**
+   * actionName → ExecutionPolicy 显式声明（RFC-2 F4.9；词汇镜像 server.toolPermissions）。
+   *
+   * 未登记 action：Plan 档按 policy-missing 拒（fail-closed）；Build 档按
+   * grants/approval 判定（strict 翻转归 TASK-116 统一切换）。
+   * 非法声明（policyVersion 失配/非法枚举/未知字段）运行期 fail-closed 按
+   * policy-invalid 拒；安装期拒绝归 F4.3（与 HTTP 面同一 evaluator）。
+   */
+  actionPolicies?: AppActionExecutionPolicies;
 
   /**
    * 运行前健康检查（可选，服务端专用）：返回依赖满足情况与修复指引。
@@ -286,13 +345,24 @@ export interface AppHttpRequest {
  * 应用 HTTP 路由声明。handler 返回标准 Response（状态码/响应体由应用自治——
  * 厚路由编排实现可直接复用，零适配成本）。
  *
- * scope：可用模式预留位（缺省全部模式）。plan 档的只读收敛语义由 handler
- * 自担（与工具装配的 permissionForMode 同一哲学）；宿主 v1 不做模式过滤。
+ * 执行策略声明（RFC-2 F4.8/F6.4，Phase 3 宿主活化）：
+ * - `policy`：单一声明点，每路由一份 ExecutionPolicy——plan 档按 F6.4 四条件
+ *   派生 plan-safe 判定（P1 单点声明 / P2 modeScopes∋plan / P3 sideEffect=
+ *   read-only / P4 词汇层验证），Build 档按 F4.1 阶梯第 4 级判定；
+ * - `scope`（deprecated）：旧词汇预留位经 LEGACY_HTTP_SCOPE_SUGAR 糖映射进入
+ *   同一派生判定；policy 存在时糖映射整体失效（policy 优先，两者并存非错误）；
+ *   `"direct"` 无糖映射——plan 档等同未声明（拒绝，不构成 Plan 旁路）。
  */
 export interface AppHttpHandler {
   method: AppHttpMethod;
   /** 相对于挂载命名空间 /api/apps/<appId>/ 的路径（含 :param 段，如 "dashboards/:id"） */
   pattern: string;
   handler: (req: AppHttpRequest) => Promise<Response> | Response;
-  scope?: "direct" | "plan" | "execute";
+  /**
+   * @deprecated 旧词汇：死字段→活字段过渡，保留一个发布周期类型兼容。
+   * 宿主活化后仅作 policy 缺省时的糖映射输入（F4.8）；新声明一律写 `policy`。
+   */
+  scope?: LegacyHttpScope;
+  /** 单一声明点：每路由 ExecutionPolicy（F6.4 plan-safe 判定输入） */
+  policy?: ExecutionPolicy;
 }

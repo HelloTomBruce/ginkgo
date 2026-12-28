@@ -31,6 +31,7 @@ export type {
   McpOptions,
   SessionContextMeta,
   SessionContextStore,
+  SessionContextUpdateResult,
 } from "./contracts";
 export { resolveAppDeliverable } from "./deliverable";
 export { normalizeCustomHeaders } from "./customHeaders";

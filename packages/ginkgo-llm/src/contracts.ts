@@ -1,5 +1,10 @@
 import type { LlmMessage, LlmTool } from "./ai";
-import type { AppDeliverableContract, AppTaskFinishEvent, TurnMode } from "@ginkgolab/app-sdk";
+import type {
+  AppDeliverableContract,
+  AppSessionContextUpdateResult,
+  AppTaskFinishEvent,
+  TurnMode,
+} from "@ginkgolab/app-sdk";
 import {
   type CostLedger,
   type MCPClientManager,
@@ -22,7 +27,7 @@ export interface SessionContextMeta {
    * 应用编排待执行状态（应用经 sessions 通道读写：如规划确认后待执行的
    * 方法/步骤标识；消费方负责消费后清空，防陈旧状态被复用）。
    */
-  pendingPlan?: { methodIds: string[] } & Record<string, unknown>;
+  pendingPlan?: { methodIds: string[] } & Record<string, unknown> | null;
   /**
    * 断点续跑标记（宿主读写）：run 以非正常终态结束（预算熔断/步数截断/中止）时
    * 写入 { runId, reason, at }；正常终态（explicit/natural/completed）写 null 清除。
@@ -43,13 +48,29 @@ export interface SessionContextMeta {
 }
 
 /**
+ * updateContext 结果 verdict（TASK-124 C0-B 失败语义）：唯一声明在 app-sdk
+ * （AppSessionContextUpdateResult，L0 契约唯一事实来源），本层只做别名导出。
+ * 此前适配器吞掉宿主校验 verdict（400/413/404 被当成功）——「静默丢键」的机制
+ * 入口（T0.4 F7）。宿主适配器现返回本结构，观测在组合根单点收口（组合根检查
+ * verdict 落结构化遥测）；fire-and-forget 调用方不消费返回值即零破坏。
+ */
+export type SessionContextUpdateResult = AppSessionContextUpdateResult;
+
+/**
  * 会话上下文存取（可选注入）：缺省时上下文治理退化为「仅当次启发式估算」
  * （无跨轮锚点、无摘要缓存；pruning 仍生效）。
  */
 export interface SessionContextStore {
   getContext(sessionId: string): Promise<SessionContextMeta | undefined>;
-  /** 增量合并语义（只更新 patch 中出现的字段） */
-  updateContext(sessionId: string, patch: SessionContextMeta): Promise<void>;
+  /**
+   * 增量合并语义（只更新 patch 中出现的字段）。
+   * 返回 verdict：实现方应回报写入是否真正落盘（C0-B）；调用方可安全忽略
+   * 返回值（Promise<Result | void> 对既有 void 实现双向兼容）。
+   */
+  updateContext(
+    sessionId: string,
+    patch: SessionContextMeta
+  ): Promise<SessionContextUpdateResult | void>;
 }
 
 /**

@@ -18,3 +18,7 @@ export * from "./contracts/turn";
 export * from "./contracts/kit";
 export * from "./contracts/storage";
 export * from "./contracts/mcp";
+export * from "./contracts/datasource";
+export * from "./contracts/execution";
+export * from "./contracts/approval";
+export * from "./contracts/context";

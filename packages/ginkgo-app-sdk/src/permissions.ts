@@ -1,16 +1,25 @@
-import type { AppManifest, AppPermission } from "./types";
+import type { AppPermission, ExecutionRejectionCode } from "./types";
 
 /**
- * 权限模型 v1（对齐 docs/platform-ecosystem-roadmap.md §2 P1）。
+ * 权限模型 v2（strict default-deny，RFC-2 F4.1/F6.1，TASK-116）。
  *
  * 设计取舍：宿主**不猜**工具属于哪个权限类别。应用在
  * `server.toolPermissions` 里显式声明「工具名 → 所需权限」，宿主只做集合判定。
  * 这样宿主零领域语义，也不存在「工具名启发式归类」这种脆弱实现。
  *
- * default deny 规则：
- *   - `manifest.permissions` 未声明 → 视为**平台内置/受信应用**，不过滤（保持现状）；
- *   - 已声明 → 只有「声明了 toolPermissions 且该权限在 permissions 内」的工具放行，
- *     未映射的工具一律丢弃。
+ * strict default-deny 规则（F4.1 阶梯，v1 的「未声明 permissions = 平台内置放行」
+ * 分支已移除——判定源不再是 manifest 声明，而是**用户授权**）：
+ *   - 判定源 = 调用方传入的 grants 视图（宿主装配面经 `resolveGrantsView` 从
+ *     apps-state 权威字段取得，F6.1；本模块是 L0 纯函数，**不读宿主存储**）；
+ *   - trust 豁免（platform-seed / dev-workspace / dev-link 凭通道身份豁免剥离，
+ *     third-party 一律按 grants）在**宿主装配面**裁决（`getTrustExemption`），
+ *     豁免通道由调用方整体跳过过滤——本函数不做通道推断（F4.5：信任来自通道
+ *     不来自字段，L0 无从证明通道身份）；
+ *   - 未在 toolPermissions 映射的工具 → `policy-missing`（default deny）；
+ *   - 已映射但所需权限不在 grants → `permission-not-granted`；
+ *   - grants.fullAccess = 全权通配（一切权限要求放行）。
+ *
+ * 拒绝原因对齐 `ExecutionRejectionCode` 七值枚举（F4.2：禁止自由文本替代）。
  */
 
 /** 权限的中文展示名（安装确认 UI 使用，避免 UI 侧硬编码文案） */
@@ -31,48 +40,70 @@ export function describeAppPermission(permission: string): string {
   );
 }
 
+/**
+ * 单工具剥离记录（F4.2 结构化原因；reason 是七值枚举的子集词汇——
+ * 刻意内联类型不新增契约类型名，词汇同一性由 Extract 自 L0 冻结枚举保证）。
+ */
 export interface PermissionFilterResult<T> {
   /** 放行的工具 */
   tools: Record<string, T>;
-  /** 被剥离的工具名 → 原因 */
-  stripped: Record<string, string>;
+  /** 被剥离的工具名 → 结构化原因（reason ∈ ExecutionRejectionCode 七值枚举） */
+  stripped: Record<
+    string,
+    {
+      reason: Extract<
+        ExecutionRejectionCode,
+        "policy-missing" | "permission-not-granted"
+      >;
+      /** 人读补充（遥测/审计用；不得替代 reason 枚举，F4.2 纪律） */
+      detail: string;
+    }
+  >;
 }
 
 /**
- * 按 manifest 权限声明过滤应用工具集（宿主在工具装配处调用）。
+ * 按用户授权（grants）过滤应用工具集（宿主装配面在工具装配处调用）。
  *
- * @param manifest  应用清单（`permissions` 决定是否过滤）
- * @param toolPermissions  应用声明的「工具名 → 所需权限」映射
- * @param tools  应用返回的工具集
+ * @param input.appId  应用 id（透传语义；本纯函数不参与判定）
+ * @param input.grants  宿主装配面取得的 grants 视图（`resolveGrantsView` 产物；
+ *   fullAccess=true = 全权通配；grantedPermissions=[] = 全剥，D1 fail-closed）
+ * @param input.toolPermissions  应用声明的「工具名 → 所需权限」映射
+ * @param input.tools  应用返回的工具集
  */
-export function filterToolsByPermission<T>(
-  manifest: Pick<AppManifest, "permissions" | "id">,
-  toolPermissions: Record<string, AppPermission> | undefined,
-  tools: Record<string, T>
-): PermissionFilterResult<T> {
-  // 未声明 permissions = 平台内置/受信应用，保持既有行为
-  if (!manifest.permissions) {
-    return { tools, stripped: {} };
-  }
-
-  const granted = new Set<string>(manifest.permissions);
+export function filterToolsByPermission<T>(input: {
+  appId: string;
+  grants: { fullAccess: boolean; grantedPermissions: readonly string[] };
+  toolPermissions?: Record<string, AppPermission>;
+  tools: Record<string, T>;
+}): PermissionFilterResult<T> {
+  const { appId, grants, toolPermissions, tools } = input;
   const declared = toolPermissions ?? {};
+  const granted = grants.fullAccess
+    ? null // 通配：一切权限要求放行（无需集合判定）
+    : new Set<string>(grants.grantedPermissions);
   const allowed: Record<string, T> = {};
-  const stripped: Record<string, string> = {};
+  const stripped: PermissionFilterResult<T>["stripped"] = {};
 
   for (const [name, tool] of Object.entries(tools)) {
     const required = declared[name];
     if (!required) {
-      stripped[name] = "未在 server.toolPermissions 中声明所需权限（default deny）";
+      stripped[name] = {
+        reason: "policy-missing",
+        detail:
+          "未在 server.toolPermissions 中声明所需权限（strict default-deny）",
+      };
       continue;
     }
-    if (!granted.has(required)) {
-      stripped[name] = `缺少权限 ${required}`;
+    if (granted !== null && !granted.has(required)) {
+      stripped[name] = {
+        reason: "permission-not-granted",
+        detail: `所需权限 ${required} 不在用户授权集（grants）内`,
+      };
       continue;
     }
     allowed[name] = tool;
   }
-
+  void appId; // 仅透传语义；判定不消费（防未来误用，保持 L0 无通道推断）
   return { tools: allowed, stripped };
 }
 

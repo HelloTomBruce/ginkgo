@@ -17,7 +17,15 @@ export type {
   AuthContext,
   SessionContextMeta,
   SessionContextStore,
+  SessionContextUpdateResult,
 } from "./handler";
+/**
+ * 轮次档位单一归一点（RFC-2 F6.7）：请求体 → {mode, confirm} 纯函数。
+ * 宿主直调 RPC 面（/api/apps/[appId]/action、catch-all）与编排层（modelParams）
+ * 必须共用本函数——请求原文（direct/execute 等旧值）永不透传给应用。
+ */
+export { normalizeTurn } from "./turnMode";
+export type { NormalizedTurn } from "./turnMode";
 
 // 聊天附件内联器（引用 URL → dataUri；视觉能力门禁）
 export { inlineChatAttachments, extractWorkspaceFilePath } from "./attachments";

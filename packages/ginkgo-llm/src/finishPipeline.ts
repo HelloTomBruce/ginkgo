@@ -419,8 +419,30 @@ const finishTaskTool = createTerminationTool({
       });
     }
 
-    // 应用收尾钩子（fire-and-forget）：登记编排状态（如 plan 阶段提取规划）
+    // 应用收尾钩子（fire-and-forget）：登记编排状态（如 plan 阶段提取规划）。
+    // TASK-124 hook outcome 遥测（T0.4 F6）：catch 后不再静默——outcome 以
+    // HOOK_OUTCOME 遥测事件落流（detail 为结构化 JSON：hook/appId/sessionId/
+    // ok/error/durationMs；runId/sessionId 同在事件顶层）。本段覆盖
+    // finishPipeline→宿主转发→应用钩子全链的最终成败；宿主转发段的分段
+    // outcome（[hook-outcome]）由组合根 createTaskFinishForwarder 负责。
     if (onTaskFinish) {
+      const hookStartTs = Date.now();
+      const emitHookOutcome = (ok: boolean, error?: string): void => {
+        telemetry.emit({
+          type: "warn",
+          runId,
+          sessionId: sessionIdForEvents,
+          code: "HOOK_OUTCOME",
+          detail: JSON.stringify({
+            hook: "onTaskFinish",
+            appId: clientAppId,
+            sessionId: clientSessionId ?? null,
+            ok,
+            ...(ok ? {} : { error }),
+            durationMs: Date.now() - hookStartTs,
+          }),
+        });
+      };
       void Promise.resolve(
         onTaskFinish({
           appId: clientAppId,
@@ -433,7 +455,15 @@ const finishTaskTool = createTerminationTool({
           finalText: lastStepText,
           sessions,
         })
-      ).catch(() => {});
+      )
+        .then(
+          () => emitHookOutcome(true),
+          (err: unknown) => {
+            emitHookOutcome(false, err instanceof Error ? err.message : String(err));
+          }
+        )
+        // 遥测 sink 自身异常不得产生 unhandled rejection（fire-and-forget 纪律）
+        .catch(() => {});
     }
 
     if (
