@@ -51,8 +51,11 @@ export const FALLBACK_CLIENT_ABI = 2;
 
 /**
  * 平台契约读取（create 盖章 / validate 兼容判定共用）。
- * 返回 { platformVersion, clientAbi, source: "app-sdk" | "fallback" }；
- * resolve 失败回退静态值——下游能力不因环境缺件而失灵。
+ * 返回 { platformVersion, clientAbi, source: "app-sdk" | "fallback" }。
+ * **fallback 不再是可用形态（O8 / TASK-129 硬化）**：create / validate 的
+ * 调用方对 source !== "app-sdk" 一律显式错误退出（静态回退值盖章/判定会
+ * 产出与宿主不一致的 ABI 结论）——本函数保留回退分支仅为返回形状完整，
+ * 供调用方识别 fallback 并拒判。
  */
 export async function loadPlatformInfo(cliPkgRoot) {
   const sdk = await resolveAppSdk(cliPkgRoot, {

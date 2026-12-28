@@ -79,6 +79,9 @@ ginkgo capabilities --json              # 机读形态（供 AI 工具消费）
 # 应用静态预检（不构建、不执行应用代码；发布/dev-link 前快速体检）
 ginkgo app validate ./my-app
 
+# 应用双形态 conformance 校验（source 静态契约 / build 构建+IIFE 求值 / tarball 安装流+装配断言 / all）
+ginkgo app verify ./my-app            # 默认 all；--mode <m> 单模式，--json 机读输出
+
 # 查看存储目录与状态
 ginkgo config
 
@@ -106,7 +109,7 @@ ginkgo dev ./my-app        # 平台加载链接产物，构建变化自动重启
 - 模板随 CLI 分发并与平台契约**机器同步**：`engines.platform` / `clientAbi` / 依赖版本在创建时按当前平台盖章（不存在版本漂移）；
 - 生成 `CONTRACT.md`：本项目的契约速查（由平台能力目录渲染，标注模板已用到的扩展点）；
 - 客户端工作台是标准 React/JSX（`.tsx`，react 仅 devDependencies——运行时经构建 shim 共用宿主同一 React 实例）；
-- 发布前：`ginkgo app validate ./my-app` 静态预检 → `ginkgo app validate` 全绿后构建安装验证。
+- 发布前：`ginkgo app verify ./my-app` 双形态 conformance 全绿（内含 validate 静态契约 + build IIFE 求值 + tarball 安装流装配断言）；仅快速体检用 `ginkgo app validate ./my-app`。
 
 配套自省命令：
 
@@ -114,6 +117,7 @@ ginkgo dev ./my-app        # 平台加载链接产物，构建变化自动重启
 ginkgo capabilities        # 平台能力目录（可注入什么、可开发什么）
 ginkgo capabilities --json # 机读形态
 ginkgo app validate ./my-app
+ginkgo app verify ./my-app # 双形态 conformance（发布前最终门禁）
 ```
 
 ---

@@ -33,6 +33,10 @@ function printHelp() {
       --install          创建后立即安装依赖
   capabilities [条目id]  应用能力目录（可注入的能力与可开发的扩展点；--json 输出机读形态）
   app validate <目录>    应用静态预检（manifest 词汇/兼容声明/出口形态/产物存在性；不构建）
+  app verify <目录>      双形态 conformance 校验（O8/TASK-130）
+      --mode <m>         source（静态契约）/ build（构建+IIFE 求值）/ tarball（安装流+装配断言）/ all（默认）
+      --skip-build       build 模式跳过构建直接验已有 dist
+      --json             机读输出
   dev [目录...]          以本地开发（dev-link）模式启动：加载外仓应用构建产物并监听变化自动重启
       --build-cmd <cmd>  自动拉起应用构建命令（如 --build-cmd "pnpm dev"；每链接目录一个）
   link <目录>            把应用目录保存为长期开发链接（配合 "ginkgo dev" 使用）

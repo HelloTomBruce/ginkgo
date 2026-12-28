@@ -17,10 +17,11 @@ import {
   loadPlatformContract,
   nextStepsMessage,
   readReactVersion,
+  readAiVersion,
   CREATE_APP_TOKENS,
   FALLBACK_PLATFORM_RANGE,
-  FALLBACK_CLIENT_ABI,
 } from "./create-app.mjs";
+import { FALLBACK_CLIENT_ABI, FALLBACK_PLATFORM_VERSION } from "./sdk-runtime.mjs";
 
 const CLI_PKG_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -189,13 +190,24 @@ describe("模板解析与端到端创建", () => {
     }
   });
 
-  it("loadPlatformContract 解析到 app-sdk 常量（或回退静态值）", async () => {
+  it("loadPlatformContract 解析到 app-sdk 常量（仓库形态不回退）", async () => {
     const contract = await loadPlatformContract(CLI_PKG_ROOT);
     expect(contract.platformRange).toMatch(/^>=\d+\.\d+\.\d+ <\d+\.\d+\.\d+$/);
     expect(contract.clientAbi).toBeGreaterThanOrEqual(1);
     // 仓库形态应命中 app-sdk（runtime 副本或 workspace 兄弟包），不回退
     expect(contract.source).toBe("app-sdk");
     expect(contract.platformRange).toBe(">=0.3.0 <0.4.0");
+  });
+
+  it("loadPlatformContract fallback = 硬失败（O8 硬化：拒绝回退值盖章并指引重装）", async () => {
+    const fallbackLoader = async () => ({
+      source: "fallback",
+      platformVersion: FALLBACK_PLATFORM_VERSION,
+      clientAbi: FALLBACK_CLIENT_ABI,
+    });
+    await expect(
+      loadPlatformContract(CLI_PKG_ROOT, fallbackLoader)
+    ).rejects.toThrow(/硬失败|回退值盖章|重装|cli:assemble/);
   });
 
   it("createApp：真实模板全量创建，无占位符残留，盖章正确", async () => {
@@ -210,6 +222,7 @@ describe("模板解析与端到端创建", () => {
         cliVersion: "9.9.9",
         contract: { platformRange: ">=0.3.0 <0.4.0", clientAbi: 1 },
         reactVersion: "19.3.1",
+        aiVersion: "5.0.299",
       });
       const result = await createApp({ targetDir: target, templateDir, tokens });
       expect(result.leftovers).toEqual([]);
@@ -222,6 +235,9 @@ describe("模板解析与端到端创建", () => {
       expect(pkg.description).toBe("测试应用");
       expect(pkg.dependencies["@ginkgolab/app-sdk"]).toBe("^9.9.9");
       expect(pkg.devDependencies["@ginkgolab/app-build"]).toBe("^9.9.9");
+      // ai：server 工具构造的外置运行时依赖（产物不内联，宿主供给）
+      expect(pkg.dependencies.ai).toBe("^5.0.299");
+      expect(pkg.devDependencies.ai).toBeUndefined();
       // react 仅 devDependencies（类型与转译；运行时由宿主 shim 注入）
       expect(pkg.devDependencies.react).toBe("^19.3.1");
       expect(pkg.dependencies.react).toBeUndefined();
@@ -253,6 +269,11 @@ describe("detectPackageManager / nextStepsMessage", () => {
   it("readReactVersion 返回可用的 semver 版本（runtime 捆绑 → cwd → 回退链）", async () => {
     const version = await readReactVersion(CLI_PKG_ROOT);
     expect(version).toMatch(/^\d+\.\d+/);
+  });
+
+  it("readAiVersion 返回可用的 semver 版本（与平台 ai 依赖同链）", async () => {
+    const version = await readAiVersion(CLI_PKG_ROOT);
+    expect(version).toMatch(/^5\.\d+/);
   });
 
   it("user-agent 探测", () => {
@@ -298,6 +319,22 @@ describe("平台契约静态回退守卫", () => {
     expect(apiVersion).toBeTruthy();
     expect(platformRangeFor(apiVersion)).toBe(FALLBACK_PLATFORM_RANGE);
     expect(clientAbi).toBe(FALLBACK_CLIENT_ABI);
+  });
+
+  it("FALLBACK_AI_VERSION 与平台 ai 依赖声明一致（harness-core 同源防漂移）", async () => {
+    const hcPkgPath = path.join(
+      CLI_PKG_ROOT,
+      "..",
+      "ginkgo-harness-core",
+      "package.json"
+    );
+    const pkg = JSON.parse(await fs.readFile(hcPkgPath, "utf-8").catch(() => "null"));
+    if (typeof pkg !== "object" || !pkg) {
+      // 独立 CLI 包环境（无 workspace 兄弟包）：跳过
+      return;
+    }
+    const { FALLBACK_AI_VERSION } = await import("./create-app.mjs");
+    expect(pkg.dependencies?.ai).toBe(FALLBACK_AI_VERSION);
   });
 
   it("app-vocab 词汇与宿主加载器字面量一致（同源校验防漂移）", async () => {

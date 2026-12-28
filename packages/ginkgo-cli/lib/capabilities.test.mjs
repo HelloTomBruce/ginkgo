@@ -44,8 +44,10 @@ describe("loadCapabilityCatalog", () => {
     const { catalog, warning } = await loadCapabilityCatalog(CLI_PKG_ROOT);
     expect(warning).toBeNull();
     expect(Array.isArray(catalog)).toBe(true);
-    // 契约面锚点：85 条（22+17+4+15+6+14+7），与 app-sdk 守卫一致
-    expect(catalog.length).toBe(85);
+    // 契约面锚点：90 条（24+18+4+15+7+14+8），与 app-sdk 守卫一致。
+    // （117/118 增 actionPolicies、TASK-122 前后 client/server/perm 各自扩容、
+    // TASK-125 增 runtime.AppResolutionContext.warn——历史锚点 85 曾漂移未同步）
+    expect(catalog.length).toBe(90);
     expect(catalog.some((e) => e.id === "server.getTools")).toBe(true);
   });
 

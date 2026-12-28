@@ -1,21 +1,19 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import {
-  loadPlatformInfo,
-  FALLBACK_PLATFORM_VERSION,
-  FALLBACK_CLIENT_ABI,
-} from "./sdk-runtime.mjs";
+import { loadPlatformInfo, FALLBACK_PLATFORM_VERSION } from "./sdk-runtime.mjs";
 import { APP_ID_RE, SCOPED_PACKAGE_RE } from "./app-vocab.mjs";
 
 /**
  * ginkgo create（应用脚手架初始化）CLI 侧实现——纯函数/IO 封装，
  * 供 bin/ginkgo.mjs 的 create 子命令消费，可被单测覆盖。
  *
- * 设计契约（docs/cli-create-app-plan.md §3）：
+ * 设计契约（docs/cli-create-app-plan.md §3；O8 硬化，TASK-129）：
  * - 模板源：CLI 包内 templates/app/（assemble 同步分发）优先；仓库开发回退
  *   ../ginkgo-app-build/template（兄弟目录，注释锁定）；
  * - 盖章：deps 版本 = CLI 版本；engines.platform / clientAbi = 当前平台契约
- *   （sdk-runtime 解析，失败回退静态值 + 告警，守卫测试防漂移）；
+ *   （sdk-runtime 解析）——**解析失败即硬失败**（显式报错退出并指引重装/升级，
+ *   不再用静态回退值盖章：回退值一旦落后于平台，生成的兼容声明会在装载期
+ *   被拒绝，把「环境缺件」放大成「产物不可用」）；
  * - 校验词汇与宿主同源（app-vocab.mjs 单一来源）。
  */
 
@@ -25,7 +23,6 @@ export const FALLBACK_PLATFORM_RANGE = (() => {
   const upper = major === 0 ? `0.${minor + 1}.0` : `${major + 1}.0.0`;
   return `>=${FALLBACK_PLATFORM_VERSION} <${upper}`;
 })();
-export { FALLBACK_CLIENT_ABI };
 
 /**
  * create 的 token 词汇（单一来源：buildTokens 的键集合与此严格相等；
@@ -40,6 +37,7 @@ export const CREATE_APP_TOKENS = Object.freeze([
   "__PLATFORM_RANGE__",
   "__CLIENT_ABI__",
   "__REACT_VERSION__",
+  "__AI_VERSION__",
 ]);
 
 const KNOWN_TEMPLATES = new Set(["basic"]);
@@ -133,25 +131,30 @@ export function platformRangeFor(apiVersion) {
 }
 
 /**
- * 平台契约盖章取值：sdk-runtime.loadPlatformInfo 读取当前平台常量，
- * 失败回退静态值 + 告警。返回 { platformRange, clientAbi, source, warning? }。
+ * 平台契约盖章取值：sdk-runtime.loadPlatformInfo 读取当前平台常量。
+ * **fallback 即硬失败（O8 / TASK-129 硬化）**：模板生成物的兼容声明
+ * （engines.platform / clientAbi）必须与宿主一致——静态回退值一旦落后于
+ * 平台，生成物在装载期被拒绝。解析失败时显式抛错（调用方转为错误退出并
+ * 指引重装/升级），不再用回退值盖章。
+ *
+ * 返回 { platformRange, clientAbi, source: "app-sdk" }；
+ * loadInfo 参数仅供测试注入 fallback 形态。
+ * @param {string} cliPkgRoot
+ * @param {(root: string) => Promise<{source: string, platformVersion: string, clientAbi: number}>} [loadInfo]
  */
-export async function loadPlatformContract(cliPkgRoot) {
-  const info = await loadPlatformInfo(cliPkgRoot);
-  if (info.source === "app-sdk") {
-    return {
-      platformRange: platformRangeFor(info.platformVersion),
-      clientAbi: info.clientAbi,
-      source: "app-sdk",
-    };
+export async function loadPlatformContract(cliPkgRoot, loadInfo = loadPlatformInfo) {
+  const info = await loadInfo(cliPkgRoot);
+  if (info.source !== "app-sdk") {
+    throw new Error(
+      "[create] 未能从当前平台解析 app-sdk 契约常量（PLATFORM_APP_API_VERSION / CLIENT_RUNTIME_ABI_VERSION）。\n" +
+        "模板生成物的兼容声明必须与宿主一致，拒绝用静态回退值盖章（O8 硬化）。\n" +
+        "请确认 @ginkgolab/cli 安装完整后重试：npm i -g @ginkgolab/cli@latest（或 pnpm cli:assemble 同步仓库开发形态）"
+    );
   }
   return {
-    platformRange: FALLBACK_PLATFORM_RANGE,
+    platformRange: platformRangeFor(info.platformVersion),
     clientAbi: info.clientAbi,
-    source: "fallback",
-    warning:
-      "未能从当前平台解析 app-sdk 契约常量，已回退静态值" +
-      `（${FALLBACK_PLATFORM_RANGE} / clientAbi ${info.clientAbi}）——请确认 CLI 安装完整`,
+    source: "app-sdk",
   };
 }
 
@@ -309,6 +312,33 @@ export async function readReactVersion(cliPkgRoot) {
   return "19.0.0";
 }
 
+/** ai 依赖版本静态回退（守卫测试与 harness-core 的 ai 依赖声明对齐） */
+export const FALLBACK_AI_VERSION = "5.0.299";
+
+/**
+ * ai dependencies 盖章取值（与 readReactVersion 同款解析链）：
+ * CLI runtime 捆绑的 ai（发布态/assemble 态）→ cwd node_modules 的 ai
+ * （仓库开发态）→ 回退字面量。`ai` 是模板 server 工具构造的外置运行时依赖
+ * （产物不内联、由宿主供给），盖章与当前平台一致防类型/运行时漂移。
+ */
+export async function readAiVersion(cliPkgRoot) {
+  const candidates = [
+    path.join(cliPkgRoot, "runtime", "node_modules", "ai", "package.json"),
+    path.join(process.cwd(), "node_modules", "ai", "package.json"),
+  ];
+  for (const file of candidates) {
+    try {
+      const pkg = JSON.parse(await fs.readFile(file, "utf-8"));
+      if (typeof pkg.version === "string" && pkg.version.trim()) {
+        return pkg.version.trim();
+      }
+    } catch {
+      // 下一个候选
+    }
+  }
+  return FALLBACK_AI_VERSION;
+}
+
 /** 构造 token 映射（盖章的唯一组装点） */
 export function buildTokens({
   appId,
@@ -318,6 +348,7 @@ export function buildTokens({
   cliVersion,
   contract,
   reactVersion,
+  aiVersion,
 }) {
   return {
     __APP_ID__: appId,
@@ -328,6 +359,7 @@ export function buildTokens({
     __PLATFORM_RANGE__: contract.platformRange,
     __CLIENT_ABI__: String(contract.clientAbi),
     __REACT_VERSION__: reactVersion,
+    __AI_VERSION__: aiVersion,
   };
 }
 

@@ -20,14 +20,20 @@ export const TEMPLATE_USED_IDS = [
   "manifest.package",
   "manifest.clientEntry",
   "manifest.bundledDeps",
+  "manifest.permissions",
   // client 纯数据契约
   "client.welcomeMessage",
   "client.presetQueries",
   // client 组件插槽（IIFE）
   "client.WorkspaceComponent",
-  // server 接缝
+  // server 接缝（双面 conformance 四接缝）
   "server.buildSystemPrompt",
+  "server.getTools",
   "server.dispatchAction",
+  "server.httpHandlers",
+  // 权限/执行策略声明面（与 manifest.permissions 成对）
+  "server.toolPermissions",
+  "server.actionPolicies",
   // 运行时注入
   "runtime.__GINKGO_RUNTIME__",
   "runtime.clientEntryRoute",
@@ -100,7 +106,7 @@ export function renderContractDoc({ catalog, cliVersion, platformRange, clientAb
   lines.push("| manifest | `src/manifestMeta.ts` | id/package/engines/clientAbi/clientEntry/bundledDeps |");
   lines.push("| 纯数据 client 契约 | `src/clientContract.ts` | welcomeMessage / presetQueries（可 JSON 投影） |");
   lines.push("| 客户端组件插槽 | `src/clientRuntime.tsx` | IIFE（`__GINKGO_PLUGIN__`），标准 React/JSX（shim 共用宿主实例） |");
-  lines.push("| 服务端契约 | `src/server.ts` | buildSystemPrompt / dispatchAction（按注释扩展工具/产物/健康检查） |");
+  lines.push("| 服务端契约 | `src/server.ts` | buildSystemPrompt / getTools / dispatchAction / httpHandlers（四接缝最小实现 + toolPermissions/actionPolicies/policy 声明示例） |");
   lines.push("| 安装根出口 | `src/install.ts` | defineApp 组装，宿主加载入口 |");
   lines.push("");
   lines.push("发布前检查：`ginkgo app validate ./本目录`。");

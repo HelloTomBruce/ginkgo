@@ -67,9 +67,10 @@ export function parseManifestSource(source) {
 }
 
 /**
- * 平台契约读取（sdk-runtime 共享桥；读取失败回退静态值——预检不因环境缺件失灵）。
- * 返回 { contract: { platformVersion, clientAbi }, source }——source 供调用方
- * 决定是否提示「回退判定可能不准」。
+ * 平台契约读取（sdk-runtime 共享桥；source 供调用方裁决）。
+ * 返回 { contract: { platformVersion, clientAbi }, source }——source 为
+ * "fallback" 时调用方（app-cmds）**硬失败退出**（O8 / TASK-129：回退值判定
+ * 兼容声明会产出不可信结论），本函数不再兜底放行。
  */
 export async function loadPlatformContractForValidate(cliPkgRoot) {
   const info = await loadPlatformInfo(cliPkgRoot);

@@ -15,6 +15,7 @@ import {
   detectPackageManager,
   nextStepsMessage,
   readReactVersion,
+  readAiVersion,
 } from "../create-app.mjs";
 import { PKG_ROOT, pkgVersion } from "./shared.mjs";
 
@@ -34,9 +35,14 @@ export async function handleCreate(args) {
     process.exit(1);
   }
 
-  const contract = await loadPlatformContract(PKG_ROOT);
-  if (contract.warning) {
-    console.warn(`\x1b[33m[create] ${contract.warning}\x1b[0m`);
+  // 平台契约盖章（O8 硬化）：解析失败 = 硬失败退出（回退值盖章会生成
+  // 与宿主不一致的兼容声明，装载期被拒——把环境缺件拦在 create 门口）。
+  let contract;
+  try {
+    contract = await loadPlatformContract(PKG_ROOT);
+  } catch (err) {
+    console.error(`\x1b[31m[错误] ${err?.message ?? err}\x1b[0m`);
+    process.exit(1);
   }
 
   // 默认值（--yes 或全默认值回车即完成）
@@ -98,6 +104,7 @@ export async function handleCreate(args) {
     cliVersion: pkgVersion,
     contract,
     reactVersion: await readReactVersion(PKG_ROOT),
+    aiVersion: await readAiVersion(PKG_ROOT),
   });
   let result;
   try {
@@ -135,7 +142,8 @@ export async function handleCreate(args) {
 
   // CONTRACT.md：能力契约速查（由 CAPABILITY_CATALOG 渲染 + 模板已用接缝标注）
   try {
-    const { renderContractDoc, loadContractCatalog } = await import("../lib/contract-doc.mjs");
+    // 相对 lib/cli/ 的兄弟目录（e9da481 拆分时误写成 ../lib/ 致 CONTRACT.md 一直生成失败）
+    const { renderContractDoc, loadContractCatalog } = await import("../contract-doc.mjs");
     const contractCatalog = await loadContractCatalog(PKG_ROOT);
     await fs.writeFile(
       path.join(targetDir, "CONTRACT.md"),
