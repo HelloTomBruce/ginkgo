@@ -446,6 +446,20 @@ export async function launchPlatform({ port, host, homeDir, autoOpen, fileEnv, d
     stdio: "inherit",
   });
 
+  // dev 模式也写 PID 文件：`ginkgo stop` 是前台 supervisor 的可靠停机通道
+  // （stop 双重确认：进程活 + 端口响应；SIGTERM 走本进程处理器优雅收尾）
+  if (devMode) {
+    try {
+      fssync.writeFileSync(
+        pidFilePath(homeDir),
+        JSON.stringify({ pid: process.pid, port, host, startedAt: new Date().toISOString(), dev: true }, null, 2),
+        { flag: "wx" },
+      );
+    } catch {
+      // 并发 dev 的竞态：端口占用冲突会让后启动者自然失败，不覆盖 PID
+    }
+  }
+
   let shuttingDown = false;
   let restarting = false;
 
@@ -457,13 +471,60 @@ export async function launchPlatform({ port, host, homeDir, autoOpen, fileEnv, d
     }
   };
 
-  process.on("SIGINT", () => {
+  /** 停机收尾：清 PID 文件并退出。supervisor 挂着 fs watcher（dev-link 产物
+   * 监听），子进程退出后若不显式 exit，事件循环永不空转 → 终端 Ctrl+C 后
+   * 进程假死（实测 dev 实例「Ctrl+C 关不掉」的根因——child exit 处理器在
+   * shuttingDown 时直接 return，无人跟随退出）。exitCode 130 = 128+SIGINT 惯例。 */
+  const finalizeShutdown = (exitCode) => {
+    try {
+      fssync.rmSync(pidFilePath(homeDir), { force: true });
+    } catch {
+      // 忽略
+    }
+    process.exit(exitCode);
+  };
+
+  const shutdown = (sig, force = false) => {
     shuttingDown = true;
-    forwardSignal("SIGINT");
+    if (force) {
+      // 第二次 Ctrl+C / 再信号：优雅路径卡死时的强制逃生门（标准 supervisor
+      // 惯例——第一次优雅，第二次强杀）
+      try {
+        child.kill("SIGKILL");
+      } catch {
+        // 忽略
+      }
+      for (const c of buildChildren) {
+        try {
+          c.kill("SIGKILL");
+        } catch {
+          // 忽略
+        }
+      }
+      finalizeShutdown(130);
+    }
+    forwardSignal(sig);
+    // 跟随子进程退出；3.5s 未退（优雅收尾卡住）→ SIGKILL 兜底再退
+    const killer = setTimeout(() => {
+      try {
+        child.kill("SIGKILL");
+      } catch {
+        // 忽略
+      }
+      finalizeShutdown(130);
+    }, 3500);
+    child.once("exit", () => {
+      clearTimeout(killer);
+      finalizeShutdown(130);
+    });
+  };
+
+  process.on("SIGINT", () => {
+    // 已在优雅停机中 → 再次信号 = 强制逃生门
+    shutdown("SIGINT", shuttingDown);
   });
   process.on("SIGTERM", () => {
-    shuttingDown = true;
-    forwardSignal("SIGTERM");
+    shutdown("SIGTERM", shuttingDown);
   });
 
   child.on("exit", (code) => {
