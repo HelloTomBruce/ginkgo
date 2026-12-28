@@ -933,6 +933,16 @@ async function main() {
   // dsh-browser-view…）不在宿主 trace 图里——把它们所在的 .pnpm 店内条目复制进
   // runtime/.pnpm，步骤 7 的 hoisted 重建即会自动平铺（含传递闭包与冲突嵌套）。
   // 缺此步：首启种子预装的包在 plugins 树解析不到三方依赖（pkg:smoke/cli:smoke 拦截）。
+  // L2 发布形态依赖（datasources→exceljs 等）同属「宿主 trace 不含」的供给面——
+  // 并入同一 BFS（下方 pushDep 追加根）。
+  const RUNTIME_SUPPLIED_L2 = [
+    "packages/ginkgo-datasources",
+    "packages/ginkgo-harness-core",
+    "packages/ginkgo-sandbox",
+    "packages/ginkgo-llm",
+    "packages/ginkgo-models",
+    "packages/ginkgo-app-sdk",
+  ];
   {
     const seedsAppsFile = path.join(CLI_SEEDS_DIR, "apps.json");
     const seedsApps = fssync.existsSync(seedsAppsFile) ? await readJsonSafe(seedsAppsFile) : null;
@@ -976,6 +986,25 @@ async function main() {
         for (const dep of await fs.readdir(appNm, { withFileTypes: true })) {
           await pushDep(appNm, dep.name, dep.isSymbolicLink(), dep.isDirectory());
         }
+      }
+    }
+
+    // L2 发布形态依赖并入 BFS（宿主 trace 不含，插件树运行时 require 面）：
+    // datasources→exceljs/mysql2/pg/duckdb/clickhouse 等；@ginkgolab/* 内部
+    // 互引由 L2 镜像整体物化，此处跳过。pnpm 非提升布局下依赖软链在各 L2
+    // 包自己的 node_modules（仓库根没有），realpath 进 .pnpm 店内条目。
+    for (const rel of RUNTIME_SUPPLIED_L2) {
+      const l2Manifest = JSON.parse(
+        await fs.readFile(path.join(REPO_ROOT, rel, "package.json"), "utf8"),
+      );
+      const l2Nm = path.join(REPO_ROOT, rel, "node_modules");
+      if (!fssync.existsSync(l2Nm)) continue;
+      for (const dep of Object.keys(l2Manifest.dependencies ?? {})) {
+        if (dep.startsWith("@ginkgolab/")) continue;
+        const depPath = path.join(l2Nm, dep);
+        if (!fssync.existsSync(depPath)) continue;
+        const st = await fs.lstat(depPath);
+        await pushDep(l2Nm, dep, st.isSymbolicLink(), st.isDirectory());
       }
     }
 
@@ -1028,14 +1057,6 @@ async function main() {
     // L2 闭包镜像：五个有状态 L2 + 它们 dependencies 引用的两个纯包
     //（datasources/harness-core/sandbox/llm 的 dist 都裸 require app-sdk；
     //  llm 还 require models——镜像缺了会在"插件树 → runtime 副本"链上断掉）
-    const RUNTIME_SUPPLIED_L2 = [
-      "packages/ginkgo-datasources",
-      "packages/ginkgo-harness-core",
-      "packages/ginkgo-sandbox",
-      "packages/ginkgo-llm",
-      "packages/ginkgo-models",
-      "packages/ginkgo-app-sdk",
-    ];
     console.log(`   - 物化有状态 L2 到 runtime/node_modules（${RUNTIME_SUPPLIED_L2.length} 个）...`);
     const l2Tmp = await fs.mkdtemp(path.join(os.tmpdir(), "ginkgo-l2-mirror-"));
     try {
