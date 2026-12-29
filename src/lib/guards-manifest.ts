@@ -104,6 +104,13 @@ export const GUARDS: GuardEntry[] = [
     layer: "docs",
   },
   {
+    file: "src/lib/apps/mcp-env-drift-guard.test.ts",
+    title: "MCP/Sandbox 环境白名单漂移守卫",
+    protects:
+      "harness-core MCP_STDIO_ENV_BASE_KEYS 与 sandbox SAFE_ENV_KEYS 语义同源两份清单的键集差（一侧增删而另一侧未同步直接红，强制显式裁决同步或记录分叉理由）",
+    layer: "L2",
+  },
+  {
     file: "src/lib/guards-manifest.test.ts",
     title: "守卫清单元守卫",
     protects: "本清单的完整性与真实性（登记文件存在、guard/boundary 同名测试不逃逸）",

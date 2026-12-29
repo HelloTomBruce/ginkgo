@@ -431,6 +431,7 @@ harness-core 配置面：约 40 个 `HARNESS_*` 变量（含 `LLM_*` 兼容别�
 | 装配链 | 宿主装配链不得静态 import 应用包（白名单 dev 两文件；client 面禁 install 导入） |
 | 旧路由 | analytics 领域 REST 旧路由（`/api/dashboards/*`、`/api/methodology`）不得回潮 |
 | shim 唯一 | 运行时 shim 只允许 `@ginkgolab/app-build` 一份 |
+| 环境白名单漂移（mcp-env-drift-guard） | harness-core `MCP_STDIO_ENV_BASE_KEYS` 与 sandbox `SAFE_ENV_KEYS` 语义同源两份清单的键集差——一侧增删而另一侧未同步直接红（强制显式裁决：同步键集或记录分叉理由） |
 | dev 双面 | dev 通道双面映射必须同键集 |
 | 数据源路由面 | 宿主数据源路由不得 import 应用包；表单必须覆盖能力包声明的全部 dbType |
 | 安装门禁 | 安装/更新接口的高危开关必须存在 |
