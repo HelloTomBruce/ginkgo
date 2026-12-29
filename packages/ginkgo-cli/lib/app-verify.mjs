@@ -54,6 +54,7 @@ export const APP_PERMISSION_VOCAB = Object.freeze([
   "shell.execute",
   "network.outbound",
   "mcp.access",
+  "mcp.tools",
   "app.storage",
 ]);
 
@@ -109,6 +110,12 @@ export const PLATFORM_WARN_CODE_VOCAB = Object.freeze([
   "MCP_SERVER_LOAD_FAILED",
   "MCP_CONFIG_LOAD_FAILED",
   "APP_TOOLS_LOAD_FAILED",
+  "TOOL_APPROVAL_SUSPENDED",
+  "TOOL_APPROVAL_EVAL_FAILED",
+  "TOOL_APPROVAL_PENDING_OVERWRITTEN",
+  "TOOL_APPROVAL_SUSPEND_HOOK_FAILED",
+  "TOOL_APPROVAL_DECISION_STALE",
+  "TOOL_APPROVAL_DISABLED",
 ]);
 
 // ===== issue 帮助 =====
