@@ -13,7 +13,7 @@ import {
   type AppSessionContextMeta,
   type AppSessionContextUpdateResult,
 } from "@ginkgolab/app-sdk";
-import { channelsFor } from "@/lib/apps/appContextChannels";
+import { channelsFor, resolveMcpToolFace } from "@/lib/apps/appContextChannels";
 import {
   compositeSink,
   createConsoleSink,
@@ -61,6 +61,9 @@ console.warn(
   "[llm] authenticate 未接入真实认证体系：开发模式放行，全部请求归入匿名租户（进程级提示一次）"
 );
 const devModeAuthenticate = async () => ({ principal: "anon" });
+
+// A3 工具面告警去重（进程级一次性：补授权后不再提示为已知取舍，见 analyzePOST 注释）
+const mcpToolsStrippedApps = new Set<string>();
 
 /** WS-13 Prometheus 指标聚合：进程内单例，/api/metrics 刮擦导出 */
 export const analyzeMetrics = createMetricsSink();
@@ -239,8 +242,31 @@ export const analyzePOST = createAnalyzeHandler({
   defaultAppId: DEFAULT_APP_ID,
   mcp: {
     manager: getMcpManager(),
-    getServers: () => loadMcpServers(),
+    // A3 工具面门控（详设 security-track-a-plan.md §3.3）：appId 随取数下行，
+    // per-app 判定——trust 通道声明即挂载、third-party grants 权威。
+    // legacy-warn 迁移档每应用一次性告警；strict 剥离也每应用一次性告警。
+    getServers: async (appId: string) => {
+      // A3 工具面门控（详设 §3.3 + 评审 C1/R5 修复）：per-app 判定——
+      // 未注册 appId strict 剥离（防伪造旁路）；trust 声明即挂载；
+      // third-party grants 权威（legacy-warn 迁移档已裁撤，见 decision）。
+      // strict 剥离每应用一次性告警（进程级去重；补授权后不再提示为已知取舍）。
+      const decision = await resolveMcpToolFace(appId);
+      if (!decision.mounted) {
+        if (!mcpToolsStrippedApps.has(appId)) {
+          mcpToolsStrippedApps.add(appId);
+          console.warn(
+            `[mcp-tools] 应用 [${appId}] MCP 工具面未挂载（${decision.reason}）——声明/授权 mcp.tools 后启用`
+          );
+        }
+        return [];
+      }
+      return loadMcpServers();
+    },
   },
+  // 工具面审批规则取数（A1-a 接线，详设 security-track-a-plan.md §1.4①）：
+  // 与 action/HTTP 面（executionGate 调用点）同一取数表达式——审批规则单一
+  // 事实来源在应用 client 声明，宿主只搬运不解释。A1-b 的工具审批门消费。
+  resolveApprovalRules: (appId) => appRegistry.getEnabled(appId)?.client?.approvalRules,
   sessions: {
     async getContext(sessionId) {
       const record = await sessionStore.get(sessionId);

@@ -1,7 +1,13 @@
 import { createAppStorage } from "@ginkgolab/app-sdk/storage";
 import type { AppMcpChannel, AppPermission, AppStorageChannel } from "@ginkgolab/app-sdk";
 import { appRegistry } from "./registry";
-import { readAppGrants } from "./appGrants";
+import {
+  hasMaterializedGrants,
+  readAppGrants,
+  readAppGrantsEntry,
+  resolveGrantsView,
+  type AppGrantsView,
+} from "./appGrants";
 import { getTrustExemption } from "./trustClass";
 import { getMcpManager } from "@/lib/mcpStore";
 
@@ -64,6 +70,73 @@ export async function mcpChannelFor(
       }));
     },
   };
+}
+
+// ========== A3：MCP 工具面门控（详设 security-track-a-plan.md §3.2/3.3） ==========
+
+export interface McpToolFaceDecision {
+  mounted: boolean;
+  /** strict = 语义执法；legacy-warn = 存量安装迁移档（一个 minor 周期仍挂载 + 告警） */
+  tier: "strict" | "legacy-warn";
+  reason?: string;
+}
+
+export interface McpToolFaceInput {
+  /** C1 修复：registry 注册且启用才可判 legacy/strict——未注册一律 strict 剥离（防伪造 appId 整体绕过） */
+  registered: boolean;
+  trustExempt: boolean;
+  declaredInManifest: boolean;
+  /** resolveGrantsView 三态视图（fullAccess / grantedPermissions / 引导） */
+  grantsView: AppGrantsView;
+  /** apps-state 条目是否已物化 grants（hasMaterializedGrants；未物化 = 存量迁移窗口） */
+  grantsMaterialized: boolean;
+}
+
+/**
+ * 纯判定（可单测）：**未注册 appId 一律 strict 剥离**（C1——伪造 id 不得借
+ * legacy-warn 旁路）；信任通道（F6.8）manifest 声明即挂载；第三方 grants 权威
+ * （F6.1）已物化缺词汇 = strict 剥离。与 `mcp.access`（ctx.mcp 只读目录）判定面
+ * 不重合：本判定辖的是「工具挂载进轮次」。
+ */
+export function decideMcpToolFace(input: McpToolFaceInput): McpToolFaceDecision {
+  if (!input.registered) {
+    return { mounted: false, tier: "strict", reason: "app-not-registered" };
+  }
+  if (input.trustExempt) {
+    return input.declaredInManifest
+      ? { mounted: true, tier: "strict" }
+      : { mounted: false, tier: "strict", reason: "trust-channel-no-declaration" };
+  }
+  if (input.grantsView.fullAccess) return { mounted: true, tier: "strict" };
+  if (input.grantsView.grantedPermissions.includes("mcp.tools")) {
+    return { mounted: true, tier: "strict" };
+  }
+  // legacy-warn 迁移档已裁撤（评审 R5，decision 记录）：启动期 bootstrap
+  // reconcile（TASK-114）对存量安装静默物化 grants（不含 mcp.tools），该档
+  // 实际不可达且「仍挂载一个 minor 周期」的承诺与现实相悖——统一 strict。
+  return { mounted: false, tier: "strict", reason: "permission-not-granted" };
+}
+
+/** IO 包装（analyzeRuntime 的 getServers 闭包消费；判定与 IO 分离可单测） */
+export async function resolveMcpToolFace(
+  appId: string
+): Promise<McpToolFaceDecision> {
+  const registered = appRegistry.isAppEnabled(appId);
+  if (!registered) {
+    return { mounted: false, tier: "strict", reason: "app-not-registered" };
+  }
+  const { exemptFromPolicyStripping } = getTrustExemption(appId);
+  const declared = Boolean(
+    appRegistry.getEnabled(appId)?.manifest.permissions?.includes("mcp.tools")
+  );
+  const entry = await readAppGrantsEntry(appId);
+  return decideMcpToolFace({
+    registered,
+    trustExempt: exemptFromPolicyStripping,
+    declaredInManifest: declared,
+    grantsView: resolveGrantsView(entry),
+    grantsMaterialized: hasMaterializedGrants(entry),
+  });
 }
 
 /** 按授权组装全部可选通道（ctx 展开用：`...await channelsFor(appId)`） */

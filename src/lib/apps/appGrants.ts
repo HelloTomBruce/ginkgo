@@ -294,6 +294,14 @@ export async function readAppGrants(appId: string): Promise<AppGrantsView> {
   return resolveGrantsView(state.apps[appId]);
 }
 
+/** 原始条目读取（需要 raw 形态的消费方，如 resolveMcpToolFace 的 legacy 物化判定） */
+export async function readAppGrantsEntry(
+  appId: string
+): Promise<AppRuntimeStateEntry | undefined> {
+  const state = await loadAppsState();
+  return state.apps[appId];
+}
+
 // ========== 启动期复核与迁移（RFC-2 §6.2 启动期复核 / §6.3 失配 fail-safe） ==========
 
 export interface GrantsReconcileResult {
