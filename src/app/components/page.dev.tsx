@@ -1,10 +1,17 @@
 "use client";
 
 /**
- * /components —— UI 基座组件示例页（开发验收用，不进产品导航）：
+ * /components —— UI 基座组件示例页（仅 dev 暴露，不发布）：
  * 分区展示 @ginkgolab/components 全部 UI 原语（P0 五件套 + P1/P2 + 既有件）。
  * 全页只用语义 token，自身即主题契约的活样例；改组件后跑 pnpm dev 打开
  * http://localhost:3006/components 目检。
+ *
+ * 不发布机制（双保险）：
+ * 1. 文件名 page.dev.tsx——next.config.ts 仅 dev 把 dev.tsx 计入 pageExtensions，
+ *    生产构建不生成该路由（发布出去的 runtime 里没有这一页）；
+ * 2. NODE_ENV=production → notFound()（下方守卫）——即便路由以非标准方式进入
+ *    生产，访问也是 404。维护约束：notFound() 返回 never，本守卫必须恒居组件
+ *    树最顶（先于任何 hook/渲染分支）。
  */
 import * as React from "react";
 import { notFound } from "next/navigation";
