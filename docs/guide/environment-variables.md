@@ -19,6 +19,8 @@
 | `LLM_MAX_CONCURRENT_TASKS` | 进程级同时 running 任务数上限（超限返回 429） | 8（钳 1–64） |
 | `LLM_TOOL_OUTPUT_MAX_BYTES` | 单个工具结果进入模型上下文的字节上限（头尾保留截断） | 32768（钳 4KB–1MB） |
 | `LLM_TOOL_TIMEOUT_MS` | 工具统一执行超时兜底（仅对未自带超时的工具生效；超时抛 `ToolTimeoutError` 收敛为工具失败，模型可见可自纠）。非法值 / ≤0 视为未提供，回落缺省 | 90000（钳 5s–10min） |
+| `LLM_TOOL_APPROVAL`（别名 `HARNESS_TOOL_APPROVAL`） | 工具审批门执法档（A1 前置阻断）：显式 `off` 旁路审批门（本地开发摩擦开关，旁路留 `TOOL_APPROVAL_DISABLED` 遥测）；其余值/未设置 = 执法 | enforce |
+| `HARNESS_MCP_ENV_PASSTHROUGH` | **高危应急开关**：MCP stdio 子进程环境默认走白名单收口（宿主 API Key 等不进子进程）；显式 `1` 恢复全量透传（仅白名单破坏现存自建 server 时临时使用；白名单外依赖优先用 `mcp-servers.json` 的 `env` 字段显式补齐） | 0（白名单收口） |
 | `LLM_MAX_OUTPUT_TOKENS` | 每步输出 token 上限 | 16384（钳 1024–1000000） |
 | `LLM_MAX_STEPS` | 全局步数熔断上限 | execute 50 / plan 25（钳 1–150） |
 | `LLM_BUILD_MAX_STEPS` | execute/build 模式独立步数预算 | 50 |

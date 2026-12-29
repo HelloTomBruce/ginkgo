@@ -97,6 +97,7 @@
 | `perm.network.outbound` | 权限 | 发起出站网络请求 | 指南 §4.9 |
 | `perm.mcp.access` | 权限 | 访问 MCP 连接与工具 | 指南 §4.9 |
 | `perm.app.storage` | 权限 | 持久化应用私有数据（平台存储区） | 指南 §4.9 |
+| `perm.mcp.tools` | 权限 | 消费 MCP 工具面（已启用 MCP 工具挂载进应用轮次） | 指南 §4.9 |
 | `runtime.__GINKGO_RUNTIME__` | 运行时注入 | 宿主注入的客户端运行时（React 同一实例/locale；IIFE 经构建期 shim 消费，禁止自带第二份 React） | 指南 §3.0（IIFE 通道） |
 | `runtime.AppServerContext` | 运行时注入 | 服务端契约入参（workspace/mode/confirm/locale/outputLocale/enabledSources/sessions/activeSources/schemaDigestText 等，随请求透传） | 指南 §4.1（字段全景） |
 | `runtime.AppInstallContext` | 运行时注入 | 生命周期钩子入参（workspaceDir/configDir/pluginsDir） | 指南 §4.8 |
@@ -601,7 +602,7 @@ server: {
 | third-party：已映射但所需权限不在 grants | **丢弃**（`permission-not-granted`） |
 | grants.fullAccess = true | 全权通配（一切权限要求放行） |
 
-**可用权限词汇（`AppPermission` 七值枚举）**——权威源 `@ginkgolab/app-sdk` `contracts/manifest.ts`；「用户侧展示名」来自 `APP_PERMISSION_LABELS`（安装确认面板与降级徽标的渲染源）：
+**可用权限词汇（`AppPermission` 八值枚举）**——权威源 `@ginkgolab/app-sdk` `contracts/manifest.ts`；「用户侧展示名」来自 `APP_PERMISSION_LABELS`（安装确认面板与降级徽标的渲染源）：
 
 | 枚举值 | 用户侧展示名 | 门禁的实际效果 | 写能力（F6.5） |
 | --- | --- | --- | --- |
@@ -611,6 +612,7 @@ server: {
 | `shell.execute` | 在工作区执行 shell 命令 | `run_command` 类工具；内部 spawn 子进程的工具（如图源导入的 python3 增强） | ✅ |
 | `network.outbound` | 发起外部网络请求 | 出网型工具/动作（外部 API、网页抓取类） | ✅ |
 | `mcp.access` | 访问已配置的 MCP 服务 | **通道注入闸口**：未声明 → `ctx.mcp` 缺席（只读目录：listTools 元数据，非连接句柄） | — |
+| `mcp.tools` | 消费 MCP 工具面 | **工具挂载闸口**（A3）：未声明/未授权 → 已启用 MCP 工具不挂载进该应用轮次（区别于 `mcp.access` 的只读目录）。存量第三方安装经宿主启动期 grants 物化（不含新词汇）后即按剥离判定——恢复路径 = 应用更新握手物化新授权（409 delta 确认） | ✅ |
 | `app.storage` | 持久化应用私有数据（平台存储区 `data/apps/<appId>/`） | **通道注入闸口**：未声明 → `ctx.storage` 缺席；数据区落盘工具/动作（模板库等） | ✅ |
 
 - 「写能力 ✅」= 计入 `EXECUTION_WRITE_CAPABLE_PERMISSIONS`（F6.5）：`sideEffect: "read-only"` 策略的 `requiredPermissions` 不得出现这些词，声明自相矛盾即拒绝。
@@ -620,6 +622,8 @@ server: {
 - 判定源 = apps-state 的 `grantedPermissions` 权威字段（安装/更新握手物化，F6.1）；**grants 空集 = 全剥（fail-closed）**，绝不回落 manifest 声明。
 - 拒绝原因走 `ExecutionRejectionCode` 七值枚举（F4.2，禁止自由文本）；每次剥离落 `[permissions]` 结构化遥测（appId/toolName/reason/trustClass），应用中心「能力降级」徽标与执法同一判定源。
 - 发布顺序（F5.4）：宿主 strict 执法不先于声明补齐——过渡期 Build 档未声明条目放行并留 detail；Plan 档一律按 `server.actionPolicies` / grants / approval 阶梯判定（见能力矩阵 `server.actionPolicies` 条目）。
+
+**审批前置阻断（A1，2026-12 起）**：`approvalRules` 命中的工具调用在服务端**执行前挂起**（不再「先执行后出审批卡」）——审批卡经时间线注解下发，用户批准后 AI 以**完全相同参数**重发一次（白名单单次有效即焚）；拒绝以结构化反馈注入，模型据此调整或如实收尾。规则求值异常一律 fail-closed（挂起而非放行）。平台终态与提权工具（`finish_task` / `request_human_input` / `request_build_permission`）不受审批门辖。本地开发逃生舱：`LLM_TOOL_APPROVAL=off`。
 
 安装时是**两段握手**：首次提交返回 `409` + 权限清单，用户确认后带 `acknowledgedPermissions` 重试；确认结果**物化为 grants**（`grantedPermissions` + `grantsVersion` 与包代际配对，留痕 `config/apps.json`）。更新走 409 delta 握手：权限收缩即时 revoke 无需确认，扩权需用户确认；grants 与盘上版本失配时 fail-safe 重推导（audit 优先），绝不静默沿用失配 grants。包在确认前已下载但**不注册、不启用**。
 

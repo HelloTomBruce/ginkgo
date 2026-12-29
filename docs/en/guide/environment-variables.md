@@ -19,6 +19,8 @@ All variables are optional — configuration in the in-page **Settings** takes p
 | `LLM_MAX_CONCURRENT_TASKS` | Process-level cap on concurrently running tasks (over-limit returns 429) | 8 (clamped 1–64) |
 | `LLM_TOOL_OUTPUT_MAX_BYTES` | Byte cap on a single tool result entering model context (head/tail-preserving truncation) | 32768 (clamped 4KB–1MB) |
 | `LLM_TOOL_TIMEOUT_MS` | Unified tool execution timeout fallback (applies only to tools without their own timeout; on timeout raises `ToolTimeoutError` which is converged into a tool failure visible to the model). Invalid / non-positive values are treated as unset and fall back to the default | 90000 (clamped 5s–10min) |
+| `LLM_TOOL_APPROVAL` (alias `HARNESS_TOOL_APPROVAL`) | Tool approval gate enforcement tier (A1 front-blocking): explicit `off` bypasses the gate (local-dev friction switch; bypass emits `TOOL_APPROVAL_DISABLED` telemetry); any other value / unset = enforced | enforce |
+| `HARNESS_MCP_ENV_PASSTHROUGH` | **High-risk emergency switch**: MCP stdio child-process env defaults to whitelist scoping (host API keys etc. never enter child processes); explicit `1` restores full passthrough (only for temporary use when the whitelist breaks an existing self-built server; prefer the `env` field in `mcp-servers.json` for out-of-whitelist dependencies) | 0 (whitelist scoping) |
 | `LLM_MAX_OUTPUT_TOKENS` | Output token cap per step | 16384 (clamped 1024–1000000) |
 | `LLM_MAX_STEPS` | Global step circuit-breaking cap | execute 50 / plan 25 (clamped 1–150) |
 | `LLM_BUILD_MAX_STEPS` | Independent step budget for execute/build mode | 50 |

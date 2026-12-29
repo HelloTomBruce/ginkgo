@@ -101,6 +101,7 @@ source wording.
 | `perm.network.outbound` | 权限 | 发起出站网络请求 | 指南 §4.9 |
 | `perm.mcp.access` | 权限 | 访问 MCP 连接与工具 | 指南 §4.9 |
 | `perm.app.storage` | 权限 | 持久化应用私有数据（平台存储区） | 指南 §4.9 |
+| `perm.mcp.tools` | 权限 | 消费 MCP 工具面（已启用 MCP 工具挂载进应用轮次） | 指南 §4.9 |
 | `runtime.__GINKGO_RUNTIME__` | 运行时注入 | 宿主注入的客户端运行时（React 同一实例/locale；IIFE 经构建期 shim 消费，禁止自带第二份 React） | 指南 §3.0（IIFE 通道） |
 | `runtime.AppServerContext` | 运行时注入 | 服务端契约入参（workspace/mode/confirm/locale/outputLocale/enabledSources/sessions/activeSources/schemaDigestText 等，随请求透传） | 指南 §4.1（字段全景） |
 | `runtime.AppInstallContext` | 运行时注入 | 生命周期钩子入参（workspaceDir/configDir/pluginsDir） | 指南 §4.8 |
@@ -687,7 +688,7 @@ unfiltered" has been removed):
 | Third-party: mapped but required permission not in grants | **Dropped** (`permission-not-granted`) |
 | grants.fullAccess = true | Full wildcard (every permission requirement passes) |
 
-**Available permission vocabulary (the seven-value `AppPermission` enum)** — authoritative
+**Available permission vocabulary (the eight-value `AppPermission` enum)** — authoritative
 source `@ginkgolab/app-sdk` `contracts/manifest.ts`; the "user-facing label" column comes from
 `APP_PERMISSION_LABELS` (rendered by the install confirmation panel and the degraded badge):
 
@@ -699,6 +700,7 @@ source `@ginkgolab/app-sdk` `contracts/manifest.ts`; the "user-facing label" col
 | `shell.execute` | 在工作区执行 shell 命令 | `run_command` class tools; tools that spawn subprocesses internally (e.g. the python3 import enhancement of diagram sources) | ✅ |
 | `network.outbound` | 发起外部网络请求 | Outbound tools/actions (external APIs, web scraping) | ✅ |
 | `mcp.access` | 访问已配置的 MCP 服务 | **Channel injection gate**: undeclared → `ctx.mcp` absent (read-only directory: listTools metadata, not connection handles) | — |
+| `mcp.tools` | 消费 MCP 工具面 | **Tool-mount gate** (A3): undeclared/unauthorized → enabled MCP tools are not mounted into that app's turns (distinct from the `mcp.access` read-only directory). Legacy third-party installs are grants-materialized by the host at startup (without the new value) and are judged as stripped — recovery path = the app-update handshake materializing the new authorization (409 delta confirmation) | ✅ |
 | `app.storage` | 持久化应用私有数据（平台存储区 `data/apps/<appId>/`） | **Channel injection gate**: undeclared → `ctx.storage` absent; data-area write tools/actions (template libraries etc.) | ✅ |
 
 - "Write-capable ✅" = included in `EXECUTION_WRITE_CAPABLE_PERMISSIONS` (F6.5): the
@@ -721,6 +723,15 @@ source `@ginkgolab/app-sdk` `contracts/manifest.ts`; the "user-facing label" col
   the transition, undeclared entries pass in Build mode with a detail note; Plan mode always
   judges against the `server.actionPolicies` / grants / approval ladder (see the
   `server.actionPolicies` entry in the capability matrix).
+
+**Approval front-blocking (A1, since 2026-12)**: tool calls matching `approvalRules` are
+**suspended server-side before execution** (no longer "execute first, approval card after") —
+the approval card is delivered via a timeline annotation; after approval the AI re-issues the
+call with **identical arguments** (the allow-list is single-use and burned); rejection injects
+structured feedback for the model to adjust or wrap up honestly. Rule evaluation errors are
+always fail-closed (suspend, never pass). Platform terminal and elevation tools
+(`finish_task` / `request_human_input` / `request_build_permission`) are exempt from the gate.
+Local-dev escape hatch: `LLM_TOOL_APPROVAL=off`.
 
 Installation is a **two-step handshake**: the first submission returns `409` + the permission
 list; the user confirms and retries with `acknowledgedPermissions`; the confirmation is
