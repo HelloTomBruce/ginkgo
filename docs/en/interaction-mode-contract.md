@@ -224,6 +224,30 @@ export const permissionForMode = (mode?: "plan" | "build") =>
 
 The three duplicated derivations in general / ppt / design are replaced by calls to it; `createSandboxTools({ permission })` stays unchanged (`tools.ts:445-475`).
 
+### 4.8 Source C: session-state arbitration (elevate-only, landed)
+
+The third mode-source reserved by F6.7 (`tasks/phase0/T3.1`: "the session-state source is reserved for the session contract RFC") is now honored. It applies to **chat turns only** (source A); UI direct calls (source B) keep the single-point normalization of §4.2 unchanged.
+
+```ts
+// ginkgo-llm AnalyzeHandlerOptions (optional injection; absent = bit-identical behavior)
+resolveAuthoritativeTurn?: (input: { sessionId: string; request: NormalizedTurn }) =>
+  Promise<NormalizedTurn | undefined>;
+```
+
+The arbitration direction is consolidated at a single point in the llm layer (`mergeAuthoritativeTurn`):
+
+| Request (normalized) | Session-authoritative mode | Effective mode |
+|---|---|---|
+| plan (no confirm) | build | **build** — elevate; the incident shape (a legacy chain losing confirm semantics is caught by the persisted session mode) |
+| build | plan | build — downgrades are never honored: downgrading belongs to §5.1 `applyMode`; a server-side downgrade would break a legitimate build turn under the planMode PUT latency race |
+| confirm turn (confirm=true) | — | Request-normalized value (confirm implies build; semantically independent, arbitration does not apply) |
+| No session record / planMode field absent / read failure | — | Request-normalized value (no opinion; arbitration is an enhancement, not a prerequisite) |
+
+- Host implementation (`src/lib/chat/analyzeRuntime.ts`): reads `sessionStore.planMode` (field absent = true, matching the `useSessionManager` client default "missing field means plan"); mode drift emits a `[mode-drift]` structured audit (same console-JSON style as `[plan-deny]`, greppable); downgrade-direction drift is also logged (the llm layer clamps it away) for multi-tab drift diagnosis.
+- The llm layer stays domain-neutral: the hook signature only sees a neutral "authoritative mode"; interpreting the session mode field (e.g. `planMode`) belongs to the host. Known boundary = multi-tab downgrade drift is not handled (D5 single-user local; revisit together with the elevation-credential scheme when going multi-tenant).
+- Known asymmetry (intentional, on record): the mode-switch PUT (`applyMode`) races the next request — a turn sent immediately after switching back to plan may be elevated to build because the in-flight PUT has not landed yet (fail-open for one turn, self-healing afterwards); this is the flip side of "downgrades are never honored" protecting legitimate build turns. Tighten together with the elevation-credential scheme when going multi-tenant.
+- Client / app manifests / storage protocol: zero changes (the existing `planMode` persistence is reused as-is).
+
 ---
 
 ## 5. Host: two rules, one write point
@@ -438,4 +462,6 @@ was added; plus a controller-level regression case (fallback confirm → mode sw
 | Modified | `ginkgo-components/interaction/PlanReviewCard.tsx` | The confirm action sends down `{clarifications, methods}` |
 | Modified | `apps/{analytics,ppt,general}` prompt | Condition changed in one line |
 | Modified | [ui-spec-rendering-spec.md:67](/en/ui-spec-rendering-spec.md#L67) (`onAction` signature), [app-integration-guide.md](/en/app-integration-guide.md) | Docs sync |
+| Added | `ginkgo-llm/src/turnMode.ts`, `contracts.ts`, `modelParams.ts`, `handler.ts` | `mergeAuthoritativeTurn` (elevate-only arbitration) + `resolveAuthoritativeTurn` hook (source C, optional injection) |
+| Added | `src/lib/chat/analyzeRuntime.ts` | Host authoritative-mode implementation (reads `sessionStore.planMode`, `[mode-drift]` audit) |
 | Unchanged | The four apps' manifests, `clientProjection`, the `sandbox` toolset, `AppDeliverableContract` | — |

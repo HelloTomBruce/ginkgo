@@ -17,6 +17,7 @@ import {
   type TaskStore,
   type TelemetrySink,
 } from "@ginkgolab/harness-core";
+import type { NormalizedTurn } from "./turnMode";
 
 /** 会话上下文元数据（投影式压缩的锚点与摘要缓存；与应用层会话存储同构） */
 export interface SessionContextMeta {
@@ -140,6 +141,19 @@ export interface AnalyzeHandlerOptions {
   mcp?: McpOptions;
   /** 会话上下文存取（可选注入；应用层为 src/lib/sessionStore 的适配器） */
   sessions?: SessionContextStore;
+  /**
+   * 来源 C（会话态合议，F6.7 预留位，可选注入）：宿主权威轮次档位解析器。
+   * 输入 = 请求归一后的轮次 + 会话 id；返回会话侧权威档位（无会话记录 / 字段
+   * 缺省 / 读取失败 → undefined，即无意见）。合议方向在 llm 层收口
+   * （mergeAuthoritativeTurn，elevate-only）：返回值至多把 plan 请求提升为
+   * build，永不降档。未注入时行为与未引入本接缝前逐位一致。
+   * 领域中立：签名只见中性「权威档位」，具体存储字段（会话档位）的解释权
+   * 在宿主实现，llm 不感知任何字段名。
+   */
+  resolveAuthoritativeTurn?: (input: {
+    sessionId: string;
+    request: NormalizedTurn;
+  }) => Promise<NormalizedTurn | undefined>;
   /** 会话流中继中枢（可选注入；缺省全局单例 defaultStreamHub） */
   streamHub?: SessionStreamHub;
   /** 共享任务存储（可选注入；仅在未注入 streamHub 时生效，优先于 env） */

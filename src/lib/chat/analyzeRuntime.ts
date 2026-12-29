@@ -3,6 +3,7 @@ import {
   buildGenericSummaryPrompt,
   createAnalyzeHandler,
   type AnalyzeHandlerOptions,
+  type NormalizedTurn,
   type SessionContextMeta as LlmSessionContextMeta,
 } from "@ginkgolab/llm";
 import {
@@ -275,6 +276,38 @@ export const analyzePOST = createAnalyzeHandler({
       });
       return { ok: false, reason };
     },
+  },
+  // 来源 C（会话态合议，F6.7 预留位落地，elevate-only）：请求侧档位丢失语义
+  // （升级窗口的旧 bundle / 旧进程）时，以会话落盘档位为权威把 plan 提升为
+  // build；合议方向由 llm 层 mergeAuthoritativeTurn 收口（只升不降）。
+  // planMode 语义解释权在宿主（llm 只见中性「权威档位」）；档位漂移发
+  // [mode-drift] 结构化审计（[plan-deny] 同款 console JSON，可 grep）。
+  resolveAuthoritativeTurn: async ({ sessionId, request }) => {
+    let planMode: unknown;
+    try {
+      planMode = (await sessionStore.get(sessionId))?.planMode;
+    } catch {
+      // 会话态读失败 = 无意见，按请求归一值继续（合议是增强不是前置）
+      return undefined;
+    }
+    if (typeof planMode !== "boolean") return undefined; // 缺字段 = 客户端缺省 true（plan），无意见
+    const authoritative: NormalizedTurn = {
+      mode: planMode ? "plan" : "build",
+      confirm: false,
+    };
+    if (authoritative.mode !== request.mode) {
+      console.warn(
+        `[mode-drift] ${JSON.stringify({
+          sessionId,
+          request: request.mode,
+          authoritative: authoritative.mode,
+          // downgrade 会被 llm 层 clamp 忽略（elevate-only），记录用于多标签漂移诊断
+          direction: authoritative.mode === "build" ? "elevate" : "downgrade",
+          ts: new Date().toISOString(),
+        })}`,
+      );
+    }
+    return authoritative;
   },
   // 计费口径与 tokenizer 映射随存储根解析（不再固定 cwd）：存储根外移后仍读同一份配置
   pricing: new ModelPricingTable(getModelPricingFile()),

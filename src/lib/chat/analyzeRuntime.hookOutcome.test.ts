@@ -290,3 +290,55 @@ describe("onTaskFinish 转发段：[hook-outcome] outcome 遥测", () => {
     ).toMatchObject({ ok: true, handled: false });
   });
 });
+
+// ---------- 来源 C：resolveAuthoritativeTurn 接线（会话态合议，elevate-only） ----------
+
+describe("resolveAuthoritativeTurn：会话态合议接线（来源 C）", () => {
+  it("会话 planMode=false + 请求 plan → 返回 build，发 [mode-drift]（elevate）", async () => {
+    const id = await createSession();
+    const verdict = await holder.store!.update(id, { planMode: false });
+    if (!verdict.ok) throw new Error(`planMode 写入失败: ${verdict.errors?.join(";")}`);
+    const hook = holder.captured!.resolveAuthoritativeTurn!;
+    const r = await hook({ sessionId: id, request: { mode: "plan", confirm: false } });
+    expect(r).toEqual({ mode: "build", confirm: false });
+    expect(
+      warnSpy.mock.calls.some((c: unknown[]) => {
+        const line = String(c[0]);
+        if (!line.includes("[mode-drift]")) return false;
+        const event = JSON.parse(line.slice("[mode-drift] ".length)) as {
+          request?: string;
+          direction?: string;
+        };
+        return event.request === "plan" && event.direction === "elevate";
+      }),
+    ).toBe(true);
+  });
+
+  it("会话 planMode=true + 请求 build → 返回 plan（llm 层 clamp 忽略降档）", async () => {
+    const id = await createSession();
+    const verdict = await holder.store!.update(id, { planMode: true });
+    if (!verdict.ok) throw new Error(`planMode 写入失败: ${verdict.errors?.join(";")}`);
+    const r = await holder.captured!.resolveAuthoritativeTurn!({
+      sessionId: id,
+      request: { mode: "build", confirm: false },
+    });
+    expect(r).toEqual({ mode: "plan", confirm: false });
+  });
+
+  it("会话无 planMode 字段 → undefined（无意见，按请求归一值）", async () => {
+    const id = await createSession();
+    const r = await holder.captured!.resolveAuthoritativeTurn!({
+      sessionId: id,
+      request: { mode: "plan", confirm: false },
+    });
+    expect(r).toBeUndefined();
+  });
+
+  it("会话不存在 → undefined（无意见）", async () => {
+    const r = await holder.captured!.resolveAuthoritativeTurn!({
+      sessionId: "no-such-session",
+      request: { mode: "plan", confirm: false },
+    });
+    expect(r).toBeUndefined();
+  });
+});

@@ -18,7 +18,7 @@ import type {
   AuthContext,
 } from "./contracts";
 import { normalizeCustomHeaders } from "./customHeaders";
-import { normalizeTurn, type NormalizedTurn } from "./turnMode";
+import { mergeAuthoritativeTurn, normalizeTurn, type NormalizedTurn } from "./turnMode";
 import { inlineChatAttachments } from "./attachments";
 
 /** 无 API Key 降级流的中立缺省文案（应用未声明 noApiKeyMessage 时回落） */
@@ -70,6 +70,8 @@ export interface ResolveTurnParamsDeps {
   sessionIdForEvents?: string;
   noApiKeyMessage?: string | ((appId: string) => string | undefined);
   resolveWorkspaceAttachment?: AnalyzeHandlerOptions["resolveWorkspaceAttachment"];
+  /** 来源 C（会话态合议，可选注入）：宿主权威轮次档位解析器（elevate-only，见 mergeAuthoritativeTurn） */
+  resolveAuthoritativeTurn?: AnalyzeHandlerOptions["resolveAuthoritativeTurn"];
   telemetry: TelemetrySink;
   runId: RunId;
 }
@@ -205,7 +207,40 @@ export async function resolveTurnParams(deps: ResolveTurnParamsDeps): Promise<Tu
     : maxOutputTokens;
 
   // 轮次语义归一化（单点）：plan | build + confirm；旧值 direct/execute 在此收敛
-  const { mode, confirm } = normalizeTurn(clientMode, clientConfirm);
+  const requestTurn = normalizeTurn(clientMode, clientConfirm);
+  // 来源 C 合议（F6.7 预留位，可选注入）：会话权威档位合议进归一产物，方向收口
+  // 在 mergeAuthoritativeTurn（elevate-only：只升不降）。会话 id 与 sessions 通道
+  // 同源（clientSessionId）；无会话 id / 未注入 hook = 现状不变；hook 抛错视同
+  // 无意见（合议是增强不是前置，不阻断轮次，失败落遥测）。confirm 轮跳过合议
+  // （normalizeTurn 已定 build，merge 恒为 no-op；顺带规避批准路径切档 PUT 在途
+  // 误读旧档位产生的伪 [mode-drift] 噪声）。
+  let effectiveTurn = requestTurn;
+  if (
+    typeof clientSessionId === "string" &&
+    clientSessionId &&
+    deps.resolveAuthoritativeTurn &&
+    !requestTurn.confirm
+  ) {
+    let authoritative: NormalizedTurn | undefined;
+    try {
+      authoritative = await deps.resolveAuthoritativeTurn({
+        sessionId: clientSessionId,
+        request: requestTurn,
+      });
+    } catch (err) {
+      telemetry.emit({
+        type: "warn",
+        runId,
+        sessionId: sessionIdForEvents,
+        code: "AUTHORITATIVE_TURN_HOOK_FAILED",
+        detail: `会话权威档位解析失败，按请求归一值继续: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      });
+    }
+    effectiveTurn = mergeAuthoritativeTurn(requestTurn, authoritative);
+  }
+  const { mode, confirm } = effectiveTurn;
   // 结构化动作载荷：只接受普通对象且 ≤32KB（校验在协议层，与客户端同源）
   const actionPayload = readActionParams(clientActionPayload);
 

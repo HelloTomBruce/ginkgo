@@ -224,6 +224,37 @@ export const permissionForMode = (mode?: "plan" | "build") =>
 
 general / ppt / design 三处重复推导替换为调用它；`createSandboxTools({ permission })` 不变（`tools.ts:445-475`）。
 
+### 4.8 来源 C：会话态合议（elevate-only，已落地）
+
+F6.7 预留的第三档位来源（`tasks/phase0/T3.1`：「会话态来源预留给会话契约 RFC 不预支」）兑现。
+仅作用于**聊天轮次**（来源 A）；UI 直调（来源 B）维持 §4.2 单点归一不变。
+
+```ts
+// ginkgo-llm AnalyzeHandlerOptions（可选注入，未注入 = 行为逐位不变）
+resolveAuthoritativeTurn?: (input: { sessionId: string; request: NormalizedTurn }) =>
+  Promise<NormalizedTurn | undefined>;
+```
+
+合议方向在 llm 层 `mergeAuthoritativeTurn` 单点收口：
+
+| 请求归一值 | 会话权威档位 | 生效档位 |
+|---|---|---|
+| plan（无 confirm） | build | **build**——elevate，事故形态（旧链路丢确认语义时按会话落盘档位兜住） |
+| build | plan | build——降档永不采信：降档语义归 §5.1 `applyMode`，服务端单方面降档会在 planMode PUT 时延竞态下打断正当 build 轮 |
+| confirm 轮（confirm=true） | — | 请求归一值（confirm 蕴含 build，语义独立，不吃合议） |
+| 会话无记录 / planMode 字段缺省 / 读失败 | — | 请求归一值（无意见；合议是增强不是前置） |
+
+- 宿主实现（`src/lib/chat/analyzeRuntime.ts`）：读 `sessionStore.planMode`（字段缺省 = true，与
+  `useSessionManager` 客户端缺省「无字段视为 plan」同口径）；档位漂移发 `[mode-drift]` 结构化审计
+  （`[plan-deny]` 同款 console JSON，可 grep）；downgrade 方向的漂移也记录（llm 层会 clamp 忽略），
+  供多标签漂移诊断。
+- llm 层零领域语义：hook 签名只见中性「权威档位」，`planMode` 解释权在宿主；已知边界 = 多标签
+  降档漂移不处理（D5 单用户本地，多租户化时随提权凭证制一并裁决）。
+- 已知不对称（有意为之，记录在案）：切档 PUT（`applyMode`）与下一轮请求存在竞态窗口——用户切回
+  plan 后立即发送的一轮，可能因在途 PUT 未落盘被提升为 build（fail-open 一轮、随后自愈）；这是
+  「降档永不采信」保护正当 build 轮的另一面。多租户化时随提权凭证制一并收紧。
+- 客户端 / 应用 manifest / 存储协议零改动（`planMode` 既有持久化直接复用）。
+
 ---
 
 ## 5. 宿主：两条规则、一个写点
@@ -438,4 +469,6 @@ export interface AppDeliverableContract {
 | 修改 | `ginkgo-components/interaction/PlanReviewCard.tsx` | 确认动作下发 `{clarifications, methods}` |
 | 修改 | `apps/{analytics,ppt,general}` prompt | 条件改一行 |
 | 修改 | [ui-spec-rendering-spec.md:67](ui-spec-rendering-spec.md#L67)（`onAction` 签名）、[app-integration-guide.md](app-integration-guide.md) | 文档同步 |
+| 新增 | `ginkgo-llm/src/turnMode.ts`、`contracts.ts`、`modelParams.ts`、`handler.ts` | `mergeAuthoritativeTurn`（elevate-only 合议收口）+ `resolveAuthoritativeTurn` hook（来源 C，可选注入） |
+| 新增 | `src/lib/chat/analyzeRuntime.ts` | 宿主权威档位实现（读 `sessionStore.planMode`，`[mode-drift]` 审计） |
 | 不变 | 四个应用 manifest、`clientProjection`、`sandbox` 工具集、`AppDeliverableContract` | — |
