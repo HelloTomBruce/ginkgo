@@ -69,9 +69,13 @@
 
 ## 组件示例页
 
-宿主 `/components` 路由（`src/app/components/page.tsx`）分区展示全部原语
+宿主 `/components` 路由（`src/app/components/page.dev.tsx`）分区展示全部原语
 （按钮/表单/反馈/浮层/结构/数据），`pnpm dev` 后打开
 http://localhost:3006/components 目检；该页自身即主题契约的活样例。
+**仅 dev 暴露，不发布**：文件名 page.dev.tsx 只在 next dev 计入
+pageExtensions（见 next.config.ts），生产构建与 CLI runtime 不生成该路由；
+页面内另有 NODE_ENV → notFound() 守卫作纵深。跑过 next dev 后再 build
+需先清 `.next`（dev 工件里的过期路由类型会引用旧文件名）。
 
 ## 组件状态清单
 
