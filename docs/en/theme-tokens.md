@@ -167,6 +167,40 @@ Under `prefers-reduced-motion: reduce`, all site animations/transitions are clam
 
 ---
 
+## Elevation & z-index
+
+### Shadow ladder
+
+`theme.css` defines five shadow tiers (light/dark pairs: dark surfaces swallow shadows, so each tier is deepened), and the `tailwind.css` adaptation layer **overrides Tailwind's default** `shadow-xs..xl` — writing `shadow-md` in a component consumes the token. To restyle shadows globally (e.g. brand-tinted overlay shadows in dark mode), change theme.css only:
+
+| token | used by |
+|---|---|
+| `--shadow-elev-xs` | light elements: input/textarea/switch thumb |
+| `--shadow-elev-sm` | small hover-lift cards |
+| `--shadow-elev-md` | self-drawn overlay panels (select/dropdown/popover) |
+| `--shadow-elev-lg` | toast |
+| `--shadow-elev-xl` | modals (dialog/dialog-plain/drawer) |
+
+Glows (`--glow-*`) are not part of the shadow ladder — they are signature-layer "add light" with different semantics.
+
+### z-index tiers (three tiers, no bare numbers)
+
+| token | value | used by |
+|---|---|---|
+| `--z-panel` | 20 | in-place overlay panels (select/dropdown-menu/popover) |
+| `--z-modal` | 50 | modal layer (dialog/dialog-plain/drawer portals & overlays); **portaled popovers also belong here** (select-radix/tooltip content mounts to body via Portal, must stack above modals) |
+| `--z-toast` | 60 | Toaster (floats above modals) |
+
+Rule of thumb: **in-place panel → panel; anything portaled to body → modal** (a portal escapes its host stacking context and needs the modal tier to overlay modals).
+
+Components must write `z-[var(--z-panel)]` form (the `ui-contract` guard blocks bare numbers). New tiers go into this table first, then get consumed — never invent a fourth tier inside a component.
+
+### Focus ring (two widths, single color source)
+
+The color source is uniformly `--ring` (brand focus jade): standard controls (input/checkbox/switch/button) use `focus-visible:ring-3 focus-visible:ring-ring/50`; small controls and triggers (h-7 select trigger, dropdown/popover/pagination/accordion rows) use `focus-visible:ring-2 focus-visible:ring-ring/50`. The `ring-brand-fg/*` bypass is blocked by the guard — don't add more.
+
+---
+
 ## Micro Font-Size Tiers (Typography)
 
 The site has only two micro font-size tiers; **writing `text-[Npx]` fixed values is forbidden** — px doesn't scale with the user's browser font size,

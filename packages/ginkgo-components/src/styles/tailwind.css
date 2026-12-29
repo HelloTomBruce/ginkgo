@@ -244,6 +244,14 @@
   --shadow-glow-brand: var(--glow-brand);
   --shadow-glow-gold: var(--glow-gold);
 
+  /* ---- 投影阶梯（覆写 tailwind 默认 shadow-xs..xl → 消费主题 token，
+          亮暗双套自动切换；组件里的 shadow-* 类无需改动） ---- */
+  --shadow-xs: var(--shadow-elev-xs);
+  --shadow-sm: var(--shadow-elev-sm);
+  --shadow-md: var(--shadow-elev-md);
+  --shadow-lg: var(--shadow-elev-lg);
+  --shadow-xl: var(--shadow-elev-xl);
+
   /* ---- 圆角阶梯（由单一 --radius 派生，改一处即全局收放） ---- */
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);

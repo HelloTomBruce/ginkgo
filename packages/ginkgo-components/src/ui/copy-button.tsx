@@ -13,11 +13,18 @@ export interface CopyButtonProps {
   text: string;
   /** 无障碍标签与按钮文案（icon 变体仅作 aria-label） */
   label?: string;
+  /** 复制成功后的反馈文案（i18n 归调用方；缺省「已复制」） */
+  copiedLabel?: string;
   /** 纯图标工具栏变体（缺省 compact 图标+文本） */
   variant?: "compact" | "icon";
 }
 
-export function CopyButton({ text, label = "复制", variant = "compact" }: CopyButtonProps) {
+export function CopyButton({
+  text,
+  label = "复制",
+  copiedLabel = "已复制",
+  variant = "compact",
+}: CopyButtonProps) {
   const [copied, setCopied] = useState(false);
   // 「已复制」反馈定时器：卸载清理 + 快速连点先清旧再起新，避免叠加闪烁
   const copiedTimer = useRef<number | undefined>(undefined);
@@ -69,7 +76,7 @@ export function CopyButton({ text, label = "复制", variant = "compact" }: Copy
       {copied ? (
         <>
           <Check className="w-3 h-3 text-success-fg" />
-          <span className="text-2xs text-success-fg font-sans font-medium">已复制</span>
+          <span className="text-2xs text-success-fg font-sans font-medium">{copiedLabel}</span>
         </>
       ) : (
         <>

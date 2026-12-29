@@ -268,6 +268,25 @@
   --sheen-color: oklch(78% 0.130 80 / 0.18);   /* 思考态金色流光（低透明度，扫过时不压倒徽章文字） */
 
   /* ==========================================================================
+   * 投影层（elevation）：input 等轻件 → 弹层/模态重件
+   * tailwind.css 适配层覆写 tailwind 默认 shadow-xs..xl → 组件里的
+   * shadow-* 类自动消费本 token，主题可整体调阴影风格（如暗色加深）。
+   * ======================================================================== */
+  --shadow-elev-xs: 0 1px 2px 0 oklch(0 0 0 / 0.05);
+  --shadow-elev-sm: 0 1px 3px 0 oklch(0 0 0 / 0.10), 0 1px 2px -1px oklch(0 0 0 / 0.10);
+  --shadow-elev-md: 0 4px 6px -1px oklch(0 0 0 / 0.10), 0 2px 4px -2px oklch(0 0 0 / 0.10);
+  --shadow-elev-lg: 0 10px 15px -3px oklch(0 0 0 / 0.12), 0 4px 6px -4px oklch(0 0 0 / 0.10);
+  --shadow-elev-xl: 0 20px 25px -5px oklch(0 0 0 / 0.14), 0 8px 10px -6px oklch(0 0 0 / 0.10);
+
+  /* ==========================================================================
+   * 层级层（z-index 三档）：浮层面板 < 模态层 < 轻提示
+   * 组件一律用变量形式（panel/modal/toast 三档）引用，禁止裸数字；新增层级先进本表再消费。
+   * ======================================================================== */
+  --z-panel: 20;    /* in-place 浮层（select/dropdown-menu/popover 面板） */
+  --z-modal: 50;    /* 模态层（dialog/dialog-plain/drawer 的 portal） */
+  --z-toast: 60;    /* 轻提示（Toaster，浮于模态之上） */
+
+  /* ==========================================================================
    * 应用别名声（扩展点 B）—— 应用包只依赖 `--app-accent-*`，不直接绑死 brand。
    * 宿主或第三方只需给容器加 data-app-accent="gold|info|violet|danger" 即可换肤。
    * ======================================================================== */
@@ -481,6 +500,13 @@
     --glow-brand: 0 0 0 1px oklch(64% 0.072 172 / 0.20), 0 6px 22px -10px oklch(64% 0.072 172 / 0.45);
     --glow-gold: 0 0 24px -6px oklch(80% 0.13 80 / 0.50);
     --sheen-color: oklch(85% 0.120 82 / 0.16);
+
+    /* ---- 投影层（暗：黑底吃阴影，加深才能拉开层级） ---- */
+    --shadow-elev-xs: 0 1px 2px 0 oklch(0 0 0 / 0.30);
+    --shadow-elev-sm: 0 1px 3px 0 oklch(0 0 0 / 0.35), 0 1px 2px -1px oklch(0 0 0 / 0.35);
+    --shadow-elev-md: 0 4px 6px -1px oklch(0 0 0 / 0.40), 0 2px 4px -2px oklch(0 0 0 / 0.35);
+    --shadow-elev-lg: 0 10px 15px -3px oklch(0 0 0 / 0.45), 0 4px 6px -4px oklch(0 0 0 / 0.35);
+    --shadow-elev-xl: 0 20px 25px -5px oklch(0 0 0 / 0.50), 0 8px 10px -6px oklch(0 0 0 / 0.40);
   }
 }
 

@@ -167,6 +167,48 @@
 
 ---
 
+## 投影与层级（elevation & z-index）
+
+### 投影阶梯
+
+`theme.css` 定义五档投影（亮暗双套：暗色黑底吃阴影，各档加深），`tailwind.css`
+适配层**覆写 Tailwind 默认** `shadow-xs..xl` —— 组件里写 `shadow-md` 就在消费
+token，主题想整体换阴影风格（如弹层带品牌色温）只改 theme.css 一处：
+
+| token | 用在哪 |
+|---|---|
+| `--shadow-elev-xs` | input/textarea/switch 滑块等轻件 |
+| `--shadow-elev-sm` | hover 浮起的小卡 |
+| `--shadow-elev-md` | 自绘浮层面板（select/dropdown/popover） |
+| `--shadow-elev-lg` | toast 轻提示 |
+| `--shadow-elev-xl` | 模态（dialog/dialog-plain/drawer） |
+
+微光（`--glow-*`）不在投影阶梯内——那是签名层的「加光」，语义不同。
+
+### z-index 层级表（三档，禁止裸数字）
+
+| token | 值 | 用在哪 |
+|---|---|---|
+| `--z-panel` | 20 | in-place 浮层面板（select/dropdown-menu/popover） |
+| `--z-modal` | 50 | 模态层（dialog/dialog-plain/drawer 的 portal 与 overlay）；**portal 化弹层也归此档**（select-radix/tooltip 内容经 Portal 挂 body，须压过模态） |
+| `--z-toast` | 60 | Toaster 轻提示（浮于模态之上） |
+
+判据：**in-place 面板 → panel；Portal 到 body 的浮层 → modal**（Portal 脱离了
+宿主 stacking context，必须用 modal 档才能压过模态层）。
+
+组件一律写 `z-[var(--z-panel)]` 形式（`ui-contract` 守卫拦裸数字）；新增层级
+先进本表再消费，别在组件里发明第四档。
+
+### 焦点环（两档宽度，单一色源）
+
+色源统一走 `--ring`（品牌焦点环青玉）：标准控件（input/checkbox/switch/button）
+用 `focus-visible:ring-3 focus-visible:ring-ring/50`，小控件与触发器
+（select 触发器 h-7、dropdown/popover/pagination/accordion 行）用
+`focus-visible:ring-2 focus-visible:ring-ring/50`。`ring-brand-fg/*` 旁路已由
+守卫拦截——别再加。
+
+---
+
 ## 微字号档（排印）
 
 全站微字号只有两档，**禁止再写 `text-[Npx]` 定值**——px 不随用户浏览器字号缩放，

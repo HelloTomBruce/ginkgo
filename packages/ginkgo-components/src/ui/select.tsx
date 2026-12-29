@@ -195,8 +195,8 @@ export function Select({
         title={title}
         aria-label={ariaLabel}
         data-testid={testId}
-        className={`flex w-full h-7 items-center justify-between gap-1.5 rounded-md border border-border bg-card px-2 text-xs text-foreground cursor-pointer hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-fg/40 disabled:opacity-40 disabled:cursor-default transition-colors ${
-          open ? "ring-2 ring-brand-fg/40" : ""
+        className={`flex w-full h-7 items-center justify-between gap-1.5 rounded-md border border-border bg-card px-2 text-xs text-foreground cursor-pointer hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-40 disabled:cursor-default transition-colors ${
+          open ? "ring-2 ring-ring/50" : ""
         }`}
       >
         <span className="truncate">{selected?.label ?? placeholder ?? ""}</span>
@@ -212,7 +212,7 @@ export function Select({
           ref={panelRef}
           id={panelId}
           role="listbox"
-          className={`absolute z-20 w-full max-h-60 overflow-auto rounded-md border border-border bg-card shadow-md py-1 ${
+          className={`absolute z-[var(--z-panel)] w-full max-h-60 overflow-auto rounded-md border border-border bg-card shadow-md py-1 ${
             flip ? "bottom-full mb-1" : "top-full mt-1"
           } ${panelClassName ?? ""}`}
         >

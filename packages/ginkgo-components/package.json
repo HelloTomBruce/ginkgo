@@ -4,10 +4,11 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./server": "./src/server.ts",
+    "./layout/Root": "./src/layout/Root.tsx",
     "./primitives/SlideThumbnails": "./src/primitives/SlideThumbnails.tsx",
     "./primitives/slideThumbnailsProps": "./src/primitives/slideThumbnailsProps.ts",
     "./primitives/slideThumbnailsServer": "./src/primitives/slideThumbnailsServer.ts",
-    "./server": "./src/server.ts",
     "./styles/tailwind.css": {
       "style": "./src/styles/tailwind.css",
       "import": "./src/styles/tailwind.css",
@@ -18,23 +19,45 @@
       "import": "./src/styles/theme.css",
       "default": "./src/styles/theme.css"
     },
+    "./ui/accordion": "./src/ui/accordion.tsx",
+    "./ui/alert": "./src/ui/alert.tsx",
+    "./ui/alert-dialog": "./src/ui/alert-dialog.tsx",
+    "./ui/avatar": "./src/ui/avatar.tsx",
+    "./ui/badge": "./src/ui/badge.tsx",
+    "./ui/breadcrumb": "./src/ui/breadcrumb.tsx",
     "./ui/button": "./src/ui/button.tsx",
+    "./ui/card": "./src/ui/card.tsx",
     "./ui/checkbox": "./src/ui/checkbox.tsx",
     "./ui/collapsible": "./src/ui/collapsible.tsx",
     "./ui/copy-button": "./src/ui/copy-button.tsx",
     "./ui/dialog": "./src/ui/dialog.tsx",
+    "./ui/dialog-plain": "./src/ui/dialog-plain.tsx",
+    "./ui/drawer": "./src/ui/drawer.tsx",
+    "./ui/dropdown-menu": "./src/ui/dropdown-menu.tsx",
+    "./ui/empty-state": "./src/ui/empty-state.tsx",
+    "./ui/form-field": "./src/ui/form-field.tsx",
     "./ui/hint": "./src/ui/hint.tsx",
     "./ui/hover-tooltip": "./src/ui/hover-tooltip.tsx",
+    "./ui/input": "./src/ui/input.tsx",
+    "./ui/kbd": "./src/ui/kbd.tsx",
+    "./ui/pagination": "./src/ui/pagination.tsx",
+    "./ui/popover": "./src/ui/popover.tsx",
+    "./ui/progress": "./src/ui/progress.tsx",
     "./ui/radio-group": "./src/ui/radio-group.tsx",
+    "./ui/scroll-area": "./src/ui/scroll-area.tsx",
     "./ui/select": "./src/ui/select.tsx",
     "./ui/select-radix": "./src/ui/select-radix.tsx",
+    "./ui/separator": "./src/ui/separator.tsx",
     "./ui/skeleton": "./src/ui/skeleton.tsx",
     "./ui/slider": "./src/ui/slider.tsx",
+    "./ui/spinner": "./src/ui/spinner.tsx",
+    "./ui/switch": "./src/ui/switch.tsx",
+    "./ui/table": "./src/ui/table.tsx",
     "./ui/tabs": "./src/ui/tabs.tsx",
     "./ui/tabs-radix": "./src/ui/tabs-radix.tsx",
-    "./ui/tooltip": "./src/ui/tooltip.tsx",
-    "./ui/dialog-plain": "./src/ui/dialog-plain.tsx",
-    "./layout/Root": "./src/layout/Root.tsx"
+    "./ui/textarea": "./src/ui/textarea.tsx",
+    "./ui/toast": "./src/ui/toast.tsx",
+    "./ui/tooltip": "./src/ui/tooltip.tsx"
   },
   "scripts": {
     "test": "vitest run",
@@ -79,6 +102,10 @@
         "types": "./dist/index.d.ts",
         "import": "./dist/index.js"
       },
+      "./layout/Root": {
+        "types": "./dist/layout/Root.d.ts",
+        "import": "./dist/layout/Root.js"
+      },
       "./primitives/SlideThumbnails": {
         "types": "./dist/primitives/SlideThumbnails.d.ts",
         "import": "./dist/primitives/SlideThumbnails.js"
@@ -105,9 +132,37 @@
         "import": "./src/styles/theme.css",
         "default": "./src/styles/theme.css"
       },
+      "./ui/accordion": {
+        "types": "./dist/ui/accordion.d.ts",
+        "import": "./dist/ui/accordion.js"
+      },
+      "./ui/alert": {
+        "types": "./dist/ui/alert.d.ts",
+        "import": "./dist/ui/alert.js"
+      },
+      "./ui/alert-dialog": {
+        "types": "./dist/ui/alert-dialog.d.ts",
+        "import": "./dist/ui/alert-dialog.js"
+      },
+      "./ui/avatar": {
+        "types": "./dist/ui/avatar.d.ts",
+        "import": "./dist/ui/avatar.js"
+      },
+      "./ui/badge": {
+        "types": "./dist/ui/badge.d.ts",
+        "import": "./dist/ui/badge.js"
+      },
+      "./ui/breadcrumb": {
+        "types": "./dist/ui/breadcrumb.d.ts",
+        "import": "./dist/ui/breadcrumb.js"
+      },
       "./ui/button": {
         "types": "./dist/ui/button.d.ts",
         "import": "./dist/ui/button.js"
+      },
+      "./ui/card": {
+        "types": "./dist/ui/card.d.ts",
+        "import": "./dist/ui/card.js"
       },
       "./ui/checkbox": {
         "types": "./dist/ui/checkbox.d.ts",
@@ -125,6 +180,26 @@
         "types": "./dist/ui/dialog.d.ts",
         "import": "./dist/ui/dialog.js"
       },
+      "./ui/dialog-plain": {
+        "types": "./dist/ui/dialog-plain.d.ts",
+        "import": "./dist/ui/dialog-plain.js"
+      },
+      "./ui/drawer": {
+        "types": "./dist/ui/drawer.d.ts",
+        "import": "./dist/ui/drawer.js"
+      },
+      "./ui/dropdown-menu": {
+        "types": "./dist/ui/dropdown-menu.d.ts",
+        "import": "./dist/ui/dropdown-menu.js"
+      },
+      "./ui/empty-state": {
+        "types": "./dist/ui/empty-state.d.ts",
+        "import": "./dist/ui/empty-state.js"
+      },
+      "./ui/form-field": {
+        "types": "./dist/ui/form-field.d.ts",
+        "import": "./dist/ui/form-field.js"
+      },
       "./ui/hint": {
         "types": "./dist/ui/hint.d.ts",
         "import": "./dist/ui/hint.js"
@@ -133,9 +208,33 @@
         "types": "./dist/ui/hover-tooltip.d.ts",
         "import": "./dist/ui/hover-tooltip.js"
       },
+      "./ui/input": {
+        "types": "./dist/ui/input.d.ts",
+        "import": "./dist/ui/input.js"
+      },
+      "./ui/kbd": {
+        "types": "./dist/ui/kbd.d.ts",
+        "import": "./dist/ui/kbd.js"
+      },
+      "./ui/pagination": {
+        "types": "./dist/ui/pagination.d.ts",
+        "import": "./dist/ui/pagination.js"
+      },
+      "./ui/popover": {
+        "types": "./dist/ui/popover.d.ts",
+        "import": "./dist/ui/popover.js"
+      },
+      "./ui/progress": {
+        "types": "./dist/ui/progress.d.ts",
+        "import": "./dist/ui/progress.js"
+      },
       "./ui/radio-group": {
         "types": "./dist/ui/radio-group.d.ts",
         "import": "./dist/ui/radio-group.js"
+      },
+      "./ui/scroll-area": {
+        "types": "./dist/ui/scroll-area.d.ts",
+        "import": "./dist/ui/scroll-area.js"
       },
       "./ui/select": {
         "types": "./dist/ui/select.d.ts",
@@ -145,6 +244,10 @@
         "types": "./dist/ui/select-radix.d.ts",
         "import": "./dist/ui/select-radix.js"
       },
+      "./ui/separator": {
+        "types": "./dist/ui/separator.d.ts",
+        "import": "./dist/ui/separator.js"
+      },
       "./ui/skeleton": {
         "types": "./dist/ui/skeleton.d.ts",
         "import": "./dist/ui/skeleton.js"
@@ -152,6 +255,18 @@
       "./ui/slider": {
         "types": "./dist/ui/slider.d.ts",
         "import": "./dist/ui/slider.js"
+      },
+      "./ui/spinner": {
+        "types": "./dist/ui/spinner.d.ts",
+        "import": "./dist/ui/spinner.js"
+      },
+      "./ui/switch": {
+        "types": "./dist/ui/switch.d.ts",
+        "import": "./dist/ui/switch.js"
+      },
+      "./ui/table": {
+        "types": "./dist/ui/table.d.ts",
+        "import": "./dist/ui/table.js"
       },
       "./ui/tabs": {
         "types": "./dist/ui/tabs.d.ts",
@@ -161,17 +276,17 @@
         "types": "./dist/ui/tabs-radix.d.ts",
         "import": "./dist/ui/tabs-radix.js"
       },
+      "./ui/textarea": {
+        "types": "./dist/ui/textarea.d.ts",
+        "import": "./dist/ui/textarea.js"
+      },
+      "./ui/toast": {
+        "types": "./dist/ui/toast.d.ts",
+        "import": "./dist/ui/toast.js"
+      },
       "./ui/tooltip": {
         "types": "./dist/ui/tooltip.d.ts",
         "import": "./dist/ui/tooltip.js"
-      },
-      "./ui/dialog-plain": {
-        "types": "./dist/ui/dialog-plain.d.ts",
-        "import": "./dist/ui/dialog-plain.js"
-      },
-      "./layout/Root": {
-        "types": "./dist/layout/Root.d.ts",
-        "import": "./dist/layout/Root.js"
       }
     }
   },
