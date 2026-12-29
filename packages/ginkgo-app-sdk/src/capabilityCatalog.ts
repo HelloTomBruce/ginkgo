@@ -743,6 +743,7 @@ const PERMISSION_INFO: Record<AppPermission, { summary: string }> = {
   "network.outbound": { summary: "发起出站网络请求" },
   "mcp.access": { summary: "访问 MCP 连接与工具" },
   "app.storage": { summary: "持久化应用私有数据（平台存储区）" },
+  "mcp.tools": { summary: "消费 MCP 工具面（已启用 MCP 工具挂载进应用轮次）" },
 };
 
 const PERMISSION_ENTRIES: readonly CapabilityCatalogEntry[] = (

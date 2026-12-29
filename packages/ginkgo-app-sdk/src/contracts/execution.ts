@@ -125,6 +125,8 @@ export const EXECUTION_WRITE_CAPABLE_PERMISSIONS = [
   "shell.execute",
   "network.outbound",
   "app.storage",
+  // A3：MCP 工具面可触达外部系统变更（写类 MCP 源），保守计入写能力
+  "mcp.tools",
 ] as const satisfies readonly AppPermission[];
 
 export type ExecutionWriteCapablePermission = (typeof EXECUTION_WRITE_CAPABLE_PERMISSIONS)[number];

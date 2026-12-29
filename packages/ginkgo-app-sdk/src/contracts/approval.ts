@@ -31,14 +31,17 @@ export type AppApprovalRuleJson = Omit<AppToolApprovalRule, "condition">;
 export type ApprovalEvalPassReason =
   | "tool-not-matched" // 规则不辖此工具（toolName 不等且非 "*"）
   | "args-field-absent" // 条件字段在本次 args 缺省 → 规则不适用（既有语义：参数缺省不拦）
-  | "args-match-miss"; // 数据态正则未命中 → 本次调用不属拦截范围
+  | "args-match-miss" // 数据态正则未命中 → 本次调用不属拦截范围
+  | "condition-miss"; // condition 函数谓词返回假值 → 本次调用不属拦截范围（dev 形态）
 
 /** 拦截理由（G6 升格执法后映射 ExecutionRejectionCode "approval-required" 的 detail 输入） */
 export type ApprovalEvalInterceptReason =
   | "unconditional-rule" // 无任何条件声明 → 全量拦截（规则声明的本义）
   | "args-match-hit" // 数据态正则命中
+  | "condition-hit" // condition 函数谓词返回真值（dev 形态；workspace 源码通道）
   | "fail-closed-invalid-pattern" // pattern 编译失败 → fail-closed（G6 反转：升格服务端闸后异常=拦截）
-  | "fail-closed-invalid-rule"; // 规则形状残缺（缺 toolName / argsMatch 形状非法）→ fail-closed
+  | "fail-closed-invalid-rule" // 规则形状残缺（缺 toolName / argsMatch 形状非法）→ fail-closed
+  | "fail-closed-condition"; // condition 函数求值抛错 → fail-closed（服务端闸口径；渲染面仍 fail-open，G6 两面）
 
 /** 单规则求值结论：拦截与否必带一个 reason（禁止自由文本替代，F4.2 同族纪律） */
 export interface ApprovalEvalDecision {
@@ -366,4 +369,61 @@ export function findApprovalRuleById(
 ): (AppToolApprovalRule | AppApprovalRuleJson) | undefined {
   if (!rules) return undefined;
   return rules.find((rule) => rule.id === approvalRuleId);
+}
+
+// ===== 工具面规则匹配（A1 工具审批门的数组级求值入口） =====
+
+/** 工具面匹配结论：undefined = 无辖此调用的规则（规则缺席 = 门面不拦，非放行声明） */
+export interface ToolApprovalMatch {
+  rule: AppToolApprovalRule | AppApprovalRuleJson;
+  decision: ApprovalEvalDecision;
+}
+
+/**
+ * 数组级工具面匹配（first-match-wins，声明序即优先级；与渲染面 `matchesApprovalRule`
+ * 的逐规则 find 同序语义）。与渲染面的**有意两面**（G6，见 evaluateApprovalRule 注释）：
+ * - `condition` 函数谓词（workspace dev 形态）服务端可用 → 本函数直接求值，
+ *   **异常 fail-closed**（渲染面为 fail-open——UI 提示定位的正确选择，两个面各按其位）；
+ * - `condition` 存在但 args 缺省 → 与渲染面同语义：条件不可判定，落到 argsMatch
+ *   JSON 面（无 argsMatch 时按 unconditional-rule 拦截）；
+ * - 纯 JSON 规则直接复用 evaluateApprovalRule（内建 fail-closed，本文件唯一实现）。
+ *
+ * 契约注释：本函数是 A1 工具面审批门（llm 层）与未来任何服务端执法卡共用的
+ * 求值入口；渲染面继续走宿主 `matchesApprovalRule`，两处不得互相替代。
+ */
+export function matchApprovalRuleForTool(
+  rules: readonly (AppToolApprovalRule | AppApprovalRuleJson)[] | undefined,
+  toolName: string,
+  args: Record<string, unknown> | undefined
+): ToolApprovalMatch | undefined {
+  if (!rules) return undefined;
+  for (const rule of rules) {
+    if (rule.toolName !== toolName && rule.toolName !== "*") continue;
+
+    const condition = (rule as AppToolApprovalRule).condition;
+    if (typeof condition === "function" && args) {
+      try {
+        // 真值语义与渲染面一致（谓词声明为 boolean，运行期宽容 truthy）
+        return condition(args)
+          ? { rule, decision: { intercept: true, reason: "condition-hit" } }
+          : { rule, decision: { intercept: false, reason: "condition-miss" } };
+      } catch (err: unknown) {
+        return {
+          rule,
+          decision: {
+            intercept: true,
+            reason: "fail-closed-condition",
+            detail: err instanceof Error ? err.message : String(err),
+          },
+        };
+      }
+    }
+
+    // 纯 JSON 面（或 condition 存在但 args 缺省：条件不可判定 → 数据面裁决）
+    return {
+      rule,
+      decision: evaluateApprovalRule(rule as AppApprovalRuleJson, toolName, args),
+    };
+  }
+  return undefined;
 }

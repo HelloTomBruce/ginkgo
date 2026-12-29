@@ -112,9 +112,9 @@ describe("ExecutionPolicy 契约词汇冻结（F6.6）", () => {
 });
 
 describe("plan-safe 规则常量冻结（F6.4/F6.5，Q4.2 定案）", () => {
-  it("写能力词汇四键逐字冻结（只读声明与其相交 = 自相矛盾）", () => {
+  it("写能力词汇五键逐字冻结（只读声明与其相交 = 自相矛盾；A3 增 mcp.tools——MCP 工具面可触达外部系统变更）", () => {
     expect([...EXECUTION_WRITE_CAPABLE_PERMISSIONS].sort()).toEqual(
-      ["app.storage", "network.outbound", "shell.execute", "workspace.write"].sort()
+      ["app.storage", "mcp.tools", "network.outbound", "shell.execute", "workspace.write"].sort()
     );
   });
 

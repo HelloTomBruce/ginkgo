@@ -29,18 +29,18 @@ const KINDS: readonly CapabilityKind[] = [
 ];
 
 describe("CAPABILITY_CATALOG 结构不变量", () => {
-  it("条目数量符合契约面（24 client + 18 server + 4 lifecycle + 15 manifest + 7 perm + 14 cap + 8 runtime）", () => {
+  it("条目数量符合契约面（24 client + 18 server + 4 lifecycle + 15 manifest + 8 perm + 14 cap + 8 runtime）", () => {
     const groups = groupCatalogByKind();
     expect(groups["client-slot"]).toHaveLength(24);
     // server-seam 18：TASK-117/118 增 server.actionPolicies（RFC-2 F4.9 执行策略映射）
     expect(groups["server-seam"]).toHaveLength(18);
     expect(groups.lifecycle).toHaveLength(4);
     expect(groups["manifest-field"]).toHaveLength(15);
-    expect(groups.permission).toHaveLength(7);
+    expect(groups.permission).toHaveLength(8);
     expect(groups["platform-capability"]).toHaveLength(14);
     // runtime-injection 8：TASK-125 增 runtime.AppResolutionContext.warn（DEC-1798185079292④ 契约化）
     expect(groups["runtime-injection"]).toHaveLength(8);
-    expect(CAPABILITY_CATALOG).toHaveLength(24 + 18 + 4 + 15 + 7 + 14 + 8);
+    expect(CAPABILITY_CATALOG).toHaveLength(24 + 18 + 4 + 15 + 8 + 14 + 8);
   });
 
   it("id 全局唯一且与 name 一一对应", () => {

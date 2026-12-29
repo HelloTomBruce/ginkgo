@@ -40,3 +40,60 @@ export interface ComposedToolset {
    */
   toolPermissions: Record<string, AppPermission>;
 }
+
+/**
+ * 建议映射静态快照（A5 旗舰演练 + 评审 R6 上移 L0）：`composeCapabilityTools`
+ * 全 spec 装载时 toolPermissions 的并集快照。归属 L0 的理由：**dev 与 install
+ * 双形态的 server 契约都必须引用同一份**（install 形态可用 kit，workspace 形态
+ * 主入口 client-safe 不能 import kit——只有 L0 两面合法可达）。
+ *
+ * 同源纪律：`composeCapabilityTools` 是运行时唯一生成源，本快照由 app-kit 的
+ * parity 测试锁定（组合器输出键集 ⊆ 快照且值一致）；映射里有而工具未装配 =
+ * 无害冗余（gateAppTools 只按实际工具表过滤）。
+ */
+export const KIT_SUGGESTED_TOOL_PERMISSIONS: Record<string, AppPermission> = {
+  // sandbox 六件 + 提权工具（固定名）
+  run_command: "shell.execute",
+  write_file: "workspace.write",
+  edit_file: "workspace.write",
+  checkpoint: "workspace.write",
+  read_file: "workspace.read",
+  list_dir: "workspace.read",
+  request_build_permission: "workspace.read",
+  // web（固定名）
+  web_fetch: "network.outbound",
+  web_search: "network.outbound",
+  // browser core 全集（dsh-browser collectToolDefinitions core 白名单运行时快照；
+  // web_search 为搜索后端装配条件键，快照冗余无害）
+  browser_open: "network.outbound",
+  browser_status: "network.outbound",
+  browser_close: "network.outbound",
+  browser_tabs: "network.outbound",
+  browser_click: "network.outbound",
+  browser_type: "network.outbound",
+  browser_press: "network.outbound",
+  browser_select: "network.outbound",
+  browser_eval: "network.outbound",
+  browser_download: "network.outbound",
+  browser_upload: "network.outbound",
+  browser_snapshot: "network.outbound",
+  browser_find: "network.outbound",
+  browser_elements: "network.outbound",
+  browser_screenshot: "network.outbound",
+  browser_wait: "network.outbound",
+  browser_wait_for: "network.outbound",
+  browser_assert: "network.outbound",
+  browser_network: "network.outbound",
+  browser_wait_for_login: "network.outbound",
+  browser_pause_for_human: "network.outbound",
+  browser_confirm: "network.outbound",
+  browser_pick_element: "network.outbound",
+  browser_doctor: "network.outbound",
+  browser_batch: "network.outbound",
+  // diagram 五件套（快照）
+  diagram_check: "workspace.write",
+  diagram_export: "workspace.write",
+  diagram_get_spec: "workspace.write",
+  diagram_import: "workspace.write",
+  diagram_list_types: "workspace.write",
+};

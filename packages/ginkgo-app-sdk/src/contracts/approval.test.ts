@@ -4,6 +4,7 @@ import {
   auditApprovalRules,
   compileApprovalPattern,
   findApprovalRuleById,
+  matchApprovalRuleForTool,
   type AppApprovalRuleJson,
 } from "./approval";
 import type { AppToolApprovalRule } from "./client";
@@ -187,5 +188,92 @@ describe("findApprovalRuleById（Q6.1 双向可解析）", () => {
     );
     expect(findApprovalRuleById(rules, "missing")).toBeUndefined();
     expect(findApprovalRuleById(undefined, "x")).toBeUndefined();
+  });
+});
+
+describe("matchApprovalRuleForTool（工具面审批门数组级求值，A1-a）", () => {
+  const toolRule = (over: Partial<AppToolApprovalRule>): AppToolApprovalRule => ({
+    toolName: "run_command",
+    riskLevel: "danger",
+    title: "高危命令审批",
+    ...over,
+  });
+
+  it("first-match-wins：声明序即优先级；无辖此工具的规则 → undefined", () => {
+    const rules: AppToolApprovalRule[] = [
+      jsonRule({ argsMatch: { field: "command", pattern: "rm" } }),
+      jsonRule({}), // 无条件 = 全量拦截，但 first-match-wins 下不可达
+    ];
+    const verdict = matchApprovalRuleForTool(rules, "run_command", { command: "npm ci" });
+    // 第一条 argsMatch 未命中即裁决（第二条全量规则不参与）
+    expect(verdict?.decision).toEqual({ intercept: false, reason: "args-match-miss" });
+
+    expect(matchApprovalRuleForTool(rules, "write_file", {})).toBeUndefined();
+    expect(matchApprovalRuleForTool(undefined, "run_command", {})).toBeUndefined();
+    expect(matchApprovalRuleForTool([], "run_command", {})).toBeUndefined();
+  });
+
+  it("通配 * 辖任意工具（声明序内参与裁决）", () => {
+    const rules: AppToolApprovalRule[] = [jsonRule({ toolName: "*" })];
+    expect(matchApprovalRuleForTool(rules, "browser_click", {})?.decision).toEqual({
+      intercept: true,
+      reason: "unconditional-rule",
+    });
+  });
+
+  it("condition 函数态（dev 形态）：真值 → condition-hit；假值 → condition-miss", () => {
+    const rules: AppToolApprovalRule[] = [
+      toolRule({ condition: (args) => String(args?.["command"] ?? "").includes("sudo") }),
+    ];
+    expect(
+      matchApprovalRuleForTool(rules, "run_command", { command: "sudo rm x" })?.decision
+    ).toEqual({ intercept: true, reason: "condition-hit" });
+    expect(
+      matchApprovalRuleForTool(rules, "run_command", { command: "ls" })?.decision
+    ).toEqual({ intercept: false, reason: "condition-miss" });
+  });
+
+  it("condition 抛错 → fail-closed-condition（服务端闸口径；渲染面 fail-open 是有意两面）", () => {
+    const rules: AppToolApprovalRule[] = [
+      toolRule({
+        condition: () => {
+          throw new Error("boom");
+        },
+      }),
+    ];
+    const verdict = matchApprovalRuleForTool(rules, "run_command", { command: "ls" });
+    expect(verdict?.decision.intercept).toBe(true);
+    expect(verdict?.decision.reason).toBe("fail-closed-condition");
+    expect(verdict?.decision.detail).toContain("boom");
+  });
+
+  it("condition 存在但 args undefined → 落 JSON 数据面；args 在场时 condition 优先", () => {
+    const rules: AppToolApprovalRule[] = [
+      toolRule({
+        condition: () => true,
+        argsMatch: { field: "command", pattern: "rm" },
+      }),
+    ];
+    // args undefined：条件不可判定 → argsMatch 数据面 → 字段缺省 = 规则不适用
+    expect(matchApprovalRuleForTool(rules, "run_command", undefined)?.decision).toEqual({
+      intercept: false,
+      reason: "args-field-absent",
+    });
+    // args = {}（truthy）：与渲染面同语义，condition 参与裁决并优先于 argsMatch
+    expect(
+      matchApprovalRuleForTool(rules, "run_command", {})?.decision
+    ).toEqual({ intercept: true, reason: "condition-hit" });
+    expect(
+      matchApprovalRuleForTool(rules, "run_command", { command: "ls" })?.decision
+    ).toEqual({ intercept: true, reason: "condition-hit" });
+  });
+
+  it("纯 JSON 规则复用 evaluateApprovalRule（含 pattern 非法 fail-closed）", () => {
+    const rules: AppApprovalRuleJson[] = [
+      jsonRule({ argsMatch: { field: "command", pattern: "(" } }),
+    ];
+    const verdict = matchApprovalRuleForTool(rules, "run_command", { command: "ls" });
+    expect(verdict?.decision.intercept).toBe(true);
+    expect(verdict?.decision.reason).toBe("fail-closed-invalid-pattern");
   });
 });

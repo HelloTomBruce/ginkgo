@@ -22,6 +22,8 @@ export type AppPermission =
   | "shell.execute"
   | "network.outbound"
   | "mcp.access"
+  /** MCP 工具面消费门（A3，详设 security-track-a-plan.md §3）：声明/授权后该应用轮次才挂载已启用 MCP 工具——区别于 mcp.access 的只读目录（ctx.mcp listTools 元数据） */
+  | "mcp.tools"
   /** 应用私有持久化（平台存储区 data/apps/<appId>/，S2；ctx.storage 注入门） */
   | "app.storage";
 

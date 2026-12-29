@@ -30,6 +30,7 @@ export const APP_PERMISSION_LABELS: Record<AppPermission, string> = {
   "shell.execute": "在工作区执行 shell 命令",
   "network.outbound": "发起外部网络请求",
   "mcp.access": "访问已配置的 MCP 服务",
+  "mcp.tools": "消费 MCP 工具面（已启用 MCP 工具挂载进轮次）",
   "app.storage": "持久化应用私有数据（平台存储区 data/apps/<appId>/）",
 };
 
