@@ -402,6 +402,17 @@ export const en: Messages = {
   "chat.human.closed": "Human input request (closed as the conversation moved on)",
   "chat.human.open": "Your input is needed ({purpose})",
   "chat.human.hint": "Reply directly in the chat to continue the task; if you cannot provide it, say so explicitly and the task will wrap up honestly without fabrication.",
+  "chat.toolApproval.open": "High-risk tool execution approval: {tool}",
+  "chat.toolApproval.closed": "Tool approval (closed as the conversation moved on)",
+  "chat.toolApproval.sent": "Tool approval (decision submitted; the AI will continue accordingly)",
+  "chat.toolApproval.hint": "On approval the AI will re-issue the call with identical arguments; on rejection please give a reason and the AI will adjust or wrap up honestly.",
+  "chat.toolApproval.ruleRef": "Matched approval rule: {ruleId}",
+  "chat.toolApproval.argsTitle": "Call arguments",
+  "chat.toolApproval.awaitingBadge": "Tool [{tool}] suspended: awaiting your decision on the approval card",
+  "chat.toolApproval.suspendedSnapshot": "Tool [{tool}] entered the approval flow (suspension snapshot); see the latest call record for the actual execution result",
+  "chat.toolApproval.msgApproved": "[Tool approval] I have approved the execution of {tool}; please re-issue the call with identical arguments.",
+  "chat.toolApproval.msgRejected": "[Tool approval] I have rejected the execution of {tool}. Reason: {reason}. Please adjust the plan or state the limitation honestly; do not force a retry.",
+  "chat.toolApproval.rejectDefaultReason": "The user declined this execution",
 
   // ===== Markdown rendering (P0 batch 3: MarkdownContent code-block copy button) =====
   "chat.markdown.copy": "Copy",

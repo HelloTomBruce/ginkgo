@@ -276,6 +276,7 @@ export default function ChatDashboard() {
     handleChatSubmit,
     attachmentsUploading,
     handleRendererAction,
+    sendToolApprovalDecision,
     stopActiveStream,
     handleStop,
     handleSelectSessionSafe,
@@ -472,6 +473,7 @@ export default function ChatDashboard() {
                   error={error}
                   activeSources={sessionSources}
                   onRendererAction={handleRendererAction}
+                  onToolApprovalDecision={sendToolApprovalDecision}
                   onReload={reload}
                   onStop={handleStop}
                   messageExtensions={effectiveClient.messageExtensions}

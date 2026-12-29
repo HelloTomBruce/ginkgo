@@ -29,6 +29,8 @@ import {
 import { upsertMessage } from "@/lib/messages";
 import { deriveContextUsage, lastContextUsageFromData } from "@/lib/contextUsage";
 import { toast } from "@ginkgolab/components/ui/toast";
+import { t } from "@/i18n";
+import type { ToolApprovalDecisionPayload } from "@/components/chat/ToolApprovalCard";
 import { useStreamingSessionTracking } from "./useStreamingSessionTracking";
 import type { SessionSummary } from "@/lib/sessionStore";
 
@@ -103,6 +105,8 @@ type TurnBody = {
   confirm?: boolean;
   /** 渲染动作携带的结构化载荷（澄清答复 / 方法 id），仅当轮有效 */
   actionPayload?: Record<string, unknown>;
+  /** A1 工具审批裁决（ToolApprovalCard 上行，仅当轮有效不持久化） */
+  toolApprovalDecision?: ToolApprovalDecisionPayload;
 };
 
 /**
@@ -521,6 +525,8 @@ export function useChatSessionController(options: {
   }, [isLoading]);
   // 本轮语义冻结：重连必须复用「发起该任务时的 mode」，不能用实时 turnBody() 重算
   // （流在途时用户切档会让重连请求体与在跑任务错配，进而把 mode 错配进 onTaskFinish）
+  // R3 防重入：已裁决的审批 id（进程生命周期 = 组件生命周期；双击/两卡同 id 拦截）
+  const toolApprovalDecidedIdsRef = useRef<Set<string>>(new Set());
   const streamTurnRef = useRef<{
     sessionId: string | null;
     body: TurnBody;
@@ -742,6 +748,42 @@ export function useChatSessionController(options: {
     },
     [sendMessage, authHeaders, currentSessionId, turnBody, confirmAndSend, markStreamStart, rememberTurn, applyMode, body]
   );
+  // A1 工具审批裁决上行（详设 security-track-a-plan.md §1.5）：结构化
+  // toolApprovalDecision 随下一轮请求体走——服务端按 id 与 pendingToolApproval
+  // 配对消费；合成罐头用户消息进时间线（裁决动作透明可追溯），不走旧自由文本提示词回路。
+  const sendToolApprovalDecision = useCallback(
+    (payload: ToolApprovalDecisionPayload) => {
+      // R3 防重入：同一裁决只发一次（双击/两卡同 id 不会产生第二个 run——
+      // 双 run 时序交错可对同一白名单双执行高危操作）
+      if (toolApprovalDecidedIdsRef.current.has(payload.id)) return;
+      toolApprovalDecidedIdsRef.current.add(payload.id);
+      streamingSessionIdRef.current = currentSessionId;
+      markStreamStart(currentSessionId || null);
+      // C-c：裁决轮强制 Build（对齐 confirmAndSend 先例）——批准的调用要真实
+      // 执行，Plan 档只读守卫会拦掉重发；拒绝轮切 Build 同样成立（调整方案）。
+      applyMode("build");
+      const text =
+        payload.decision === "approved"
+          ? t("chat.toolApproval.msgApproved", { tool: payload.toolName ?? payload.id })
+          : t("chat.toolApproval.msgRejected", {
+              tool: payload.toolName ?? payload.id,
+              reason: payload.feedback || t("chat.toolApproval.rejectDefaultReason"),
+            });
+      const turnBody: TurnBody = { mode: "build", toolApprovalDecision: payload };
+      // C-b：rememberTurn 冻结的是**重连复用体**——裁决不进冻结体（断线重连
+      // 重放陈旧裁决只会产生 STALE 噪音；服务端 pending 配对本身幂等）
+      rememberTurn(currentSessionId, { mode: "build" });
+      void sendMessage({ text }, {
+        headers: authHeaders(),
+        body: {
+          ...body,
+          ...turnBody,
+          sessionId: currentSessionId ?? undefined,
+        },
+      });
+    },
+    [sendMessage, authHeaders, currentSessionId, applyMode, turnBody, markStreamStart, rememberTurn, body]
+  );
   // 在途流的两种处置：
   // - 脱钩（切换/新建会话，默认）：仅中止客户端订阅并落盘进度——服务端 StreamHub
   //   任务继续后台生成，回切时由重连探测无缝续接（页面刷新恢复同构）；
@@ -881,6 +923,7 @@ export function useChatSessionController(options: {
     handleChatSubmit,
     attachmentsUploading,
     handleRendererAction,
+    sendToolApprovalDecision,
     stopActiveStream,
     handleStop,
     handleSelectSessionSafe,

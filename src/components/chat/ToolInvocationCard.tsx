@@ -243,6 +243,29 @@ export function ToolInvocationCard({
   };
 
   if (matchedApprovalRule) {
+    // A1：服务端审批门挂起的调用（result 为 pending 信封）→ 只读等待态。
+    // 裁决入口在 ToolApprovalCard（注解卡，结构化上行）；本卡不再提供旧
+    // 自由文本批准按钮（旧按钮是「已执行后提示词回路」，对挂起调用语义错误）。
+    const suspendedPending =
+      tool.state === "result" &&
+      typeof tool.result === "object" &&
+      tool.result !== null &&
+      (tool.result as { pending?: unknown }).pending === true;
+    if (suspendedPending) {
+      // C-f：静态快照语义（无进行时动画）——历史记录里这是「挂起时的信封」，
+      // 执行结果以重发后的最新调用记录为准
+      return (
+        <div
+          data-testid="tool-approval-awaiting"
+          className="no-print mt-2 p-3 rounded-xl border text-xs bg-warning-soft text-warning-fg-strong border-warning-border"
+        >
+          <div className="flex items-center gap-2 font-medium">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{t("chat.toolApproval.suspendedSnapshot", { tool: tool.toolName })}</span>
+          </div>
+        </div>
+      );
+    }
     return renderApproval({
       title: matchedApprovalRule.title,
       riskLevel: matchedApprovalRule.riskLevel,

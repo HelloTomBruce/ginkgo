@@ -403,6 +403,17 @@ export const zh = {
   "chat.human.closed": "人工输入请求（已随对话推进关闭）",
   "chat.human.open": "需要你补充信息（{purpose}）",
   "chat.human.hint": "在对话中直接回复即可继续任务；如无法提供请明确说明，任务将如实收尾不虚构。",
+  "chat.toolApproval.open": "高危工具执行审批：{tool}",
+  "chat.toolApproval.closed": "工具审批（已随对话推进关闭）",
+  "chat.toolApproval.sent": "工具审批（裁决已提交，等待 AI 按结果继续）",
+  "chat.toolApproval.hint": "批准后 AI 将以相同参数重新发起该调用；拒绝请填写原因，AI 将调整方案或如实收尾。",
+  "chat.toolApproval.ruleRef": "命中审批规则：{ruleId}",
+  "chat.toolApproval.argsTitle": "调用参数",
+  "chat.toolApproval.awaitingBadge": "工具 [{tool}] 已挂起：等待你在审批卡上裁决",
+  "chat.toolApproval.suspendedSnapshot": "工具 [{tool}] 曾进入审批流（挂起快照）；执行结果以裁决后的最新调用记录为准",
+  "chat.toolApproval.msgApproved": "[工具审批] 我已批准 {tool} 的执行，请以相同参数重新发起该调用。",
+  "chat.toolApproval.msgRejected": "[工具审批] 我已拒绝 {tool} 的执行。原因：{reason}。请调整方案或如实说明受限，不要强行重试。",
+  "chat.toolApproval.rejectDefaultReason": "用户拒绝了此次执行",
 
   // ===== Markdown 渲染（P0 批次 3：MarkdownContent 代码块复制按钮）=====
   "chat.markdown.copy": "复制",
