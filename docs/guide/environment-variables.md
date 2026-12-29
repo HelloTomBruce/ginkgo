@@ -15,12 +15,17 @@
 | 变量 | 说明 | 默认值 |
 | --- | --- | --- |
 | `LLM_TASK_TIMEOUT_MS` | 单任务 wall-clock 上限（超时自动中止） | 600000（钳 30s–60min） |
-| `LLM_TASK_TOKEN_BUDGET` | 单任务累计 token 预算（超限写 `budget_exhausted` 终态并中止） | **不限制**（显式给 >0 值启用，钳 10k–5M；≤0 视为不限制） |
+| `LLM_TASK_TOKEN_BUDGET` | **单次运行（run）**累计 token 预算（超限写 `budget_exhausted` 终态并中止）。**B3-2 起缺省开启**：模型上下文窗口 × 2（钳 10k–5M）；显式 >0 覆盖缺省（同钳制）；**显式 ≤0 = 关闭**（恢复旧「不限制」行为）。⚠️ 计数为 per-run：`budget_exhausted` 后点「继续」的新 run 重置计数（每次人工续跑一份新额度）；跨 run「单任务累计」为已登记后续项 | 窗口 × 2（钳 10k–5M） |
 | `LLM_MAX_CONCURRENT_TASKS` | 进程级同时 running 任务数上限（超限返回 429） | 8（钳 1–64） |
 | `LLM_TOOL_OUTPUT_MAX_BYTES` | 单个工具结果进入模型上下文的字节上限（头尾保留截断） | 32768（钳 4KB–1MB） |
 | `LLM_TOOL_TIMEOUT_MS` | 工具统一执行超时兜底（仅对未自带超时的工具生效；超时抛 `ToolTimeoutError` 收敛为工具失败，模型可见可自纠）。非法值 / ≤0 视为未提供，回落缺省 | 90000（钳 5s–10min） |
 | `LLM_TOOL_APPROVAL`（别名 `HARNESS_TOOL_APPROVAL`） | 工具审批门执法档（A1 前置阻断）：显式 `off` 旁路审批门（本地开发摩擦开关，旁路留 `TOOL_APPROVAL_DISABLED` 遥测）；其余值/未设置 = 执法 | enforce |
 | `HARNESS_MCP_ENV_PASSTHROUGH` | **高危应急开关**：MCP stdio 子进程环境默认走白名单收口（宿主 API Key 等不进子进程）；显式 `1` 恢复全量透传（仅白名单破坏现存自建 server 时临时使用；白名单外依赖优先用 `mcp-servers.json` 的 `env` 字段显式补齐） | 0（白名单收口） |
+| `LLM_TIER_B_KEY` | **仅评测使用**（Tier B 真实模型评估，`pnpm eval:tier-b`）：专用评测 Key——不复用 `OPENAI_API_KEY`，防 CI 环境误触发真跑烧钱；未设置时评测自动跳过（`pnpm test` 全绿不受影响） | （未设置 = 跳过） |
+| `LLM_TIER_B_MODEL` | 仅评测使用：被测模型（缺省走 handler 缺省模型） | （未设置 = 缺省模型） |
+| `LLM_TIER_B_BASE_URL` | 仅评测使用：覆盖评测端点（如智谱/Kimi 网关；缺省走 handler 缺省端点） | （未设置 = 缺省端点） |
+| `LLM_TIER_B_ENABLED` | 仅评测使用：**二次开关**（显式 `1` 才真跑）——防导出了 Key 的开发机跑 `pnpm test` 时误触发真模型调用 | （未设置 = 仅结构校验） |
+| `LLM_TIER_B_BUDGET` | 仅评测使用：单次评测 token 预算（累计超限后剩余 case 跳过；脚本参数自读，不经 harness 配置） | （未设置 = 不限） |
 | `LLM_MAX_OUTPUT_TOKENS` | 每步输出 token 上限 | 16384（钳 1024–1000000） |
 | `LLM_MAX_STEPS` | 全局步数熔断上限 | execute 50 / plan 25（钳 1–150） |
 | `LLM_BUILD_MAX_STEPS` | execute/build 模式独立步数预算 | 50 |
@@ -30,7 +35,7 @@
 | `LLM_EXECUTE_MAX_STEPS` | execute 模式的旧名称，等价 `LLM_BUILD_MAX_STEPS`（保留兼容） | 50 |
 
 ::: tip 部署建议
-本地单人使用缺省不限制 token 预算即可；**多人或公网部署时建议显式设置 `LLM_TASK_TOKEN_BUDGET`**（如 `600000`），与 `LLM_TASK_TIMEOUT_MS`、`LLM_MAX_CONCURRENT_TASKS` 构成成本护栏三道闸。
+本地单人使用下 token 预算缺省已开启（窗口 × 2，B3-2）；**多人或公网部署时建议按租户规模显式设置 `LLM_TASK_TOKEN_BUDGET`**（如 `600000`），与 `LLM_TASK_TIMEOUT_MS`、`LLM_MAX_CONCURRENT_TASKS` 构成成本护栏三道闸。
 :::
 
 ## 任务存储与多副本

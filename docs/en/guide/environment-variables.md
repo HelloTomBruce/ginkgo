@@ -15,12 +15,17 @@ All variables are optional — configuration in the in-page **Settings** takes p
 | Variable | Description | Default |
 | --- | --- | --- |
 | `LLM_TASK_TIMEOUT_MS` | Wall-clock cap per task (auto-abort on timeout) | 600000 (clamped 30s–60min) |
-| `LLM_TASK_TOKEN_BUDGET` | Cumulative token budget per task (exceeded → `budget_exhausted` terminal state and abort) | **unlimited** (enable with an explicit >0 value, clamped 10k–5M; ≤0 means unlimited) |
+| `LLM_TASK_TOKEN_BUDGET` | Cumulative token budget **per run** (exceeded → `budget_exhausted` terminal state and abort). **Enabled by default since B3-2**: model context window × 2 (clamped 10k–5M); an explicit >0 value overrides the default (same clamping); **explicit ≤0 disables it** (restores the old "unlimited" behavior). ⚠️ Counting is per-run: resuming after `budget_exhausted` starts a new run with a fresh budget (each manual resume grants a new allowance); cross-run per-task accumulation is a registered follow-up | window × 2 (clamped 10k–5M) |
 | `LLM_MAX_CONCURRENT_TASKS` | Process-level cap on concurrently running tasks (over-limit returns 429) | 8 (clamped 1–64) |
 | `LLM_TOOL_OUTPUT_MAX_BYTES` | Byte cap on a single tool result entering model context (head/tail-preserving truncation) | 32768 (clamped 4KB–1MB) |
 | `LLM_TOOL_TIMEOUT_MS` | Unified tool execution timeout fallback (applies only to tools without their own timeout; on timeout raises `ToolTimeoutError` which is converged into a tool failure visible to the model). Invalid / non-positive values are treated as unset and fall back to the default | 90000 (clamped 5s–10min) |
 | `LLM_TOOL_APPROVAL` (alias `HARNESS_TOOL_APPROVAL`) | Tool approval gate enforcement tier (A1 front-blocking): explicit `off` bypasses the gate (local-dev friction switch; bypass emits `TOOL_APPROVAL_DISABLED` telemetry); any other value / unset = enforced | enforce |
 | `HARNESS_MCP_ENV_PASSTHROUGH` | **High-risk emergency switch**: MCP stdio child-process env defaults to whitelist scoping (host API keys etc. never enter child processes); explicit `1` restores full passthrough (only for temporary use when the whitelist breaks an existing self-built server; prefer the `env` field in `mcp-servers.json` for out-of-whitelist dependencies) | 0 (whitelist scoping) |
+| `LLM_TIER_B_KEY` | **Eval-only** (Tier B real-model eval, `pnpm eval:tier-b`): dedicated eval key — never reuse `OPENAI_API_KEY`, so CI environments cannot accidentally trigger costly runs; unset → the eval auto-skips (`pnpm test` stays green) | (unset = skip) |
+| `LLM_TIER_B_MODEL` | Eval-only: model under test (defaults to the handler's default model) | (unset = default model) |
+| `LLM_TIER_B_BASE_URL` | Eval-only: override the eval endpoint (e.g. Zhipu/Kimi gateways; defaults to the handler's default endpoint) | (unset = default endpoint) |
+| `LLM_TIER_B_ENABLED` | Eval-only: **second switch** (explicit `1` required to really run) — prevents dev machines with an exported key from accidentally triggering real-model calls via `pnpm test` | (unset = structural validation only) |
+| `LLM_TIER_B_BUDGET` | Eval-only: token budget for one eval run (remaining cases skip once exceeded; read by the eval script itself, not by harness config) | (unset = unlimited) |
 | `LLM_MAX_OUTPUT_TOKENS` | Output token cap per step | 16384 (clamped 1024–1000000) |
 | `LLM_MAX_STEPS` | Global step circuit-breaking cap | execute 50 / plan 25 (clamped 1–150) |
 | `LLM_BUILD_MAX_STEPS` | Independent step budget for execute/build mode | 50 |
@@ -30,7 +35,7 @@ All variables are optional — configuration in the in-page **Settings** takes p
 | `LLM_EXECUTE_MAX_STEPS` | Legacy name for execute mode, equivalent to `LLM_BUILD_MAX_STEPS` (kept for compatibility) | 50 |
 
 ::: tip Deployment advice
-For single-user local use, the default unlimited token budget is fine; **for multi-user or public deployments, set `LLM_TASK_TOKEN_BUDGET` explicitly** (e.g. `600000`), forming a three-gate cost guardrail together with `LLM_TASK_TIMEOUT_MS` and `LLM_MAX_CONCURRENT_TASKS`.
+For single-user local use, the token budget defaults to window × 2 (B3-2); **for multi-user or public deployments, set `LLM_TASK_TOKEN_BUDGET` explicitly** (e.g. `600000`), forming a three-gate cost guardrail together with `LLM_TASK_TIMEOUT_MS` and `LLM_MAX_CONCURRENT_TASKS`.
 :::
 
 ## Task Storage & Multi-Instance
