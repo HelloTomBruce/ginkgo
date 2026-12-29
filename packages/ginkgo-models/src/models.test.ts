@@ -6,6 +6,7 @@ import {
   getModelId,
   dedupeModels,
   ensureModelInList,
+  uniqueProviderId,
   isModelEnabled,
   getRecentModels,
   recordRecentModel,
@@ -358,3 +359,29 @@ describe("@ginkgolab/models", () => {
   });
 });
 
+
+describe("Provider 实例 id 避让 (uniqueProviderId)", () => {
+  it("base 空闲则原样返回", () => {
+    expect(uniqueProviderId("kimi", ["openai", "zhipuai"])).toBe("kimi");
+  });
+
+  it("base 被占用则追加序号后缀（同 preset 配置多份）", () => {
+    expect(uniqueProviderId("kimi", ["kimi"])).toBe("kimi-2");
+    expect(uniqueProviderId("kimi", ["kimi", "kimi-2"])).toBe("kimi-3");
+  });
+
+  it("existingIds 为空时恒返回 base", () => {
+    expect(uniqueProviderId("kimi", [])).toBe("kimi");
+  });
+
+  it("序号从 2 起连续递增，不产生空洞", () => {
+    const taken = ["kimi", "kimi-2", "kimi-4"];
+    expect(uniqueProviderId("kimi", taken)).toBe("kimi-3");
+  });
+
+  it("existingIds 不含 base 则原样返回", () => {
+    // 调用方契约：编辑模式必须先过滤自身 id 再传入，否则未在编辑的
+    // 条目也会被避让（见 SettingsModal handleSaveProviderForm 的 otherIds）
+    expect(uniqueProviderId("kimi", ["openai"])).toBe("kimi");
+  });
+});

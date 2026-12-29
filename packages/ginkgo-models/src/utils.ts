@@ -158,6 +158,26 @@ export function ensureModelInList(
   return dedupeModels([...list, trimmed]);
 }
 
+
+/**
+ * 生成不与现有配置冲突的 Provider 实例 id（同 preset 支持配置多份）：
+ * base 空闲则原样返回；被占用则追加序号后缀（kimi → kimi-2 → kimi-3…）。
+ *
+ * 背景：新增提供商表单此前直接以 preset id 作为实例 id，saveProvider 按
+ * id 匹配到已有条目整条替换——同一提供商第二次配置会覆盖第一次。
+ *
+ * 注意：base 须非空（空串调用点自行兜底，如 `custom-${Date.now()}`）；
+ * 编辑模式调用方必须先从 existingIds 排除自身，否则原样保存也会被避让
+ * 成新条目（当前 UI 不开放改 id，该路径不可达）。
+ */
+export function uniqueProviderId(base: string, existingIds: string[]): string {
+  const taken = new Set(existingIds);
+  if (!taken.has(base)) return base;
+  let n = 2;
+  while (taken.has(`${base}-${n}`)) n += 1;
+  return `${base}-${n}`;
+}
+
 /** 判断模型是否在快捷选择器中启用（缺省为 true） */
 export function isModelEnabled(m: ModelDefinition | null | undefined): boolean {
   if (!m) return false;

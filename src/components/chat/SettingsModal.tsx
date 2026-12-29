@@ -69,6 +69,7 @@ import {
   getModelId,
   normalizeModel,
   dedupeModels,
+  uniqueProviderId,
   resolveProviderGroupLabel,
 } from "@/lib/llmProviders";
 import { useProviderCatalog } from "@/hooks/useProviderCatalog";
@@ -900,13 +901,15 @@ export function SettingsModal({
     setFormModels(dedupeModels(p.models || []));
   };
 
-  // 打开新建 Provider
+  // 打开新建 Provider（id/name 避让已有条目——同 preset 支持配置多份，
+  // 否则 saveProvider 按 id 匹配会整条覆盖第一次的配置）
   const startAdding = () => {
     setIsAddingNew(true);
     setEditingProvider(null);
     setAddMode("preset");
+    const existingIds = (providers ?? []).map((p) => p.id);
     const defaultPreset = LLM_PROVIDER_PRESETS[0];
-    setFormId(defaultPreset.id);
+    setFormId(uniqueProviderId(defaultPreset.id, existingIds));
     setFormName(defaultPreset.name);
     setFormType("builtin");
     setFormPresetId(defaultPreset.id);
@@ -917,11 +920,12 @@ export function SettingsModal({
     setFormModels(defaultPreset.models);
   };
 
-  // 预设选择变化
+  // 预设选择变化（id/name 避让已有条目——同 preset 可配多份）
   const handlePresetSelect = (presetId: string) => {
     const matched = presets.find((p) => p.id === presetId) || findPreset(presetId);
     if (!matched) return;
-    setFormId(matched.id);
+    const existingIds = (providers ?? []).map((p) => p.id);
+    setFormId(uniqueProviderId(matched.id, existingIds));
     setFormName(matched.name);
     setFormPresetId(matched.id);
     setFormBaseURL(matched.baseURL);
@@ -933,7 +937,12 @@ export function SettingsModal({
   const handleSaveProviderForm = () => {
     if (!onSaveProvider) return;
 
-    const finalId = formId.trim() || `custom-${Date.now()}`;
+    // id 兜底避让：与「其它条目」冲突时追加序号（编辑模式排除自身），
+    // 防手输已占用 id / 并发撞车导致的静默覆盖
+    const otherIds = (providers ?? [])
+      .filter((p) => p.id !== editingProvider?.id)
+      .map((p) => p.id);
+    const finalId = uniqueProviderId(formId.trim() || `custom-${Date.now()}`, otherIds);
     const finalName = formName.trim() || finalId;
     const finalModels = dedupeModels(formModels.length > 0 ? formModels : ["default-model"]);
 
@@ -1096,7 +1105,8 @@ export function SettingsModal({
                             setAddMode("preset");
                             setFormType("builtin");
                             const defaultPreset = LLM_PROVIDER_PRESETS[0];
-                            setFormId(defaultPreset.id);
+                            setFormId(uniqueProviderId(defaultPreset.id, (providers ?? []).map((p) => p.id)));
+                            setFormPresetId(defaultPreset.id);
                             setFormName(defaultPreset.name);
                             setFormBaseURL(defaultPreset.baseURL);
                             setFormProtocol(defaultPreset.protocol);
@@ -1115,7 +1125,7 @@ export function SettingsModal({
                           onClick={() => {
                             setAddMode("custom");
                             setFormType("custom");
-                            setFormId("custom-gateway");
+                            setFormId(uniqueProviderId("custom-gateway", (providers ?? []).map((p) => p.id)));
                             // 默认显示名是写入 Provider 配置的持久化数据（非界面文案），不做词条化
                             setFormName("自定义网关");
                             setFormBaseURL("https://gateway.example/v1");
@@ -1136,19 +1146,28 @@ export function SettingsModal({
                     <div className="text-xs text-muted-foreground">
                       {isAddingNew && addMode === "preset" && t("settings.providerForm.presetDesc")}
                       {isAddingNew && addMode === "custom" && t("settings.providerForm.customDesc")}
-                      {!isAddingNew && (
-                        <div className="flex items-center gap-2 font-semibold text-foreground-strong text-sm">
-                          <span>{editingProvider?.name}</span>
-                          {editingProvider?.type === "custom" && (
-                            <span className="text-2xs px-1.5 py-0.5 rounded bg-surface-raised border border-border-subtle text-foreground-faint">
-                              {t("modelSwitcher.custom")}
-                            </span>
-                          )}
-                        </div>
-                      )}
                     </div>
 
                     {/* 表单字段 */}
+
+                    {/* 名称：全模式可编辑（同提供商配置多份时靠它区分），默认=提供商名称 */}
+                    <div>
+                      <label className="block text-muted-foreground mb-1 font-medium flex items-center justify-between">
+                        <span>{t("settings.providerForm.nameLabel")}</span>
+                        {!isAddingNew && editingProvider?.type === "custom" && (
+                          <span className="text-2xs px-1.5 py-0.5 rounded bg-surface-raised border border-border-subtle text-foreground-faint">
+                            {t("modelSwitcher.custom")}
+                          </span>
+                        )}
+                      </label>
+                      <input
+                        type="text"
+                        value={formName}
+                        onChange={(e) => setFormName(e.target.value)}
+                        placeholder={t("settings.providerForm.namePlaceholder")}
+                        className="w-full p-2.5 rounded-lg border border-border bg-card text-xs"
+                      />
+                    </div>
                     {isAddingNew && addMode === "preset" && (
                       <div>
                         <label className="block text-muted-foreground mb-1 font-medium">
@@ -1195,31 +1214,17 @@ export function SettingsModal({
                     )}
 
                     {isAddingNew && addMode === "custom" && (
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-muted-foreground mb-1 font-medium">
-                            Provider ID
-                          </label>
-                          <input
-                            type="text"
-                            value={formId}
-                            onChange={(e) => setFormId(e.target.value)}
-                            placeholder={t("settings.providerForm.idPlaceholder")}
-                            className="w-full p-2.5 rounded-lg border border-border bg-card font-mono text-xs"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-muted-foreground mb-1 font-medium">
-                            {t("settings.providerForm.nameLabel")}
-                          </label>
-                          <input
-                            type="text"
-                            value={formName}
-                            onChange={(e) => setFormName(e.target.value)}
-                            placeholder={t("settings.providerForm.namePlaceholder")}
-                            className="w-full p-2.5 rounded-lg border border-border bg-card text-xs"
-                          />
-                        </div>
+                      <div>
+                        <label className="block text-muted-foreground mb-1 font-medium">
+                          Provider ID
+                        </label>
+                        <input
+                          type="text"
+                          value={formId}
+                          onChange={(e) => setFormId(e.target.value)}
+                          placeholder={t("settings.providerForm.idPlaceholder")}
+                          className="w-full p-2.5 rounded-lg border border-border bg-card font-mono text-xs"
+                        />
                       </div>
                     )}
 
@@ -1386,7 +1391,11 @@ export function SettingsModal({
                               />
                               <div className="min-w-0">
                                 <div className="flex items-center gap-1.5">
-                                  <span className="font-semibold text-foreground text-xs truncate">
+                                  {/* 同 preset 多实例时靠 id 区分（悬停可见） */}
+                                  <span
+                                    className="font-semibold text-foreground text-xs truncate"
+                                    title={p.id}
+                                  >
                                     {p.name}
                                   </span>
                                   {p.type === "custom" && (
