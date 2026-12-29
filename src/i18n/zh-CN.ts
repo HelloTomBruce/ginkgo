@@ -592,6 +592,12 @@ export const zh = {
 
   // ===== 引擎调度面板（P0 批次 5b：EngineSettings）=====
   "settings.engine.title": "Harness 引擎调度与韧性配置",
+  "settings.usage.title": "用量（近 24 小时）",
+  "settings.usage.tokens": "Token 消耗",
+  "settings.usage.cost": "成本（美元）",
+  "settings.usage.window": "本机统计 · 24 小时滚动窗口",
+  "settings.usage.disabled": "成本台账未启用——配置 LLM_TENANT_TOKEN_LIMIT 等配额变量（或由部署方注入成本台账）后，此处展示 24h 用量统计。",
+  "settings.usage.failed": "用量读取失败（服务不可达）",
   "settings.engine.subtitle": "调控 Harness-Core 编排引擎的请求超时、重试退避、思考循环步数上限及语法智能自愈策略。",
   "settings.engine.presetLabel": "快速推荐档位：",
   "settings.engine.presetStandard": "标准均衡（默认）",

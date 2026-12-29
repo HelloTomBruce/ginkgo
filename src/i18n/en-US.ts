@@ -591,6 +591,12 @@ export const en: Messages = {
 
   // ===== Engine settings panel (P0 batch 5b: EngineSettings) =====
   "settings.engine.title": "Harness engine scheduling & resilience",
+  "settings.usage.title": "Usage (last 24 hours)",
+  "settings.usage.tokens": "Tokens",
+  "settings.usage.cost": "Cost (USD)",
+  "settings.usage.window": "Local stats · 24h rolling window",
+  "settings.usage.disabled": "Cost ledger is not enabled — configure quota variables like LLM_TENANT_TOKEN_LIMIT (or have the deployment inject a ledger) to see 24h usage here.",
+  "settings.usage.failed": "Failed to read usage (service unreachable)",
   "settings.engine.subtitle": "Tune the Harness-Core orchestration engine's request timeouts, retry backoff, thinking-loop step limit, and syntax self-healing policy.",
   "settings.engine.presetLabel": "Quick presets:",
   "settings.engine.presetStandard": "Standard (default)",

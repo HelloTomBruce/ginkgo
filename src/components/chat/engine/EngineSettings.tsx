@@ -10,6 +10,7 @@ import {
 import { useHarnessSettings } from "@/hooks/useHarnessSettings";
 import { Switch } from "@ginkgolab/components/ui/switch";
 import { useLocale } from "@/i18n";
+import { UsagePanel } from "./UsagePanel";
 
 export interface EngineSettingsProps {
   maxSteps?: string;
@@ -289,6 +290,8 @@ export function EngineSettings({
           )}
         </div>
       </div>
+      {/* B3-1：24h 用量（成本台账死接口激活，详设 track-b-plan.md §3.1） */}
+      <UsagePanel />
     </div>
   );
 }
