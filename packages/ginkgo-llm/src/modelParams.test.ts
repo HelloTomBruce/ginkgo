@@ -2,8 +2,13 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { newRunId, type TelemetrySink } from "@ginkgolab/harness-core";
 import { resolveTurnParams, type ResolveTurnParamsDeps } from "./modelParams";
+import type { ModelCatalog } from "@ginkgolab/models";
 
 const telemetry: TelemetrySink = { emit: () => {} };
+/** 测试 catalog：固定 128k 窗口（缺省预算 = 256k，B3-2） */
+const testModelCatalog: ModelCatalog = {
+  resolveContextWindow: () => 128_000,
+} as unknown as ModelCatalog;
 
 function makeDeps(toolTimeoutMs?: number | string): ResolveTurnParamsDeps {
   return {
@@ -16,6 +21,7 @@ function makeDeps(toolTimeoutMs?: number | string): ResolveTurnParamsDeps {
     sanitizedMessages: [],
     clientAppId: "general",
     defaultAppId: "general",
+    modelCatalog: testModelCatalog,
     telemetry,
     runId: newRunId(),
   };

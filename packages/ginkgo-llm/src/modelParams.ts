@@ -17,6 +17,9 @@ import type {
   AnalyzeRequestBody,
   AuthContext,
 } from "./contracts";
+// S3：ModelCatalog 经 harness-core 现成 re-export 取（内核链 llm→harness-core
+// →models 既有声明边），不新增 llm→models 发布依赖
+import type { ModelCatalog } from "@ginkgolab/harness-core";
 import { normalizeCustomHeaders } from "./customHeaders";
 import { mergeAuthoritativeTurn, normalizeTurn, type NormalizedTurn } from "./turnMode";
 import { inlineChatAttachments } from "./attachments";
@@ -31,6 +34,14 @@ export type ProviderOptionsMap = Record<string, Record<string, LlmJsonValue>>;
 
 /** 工具统一执行超时兜底缺省值（毫秒；与文档 LLM_TOOL_TIMEOUT_MS 缺省一致，改值单点在此） */
 const DEFAULT_TOOL_TIMEOUT_MS = 90_000;
+
+/**
+ * B3-2 缺省任务 token 预算的窗口倍率：缺省 = 模型上下文窗口 × 2。
+ * 依据：单步输入受投影治理压制在窗口内，2× 允许约两倍窗口的净累积输出与
+ * 工具消耗；过紧会误杀合法长任务（系数决策 DEC-1798536845885，可检索副本
+ * 同步在 docs/track-b-plan.md §3.2 与任务板 TASK-166 决策记录）。
+ */
+export const TASK_TOKEN_BUDGET_WINDOW_FACTOR = 2;
 
 /** 本轮模型参数与模型链（凭证、能力判定、预算、韧性、链） */
 export interface TurnParams {
@@ -74,6 +85,8 @@ export interface ResolveTurnParamsDeps {
   resolveWorkspaceAttachment?: AnalyzeHandlerOptions["resolveWorkspaceAttachment"];
   /** 来源 C（会话态合议，可选注入）：宿主权威轮次档位解析器（elevate-only，见 mergeAuthoritativeTurn） */
   resolveAuthoritativeTurn?: AnalyzeHandlerOptions["resolveAuthoritativeTurn"];
+  /** 模型元数据注册表（B3-2 缺省预算的窗口来源；handler 必有实例） */
+  modelCatalog: ModelCatalog;
   telemetry: TelemetrySink;
   runId: RunId;
 }
@@ -93,6 +106,7 @@ export async function resolveTurnParams(deps: ResolveTurnParamsDeps): Promise<Tu
     sessionIdForEvents,
     noApiKeyMessage,
     resolveWorkspaceAttachment,
+    modelCatalog,
     telemetry,
     runId,
   } = deps;
@@ -283,22 +297,40 @@ export async function resolveTurnParams(deps: ResolveTurnParamsDeps): Promise<Tu
       : defaultMaxSteps;
   const maxSteps = Math.min(Math.max(Math.round(rawMaxSteps), 1), 150);
 
-  // WS-3 任务累计 token 预算(prompt+completion 总和):缺省不限制(null)。
-  // 客户端 budgetTokens 或 env LLM_TASK_TOKEN_BUDGET 显式给出 >0 值才启用限额
-  // (钳制 10k–5M),超限即终态+中止;显式给 ≤0 视为不限制(显式逃逸口)。
+  // WS-3 任务累计 token 预算(prompt+completion 总和)：B3-2 起**缺省开启宽预算**
+  // = 模型上下文窗口 × 2（详设 track-b-plan.md §3.2——覆盖多步任务的累积输入，
+  // catalog 兜底默认窗口保证预算永可知）。优先级：客户端 budgetTokens 显式 >
+  // env LLM_TASK_TOKEN_BUDGET 显式 > 缺省宽预算；**显式 ≤0 = 关闭**（逃生舱保留，
+  // 行为同现状的不限制）。启用值钳 10k–5M，超限即终态+中止（resumable 可恢复）。
+  // ⚠️ 语义口径（评审 C4 如实化）：计数是 **per-run**（finishStage 闭包局部），
+  // resumable 恢复 run 从 0 重算（= 每次人工续跑获得一份新预算）——「单任务
+  // 累计」的跨 run 语义需 taskStore 级状态，登记为后续项。clientHint 有意
+  // 不传入（S1）：预算是服务端护栏，不信任客户端可自抬的窗口声明。
   const envTokenBudgetRaw = process.env.LLM_TASK_TOKEN_BUDGET;
   const envTokenBudget = Number(envTokenBudgetRaw);
   const parsedTokenBudget = Number(clientBudgetTokens);
-  const rawTokenBudget =
+  const explicitBudget =
     Number.isFinite(parsedTokenBudget) && clientBudgetTokens !== undefined && clientBudgetTokens !== ""
       ? parsedTokenBudget
       : envTokenBudgetRaw !== undefined && Number.isFinite(envTokenBudget)
         ? envTokenBudget
-        : null;
+        : undefined;
+  const clampTokenBudget = (v: number): number =>
+    Math.min(Math.max(Math.round(v), 10_000), 5_000_000);
   const taskTokenBudget =
-    rawTokenBudget !== null && rawTokenBudget > 0
-      ? Math.min(Math.max(Math.round(rawTokenBudget), 10_000), 5_000_000)
-      : null;
+    explicitBudget !== undefined
+      ? explicitBudget > 0
+        ? clampTokenBudget(explicitBudget)
+        : null // 显式 ≤0 = 关闭（逃生舱）
+      : // S2 缺省分支下限放宽为窗口本身（10k 绝对下限会把合法小窗模型钳到
+        // 数倍窗口的预算=误杀；2× 与窗口取大者）
+        Math.min(
+          Math.max(
+            Math.round(modelCatalog.resolveContextWindow(model) * TASK_TOKEN_BUDGET_WINDOW_FACTOR),
+            Math.round(modelCatalog.resolveContextWindow(model))
+          ),
+          5_000_000
+        );
 
   // 工具执行统一超时兜底（T2）：客户端 toolTimeoutMs 优先，其次 LLM_TOOL_TIMEOUT_MS，
   // 缺省 90000ms（钳 5s–10min）。仅作用于**未声明 hasOwnTimeout 的工具**——

@@ -142,6 +142,7 @@ export function createAnalyzeHandler(
         noApiKeyMessage,
         resolveWorkspaceAttachment: opts.resolveWorkspaceAttachment,
         resolveAuthoritativeTurn: opts.resolveAuthoritativeTurn,
+        modelCatalog,
         telemetry,
         runId,
       });

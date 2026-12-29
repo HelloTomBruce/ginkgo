@@ -1020,11 +1020,11 @@ describe("成本预算与并发准入（WS-3）", () => {
     expect(text).toContain('"termination":"natural"');
   });
 
-  it("缺省不配置预算：任意累计用量都不熔断(不限制),也不中止 provider", async () => {
+  it("B3-2 缺省宽预算 = 模型窗口 × 2：超缺省即熔断（预算缺省开启后的新语义）", async () => {
     vi.mocked(streamText).mockImplementation((opts) =>
       streamResult({
         onStart: () => {
-          // 单步即远超旧缺省 600k：缺省(无预算)必须放行
+          // 单步累计 1.2M tokens，远超缺省预算（默认模型窗口 128k × 2 = 256k）
           opts.onStepFinish?.({
             stepType: "tool-result",
             toolCalls: [],
@@ -1042,10 +1042,35 @@ describe("成本预算与并发准入（WS-3）", () => {
       makeRequest({ messages: [], apiKey: "k", sessionId: "sess_no_budget" })
     );
     const text = await res.text();
+    expect(text).toContain("budget_exhausted");
+    expect(text.split('"termination":"budget_exhausted"')).toHaveLength(2); // 恰 1 次
+    const abortedSignal = vi.mocked(streamText).mock.calls[0][0].abortSignal;
+    expect(abortedSignal?.aborted).toBe(true); // 熔断须中止 provider（评审 N3 补回）
+  });
+
+  it("B3-2 缺省宽预算内的小用量不熔断（256k 以内正常收尾）", async () => {
+    vi.mocked(streamText).mockImplementation((opts) =>
+      streamResult({
+        onStart: () => {
+          opts.onStepFinish?.({
+            stepType: "tool-result",
+            toolCalls: [],
+            finishReason: "stop",
+            text: "完成",
+            usage: { inputTokens: 100_000, outputTokens: 50_000 },
+          } as never);
+          opts.onFinish?.({ usage: { inputTokens: 100_000 } } as never);
+        },
+      }) as never
+    );
+
+    const POST = createAnalyzeHandler({ resolveAppTools: async () => ({}) });
+    const res = await POST(
+      makeRequest({ messages: [], apiKey: "k", sessionId: "sess_small_usage" })
+    );
+    const text = await res.text();
     expect(text).not.toContain("budget_exhausted");
     expect(text).toContain('"termination":"natural"');
-    const passedSignal = vi.mocked(streamText).mock.calls[0][0].abortSignal;
-    expect(passedSignal?.aborted).toBe(false);
   });
 
   it("显式 ≤0 视为不限制(逃逸口):env=0 时大用量不熔断", async () => {
