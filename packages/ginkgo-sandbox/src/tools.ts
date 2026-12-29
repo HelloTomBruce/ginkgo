@@ -21,13 +21,24 @@ export type { SandboxPermission };
 const execAsync = promisify(exec);
 
 const DANGEROUS_COMMAND_PATTERNS = [
+  // —— 基线六条（既有）——
   /\brm\s+-[rf]{1,2}\s+(\/|~|\$HOME|\.\.)(\s|$)/i,
   /\bmkfs\b/i,
   /\bshutdown\b/i,
   /\breboot\b/i,
   /\bdd\s+if=/i,
   /\b:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;/i, // fork bomb
-];
+  // —— A4-3 扩容（详设 security-track-a-plan.md §4③；定位仍是 UX 层词法拦截，
+  // 硬约束 = 沙箱目录监狱 + 审批门 + 沙箱边界，每条附拦截理由）——
+  // 递归删除裸当前/上级目录或通配符（rm -rf . / rm -rf .. / rm -rf *）
+  /\brm\s+-[a-zA-Z]*r[a-zA-Z]*\s+(\.|\.\.|\*)(\s|$)/,
+  // 管道执行远端脚本（curl|wget … | sh/bash/zsh/dash/ksh，含 sudo 提权）
+  /\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(ba|z|da|k)?sh\b/i,
+  // 全盘 find 删除（find / … -delete）
+  /\bfind\s+\/\s+[^;]*-delete\b/,
+  // 全盘递归放开权限（chmod -R 777 /）
+  /\bchmod\s+-R\s+777\s+\/(\s|$)/,
+] as const;
 
 const DEFAULT_IGNORE_PATTERNS = new Set([
   ".git",
@@ -224,6 +235,29 @@ function buildEditFileTool({ workspaceDir }: SandboxToolDeps) {
           };
         }
 
+        // A4-2 唯一性校验（详设 security-track-a-plan.md §4②）：description 承诺
+        // 「target 需唯一匹配」——多命中时静默替换首个是误改面，拒绝并列出命中数
+        // 与首次行号（Actionable Error 形态，模型可自行扩大上下文重试）。
+        // indexOf 循环计数（评审 Nit：split 会拷贝整个超长文件，双倍内存）
+        let occurrences = 0;
+        let firstIndex = -1;
+        let searchFrom = 0;
+        for (;;) {
+          const hit = original.indexOf(target, searchFrom);
+          if (hit === -1) break;
+          occurrences += 1;
+          if (firstIndex === -1) firstIndex = hit;
+          searchFrom = hit + target.length;
+        }
+        if (occurrences > 1) {
+          const firstLine = original
+            .slice(0, firstIndex)
+            .split("\n").length;
+          return {
+            error: `替换失败：target 在文件 "${targetPath}" 中命中 ${occurrences} 处（首次于第 ${firstLine} 行）。edit_file 要求 target 唯一匹配——请扩大 target 的上下文使其唯一后重试`,
+          };
+        }
+
         const updated = original.replace(target, replacement);
         // 变更前快照（原文已在手，免二次读盘）
         const checkpointed = await recordFileCheckpoint(
@@ -290,10 +324,18 @@ function buildCheckpointTool({ workspaceDir }: SandboxToolDeps) {
 
 function buildRunCommandTool({ workspaceDir, extraEnv }: SandboxToolDeps) {  return zodTool({
     description:
-      "在当前工作区目录下执行终端 Shell 命令（如构建、安装、代码检查、运行脚本等）。具有命令安全拦截与 30s 超时防护。读写文件内容请优先用 read_file/write_file/edit_file 工具，不要借 shell 命令绕行；高危破坏性命令会被安全策略拦截。",
+      "在当前工作区目录下执行终端 Shell 命令（如构建、安装、代码检查、运行脚本等）。具有已知高危命令形态的词法层拦截与缺省 30s 超时防护（上限 10 分钟）。读写文件内容请优先用 read_file/write_file/edit_file 工具，不要借 shell 命令绕行；未识别的高危形态依赖审批门与沙箱边界兜底，请勿尝试破坏性操作。",
     inputSchema: z.object({
       command: z.string().describe("要执行的 Shell 命令行"),
-      timeoutMs: z.number().int().positive().optional().describe("超时毫秒数，默认 30,000ms"),
+      timeoutMs: z
+        .number()
+        .int()
+        .positive()
+        // A4-3 上限钳制（详设 §4③）：本工具 hasOwnTimeout 会跳过平台统一超时
+        // 兜底——不钳上限则模型可传任意大值，失控面无界
+        .max(600_000, "timeoutMs 上限 600000（10 分钟）")
+        .optional()
+        .describe("超时毫秒数，默认 30,000ms，上限 600,000ms"),
     }),
     execute: async ({ command, timeoutMs = 30000 }) => {
       // 安全拦截高危破坏指令
