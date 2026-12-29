@@ -1433,11 +1433,17 @@ export async function verifyTarball(appRoot, options = {}) {
         );
       } else {
         const declaredKeys = Object.keys(tp);
+        // C1/A5 口径（DEC 语义对齐）：toolPermissions 是「权限上限声明」——
+        // 实际装配随档位（plan readonly 收敛出 request_build_permission）与
+        // 配置（web_search 需搜索后端）变化，「声明 ⊇ 装配」的冗余声明合法。
+        // 故本方向降级 warn（保留 typo 提示价值，不阻断）；反向（装配了
+        // 未声明）仍为 error——那是 default deny 下真被剥离的缺失。
         for (const name of declaredKeys) {
           if (!toolNames.includes(name)) {
-            error(
+            warn(
               "tarball.tools",
-              `toolPermissions 声明了工具 "${name}"，但 getTools 实际装配面没有——声明了装配不出来，模型侧工具缺失`
+              `toolPermissions 声明了工具 "${name}"，但本轮（build 档）未装配——` +
+                "可能为条件装配（档位收敛/配置依赖），冗余声明无害；若为拼写错误请修正声明"
             );
           }
         }
