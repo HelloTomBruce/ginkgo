@@ -20,7 +20,14 @@ export const generalManifest: AppManifest = {
    * 不是权限缺省（C10/F6.8），本声明是「最小集公示」而非「豁免依赖」；
    * 种子豁免下零运行时变化，纯审计对齐。
    */
-  permissions: ["workspace.read", "workspace.write", "shell.execute", "network.outbound"],
+  permissions: [
+    "workspace.read",
+    "workspace.write",
+    "shell.execute",
+    "network.outbound",
+    // A3：通用助手消费已启用 MCP 工具面（信任通道声明即生效，详设 security-track-a-plan.md §3）
+    "mcp.tools",
+  ],
   /** 平台版本契约（W1）：针对宿主应用 API 0.3.x（PLATFORM_APP_API_VERSION，
    *  非 npm 产品版本）+ 客户端 ABI 2 构建与验证 */
   engines: { platform: ">=0.3.0 <0.4.0" },

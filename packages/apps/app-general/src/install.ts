@@ -1,4 +1,5 @@
 import { defineApp, type AppPackageDefinition, type ExecutionPolicy } from "@ginkgolab/app-sdk";
+import { suggestedToolPermissions } from "@ginkgolab/app-kit";
 import { generalManifest } from "./manifestMeta";
 import { generalClientData } from "./clientContract";
 import { buildGeneralSystemPrompt } from "./prompt";
@@ -57,6 +58,13 @@ export const generalInstallPackage: AppPackageDefinition = defineApp({
       return buildGeneralSystemPrompt(ctx, { hasSearch: Boolean(search) });
     },
     getTools: getGeneralTools,
+    // A5/R6 旗舰演练：strict default-deny 的映射补齐——kit 静态建议快照（L0
+    // `KIT_SUGGESTED_TOOL_PERMISSIONS`，与 dev 形态 index.ts 同源同值）。
+    // 语义边界（评审 R2 修正）：信任通道（platform-seed）在 gateAppTools 直接
+    // 短路、不读映射——映射的真实执法面是 **third-party 判定**（升级为第三方
+    // 安装形态或 grants 判定时生效）与「映射完整性声明」。platform-seed 豁免
+    // 自此降级为「安装面免握手」，不再作为工具面判定的唯一防线。
+    toolPermissions: suggestedToolPermissions,
     dispatchAction: dispatchGeneralAction,
     // actionName → ExecutionPolicy（F4.9；Plan 档未登记动作一律 policy-missing
     // 拒，Build 档按 grants/approval 判定）：

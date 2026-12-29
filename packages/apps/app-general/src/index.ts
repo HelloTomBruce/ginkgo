@@ -1,4 +1,5 @@
 import type { AppPackageDefinition } from "@ginkgolab/app-sdk";
+import { KIT_SUGGESTED_TOOL_PERMISSIONS } from "@ginkgolab/app-sdk";
 import { generalManifest, generalClient } from "./manifest";
 import { buildGeneralSystemPrompt } from "./prompt";
 
@@ -9,6 +10,9 @@ export const generalAppPackage: AppPackageDefinition = {
   client: generalClient,
   server: {
     buildSystemPrompt: buildGeneralSystemPrompt,
+    // R6 双形态一致：toolPermissions 与 install 形态同源（L0 快照，两面合法可达）。
+    // 本形态不 import app-kit（node 侧聚合器，会破坏客户端 bundle 边界）。
+    toolPermissions: KIT_SUGGESTED_TOOL_PERMISSIONS,
     needsWorkspace: true,
     requiresDataTools: false,
     requiredCapabilities: ["workspace_sandbox", "filesystem", "bash", "browser", "diagram"],
