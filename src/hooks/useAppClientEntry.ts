@@ -49,7 +49,59 @@ function hasAnyRuntimeExport(
   );
 }
 
+/**
+ * C3 dev 期降级告警（详设 track-c-plan.md §3）：三类确定性检测——
+ * ① 嵌套形态（唯一键且值为对象 = 包了一层再导出，最高频踩坑）；
+ * ② 白名单外的未知导出键（拼写错误/词汇漂移）；
+ * ③ 契约声明了插槽但导出缺失（declaredRuntimeSlots 由调用方从 client
+ *    契约投影传入）。
+ */
+function warnOnSuspiciousExports(
+  appId: string,
+  mod: AppClientRuntimeExports,
+  declaredRuntimeSlots?: string[]
+): void {
+  const keys = Object.keys(mod as Record<string, unknown>);
+  const knownKeys = keys.filter(
+    (k) => k in CLIENT_RUNTIME_KEYS && (mod as Record<string, unknown>)[k] !== undefined
+  );
+  // R2：唯一键**不在插槽白名单**且值为对象（排除合法对象/数组型插槽如
+  // uiSpecLibrary/approvalRules 的单导出轻插件）才算嵌套嫌疑
+  const isSuspiciousNesting =
+    keys.length === 1 &&
+    !keys.some((k) => k in CLIENT_RUNTIME_KEYS) &&
+    typeof (mod as Record<string, unknown>)[keys[0]] === "object" &&
+    !Array.isArray((mod as Record<string, unknown>)[keys[0]]);
+  if (isSuspiciousNesting) {
+    const only = keys[0];
+    const value = (mod as Record<string, unknown>)[only];
+    console.warn(
+      `[client-entry] 应用 [${appId}] 疑似嵌套导出：唯一顶层键 "${only}" 的值是对象。` +
+        "宿主按顶层键读取插槽——请改为顶层平铺 named export（如 export { X as WorkspaceComponent }），" +
+        "否则插槽将静默回落通用视图。实际内层键：" +
+        Object.keys(value as Record<string, unknown>).join(", ")
+    );
+  }
+  const unknownKeys = keys.filter((k) => !(k in CLIENT_RUNTIME_KEYS));
+  if (unknownKeys.length > 0) {
+    console.warn(
+      `[client-entry] 应用 [${appId}] 存在插槽词汇外的导出键：${unknownKeys.join(", ")}` +
+        `（合法键：${Object.keys(CLIENT_RUNTIME_KEYS).join(", ")}）——宿主不会消费它们`
+    );
+  }
+  for (const slot of declaredRuntimeSlots ?? []) {
+    if ((mod as Record<string, unknown>)[slot] === undefined) {
+      console.warn(
+        `[client-entry] 应用 [${appId}] 契约声明了插槽 ${slot}，但 IIFE 导出缺失——` +
+          "该插槽将静默回落通用视图（请检查 clientRuntime 导出）"
+      );
+    }
+  }
+}
+
 const moduleCache = new Map<string, AppClientRuntimeExports>();
+/** C3 告警一次性门：同应用只 warn 一次（切换/StrictMode 双调不重复） */
+const warnedApps = new Set<string>();
 const inflight = new Map<string, Promise<AppClientRuntimeExports | null>>();
 
 async function loadClientModule(
@@ -135,7 +187,13 @@ async function loadClientModule(
  */
 export function useAppClientEntry(
   appId: string | undefined,
-  clientEntry: string | undefined
+  clientEntry: string | undefined,
+  /**
+   * C3 dev 期降级告警（详设 track-c-plan.md §3）：调用方从 client 契约投影的
+   * **期望运行时插槽键**（如 workspaceMount 声明 → "WorkspaceComponent"）。
+   * 加载 ready 后对比实际导出键：声明缺失 → warn；生产构建静默。
+   */
+  opts?: { declaredRuntimeSlots?: string[] }
 ): {
   runtimeModule: AppClientRuntimeExports | null;
   WorkspaceComponent: ComponentType<AppWorkspaceProps> | null;
@@ -167,7 +225,31 @@ export function useAppClientEntry(
       if (hasAnyRuntimeExport(mod)) {
         setRuntimeModule(mod!);
         setState("ready");
+        // C3 dev 期降级告警（详设 track-c-plan.md §3）：三类确定性检测，
+        // 生产构建静默（NODE_ENV 判定）——静态档由 ginkgo app verify 兜底。
+        // R3 显式决策：opts 不进依赖数组（moduleCache 使重触发无意义，且
+        // ChatDashboard 每渲染新数组字面量会把 effect 变成每渲染重跑）——
+        // 首次加载闭包的声明投影足够（声明面不随渲染变化）。变更此数组前
+        // 先把调用方 opts 用 useMemo 稳定化。
+        if (
+          process.env.NODE_ENV !== "production" &&
+          !warnedApps.has(appId)
+        ) {
+          warnedApps.add(appId);
+          warnOnSuspiciousExports(appId, mod!, opts?.declaredRuntimeSlots);
+        }
       } else {
+        // 嵌套导出的插件落到本分支（无白名单键 = 无可用插槽）——C3 检测
+        // 在此给出「为什么」的诊断（正向 ready 分支的检测只覆盖有可用键的）
+        if (
+          process.env.NODE_ENV !== "production" &&
+          mod &&
+          Object.keys(mod as Record<string, unknown>).length > 0 &&
+          !warnedApps.has(appId)
+        ) {
+          warnedApps.add(appId);
+          warnOnSuspiciousExports(appId, mod, opts?.declaredRuntimeSlots);
+        }
         setRuntimeModule(null);
         setState("error");
       }

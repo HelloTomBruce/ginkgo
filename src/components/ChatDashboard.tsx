@@ -65,7 +65,13 @@ export default function ChatDashboard() {
   const {
     runtimeModule: pluginRuntimeModule,
     state: pluginClientState,
-  } = useAppClientEntry(activeApp.manifest.id, activeApp.manifest.clientEntry);
+  } = useAppClientEntry(activeApp.manifest.id, activeApp.manifest.clientEntry, {
+    // C3：从 client 契约投影期望的运行时插槽键（声明缺失 → dev warn）
+    declaredRuntimeSlots: [
+      ...(activeApp.client.hasWorkspace ? ["WorkspaceComponent"] : []),
+      ...(activeApp.client.hasInputAccessory ? ["InputAccessoryComponent"] : []),
+    ],
+  });
   const effectiveClient = useMemo(
     // messages 覆盖层解析：messages[locale]?.[field] ?? 扁平字段（i18n-plan §4.1）
     () =>
