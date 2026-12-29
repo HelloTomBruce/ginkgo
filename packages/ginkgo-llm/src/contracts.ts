@@ -3,6 +3,7 @@ import type {
   AppDeliverableContract,
   AppSessionContextUpdateResult,
   AppTaskFinishEvent,
+  AppToolApprovalRule,
   TurnMode,
 } from "@ginkgolab/app-sdk";
 import {
@@ -43,6 +44,25 @@ export interface SessionContextMeta {
     id: string;
     purpose: string;
     instruction: string;
+    askedAt: string;
+  } | null;
+  /**
+   * 工具审批挂起标记（A1，llm 读写；详设 security-track-a-plan.md §1.4④）：
+   * 工具命中审批规则后写入（挂起不执行）；用户在审批卡显式裁决后的下一 run
+   * 消费并清除。与 pendingHumanInput 的语义差异：必须有显式裁决（toolApprovalDecision）
+   * 才消费——用户直接打字回复时保留 pending 并注入等待段。
+   * 持久化只存**签名与截断预览**（评审 C2：全量 args 会顶爆会话 context 64KB
+   * 预算且 413 verdict 曾被吞 → 批准死循环；签名在挂起时对全量 args 计算）。
+   */
+  pendingToolApproval?: {
+    id: string;
+    toolName: string;
+    /** 挂起时对全量 args 计算的同参签名（批准重发白名单的比对基准） */
+    argsSignature: string;
+    /** 截断的 args 预览（stableStringify 串，卡片展示用；≤2KB） */
+    argsPreview?: string;
+    ruleId?: string;
+    riskLevel?: string;
     askedAt: string;
   } | null;
   [key: string]: unknown;
@@ -89,7 +109,11 @@ export interface AuthContext {
 
 export interface McpOptions {
   manager: MCPClientManager;
-  getServers: () => Promise<MCPServerConfig[]> | MCPServerConfig[];
+  /**
+   * 服务清单取数（A3 起携带 appId：宿主在闭包内做工具面门控——
+   * 未声明/未授权 `mcp.tools` 的应用返回 []，llm 层零感知保持领域中立）。
+   */
+  getServers: (appId: string) => Promise<MCPServerConfig[]> | MCPServerConfig[];
 }
 
 /** 平台装载的源摘要（结构兼容 datasources 包的 ActiveSourceSummary） */
@@ -154,6 +178,17 @@ export interface AnalyzeHandlerOptions {
     sessionId: string;
     request: NormalizedTurn;
   }) => Promise<NormalizedTurn | undefined>;
+  /**
+   * 工具面审批规则取数（可选注入；A1 工具审批门数据源，详设
+   * docs/security-track-a-plan.md §1.4①）。宿主装配须与 action/HTTP 面同一
+   * 取数表达式（appRegistry.getEnabled(appId)?.client?.approvalRules）——审批
+   * 规则单一事实来源，本包不感知规则存储形态。未注入 = 工具审批门不装
+   * （该面是「应用声明的危险操作确认」，规则缺席 = 门缺席，非权限边界）。
+   */
+  resolveApprovalRules?: (appId: string) =>
+    | AppToolApprovalRule[]
+    | undefined
+    | Promise<AppToolApprovalRule[] | undefined>;
   /** 会话流中继中枢（可选注入；缺省全局单例 defaultStreamHub） */
   streamHub?: SessionStreamHub;
   /** 共享任务存储（可选注入；仅在未注入 streamHub 时生效，优先于 env） */
@@ -287,6 +322,16 @@ export interface AnalyzeRequestBody {
    * 不重做（系统段追加续跑说明）；执行预算重置；正常终态后清除 resumable 标记。
    */
   resume?: boolean;
+  /**
+   * 工具审批裁决（A1，可选；详设 security-track-a-plan.md §1.4⑤）。审批卡
+   * 点击后随下一轮请求上行，与 pendingToolApproval 按 id 配对消费；仅当轮有效、
+   * 不持久化（actionPayload 同族纪律）。旧客户端不带此字段 = 行为与现状一致。
+   */
+  toolApprovalDecision?: {
+    id: string;
+    decision: "approved" | "rejected";
+    feedback?: string;
+  };
   messages?: unknown[];
   apiKey?: string;
   baseURL?: string;

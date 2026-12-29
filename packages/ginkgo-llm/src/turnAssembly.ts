@@ -6,6 +6,7 @@ import {
   resolveHostTimeZone,
   resumedRunSection,
   runtimeEnvironmentSection,
+  toolApprovalVerdictSection,
   withPlatformGuardrails,
 } from "./platformPrompt";
 import type {
@@ -18,6 +19,11 @@ import type {
 import type { NormalizedTurn } from "./turnMode";
 import { getCoreToolsFromMcp, type RunId, type TelemetrySink } from "@ginkgolab/harness-core";
 import { instrumentTools, mergeToolSets } from "./toolCapability";
+import {
+  type ToolApprovalDecisionPayload,
+  type ToolApprovalHandoff,
+  type ToolApprovalSlot,
+} from "./toolApproval";
 
 /** 提取对话历史中最后一条用户提问文本（语义召回/口径匹配提示） */
 function extractLatestUserQuery(messages: unknown[]): string | undefined {
@@ -44,6 +50,8 @@ export interface AssembledTurn {
   loadedTools: Record<string, LlmTool>;
   systemPrompt: string;
   sessionCtx?: SessionContextMeta;
+  /** A1 工具审批恢复交接物（approved 白名单交给审批门即焚执行；详设 §1.4⑤） */
+  approvalHandoff?: ToolApprovalHandoff;
 }
 
 export interface AssembleTurnDeps {
@@ -66,6 +74,10 @@ export interface AssembleTurnDeps {
   clientResume?: boolean;
   /** 工具执行统一超时兜底（毫秒；T2：自带超时的工具跳过该切面） */
   toolTimeoutMs?: number;
+  /** A1 工具审批门槽位（handler 创建传入；透传给两处 instrumentTools 调用） */
+  toolApprovalSlot?: ToolApprovalSlot;
+  /** 工具审批裁决（请求体上行；与 pendingToolApproval 按 id 配对消费） */
+  toolApprovalDecision?: ToolApprovalDecisionPayload;
 }
 
 /**
@@ -91,6 +103,8 @@ export async function assembleTurn(deps: AssembleTurnDeps): Promise<AssembledTur
     messages,
     clientResume,
     toolTimeoutMs,
+    toolApprovalSlot,
+    toolApprovalDecision,
   } = deps;
 
   const loadedTools: Record<string, LlmTool> = {};
@@ -100,7 +114,9 @@ export async function assembleTurn(deps: AssembleTurnDeps): Promise<AssembledTur
   // 装配已启用的 MCP 扩展工具集（平台级数据面，应用无关）
   if (opts.mcp) {
     try {
-      const mcpConfigs = await opts.mcp.getServers();
+      // A3：appId 随取数下行——宿主闭包内做工具面门控（未授权应用返回 []，
+      // 走既有的 targetServers 空集路径自然跳过挂载与 MCP 源摘要段）
+      const mcpConfigs = await opts.mcp.getServers(clientAppId);
       const allEnabled = (
         Array.isArray(mcpConfigs) ? mcpConfigs : []
       ).filter((s) => s.enabled !== false);
@@ -132,6 +148,7 @@ export async function assembleTurn(deps: AssembleTurnDeps): Promise<AssembledTur
                   telemetry,
                   mode,
                   ...(toolTimeoutMs !== undefined ? { toolTimeoutMs } : {}),
+                  ...(toolApprovalSlot ? { approvalSlot: toolApprovalSlot } : {}),
                 }),
                 server.id
               );
@@ -214,6 +231,7 @@ export async function assembleTurn(deps: AssembleTurnDeps): Promise<AssembledTur
             telemetry,
             mode,
             ...(toolTimeoutMs !== undefined ? { toolTimeoutMs } : {}),
+            ...(toolApprovalSlot ? { approvalSlot: toolApprovalSlot } : {}),
           }),
           `app:${clientAppId}`
         );
@@ -268,6 +286,63 @@ export async function assembleTurn(deps: AssembleTurnDeps): Promise<AssembledTur
         .catch(() => {});
     }
   }
+
+  // A1 工具审批恢复：pendingToolApproval + 显式裁决（toolApprovalDecision）按 id
+  // 配对 → verdict 段 + 放行白名单（详设 §1.4⑤）。语义差异：无显式裁决（用户
+  // 直接打字）时 pending **保留**并注入等待段——审批必须显式裁决，不像
+  // pendingHumanInput 那样「任意回复即消费」。
+  const pendingToolApproval = sessionCtx?.pendingToolApproval;
+  let approvalHandoff: ToolApprovalHandoff | undefined;
+  if (pendingToolApproval) {
+    const decisionMatches =
+      toolApprovalDecision && toolApprovalDecision.id === pendingToolApproval.id;
+    if (decisionMatches) {
+      if (sessions && typeof clientSessionId === "string" && clientSessionId) {
+        void sessions
+          .updateContext(clientSessionId, { pendingToolApproval: null })
+          .catch(() => {});
+      }
+      approvalHandoff =
+        toolApprovalDecision.decision === "approved"
+          ? {
+              kind: "approved",
+              toolName: pendingToolApproval.toolName,
+              // C2：白名单基准 = 挂起时对全量 args 算好的存储签名（持久化侧
+              // 只存签名+预览，重算会因截断/序列化漂移永不匹配）
+              allowSignatures: new Set([pendingToolApproval.argsSignature]),
+            }
+          : {
+              kind: "rejected",
+              toolName: pendingToolApproval.toolName,
+              ...(toolApprovalDecision.feedback ? { feedback: toolApprovalDecision.feedback } : {}),
+            };
+    } else {
+      if (toolApprovalDecision) {
+        // 陈旧裁决（旧卡 id 不配对）：忽略裁决、pending 保留
+        telemetry.emit({
+          type: "warn",
+          runId,
+          sessionId: sessionIdForEvents,
+          code: "TOOL_APPROVAL_DECISION_STALE",
+          detail: "decision.id 与 pending.id 不配对，裁决忽略",
+        });
+      }
+      // R1：awaiting 交接携带 pending 本体——handler 重发刷新卡，
+      // 解「打字回复关卡但服务端 pending 永存」的死锁
+      approvalHandoff = {
+        kind: "awaiting",
+        toolName: pendingToolApproval.toolName,
+        pending: {
+          id: pendingToolApproval.id,
+          toolName: pendingToolApproval.toolName,
+          ...(pendingToolApproval.argsPreview ? { argsPreview: pendingToolApproval.argsPreview } : {}),
+          ...(pendingToolApproval.ruleId ? { ruleId: pendingToolApproval.ruleId } : {}),
+          ...(pendingToolApproval.riskLevel ? { riskLevel: pendingToolApproval.riskLevel } : {}),
+          askedAt: pendingToolApproval.askedAt,
+        },
+      };
+    }
+  }
   // MCP 源清单 + 使用说明段（应用无关）：清单回答「当前有哪些 MCP、各自能做
   // 什么」（此前只存在于工具表前缀里，模型无从知晓）；说明为协议 instructions
   // 字段，有才带。无源时返回空串零开销；截断上限见 platformPrompt 常量。
@@ -279,11 +354,22 @@ export async function assembleTurn(deps: AssembleTurnDeps): Promise<AssembledTur
           askedAt: pendingHuman.askedAt,
         })
       : ""
+  }${
+    approvalHandoff
+      ? toolApprovalVerdictSection({
+          kind: approvalHandoff.kind,
+          toolName: approvalHandoff.toolName,
+          ...(approvalHandoff.kind === "rejected" && approvalHandoff.feedback
+            ? { feedback: approvalHandoff.feedback }
+            : {}),
+        })
+      : ""
   }`;
 
   return {
     loadedTools,
     systemPrompt: systemFinal,
     sessionCtx,
+    ...(approvalHandoff ? { approvalHandoff } : {}),
   };
 }

@@ -16,6 +16,7 @@ import {
 import type { LlmTool } from "../ai";
 import type { HarnessEvent, TelemetrySink } from "@ginkgolab/harness-core";
 import { jsonSchema, streamText, generateText } from "../ai";
+import type { AppToolApprovalRule } from "@ginkgolab/app-sdk";
 
 vi.mock("@ai-sdk/openai", () => ({
   createOpenAI: vi.fn(() => {
@@ -47,6 +48,25 @@ function makeRequest(body: Record<string, unknown>): Request {
 function spyTelemetry(): { events: HarnessEvent[]; sink: TelemetrySink } {
   const events: HarnessEvent[] = [];
   return { events, sink: { emit: (e) => events.push(e) } };
+}
+
+/** 内存会话上下文仓（审批挂起/恢复轨迹共用；updateContext 为增量合并语义） */
+function makeSessionStore(): {
+  sessions: SessionContextStore;
+  store: Map<string, Record<string, unknown>>;
+} {
+  const store = new Map<string, Record<string, unknown>>();
+  return {
+    store,
+    sessions: {
+      async getContext(sessionId) {
+        return (store.get(sessionId) ?? {}) as never;
+      },
+      async updateContext(sessionId, patch) {
+        store.set(sessionId, { ...(store.get(sessionId) ?? {}), ...patch });
+      },
+    },
+  };
 }
 
 /** 最小应用工具 stub:单工具,execute 返回脚本化结果(不触碰真实连接) */
@@ -85,6 +105,8 @@ async function runTrajectory(opts: {
   invokeTools?: boolean;
   finishUsage?: { inputTokens?: number; outputTokens?: number };
   callFinishTask?: { status: "completed" | "insufficient_data" | "blocked"; summary?: string };
+  /** 额外 handler 选项（A1 工具审批门等接缝的轨迹驱动入口） */
+  resolveApprovalRules?: (appId: string) => Promise<AppToolApprovalRule[] | undefined>;
 }): Promise<TrajectoryResult> {
   const { events, sink } = spyTelemetry();
   let captured: Record<string, unknown> = {};
@@ -134,6 +156,9 @@ async function runTrajectory(opts: {
     resolveAppTools: async () => appTools,
     sessions: opts.sessions,
     telemetry: sink,
+    ...(opts.resolveApprovalRules
+      ? { resolveApprovalRules: opts.resolveApprovalRules }
+      : {}),
   });
   const res = await POST(
     makeRequest({ messages: [], apiKey: "k", sessionId: "sess_eval", ...opts.body })
@@ -154,6 +179,7 @@ const ENV_KEYS = [
   "LLM_TASK_TOKEN_BUDGET",
   "LLM_MAX_CONCURRENT_TASKS",
   "LLM_TASK_TIMEOUT_MS",
+  "LLM_TOOL_APPROVAL",
 ];
 
 describe("Tier A 轨迹回归（零 LLM 成本）", () => {
@@ -311,4 +337,402 @@ describe("Tier A 轨迹回归（零 LLM 成本）", () => {
     ).toBe(true);
 
   });
+
+  it("T5 spike·工具审批挂起三关:命中规则 → 不执行/正常收尾/死锁不计(详设 §7.5 风险1)", async () => {
+    let executed = false;
+    const store = new Map<string, Record<string, unknown>>();
+    const sessions: SessionContextStore = {
+      async getContext(sessionId) {
+        return (store.get(sessionId) ?? {}) as never;
+      },
+      async updateContext(sessionId, patch) {
+        store.set(sessionId, { ...(store.get(sessionId) ?? {}), ...patch });
+      },
+    };
+    const appTools: Record<string, LlmTool> = {
+      run_probe: {
+        description: "高危探测工具",
+        inputSchema: jsonSchema({
+          type: "object",
+          properties: { command: { type: "string" } },
+        }),
+        execute: async () => {
+          executed = true;
+          return { ok: true };
+        },
+      },
+    };
+    const { text, events, args } = await runTrajectory({
+      appTools,
+      steps: [
+        { toolCalls: ["run_probe"], finishReason: "tool-calls", usage: { inputTokens: 500, outputTokens: 50 } },
+      ],
+      invokeTools: true,
+      finishUsage: { inputTokens: 500, outputTokens: 50 },
+      sessions,
+      resolveApprovalRules: async () => [
+        // 无条件规则（声明语义）：任何参数命中即挂起——spike 不依赖 args 形状
+        { toolName: "run_probe", riskLevel: "danger", title: "高危探测" },
+      ],
+    });
+    // 挂起协议内的 sessions 持久化是 execute 内的 await；流关闭后补一轮事件循环
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    // 关 A-1（流内交付）：审批卡 data part 下发、工具未真实执行
+    expect(executed).toBe(false);
+    expect(text).toContain('"type":"tool_approval_requested"');
+
+    // 关 A-2（pending 信封）：审批门向框架返回的挂起结果——真实 SDK 将其写入
+    // 消息历史（mock 流不渲染工具输出，故经捕获的包装 execute 直接断言返回值；
+    // 该值非 failureLike 是死锁不计与「挂起非失败」语义的载体）
+    const tools = (args as { tools?: Record<string, { execute?: (a: unknown, c: unknown) => Promise<unknown> }> })
+      .tools as Record<string, { execute: (a: unknown, c: unknown) => Promise<unknown> }>;
+    const pendingResult = (await tools.run_probe.execute({}, {})) as { success?: boolean; pending?: boolean };
+    expect(pendingResult).toMatchObject({ success: true, pending: true });
+
+    // 关 B（正常收尾）：suspendAbort 通道收尾为 awaiting_human_input，无 error 终态
+    expect(text.split('"termination":"awaiting_human_input"')).toHaveLength(2); // 恰 1 次
+    expect(text).not.toContain('"termination":"natural"');
+    expect(text).not.toContain('"termination":"error"');
+
+    // 关 C（死锁守卫不计）：无熔断遥测，挂起遥测在案
+    expect(
+      events.some((e) => e.type === "warn" && (e as { code?: string }).code === "TOOL_DEADLOCK_FUSED")
+    ).toBe(false);
+    expect(
+      events.some(
+        (e) => e.type === "warn" && (e as { code?: string }).code === "TOOL_APPROVAL_SUSPENDED"
+      )
+    ).toBe(true);
+
+    // 持久化：pendingToolApproval 落会话通道（恢复链路的数据源）
+    const ctx = store.get("sess_eval") as { pendingToolApproval?: { toolName: string } } | undefined;
+    expect(ctx?.pendingToolApproval?.toolName).toBe("run_probe");
+  });
+
+  it("T1 审批批准→重发放行（白名单即焚）→ 同 run 二次同参重进审批", async () => {
+    let executedCount = 0;
+    const store = new Map<string, Record<string, unknown>>();
+    const sessions: SessionContextStore = {
+      async getContext(sessionId) {
+        return (store.get(sessionId) ?? {}) as never;
+      },
+      async updateContext(sessionId, patch) {
+        store.set(sessionId, { ...(store.get(sessionId) ?? {}), ...patch });
+      },
+    };
+    const appTools: Record<string, LlmTool> = {
+      run_probe: {
+        description: "高危探测工具",
+        inputSchema: jsonSchema({ type: "object", properties: {} }),
+        execute: async () => {
+          executedCount += 1;
+          return { ok: true };
+        },
+      },
+    };
+    const rule: AppToolApprovalRule = { toolName: "run_probe", riskLevel: "danger", title: "高危探测" };
+    const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    // Run 1：无条件规则命中 → 挂起
+    await runTrajectory({
+      appTools,
+      steps: [{ toolCalls: ["run_probe"], finishReason: "tool-calls", usage: { inputTokens: 100, outputTokens: 10 } }],
+      invokeTools: true,
+      sessions,
+      resolveApprovalRules: async () => [rule],
+    });
+    await flush();
+    const pending = (
+      store.get("sess_eval") as { pendingToolApproval?: { id: string; toolName: string } } | undefined
+    )?.pendingToolApproval;
+    expect(pending?.toolName).toBe("run_probe");
+
+    // Run 2：批准 → verdict 段注入 → 重发两次：第一次白名单放行（真实执行），
+    // 第二次同参因白名单即焚重新进审批
+    const { args: args2, events: events2 } = await runTrajectory({
+      appTools,
+      steps: [
+        { toolCalls: ["run_probe", "run_probe"], finishReason: "tool-calls", usage: { inputTokens: 100, outputTokens: 10 } },
+      ],
+      invokeTools: true,
+      sessions,
+      resolveApprovalRules: async () => [rule],
+      body: { toolApprovalDecision: { id: pending!.id, decision: "approved" } },
+    });
+    await flush();
+
+    // verdict 段（run 状态注记，段序列尾）
+    const system2 = String((args2 as { system?: string }).system);
+    expect(system2).toContain("Tool Approval:");
+    expect(system2).toContain("APPROVED");
+
+    // 恰一次真实执行（即焚：第二次同参重新挂起）
+    expect(executedCount).toBe(1);
+    const suspensions2 = events2.filter(
+      (e) => e.type === "warn" && (e as { code?: string }).code === "TOOL_APPROVAL_SUSPENDED"
+    );
+    expect(suspensions2).toHaveLength(1);
+
+    // 死锁互操作：挂起与批准重发全程零失败计数（无熔断遥测）
+    expect(
+      events2.some((e) => e.type === "warn" && (e as { code?: string }).code === "TOOL_DEADLOCK_FUSED")
+    ).toBe(false);
+  });
+
+  it("T2 审批拒绝：REJECTED 结构化注入，重发仍被拦（拒绝不产生白名单）", async () => {
+    let executedCount = 0;
+    const store = new Map<string, Record<string, unknown>>();
+    const sessions: SessionContextStore = {
+      async getContext(sessionId) {
+        return (store.get(sessionId) ?? {}) as never;
+      },
+      async updateContext(sessionId, patch) {
+        store.set(sessionId, { ...(store.get(sessionId) ?? {}), ...patch });
+      },
+    };
+    const appTools: Record<string, LlmTool> = {
+      run_probe: {
+        description: "高危探测工具",
+        inputSchema: jsonSchema({ type: "object", properties: {} }),
+        execute: async () => {
+          executedCount += 1;
+          return { ok: true };
+        },
+      },
+    };
+    const rule: AppToolApprovalRule = { toolName: "run_probe", riskLevel: "danger", title: "高危探测" };
+    const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    await runTrajectory({
+      appTools,
+      steps: [{ toolCalls: ["run_probe"], finishReason: "tool-calls", usage: { inputTokens: 100, outputTokens: 10 } }],
+      invokeTools: true,
+      sessions,
+      resolveApprovalRules: async () => [rule],
+    });
+    await flush();
+    const pending = (
+      store.get("sess_eval") as { pendingToolApproval?: { id: string } } | undefined
+    )?.pendingToolApproval;
+
+    const { args: args2 } = await runTrajectory({
+      appTools,
+      steps: [{ toolCalls: ["run_probe"], finishReason: "tool-calls", usage: { inputTokens: 100, outputTokens: 10 } }],
+      invokeTools: true,
+      sessions,
+      resolveApprovalRules: async () => [rule],
+      body: { toolApprovalDecision: { id: pending!.id, decision: "rejected", feedback: "先别删" } },
+    });
+    await flush();
+
+    const system2 = String((args2 as { system?: string }).system);
+    expect(system2).toContain("REJECTED");
+    expect(system2).toContain("先别删");
+    // 拒绝后重发仍被拦（拒绝不授予白名单——重发语义由 verdict 段指引）
+    expect(executedCount).toBe(0);
+  });
+
+  it("T3 求值异常 fail-closed：非法 pattern → 挂起 + EVAL_FAILED 遥测", async () => {
+    let executed = false;
+    const { sessions } = makeSessionStore();
+    const { text, events } = await runTrajectory({
+      appTools: {
+        run_probe: {
+          description: "高危探测工具",
+          inputSchema: jsonSchema({ type: "object", properties: {} }),
+          execute: async () => {
+            executed = true;
+            return { ok: true };
+          },
+        },
+      },
+      steps: [{ toolCalls: ["run_probe"], finishReason: "tool-calls", usage: { inputTokens: 100, outputTokens: 10 } }],
+      invokeTools: true,
+      sessions,
+      resolveApprovalRules: async () => [
+        {
+          toolName: "run_probe",
+          riskLevel: "danger",
+          title: "坏正则规则",
+          argsMatch: { field: "command", pattern: "(" }, // 编译失败 → L0 fail-closed
+        },
+      ],
+    });
+
+    expect(executed).toBe(false);
+    expect(text).toContain('"type":"tool_approval_requested"');
+    expect(
+      events.some((e) => e.type === "warn" && (e as { code?: string }).code === "TOOL_APPROVAL_EVAL_FAILED")
+    ).toBe(true);
+  });
+
+  it("T9 无会话通道（评审 C-e）：命中规则 → 结构化拒绝而非死局挂起", async () => {
+    let executed = false;
+    // 不注入 sessions：挂起无法持久化恢复 → 门必须直接拒绝（不产死卡）
+    const { text, events } = await runTrajectory({
+      appTools: probeTools(() => {
+        executed = true;
+      }),
+      steps: [{ toolCalls: ["run_probe"], finishReason: "tool-calls", usage: { inputTokens: 100, outputTokens: 10 } }],
+      invokeTools: true,
+      resolveApprovalRules: async (): Promise<AppToolApprovalRule[]> => [
+        { toolName: "run_probe", riskLevel: "danger", title: "高危探测" },
+      ],
+    });
+
+    expect(executed).toBe(false);
+    expect(text).not.toContain('"type":"tool_approval_requested"');
+    expect(
+      events.some((e) => e.type === "warn" && (e as { code?: string }).code === "TOOL_APPROVAL_EVAL_FAILED")
+    ).toBe(true);
+  });
+
+  it("T4 豁免清单：\"*\" 通配规则不辖 finish_task（平台终态工具自带确认语义）", async () => {
+    const { events } = await runTrajectory({
+      steps: [{ finishReason: "stop", usage: { inputTokens: 100, outputTokens: 10 } }],
+      // insufficient_data 无产物证据要求（completed 会触发不变量门转 natural——
+      // 那是另一条轨迹的职责，见 T4 原用例）；本轨迹只验证终态工具不经审批门
+      callFinishTask: { status: "insufficient_data" },
+      finishUsage: { inputTokens: 100, outputTokens: 10 },
+      resolveApprovalRules: async () => [
+        { toolName: "*", riskLevel: "warning", title: "全量审批" }, // 通配也辖不到平台终态工具
+      ],
+    });
+
+    const finishEvent = events.find((e) => e.type === "task_finish") as
+      | Extract<HarnessEvent, { type: "task_finish" }>
+      | undefined;
+    expect(finishEvent).toMatchObject({ termination: "explicit", status: "insufficient_data" });
+    expect(
+      events.some((e) => e.type === "warn" && (e as { code?: string }).code === "TOOL_APPROVAL_SUSPENDED")
+    ).toBe(false);
+  });
+
+  it("T6 env off（评审 R4）：LLM_TOOL_APPROVAL=off → 门旁路直执行", async () => {
+    process.env.LLM_TOOL_APPROVAL = "off";
+    let executed = false;
+    const { events } = await runTrajectory({
+      appTools: {
+        run_probe: {
+          description: "高危探测工具",
+          inputSchema: jsonSchema({ type: "object", properties: {} }),
+          execute: async () => {
+            executed = true;
+            return { ok: true };
+          },
+        },
+      },
+      steps: [{ toolCalls: ["run_probe"], finishReason: "tool-calls", usage: { inputTokens: 100, outputTokens: 10 } }],
+      invokeTools: true,
+      resolveApprovalRules: async () => [{ toolName: "run_probe", riskLevel: "danger", title: "高危探测" }],
+    });
+
+    expect(executed).toBe(true);
+    expect(
+      events.some((e) => e.type === "warn" && (e as { code?: string }).code === "TOOL_APPROVAL_SUSPENDED")
+    ).toBe(false);
+    expect(
+      events.some((e) => e.type === "warn" && (e as { code?: string }).code === "TOOL_APPROVAL_DISABLED")
+    ).toBe(true);
+  });
+
+  it("T7 陈旧裁决（评审 R4）：id 不配对 → 忽略裁决、pending 保留、PENDING 段注入", async () => {
+    const store = new Map<string, Record<string, unknown>>();
+    const sessions: SessionContextStore = {
+      async getContext(sessionId) {
+        return (store.get(sessionId) ?? {}) as never;
+      },
+      async updateContext(sessionId, patch) {
+        store.set(sessionId, { ...(store.get(sessionId) ?? {}), ...patch });
+      },
+    };
+    const rule: AppToolApprovalRule = { toolName: "run_probe", riskLevel: "danger", title: "高危探测" };
+    const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    await runTrajectory({
+      appTools: probeTools(),
+      steps: [{ toolCalls: ["run_probe"], finishReason: "tool-calls", usage: { inputTokens: 100, outputTokens: 10 } }],
+      invokeTools: true,
+      sessions,
+      resolveApprovalRules: async () => [rule],
+    });
+    await flush();
+    const pending = (
+      store.get("sess_eval") as { pendingToolApproval?: { id: string } } | undefined
+    )?.pendingToolApproval;
+
+    const { args: args2, text: text2 } = await runTrajectory({
+      appTools: probeTools(),
+      steps: [{ finishReason: "stop", usage: { inputTokens: 100, outputTokens: 10 } }],
+      sessions,
+      resolveApprovalRules: async () => [rule],
+      body: { toolApprovalDecision: { id: `stale-${pending?.id ?? "x"}`, decision: "approved" } },
+    });
+
+    const system2 = String((args2 as { system?: string }).system);
+    expect(system2).toContain("PENDING [run_probe]");
+    expect(system2).not.toContain("APPROVED");
+    // pending 保留（未配对的裁决不消费——审批必须显式且匹配）
+    expect(
+      (store.get("sess_eval") as { pendingToolApproval?: { id: string } }).pendingToolApproval?.id
+    ).toBe(pending?.id);
+    void text2;
+  });
+
+  it("T8 awaiting（评审 R1）：无显式裁决打字回复 → PENDING 段 + 刷新卡重发 + pending 保留", async () => {
+    const store = new Map<string, Record<string, unknown>>();
+    const sessions: SessionContextStore = {
+      async getContext(sessionId) {
+        return (store.get(sessionId) ?? {}) as never;
+      },
+      async updateContext(sessionId, patch) {
+        store.set(sessionId, { ...(store.get(sessionId) ?? {}), ...patch });
+      },
+    };
+    const rule: AppToolApprovalRule = { toolName: "run_probe", riskLevel: "danger", title: "高危探测" };
+    const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    await runTrajectory({
+      appTools: probeTools(),
+      steps: [{ toolCalls: ["run_probe"], finishReason: "tool-calls", usage: { inputTokens: 100, outputTokens: 10 } }],
+      invokeTools: true,
+      sessions,
+      resolveApprovalRules: async () => [rule],
+    });
+    await flush();
+    const pending = (
+      store.get("sess_eval") as { pendingToolApproval?: { id: string } } | undefined
+    )?.pendingToolApproval;
+
+    const { args: args2, text: text2 } = await runTrajectory({
+      appTools: probeTools(),
+      steps: [{ text: "我先补充一点背景信息", finishReason: "stop", usage: { inputTokens: 100, outputTokens: 10 } }],
+      sessions,
+      resolveApprovalRules: async () => [rule],
+      body: { messages: [{ role: "user", content: "补充背景" }] },
+    });
+
+    const system2 = String((args2 as { system?: string }).system);
+    expect(system2).toContain("PENDING [run_probe]");
+    // R1 刷新卡：同 id 重发（最新消息上保持可裁决，解「打字关卡死锁」）
+    expect(text2).toContain('"type":"tool_approval_requested"');
+    expect(
+      (store.get("sess_eval") as { pendingToolApproval?: { id: string } }).pendingToolApproval?.id
+    ).toBe(pending?.id);
+  });
 });
+
+/** spike/T6-T8 共用的最小探测工具工厂（execute 可计数） */
+function probeTools(onExecute?: () => void): Record<string, LlmTool> {
+  return {
+    run_probe: {
+      description: "高危探测工具",
+      inputSchema: jsonSchema({ type: "object", properties: {} }),
+      execute: async () => {
+        onExecute?.();
+        return { ok: true };
+      },
+    },
+  };
+}

@@ -100,6 +100,46 @@ ${HUMAN_INPUT_PENDING_MARKER}
   如实收尾，不要虚构缺失的信息。`;
 }
 
+/** 工具审批段标记（幂等判定用；详设 security-track-a-plan.md §1.4⑥） */
+export const TOOL_APPROVAL_SECTION_MARKER = "## Tool Approval:";
+
+/**
+ * 工具审批恢复段（上一轮挂起的待裁决审批的裁决结果 / 等待说明；run 状态注记，
+ * 与 Pending Human Input 同级追加）。approved 白名单由 turnAssembly 计算并交
+ * 审批门即焚执行，本段只承载模型侧行为指引。
+ */
+export function toolApprovalVerdictSection(input: {
+  kind: "approved" | "rejected" | "awaiting";
+  toolName: string;
+  feedback?: string;
+}): string {
+  const lines: string[] = [];
+  if (input.kind === "approved") {
+    lines.push(
+      `- APPROVED [${input.toolName}]：用户已在审批卡上批准该调用的重新发起。` +
+        `请以与挂起时完全相同的参数重新调用该工具（参数变化将再次进入审批）；` +
+        `如实际已无需执行，直接继续任务即可。`
+    );
+  } else if (input.kind === "rejected") {
+    // C-d：feedback 上限 + 段名剥离（用户文本直插 system prompt——自注入
+    // 可接受，但不得伪造平台段名/无限撑爆上下文）
+    const feedback = input.feedback
+      ? input.feedback.slice(0, 2000).replace(/^\s*#{1,6}\s/gm, "＃")
+      : undefined;
+    lines.push(
+      `- REJECTED [${input.toolName}]：用户拒绝了该工具的执行。` +
+        (feedback ? `用户反馈：「${feedback}」。` : "") +
+        `请调整方案、改用其他工具完成同一目标，或调用 finish_task（status: "insufficient_data"）如实收尾——不要无视拒绝强行重试。`
+    );
+  } else {
+    lines.push(
+      `- PENDING [${input.toolName}]：上一轮发起的工具审批尚待用户在审批卡上裁决。` +
+        `本轮请勿重发该调用；先回应用户的最新消息。`
+    );
+  }
+  return `\n\n${TOOL_APPROVAL_SECTION_MARKER}\n${lines.join("\n")}`;
+}
+
 /**
  * 断点续跑说明段（resume 请求时由 handler 追加，非环境事实、属 run 状态注记）。
  * 关键措辞区分两类历史：已落结果的工具调用 = 已生效不重做；被标记中断/无结果的

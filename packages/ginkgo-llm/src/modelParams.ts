@@ -50,6 +50,8 @@ export interface TurnParams {
   taskTokenBudget: number | null;
   /** 工具执行统一超时兜底（毫秒；T2：自带超时的工具跳过该切面） */
   toolTimeoutMs: number;
+  /** A1 工具审批门执法档（env 逃生舱；"off" 时门旁路，详设 security-track-a-plan.md §1.7） */
+  toolApprovalEnforcement: "enforce" | "off";
   resiliencePolicy: ResiliencePolicy;
   modelChain: ResolvedModelSpec[];
 }
@@ -243,6 +245,15 @@ export async function resolveTurnParams(deps: ResolveTurnParamsDeps): Promise<Tu
   const { mode, confirm } = effectiveTurn;
   // 结构化动作载荷：只接受普通对象且 ≤32KB（校验在协议层，与客户端同源）
   const actionPayload = readActionParams(clientActionPayload);
+
+  // A1 工具审批门执法档（env 逃生舱，详设 §1.7）：显式 "off"（大小写不敏感）
+  // 关闭——本地开发摩擦开关；其余值/未设置 = enforce。安全执法面只读 env，
+  // 不开客户端透传（对比 toolTimeoutMs 的客户端优先——那是体验面）。
+  // 别名族：LLM_TOOL_APPROVAL（llm 家族惯例）‖ HARNESS_TOOL_APPROVAL（底座家族）。
+  const rawToolApprovalEnv =
+    process.env.LLM_TOOL_APPROVAL ?? process.env.HARNESS_TOOL_APPROVAL;
+  const toolApprovalEnforcement: "enforce" | "off" =
+    rawToolApprovalEnv?.trim().toLowerCase() === "off" ? "off" : "enforce";
 
   // 步数预算（maxSteps 熔断上限）：客户端透传优先，其次环境变量 LLM_PLAN_MAX_STEPS / LLM_BUILD_MAX_STEPS / LLM_MAX_STEPS，
   // 缺省时默认：build 为 50 步，plan 为 25 步（防死循环熔断上限；双重终态机制保证模型在目标达成时通过 finish_task 或自然 stop 主动提前结束）
@@ -442,6 +453,7 @@ export async function resolveTurnParams(deps: ResolveTurnParamsDeps): Promise<Tu
       maxSteps,
       taskTokenBudget,
       toolTimeoutMs,
+      toolApprovalEnforcement,
       resiliencePolicy,
       modelChain,
     },

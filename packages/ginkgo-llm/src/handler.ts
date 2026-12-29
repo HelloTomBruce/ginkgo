@@ -2,6 +2,7 @@ import { streamText, createUIMessageStream, createUIMessageStreamResponse, stepC
 import {
   uiStreamErrorResponse,
   writeTransientPayload,
+  writeDataPayload,
 } from "./streamWriter";
 import { toProviderMessages } from "./providerMessages";
 import { resolveHandlerInfra } from "./platformInfra";
@@ -17,6 +18,13 @@ import { assembleTurn } from "./turnAssembly";
 import { sanitizeLocaleTag } from "./localeTag";
 import { createFinishStage } from "./finishPipeline";
 import { createHumanInputTool } from "./hitl";
+import {
+  createToolApprovalSlot,
+  installApprovalGate,
+} from "./toolApproval";
+
+/** A1-d 逃生舱提示的进程级一次性去重（仅遥测去重，非跨请求状态） */
+let toolApprovalOffWarned = false;
 import { handleAttemptFailure, pumpDataStream } from "./streamPipeline";
 import { type AnalyzeHandler, type AnalyzeHandlerOptions } from "./contracts";
 import { repairToolCallToFeedback, toolCallFeedbackTool, TOOL_CALL_FEEDBACK_NAME } from "./toolFeedback";
@@ -117,6 +125,7 @@ export function createAnalyzeHandler(
         resume: clientResume,
         locale: rawLocale,
         outputLocale: rawOutputLocale,
+        toolApprovalDecision,
       } = rawBody;
       // 边界归一化：这两个值会内插进系统提示词（见 localeTag.ts 的注释）
       const clientLocale = sanitizeLocaleTag(rawLocale);
@@ -151,6 +160,7 @@ export function createAnalyzeHandler(
         maxSteps,
         taskTokenBudget,
         toolTimeoutMs,
+        toolApprovalEnforcement,
         resiliencePolicy,
         modelChain,
       } = paramsResult.params;
@@ -176,7 +186,10 @@ export function createAnalyzeHandler(
 
       const languageModel = buildLanguageModel(modelChain[0]);
 
-      const { loadedTools, systemPrompt: systemFinal, sessionCtx } = await assembleTurn({
+      // A1 工具审批门：per-request 槽位在装配期建链、execute 期安装（K3 安全，
+      // 不挂进程级单例；详设 security-track-a-plan.md §1.4③）
+      const toolApprovalSlot = createToolApprovalSlot();
+      const { loadedTools, systemPrompt: systemFinal, sessionCtx, approvalHandoff } = await assembleTurn({
           opts,
           sessions,
           runId,
@@ -193,6 +206,8 @@ export function createAnalyzeHandler(
           messages,
           clientResume,
           toolTimeoutMs,
+          toolApprovalSlot,
+          ...(toolApprovalDecision ? { toolApprovalDecision } : {}),
         });
 
       // 断点续跑写入器：归属终态语义（finishPipeline 判定 termination 后调用；
@@ -299,6 +314,71 @@ export function createAnalyzeHandler(
               suspendAbortController.abort("human_input_suspended");
             },
           });
+
+          // A1 工具审批门安装（详设 §1.4③）：规则来自宿主 resolveApprovalRules
+          // （与 action 面同一取数表达式）；批准白名单来自 assembleTurn 恢复交接。
+          // 未注入 resolver = 门不装（规则缺席 = 门缺席，装配期切面直通）；
+          // env 逃生舱 LLM_TOOL_APPROVAL=off 时旁路（进程级一次性可见遥测）。
+          if (
+            opts.resolveApprovalRules !== undefined &&
+            toolApprovalEnforcement === "enforce"
+          ) {
+            const approvalRules = await opts.resolveApprovalRules(clientAppId);
+            installApprovalGate(toolApprovalSlot, {
+              rules: approvalRules,
+              allowSignatures:
+                approvalHandoff?.kind === "approved"
+                  ? approvalHandoff.allowSignatures
+                  : new Set<string>(),
+              sessions,
+              clientSessionId,
+              dataStream,
+              runId,
+              sessionIdForEvents,
+              telemetry,
+              onSuspended: () => {
+                suspendedThisRun = true;
+                finishStage.markSuspended();
+                suspendAbortController.abort("tool_approval_suspended");
+              },
+            });
+          } else if (
+            opts.resolveApprovalRules !== undefined &&
+            toolApprovalEnforcement === "off" &&
+            !toolApprovalOffWarned
+          ) {
+            toolApprovalOffWarned = true;
+            telemetry.emit({
+              type: "warn",
+              runId,
+              sessionId: sessionIdForEvents,
+              code: "TOOL_APPROVAL_DISABLED",
+              detail: "LLM_TOOL_APPROVAL=off —— 工具审批门旁路（逃生舱生效，进程级一次性提示）",
+            });
+          }
+
+          // R1：awaiting（用户打字回复但未显式裁决）→ 重发刷新卡（同 id）——
+          // 旧卡随「卡后用户轮次」生命周期关闭，新卡落在最新消息上保持可裁决，
+          // 解「卡片无按钮 × 服务端 pending 永存」的死锁。
+          if (approvalHandoff?.kind === "awaiting") {
+            try {
+              writeDataPayload(
+                dataStream,
+                {
+                  type: "tool_approval_requested",
+                  id: approvalHandoff.pending.id,
+                  toolName: approvalHandoff.pending.toolName,
+                  argsPreview: approvalHandoff.pending.argsPreview,
+                  ruleId: approvalHandoff.pending.ruleId,
+                  riskLevel: approvalHandoff.pending.riskLevel,
+                  askedAt: approvalHandoff.pending.askedAt,
+                },
+                approvalHandoff.pending.id
+              );
+            } catch {
+              // 流已关闭：跳过（持久化标记仍在，后续 run 继续提供刷新卡）
+            }
+          }
 
           // WS-9 模型链循环：主模型 fetch 层重试用尽后按序切换 fallback ModelSpec 重发整个
           // streamText。诚实重试边界——仅当未产出任何 content 分块才允许切换（客户端已见

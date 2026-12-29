@@ -8,6 +8,7 @@ import {
   type ToolInterceptor,
 } from "@ginkgolab/harness-core";
 import { toolFailure } from "@ginkgolab/app-sdk";
+import { createApprovalGateAspect, type ToolApprovalSlot } from "./toolApproval";
 
 /** 工具上的模式能力标记（结构化字段，由能力包/MCP 适配器/应用声明） */
 function readToolMutating(tool: unknown): boolean | undefined {
@@ -83,9 +84,18 @@ export function instrumentTools(
      * 小于工具自身超时值把合法长任务误杀。
      */
     toolTimeoutMs?: number;
+    /**
+     * A1 工具审批门槽位（可选；详设 security-track-a-plan.md §1.4③）。
+     * 切面链位 readonly 之后 / safeExecution 之前：plan 档已被只读守卫拦掉的
+     * mutating 工具不产生审批卡；槽位未安装时切面直通（一次属性读开销）。
+     */
+    approvalSlot?: ToolApprovalSlot;
   }
 ): Record<string, LlmTool> {
   const telemetryAspect = createTelemetryInterceptor(ctx);
+  const approvalAspect = ctx.approvalSlot
+    ? createApprovalGateAspect(ctx.approvalSlot)
+    : undefined;
   const readonlyAspect = createReadonlyGuardInterceptor(ctx.mode, (toolName) => {
     ctx.telemetry.emit({
       type: "warn",
@@ -117,6 +127,7 @@ export function instrumentTools(
     [
       telemetryAspect,
       readonlyAspect,
+      ...(approvalAspect ? [approvalAspect] : []),
       safeExecutionAspect,
       ...(timeoutAspect ? [timeoutAspect] : []),
     ],
