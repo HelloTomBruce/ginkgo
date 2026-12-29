@@ -33,8 +33,9 @@ export const appManifest: AppManifest = {
   /**
    * 产物自包含的依赖（安装态供给契约）：安装器见到它们即「零安装」。
    * serverInstallBuild 构建期断言会锁死它与产物实际内联面——**不一致即构建
-   * 失败**；新增依赖（并内联进产物）时必须同步本清单。`ai` 为外置依赖
-   * （tsup dependencies 默认外置，运行时由宿主供给），不进本清单。
+   * 失败**；新增依赖（并内联进产物）时必须同步本清单。C1 形态迁移后
+   * `zod`（defineTool inputSchema 运行时）进本清单内联；`ai` 外置依赖已随
+   * defineTools 迁移移除（DEC-1798544770458）。
    */
-  bundledDeps: ["@ginkgolab/app-sdk"],
+  bundledDeps: ["@ginkgolab/app-sdk", "zod"], // zod：defineTool 的 inputSchema 运行时依赖（产物内联）
 };

@@ -1,4 +1,5 @@
 import * as React from "react";
+import { z } from "zod";
 import type { AppWorkspaceProps } from "@ginkgolab/app-sdk";
 
 /**
@@ -16,8 +17,45 @@ import type { AppWorkspaceProps } from "@ginkgolab/app-sdk";
  * `window.__GINKGO_PLUGIN__` 的**顶层键**——named export 名即插槽键
  * （与官方应用同构：`export { X as WorkspaceComponent }`）。
  * 切勿包一层 `const __GINKGO_PLUGIN__ = {...}` 再导出（会嵌套一层，
- * 宿主取不到插槽并静默回落通用视图）。
+ * 宿主取不到插槽并静默回落通用视图——C3 起会打 [client-entry] warn）。
  */
+// C2-b：UiSpec 最小示例（规范形态：runtime 顶层 createLibrary/defineComponent，
+// 组件为 defineComponent 产物 { name, description, props: zod, component }）。
+// 顶层 try/catch：非 DOM 环境（ginkgo app verify / e2e 的 Node 求值）无 window——
+// 跳过初始化不炸求值；浏览器端宿主先注入 runtime 再加载 IIFE，时序安全。
+let uiSpecLibrary: unknown;
+try {
+  const runtime = window.__GINKGO_RUNTIME__ as {
+    createLibrary?: (input: { components: unknown[]; root?: string }) => unknown;
+    defineComponent?: (def: {
+      name: string;
+      description: string;
+      props: unknown;
+      component: (props: never) => unknown;
+    }) => unknown;
+  };
+  if (runtime?.createLibrary && runtime.defineComponent) {
+    const insightBox = runtime.defineComponent({
+      name: "InsightBox",
+      description: "展示一条洞察结论的卡片（标题 + 正文）",
+      props: z.object({
+        title: z.string().describe("洞察标题"),
+        content: z.string().describe("洞察正文"),
+      }),
+      component: (props: { title?: string; content?: string }) =>
+        React.createElement(
+          "div",
+          { style: { border: "1px solid #d0d0d0", borderRadius: 12, padding: 12 } },
+          React.createElement("strong", null, props.title ?? ""),
+          React.createElement("p", null, props.content ?? "")
+        ),
+    });
+    uiSpecLibrary = runtime.createLibrary({ components: [insightBox], root: "InsightBox" });
+  }
+} catch {
+  uiSpecLibrary = undefined;
+}
+
 function AppWorkspace(props: AppWorkspaceProps) {
   const [count, setCount] = React.useState(0);
   return (
@@ -30,4 +68,4 @@ function AppWorkspace(props: AppWorkspaceProps) {
   );
 }
 
-export { AppWorkspace as WorkspaceComponent };
+export { AppWorkspace as WorkspaceComponent, uiSpecLibrary };

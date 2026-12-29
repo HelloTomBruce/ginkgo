@@ -1,5 +1,7 @@
 import {
   EXECUTION_POLICY_VERSION,
+  defineTool,
+  defineTools,
   type AppActionContext,
   type AppHttpHandler,
   type AppPermission,
@@ -8,7 +10,7 @@ import {
   type ExecutionPolicy,
 } from "@ginkgolab/app-sdk";
 import { createAppStorage } from "@ginkgolab/app-sdk/storage";
-import { jsonSchema, tool } from "ai";
+import { z } from "zod";
 import { appManifest } from "./manifestMeta";
 
 /**
@@ -64,17 +66,15 @@ function notesCollection() {
 /**
  * 最小示例工具：把一条备忘追加到应用私有存储。
  * 零领域语义占位——领域应用改造成自己的工具时保留「声明成对」纪律即可。
- * 生产建议：参数复杂时改用 @ginkgolab/harness-core 的 zodTool（zod 单一事实源，
- * 模型侧 JSON Schema 与 execute 侧校验同源；需在 dependencies 声明 harness-core
- * 并同步 manifest.bundledDeps）。
+ *
+ * **C1 类型推导**：defineTool 让 execute 入参从 zod schema 自动推导
+ * （只写一遍 schema；args 有补全，拼错编译期红）。运行时解析语义由宿主
+ * 工具管道保证（AI SDK 接受 zod inputSchema）。
  */
-const appendNoteTool = tool({
+const appendNoteTool = defineTool({
   description: "把一条备忘追加到本应用的私有存储，返回当前备忘总数。",
-  inputSchema: jsonSchema<{ text: string }>({
-    type: "object",
-    properties: { text: { type: "string", description: "备忘内容（一句以内）" } },
-    required: ["text"],
-    additionalProperties: false,
+  inputSchema: z.object({
+    text: z.string().describe("备忘内容（一句以内）"),
   }),
   execute: async ({ text }) => {
     const notes = (await notesCollection().get()) ?? [];
@@ -91,7 +91,8 @@ export const appServer = {
   buildSystemPrompt: (ctx: AppServerContext) =>
     "你是「__APP_NAME__」——基于 Ginkgo 应用模板创建的助手。" +
     `当前档位：${ctx.mode ?? "build"}；回答保持简洁、结构化。` +
-    "你可以用 notes_append 工具帮用户记录备忘。",
+    "你可以用 notes_append 工具帮用户记录备忘。" +
+    "需要展示结论卡片时，用 ```ginkgo 围栏产出 UiSpec（模板已注册 InsightBox 组件：title/content 两属性）。",
 
   /**
    * 应用工具集（AppToolsContext 接缝）。
@@ -109,7 +110,8 @@ export const appServer = {
       );
     }
     // 返回的工具名必须逐个登记进下方 toolPermissions（未登记 = default deny 丢弃）
-    return { notes_append: appendNoteTool };
+    // C1：defineTools 记录键级类型（恒等；产物兼容本接缝返回签名）
+    return defineTools({ notes_append: appendNoteTool });
   },
 
   /**

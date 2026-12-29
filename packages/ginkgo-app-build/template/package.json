@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@ginkgolab/app-sdk": "^__GINKGO_VERSION__",
-    "ai": "^__AI_VERSION__"
+    "zod": "^__ZOD_VERSION__"
   },
   "devDependencies": {
     "@ginkgolab/app-build": "^__GINKGO_VERSION__",
