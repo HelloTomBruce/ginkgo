@@ -7,6 +7,10 @@
 > workspace / artifacts / turn，import 路径不受影响）。
 > 平台侧能力包扩展与第三方应用分发的演进路线见
 > [平台生态路线图](platform-ecosystem-roadmap.md)。
+>
+> **外仓 / 第三方开发者须知（C2 自足承诺）**：本文对平台仓内部文档（RFC、迭代计划等）
+> 的引用一律为**延伸阅读**——每处引用都附带内联的关键规则，缺失这些文档不影响接入；
+> 接入所需的一切（npm 包 + 本文 + `ginkgo capabilities`）自足闭环。
 
 **能力速查表**：开发一个应用可以注入哪些能力、可以声明哪些扩展点，逐条见下表
 （由 `@ginkgolab/app-sdk` 的 `CAPABILITY_CATALOG` 生成，与代码契约机器同步；
