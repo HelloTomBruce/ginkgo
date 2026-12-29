@@ -6,7 +6,8 @@
  * 工具调用序列、终态类型、单步 token 锚点、上下文投影、注入信封与不变量门。
  * 断线重连轨迹由 handler.test.ts「流重连」用例锁定,此处不重复。
  *
- * 真实模型的行为质量评估见同目录 tier-b.real-model.test.ts(手动/夜间,需真实 Key)。
+ * 真实模型的行为质量评估见同目录 tier-b.real-model.test.ts
+ * (pnpm eval:tier-b,手动/夜间,需 LLM_TIER_B_KEY,无 Key 自动跳过)。
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {

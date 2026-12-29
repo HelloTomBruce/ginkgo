@@ -18,6 +18,8 @@
     "docs:preview": "vitepress preview docs",
     "storage:migrate": "node scripts/storage-migrate.mjs",
     "cli:assemble": "node scripts/assemble-cli.mjs",
+    "eval:tier-b": "vitest run packages/ginkgo-llm/src/evals/tier-b.real-model.test.ts --no-file-parallelism",
+    "eval:baseline": "node scripts/eval-baseline.mjs",
     "gen:plugin-safelist": "node scripts/gen-plugin-safelist.mjs",
     "cli:smoke": "node scripts/smoke-cli.mjs",
     "m3:check": "node scripts/m3-trigger-check.mjs",
