@@ -172,6 +172,9 @@ importers:
       '@ginkgolab/app-general':
         specifier: workspace:*
         version: link:packages/apps/app-general
+      '@ginkgolab/app-kit':
+        specifier: workspace:*
+        version: link:packages/ginkgo-app-kit
       '@ginkgolab/app-sdk':
         specifier: workspace:*
         version: link:packages/ginkgo-app-sdk

@@ -3,7 +3,8 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { composeCapabilityTools } from "./index";
-import { createMockServerContext } from "@ginkgolab/app-sdk/testing";
+import { createMockServerContext, } from "@ginkgolab/app-sdk/testing";
+import { KIT_SUGGESTED_TOOL_PERMISSIONS } from "@ginkgolab/app-sdk";
 
 /** 组合器单测：spec 失配抛错 / 模式权限档 / prompt 同源 / 权限建议映射 */
 
@@ -78,6 +79,31 @@ describe("composeCapabilityTools", () => {
       );
       // 无论 diagram 装配成功与否，web 工具面必须完好
       expect(Object.keys(kit.tools)).toContain("web_fetch");
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+    }
+  });
+
+  it("R6 parity：组合器输出 ⊆ L0 快照且值一致（快照丢键/错值即红）", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "app-kit-parity-"));
+    try {
+      // sandbox+web+browser 全部离线可实例化；diagram 装配失败由 compose 内部
+      // 容错（失败则该族不参与比对，快照冗余无害）
+      const kit = await composeCapabilityTools(
+        createMockServerContext({ mode: "build", sandboxDir: dir }),
+        { sandbox: "full", web: true, browser: "core", diagram: true }
+      );
+      const entries = Object.entries(kit.toolPermissions);
+      expect(entries.length, "组合器应产出非空映射").toBeGreaterThan(0);
+      for (const [name, permission] of entries) {
+        expect(
+          KIT_SUGGESTED_TOOL_PERMISSIONS[name],
+          `L0 快照缺键：${name}`
+        ).toBe(permission);
+      }
+      // 快照中 sandbox/web 家族的固定名必须与组合器逐键一致（防快照值漂移）
+      expect(KIT_SUGGESTED_TOOL_PERMISSIONS["run_command"]).toBe("shell.execute");
+      expect(KIT_SUGGESTED_TOOL_PERMISSIONS["web_fetch"]).toBe("network.outbound");
     } finally {
       await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
     }

@@ -70,9 +70,7 @@ export async function composeCapabilityTools(
   const sections: string[] = [];
   const toolPermissions: Record<string, AppPermission> = {};
   /** 会话档位（plan → readonly / build → full）；spec 显式 "readonly" 可强制覆盖 */
-  const modeLevel = permissionForMode(ctx.mode);
-
-  // ── sandbox ─────────────────────────────────────────────────────────────
+  const modeLevel = permissionForMode(ctx.mode);  // ── sandbox ─────────────────────────────────────────────────────────────
   if (spec.sandbox) {
     const sandboxDir = requireSandboxDir(ctx);
     const permission = spec.sandbox === "readonly" ? "readonly" : modeLevel;
@@ -165,3 +163,12 @@ export async function composeCapabilityTools(
     toolPermissions,
   };
 }
+
+/**
+ * 静态建议映射快照（A5/评审 R6）：快照本体已上移 L0
+ * （`@ginkgolab/app-sdk` contracts/kit.ts 的 `KIT_SUGGESTED_TOOL_PERMISSIONS`——
+ * dev/install 双形态 server 契约只能经 L0 共享，workspace 主入口 client-safe
+ * 不能 import 本包）。此处仅转发保持消费方 import 稳定；parity 测试锁定
+ * 「组合器运行时输出 ⊆ 快照且值一致」。
+ */
+export { KIT_SUGGESTED_TOOL_PERMISSIONS as suggestedToolPermissions } from "@ginkgolab/app-sdk";
