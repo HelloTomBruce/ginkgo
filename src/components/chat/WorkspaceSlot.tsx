@@ -9,6 +9,7 @@ import React from "react";
 import { WorkspaceErrorBoundary } from "@/components/chat/WorkspaceErrorBoundary";
 import { FilesWorkbenchPanel } from "@/components/chat/FilesWorkbenchPanel";
 import type { AppWorkspaceProps } from "@ginkgolab/app-sdk";
+import { Spinner } from "@ginkgolab/components/ui/spinner";
 import { useLocale } from "@/i18n";
 
 export interface WorkspaceSlotProps extends AppWorkspaceProps {
@@ -76,7 +77,7 @@ export function WorkspaceSlot({
   if (pluginClientLoading) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center gap-2 text-xs text-foreground-subtle">
-        <span className="w-4 h-4 rounded-full border-2 border-border border-t-brand-fg animate-spin" />
+        <Spinner label={t("common.loading")} />
         {t("workbench.pluginLoading", { name: appName })}
       </div>
     );

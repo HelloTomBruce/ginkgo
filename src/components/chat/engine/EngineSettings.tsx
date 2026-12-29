@@ -8,6 +8,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useHarnessSettings } from "@/hooks/useHarnessSettings";
+import { Switch } from "@ginkgolab/components/ui/switch";
 import { useLocale } from "@/i18n";
 
 export interface EngineSettingsProps {
@@ -257,15 +258,12 @@ export function EngineSettings({
                 {t("settings.engine.healingDesc")}
               </p>
             </div>
-            <label className="relative inline-flex items-center cursor-pointer flex-shrink-0">
-              <input
-                type="checkbox"
-                checked={engine.autoHealing}
-                onChange={(e) => updateEngine({ autoHealing: e.target.checked })}
-                className="sr-only peer"
-              />
-              <div className="w-9 h-5 bg-surface-raised peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-border after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-brand-solid"></div>
-            </label>
+            <Switch
+              checked={engine.autoHealing}
+              onChange={(v) => updateEngine({ autoHealing: v })}
+              ariaLabel={t("settings.engine.healingLabel")}
+              className="flex-shrink-0"
+            />
           </div>
 
           {engine.autoHealing && (

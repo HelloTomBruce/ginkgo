@@ -1,10 +1,9 @@
 "use client";
 
-import React, { useState, useCallback } from "react";
+import React from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Check, Copy } from "lucide-react";
-import { toast } from "@/lib/toast";
+import { CopyButton } from "@ginkgolab/components/ui/copy-button";
 import { useLocale } from "@/i18n";
 
 interface MarkdownContentProps {
@@ -25,17 +24,8 @@ function CodeBlock({
   language?: string;
   value: string;
 }) {
-  const [copied, setCopied] = useState(false);
   const { t } = useLocale();
 
-  const handleCopy = useCallback(() => {
-    if (!navigator?.clipboard) return;
-    navigator.clipboard.writeText(value).then(() => {
-      setCopied(true);
-      toast(t("chat.markdown.copiedToast"), "success");
-      setTimeout(() => setCopied(false), 2000);
-    });
-  }, [value, t]);
 
   return (
     <div className="my-2.5 rounded-xl border border-border bg-surface-sunken overflow-hidden text-xs font-mono">
@@ -43,27 +33,7 @@ function CodeBlock({
         <span className="font-semibold uppercase tracking-wider">
           {language || "code"}
         </span>
-        <button
-          type="button"
-          onClick={handleCopy}
-          className="flex items-center gap-1 text-foreground-subtle hover:text-foreground transition-colors cursor-pointer px-1.5 py-0.5 rounded hover:bg-muted"
-          aria-label={t("chat.markdown.copyCode")}
-          title={t("chat.markdown.copyCode")}
-        >
-          {copied ? (
-            <>
-              <Check className="w-3 h-3 text-success-fg" />
-              <span className="text-2xs text-success-fg font-sans font-medium">
-                {t("chat.markdown.copied")}
-              </span>
-            </>
-          ) : (
-            <>
-              <Copy className="w-3 h-3" />
-              <span className="text-2xs font-sans">{t("chat.markdown.copy")}</span>
-            </>
-          )}
-        </button>
+        <CopyButton text={value} label={t("chat.markdown.copy")} copiedLabel={t("chat.markdown.copied")} />
       </div>
       <div className="p-3 overflow-x-auto leading-relaxed">
         <pre className="m-0 whitespace-pre font-mono text-[12px] text-foreground">

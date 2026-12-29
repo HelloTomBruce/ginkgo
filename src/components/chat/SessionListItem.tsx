@@ -1,9 +1,10 @@
 "use client";
 
 import React from "react";
-import { MessageSquare, Edit3, Trash2, Check, Pin, Loader2 } from "lucide-react";
+import { MessageSquare, Edit3, Trash2, Check, Pin } from "lucide-react";
 import { Hint } from "@ginkgolab/components/ui/hint";
 import type { SessionSummary } from "@/lib/sessionStore";
+import { Spinner } from "@ginkgolab/components/ui/spinner";
 import { t, useLocale } from "@/i18n";
 
 export function formatSessionTime(timestamp: number): string {
@@ -116,7 +117,7 @@ export function SessionListItem({
                   data-testid={`session-streaming-badge-${session.id}`}
                   className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-2xs font-medium bg-gold-soft-strong text-gold-fg-strong border border-gold-border shrink-0 leading-none"
                 >
-                  <Loader2 className="w-2.5 h-2.5 animate-spin text-gold-fg-strong" />
+                  <Spinner label={t("common.loading")} size="sm" className="size-3 text-gold-fg-strong" />
                   <span>{t("common.streaming")}</span>
                 </span>
               )}

@@ -13,7 +13,6 @@ import {
   ChevronDown,
   Sliders,
   Wrench,
-  Loader2,
 } from "lucide-react";
 import {
   Dialog,
@@ -28,7 +27,9 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@ginkgolab/components/ui/collapsible";
-import { toast } from "@/lib/toast";
+import { toast } from "@ginkgolab/components/ui/toast";
+import { Spinner } from "@ginkgolab/components/ui/spinner";
+import { AlertDialog } from "@ginkgolab/components/ui/alert-dialog";
 import type { StoredMcpServer } from "@/lib/mcpStore";
 import { useHarnessSettings } from "@/hooks/useHarnessSettings";
 import { useLocale } from "@/i18n";
@@ -178,8 +179,19 @@ export function McpSettings() {
     }
   };
 
-  const handleDelete = async (id: string) => {
-    if (!confirm(t("settings.mcp.deleteConfirm", { id }))) return;
+  /** 待删除的服务 id（AlertDialog 受控态——替代浏览器原生 confirm） */
+  const [pendingDeleteId, setPendingDeleteId] = React.useState<string | null>(null);
+  /** 删除在途：确认钮禁用 + aria-busy，失败留在弹窗内 */
+  const [deleting, setDeleting] = React.useState(false);
+
+  const handleDelete = (id: string) => {
+    setPendingDeleteId(id);
+  };
+
+  const confirmDelete = async () => {
+    const id = pendingDeleteId;
+    if (!id) return;
+    setDeleting(true);
     try {
       const res = await fetch(`/api/mcp?id=${encodeURIComponent(id)}`, {
         method: "DELETE",
@@ -190,8 +202,11 @@ export function McpSettings() {
       if (probeResult?.serverId === id) {
         setProbeResult(null);
       }
+      setPendingDeleteId(null); // 成功才关窗；失败留在弹窗内（错误已 toast）
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t("settings.mcp.deleteFailed"));
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -537,7 +552,7 @@ export function McpSettings() {
       {/* 服务器列表 */}
       {loading ? (
         <div className="flex items-center justify-center py-10 text-muted-foreground gap-2">
-          <Loader2 className="w-4 h-4 animate-spin text-brand-fg" />
+          <Spinner label={t("common.loading")} className="text-brand-fg" />
           <span>{t("settings.mcp.loading")}</span>
         </div>
       ) : servers.length === 0 ? (
@@ -624,7 +639,7 @@ export function McpSettings() {
                       title={t("settings.mcp.probeTitle")}
                     >
                       {isProbing ? (
-                        <Loader2 className="w-3 h-3 animate-spin text-brand-fg" />
+                        <Spinner label={t("common.loading")} size="sm" className="size-3 text-brand-fg" />
                       ) : (
                         <Wrench className="w-3 h-3 text-brand-fg" />
                       )}
@@ -650,6 +665,7 @@ export function McpSettings() {
                     </button>
                     <button
                       onClick={() => handleDelete(server.id)}
+                      aria-label={t("settings.mcp.deleteTitle")}
                       className="p-1.5 rounded-lg border border-border text-danger-fg hover:bg-danger-soft cursor-pointer"
                       title={t("settings.mcp.deleteTitle")}
                     >
@@ -980,7 +996,7 @@ export function McpSettings() {
                   className="flex items-center gap-1 px-3 py-1 rounded-lg border border-border bg-card hover:bg-muted text-xs font-medium cursor-pointer"
                 >
                   {formProbing ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-brand-fg" />
+                    <Spinner label={t("common.loading")} size="sm" className="text-brand-fg" />
                   ) : (
                     <Wrench className="w-3.5 h-3.5 text-brand-fg" />
                   )}
@@ -1062,6 +1078,17 @@ export function McpSettings() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <AlertDialog
+        open={pendingDeleteId != null}
+        onOpenChange={(v) => !v && !deleting && setPendingDeleteId(null)}
+        tone="danger"
+        title={t("settings.mcp.deleteTitle")}
+        description={t("settings.mcp.deleteConfirm", { id: pendingDeleteId ?? "" })}
+        confirmLabel={t("common.delete")}
+        cancelLabel={t("common.cancel")}
+        busy={deleting}
+        onConfirm={confirmDelete}
+      />
     </div>
   );
 }

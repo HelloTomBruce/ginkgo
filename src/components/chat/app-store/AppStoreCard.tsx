@@ -1,8 +1,9 @@
+import { Switch } from "@ginkgolab/components/ui/switch";
+import { Spinner } from "@ginkgolab/components/ui/spinner";
 import { useLocale } from "@/i18n";
 import {
   AlertTriangle,
   CheckCircle2,
-  Loader2,
   RefreshCw,
   Trash2,
   Bot,
@@ -129,19 +130,12 @@ export function AppStoreCard({
             </div>
           </div>
 
-          {/* 启停开关 */}
+          {/* 启停开关（基座 Switch：键盘可达 + aria-checked + on-solid 滑块） */}
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              role="switch"
-              aria-checked={app.enabled}
+            <Switch
+              checked={app.enabled}
+              onChange={() => onToggle(app.id, app.enabled)}
               disabled={app.devLinked}
-              onClick={() => onToggle(app.id, app.enabled)}
-              className={`w-9 h-5 rounded-full transition-colors relative ${
-                app.devLinked
-                  ? "opacity-50 cursor-not-allowed"
-                  : "cursor-pointer"
-              } ${app.enabled ? "bg-brand-fg" : "bg-border-strong"}`}
               title={
                 app.devLinked
                   ? t("appStore.devLinkedTitle")
@@ -149,13 +143,14 @@ export function AppStoreCard({
                     ? t("datasource.disable")
                     : t("datasource.enable")
               }
-            >
-              <span
-                className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-card shadow-xs transition-transform ${
-                  app.enabled ? "translate-x-4" : "translate-x-0"
-                }`}
-              />
-            </button>
+              ariaLabel={
+                app.devLinked
+                  ? t("appStore.devLinkedTitle")
+                  : app.enabled
+                    ? t("datasource.disable")
+                    : t("datasource.enable")
+              }
+            />
           </div>
         </div>
 
@@ -230,7 +225,7 @@ export function AppStoreCard({
               data-testid="update-app-button"
             >
               {updateBusy ? (
-                <Loader2 className="w-3 h-3 animate-spin" />
+                <Spinner label={t("common.loading")} size="sm" className="size-3" />
               ) : (
                 <RefreshCw className="w-3 h-3" />
               )}

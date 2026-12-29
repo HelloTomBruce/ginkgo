@@ -21,7 +21,7 @@ import { comparePinnedRecords } from "@/lib/pinnedOrder";
 import {
   generateSessionTitle,
 } from "@/lib/sessionStorage";
-import { toast } from "@/lib/toast";
+import { toast } from "@ginkgolab/components/ui/toast";
 
 export type SetMessagesFn = (messages: PlatformChatMessage[]) => void;
 

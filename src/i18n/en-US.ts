@@ -404,10 +404,8 @@ export const en: Messages = {
   "chat.human.hint": "Reply directly in the chat to continue the task; if you cannot provide it, say so explicitly and the task will wrap up honestly without fabrication.",
 
   // ===== Markdown rendering (P0 batch 3: MarkdownContent code-block copy button) =====
-  "chat.markdown.copyCode": "Copy code",
   "chat.markdown.copy": "Copy",
   "chat.markdown.copied": "Copied",
-  "chat.markdown.copiedToast": "Code copied to clipboard",
 
   // ===== Datasource settings panel (P0 batch 4: DatasourceSettings list/form/scope hint/error fallbacks) =====
   "datasource.scope.global": "Data sources are platform-global assets",

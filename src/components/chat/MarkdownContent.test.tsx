@@ -51,7 +51,7 @@ SELECT channel, COUNT(*) as cnt FROM users GROUP BY channel;
     expect(screen.getByText(/sql/i)).toBeInTheDocument();
     expect(screen.getByText(/SELECT channel/)).toBeInTheDocument();
 
-    const copyBtn = screen.getByRole("button", { name: "复制代码" });
+    const copyBtn = screen.getByRole("button", { name: "复制" });
     fireEvent.click(copyBtn);
 
     expect(writeTextMock).toHaveBeenCalledWith("SELECT channel, COUNT(*) as cnt FROM users GROUP BY channel;");

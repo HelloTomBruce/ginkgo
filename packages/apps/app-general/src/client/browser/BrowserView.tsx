@@ -5,6 +5,7 @@
  * 自持状态：操作流水、截图列表、选中态、详情视图与全屏预览；
  * 数据源：宿主流式注入的 liveOps（优先）+ 服务端持久化记录（回退）。
  */
+import { EmptyState } from "@ginkgolab/components/ui/empty-state";
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   Globe,
@@ -500,12 +501,12 @@ export function BrowserView({
                     )}
                   </div>
                 ) : (
-                  <div className="h-full flex flex-col items-center justify-center text-center p-8 text-foreground-subtle">
-                    <Camera className="w-10 h-10 mb-2 stroke-[1.2] text-foreground-faint" />
-                    <p className="text-xs font-medium text-foreground mb-1">暂无页面截图</p>
-                    <p className="text-11 text-foreground-faint max-w-xs mb-4">
-                      助手执行 browser_screenshot 工具时生成的快照将在此展示；您也可以立即截取当前网页画面。
-                    </p>
+                  <EmptyState
+                    className="h-full"
+                    icon={<Camera />}
+                    title="暂无页面截图"
+                    description="助手执行 browser_screenshot 工具时生成的快照将在此展示；您也可以立即截取当前网页画面。"
+                  >
                     <button
                       type="button"
                       onClick={handleCaptureScreenshot}
@@ -515,7 +516,7 @@ export function BrowserView({
                       <Camera className={`w-3.5 h-3.5 ${isCapturingScreenshot ? "animate-pulse" : ""}`} />
                       <span>{isCapturingScreenshot ? "正在截取页面..." : "📸 立即截取当前画面"}</span>
                     </button>
-                  </div>
+                  </EmptyState>
                 )
               ) : (
                 selectedOp ? (

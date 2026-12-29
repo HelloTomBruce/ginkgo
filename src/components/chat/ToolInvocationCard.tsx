@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useMemo } from "react";
-import { Loader2, AlertCircle, Check, ChevronDown, ChevronRight, Code2, Database } from "lucide-react";
+import { AlertCircle, Check, ChevronDown, ChevronRight, Code2, Database } from "lucide-react";
 import type { ToolInvocationState } from "./contentBlocks";
 import type {
   AppToolRendererSpec,
@@ -14,6 +14,7 @@ import { APPROVE_BUILD_ACTION_TYPE } from "@ginkgolab/app-sdk";
 import { isToolFailureLike } from "@ginkgolab/app-sdk";
 import { CopyButton } from "@ginkgolab/components/ui/copy-button";
 import { matchesApprovalRule } from "@/lib/apps/approvalRules";
+import { Spinner } from "@ginkgolab/components/ui/spinner";
 import { t, useLocale } from "@/i18n";
 import { DiffViewer, ApprovalCard, ModeApprovalCard, TerminalViewer, JsonViewer } from "@ginkgolab/components";
 
@@ -452,7 +453,7 @@ function DefaultToolCard({ tool, activeSources, defaultOpen = false }: DefaultTo
         }`}
       >
         {isRunning ? (
-          <Loader2 className="w-3.5 h-3.5 animate-spin text-brand-fg shrink-0" />
+          <Spinner label={t("common.loading")} size="sm" className="text-brand-fg shrink-0" />
         ) : isFailed ? (
           <AlertCircle className="w-3.5 h-3.5 text-danger-fg shrink-0" />
         ) : (
@@ -535,7 +536,7 @@ function DefaultToolCard({ tool, activeSources, defaultOpen = false }: DefaultTo
 
             {isRunning ? (
               <div className="text-foreground-subtle font-sans italic py-1 flex items-center gap-1.5 animate-pulse">
-                <Loader2 className="w-3 h-3 animate-spin text-brand-fg" />
+                <Spinner label={t("common.loading")} size="sm" className="size-3 text-brand-fg" />
                 {t("chat.tool.waiting")}
               </div>
             ) : isFailed ? (

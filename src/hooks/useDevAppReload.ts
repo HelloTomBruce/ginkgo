@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { toast } from "@/lib/toast";
+import { toast } from "@ginkgolab/components/ui/toast";
 
 /**
  * dev-link 自动刷新。

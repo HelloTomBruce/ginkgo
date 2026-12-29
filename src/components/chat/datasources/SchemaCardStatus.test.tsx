@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, act } from "@testing-library/react";
 import { SchemaCardStatus } from "./SchemaCardStatus";
-import { toast } from "@/lib/toast";
+import { toast } from "@ginkgolab/components/ui/toast";
 
-vi.mock("@/lib/toast", () => ({ toast: vi.fn() }));
+vi.mock("@ginkgolab/components/ui/toast", () => ({ toast: vi.fn() }));
 
 const fetchMock = vi.fn();
 

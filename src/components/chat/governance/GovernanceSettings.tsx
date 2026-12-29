@@ -15,7 +15,9 @@ import {
 } from "lucide-react";
 import { useHarnessSettings } from "@/hooks/useHarnessSettings";
 import { Slider } from "@ginkgolab/components/ui/slider";
-import { toast } from "@/lib/toast";
+import { toast } from "@ginkgolab/components/ui/toast";
+import { Switch } from "@ginkgolab/components/ui/switch";
+import { AlertDialog } from "@ginkgolab/components/ui/alert-dialog";
 import { useLocale } from "@/i18n";
 
 export interface GovernanceSettingsProps {
@@ -81,10 +83,27 @@ export function GovernanceSettings({
     }
   };
 
+  /** 重置确认弹窗受控态（替代浏览器原生 confirm） */
+  const [resetOpen, setResetOpen] = React.useState(false);
+  /** 重置在途：确认钮禁用 + aria-busy */
+  const [resetting, setResetting] = React.useState(false);
+
   const handleReset = () => {
-    if (confirm(t("settings.governance.resetConfirm"))) {
-      resetToDefaults();
+    setResetOpen(true);
+  };
+
+  const confirmReset = async () => {
+    setResetting(true);
+    try {
+      await resetToDefaults();
+      setResetOpen(false);
       toast.success(t("settings.governance.toastReset"));
+    } catch (err) {
+      // 当前 resetToDefaults 同步且自吞 localStorage 异常，此分支为未来
+      // 异步化兜底（与 McpSettings confirmDelete 的错误路径一致）
+      toast.error(err instanceof Error ? err.message : t("settings.mcp.unknownError"));
+    } finally {
+      setResetting(false);
     }
   };
 
@@ -197,15 +216,12 @@ export function GovernanceSettings({
                 {t("settings.governance.tracingDesc")}
               </p>
             </div>
-            <label className="relative inline-flex items-center cursor-pointer flex-shrink-0">
-              <input
-                type="checkbox"
-                checked={governance.telemetryEnabled}
-                onChange={(e) => updateGovernance({ telemetryEnabled: e.target.checked })}
-                className="sr-only peer"
-              />
-              <div className="w-9 h-5 bg-surface-raised peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-border after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-brand-solid"></div>
-            </label>
+            <Switch
+              checked={governance.telemetryEnabled}
+              onChange={(v) => updateGovernance({ telemetryEnabled: v })}
+              ariaLabel={t("settings.governance.tracingLabel")}
+              className="flex-shrink-0"
+            />
           </div>
 
           {governance.telemetryEnabled && (
@@ -352,6 +368,17 @@ export function GovernanceSettings({
           </div>
         )}
       </div>
+      <AlertDialog
+        open={resetOpen}
+        onOpenChange={(v) => !v && !resetting && setResetOpen(v)}
+        tone="danger"
+        title={t("settings.governance.resetBaseline")}
+        description={t("settings.governance.resetConfirm")}
+        confirmLabel={t("common.confirm")}
+        cancelLabel={t("common.cancel")}
+        busy={resetting}
+        onConfirm={confirmReset}
+      />
     </div>
   );
 }

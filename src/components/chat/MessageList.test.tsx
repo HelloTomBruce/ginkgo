@@ -20,7 +20,7 @@ vi.mock("@/lib/extractUiSpec", async (importOriginal) => {
   return { ...actual, extractUiSpec: vi.fn(actual.extractUiSpec) };
 });
 
-vi.mock("@/lib/toast", () => ({ toast: vi.fn() }));
+vi.mock("@ginkgolab/components/ui/toast", () => ({ toast: vi.fn() }));
 
 // UiSpecRenderer 已是包根出口，mock 根模块本身：importOriginal 展开保留
 // analyticsLibrary 等真实导出（MessageList 依赖图经 app-analytics/isomorphic

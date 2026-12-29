@@ -40,6 +40,7 @@ import {
   DialogTitle,
 } from "@ginkgolab/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@ginkgolab/components/ui/tabs-radix";
+import { Badge } from "@ginkgolab/components/ui/badge";
 import {
   Collapsible,
   CollapsibleContent,
@@ -1394,11 +1395,11 @@ export function SettingsModal({
                                     </span>
                                   )}
                                   {isCurrentActive && (
-                                    <span className="text-2xs px-1.5 py-0.5 rounded-full bg-brand-soft-strong text-brand-fg-strong font-medium">
+                                    <Badge variant="brand">
                                       {t("settings.providers.activeBadge", {
                                         model: activeModel || p.defaultModel || (p.models[0] ? getModelId(p.models[0]) : ""),
                                       })}
-                                    </span>
+                                    </Badge>
                                   )}
                                 </div>
                                 <div className="text-11 text-foreground-faint truncate max-w-sm mt-0.5 font-mono">

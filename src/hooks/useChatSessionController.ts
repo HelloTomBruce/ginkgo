@@ -28,7 +28,7 @@ import {
 } from "@/lib/chatStreamDiagnostics";
 import { upsertMessage } from "@/lib/messages";
 import { deriveContextUsage, lastContextUsageFromData } from "@/lib/contextUsage";
-import { toast } from "@/lib/toast";
+import { toast } from "@ginkgolab/components/ui/toast";
 import { useStreamingSessionTracking } from "./useStreamingSessionTracking";
 import type { SessionSummary } from "@/lib/sessionStore";
 

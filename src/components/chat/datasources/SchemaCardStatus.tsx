@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2, RefreshCw, Table2 } from "lucide-react";
+import { RefreshCw, Table2 } from "lucide-react";
 import { Hint } from "@ginkgolab/components/ui/hint";
 import { authHeaders } from "@/lib/auth";
-import { toast } from "@/lib/toast";
+import { toast } from "@ginkgolab/components/ui/toast";
+import { Spinner } from "@ginkgolab/components/ui/spinner";
 import { useLocale } from "@/i18n";
 import { formatSessionTime } from "../SessionListItem";
 
@@ -151,7 +152,7 @@ export function SchemaCardStatus({ sourceId }: { sourceId: string }) {
           className="p-1 rounded text-foreground-faint hover:text-brand-fg hover:bg-brand-soft disabled:opacity-50 transition-colors"
         >
           {refreshing ? (
-            <Loader2 className="w-3 h-3 animate-spin" />
+            <Spinner label={t("common.loading")} size="sm" className="size-3" />
           ) : (
             <RefreshCw className="w-3 h-3" />
           )}

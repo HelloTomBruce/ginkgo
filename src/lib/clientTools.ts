@@ -1,7 +1,7 @@
 "use client";
 
 import { toCsvContent, downloadCsv } from "@ginkgolab/components";
-import { toast } from "@/lib/toast";
+import { toast } from "@ginkgolab/components/ui/toast";
 
 /**
  * 看板客户端本地工具集合 (Client Tool Provider)

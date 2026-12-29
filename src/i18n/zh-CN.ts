@@ -405,10 +405,8 @@ export const zh = {
   "chat.human.hint": "在对话中直接回复即可继续任务；如无法提供请明确说明，任务将如实收尾不虚构。",
 
   // ===== Markdown 渲染（P0 批次 3：MarkdownContent 代码块复制按钮）=====
-  "chat.markdown.copyCode": "复制代码",
   "chat.markdown.copy": "复制",
   "chat.markdown.copied": "已复制",
-  "chat.markdown.copiedToast": "代码已复制到剪贴板",
 
   // ===== 数据源设置面板（P0 批次 4：DatasourceSettings 列表/表单/作用域提示/错误兜底）=====
   "datasource.scope.global": "数据源是平台全局资产",

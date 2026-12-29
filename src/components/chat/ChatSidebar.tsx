@@ -36,7 +36,7 @@ import type { AppDefinition } from "@/types/app";
 import type { WorkspaceRecord } from "@/lib/workspaceStore";
 import { comparePinnedRecords, sortPinnedFirst } from "@/lib/pinnedOrder";
 import { authHeaders, authedFetch } from "@/lib/auth";
-import { toast } from "@/lib/toast";
+import { toast } from "@ginkgolab/components/ui/toast";
 import { SessionListItem } from "./SessionListItem";
 import { AppSwitcher } from "./AppSwitcher";
 import { WorkspaceCreateDialog } from "./WorkspaceCreateDialog";

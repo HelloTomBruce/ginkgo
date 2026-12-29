@@ -29,7 +29,7 @@ import { localizeClientContract } from "@/lib/apps/localizeClient";
 import { UiSpecToolProvider } from "@ginkgolab/components";
 import { clientTools } from "@/lib/clientTools";
 import { authedFetch } from "@/lib/auth";
-import { Toaster } from "@/components/Toaster";
+import { Toaster } from "@ginkgolab/components/ui/toast";
 import { useLocale, getOutputLocale } from "@/i18n";
 /**
  * AST 沙箱等开发工具仅在 dev 环境露出。
@@ -623,7 +623,7 @@ export default function ChatDashboard() {
           onAppsChanged={handleAppsChanged}
         />
       )}
-      <Toaster />
+      <Toaster dismissLabel={t("toaster.dismiss")} />
       </UiSpecToolProvider>
     </div>
   );

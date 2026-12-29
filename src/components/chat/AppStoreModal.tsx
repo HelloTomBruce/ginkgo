@@ -4,19 +4,16 @@ import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
-  DialogFooter,
   DialogTitle,
 } from "@ginkgolab/components/ui/dialog";
 import {
   Search,
   Plus,
-  Loader2,
-  Check,
+
   AlertTriangle,
   CheckCircle2,
   FlaskConical,
-  Copy,
+
   Boxes,
   X,
   RotateCcw,
@@ -29,7 +26,10 @@ import {
 import type { EnvCheckReport } from "@ginkgolab/app-sdk";
 import { EnvCheckMatrix } from "./EnvCheckMatrix";
 import { AppStoreCard } from "./app-store/AppStoreCard";
-import { toast } from "@/lib/toast";
+import { toast } from "@ginkgolab/components/ui/toast";
+import { AlertDialog } from "@ginkgolab/components/ui/alert-dialog";
+import { CopyButton } from "@ginkgolab/components/ui/copy-button";
+import { Spinner } from "@ginkgolab/components/ui/spinner";
 import { useLocale } from "@/i18n";
 
 /** /api/apps devLinks 诊断条目（GINKGO_DEV_APPS=1 时返回） */
@@ -114,7 +114,6 @@ export function AppStoreModal({
     mode?: "install" | "update";
     appId?: string;
   } | null>(null);
-  const [copiedCmd, setCopiedCmd] = useState(false);
   /** 安装期环境校验报告（底座执行、非阻断；409 与成功响应均可能携带） */
   const [envCheck, setEnvCheck] = useState<EnvCheckReport | null>(null);
   /** 批量检查更新结果（打开应用中心时一次性拉取；失败静默＝无徽标） */
@@ -131,6 +130,7 @@ export function AppStoreModal({
     body: string;
     confirmLabel: string;
     testId: string;
+    tone: "default" | "danger";
     onConfirm: () => void;
   } | null>(null);
 
@@ -231,6 +231,7 @@ export function AppStoreModal({
       body: t("appStore.uninstallConfirm", { id: appId }),
       confirmLabel: t("appStore.uninstall"),
       testId: "confirm-uninstall-button",
+      tone: "danger",
       onConfirm: () => void runUninstall(appId),
     });
   };
@@ -394,6 +395,7 @@ export function AppStoreModal({
       }),
       confirmLabel: t("appStore.updateAction"),
       testId: "confirm-update-button",
+      tone: "default",
       onConfirm: () => void runUpdate(appId),
     });
   };
@@ -497,14 +499,6 @@ export function AppStoreModal({
     } finally {
       setIsInstalling(false);
     }
-  };
-
-  // 复制自愈安装命令
-  const handleCopyRemediation = (guide: string) => {
-    void navigator.clipboard.writeText(guide).then(() => {
-      setCopiedCmd(true);
-      setTimeout(() => setCopiedCmd(false), 2000);
-    });
   };
 
   // 提取可用分类
@@ -719,7 +713,7 @@ export function AppStoreModal({
           >
             {isInstalling ? (
               <>
-                <Loader2 className="w-3 h-3 animate-spin" />
+                <Spinner label={t("common.loading")} size="sm" className="size-3" />
                 <span>{t("appStore.installing")}</span>
               </>
             ) : (
@@ -839,7 +833,7 @@ export function AppStoreModal({
         <div className="flex-1 overflow-y-auto space-y-3 pr-1">
           {isLoading && apps.length === 0 ? (
             <div className="py-12 flex flex-col items-center justify-center text-foreground-subtle gap-2">
-              <Loader2 className="w-6 h-6 animate-spin" />
+              <Spinner label={t("common.loading")} className="size-6" />
               <span>{t("appStore.loading")}</span>
             </div>
           ) : filteredApps.length === 0 ? (
@@ -865,42 +859,19 @@ export function AppStoreModal({
           )}
         </div>
 
-        {/* 应用中心内联确认弹窗（更新/卸载共用；不用浏览器 confirm） */}
+        {/* 应用中心内联确认弹窗（更新/卸载共用；基座 AlertDialog——初始焦点落取消键） */}
         {confirmAction && (
-          <Dialog
+          <AlertDialog
             open
             onOpenChange={(open) => !open && setConfirmAction(null)}
-          >
-            <DialogContent
-              showCloseButton={false}
-              className="max-w-[calc(100%-2rem)] sm:max-w-md rounded-2xl bg-card border border-border p-5 gap-3 text-xs"
-            >
-              <DialogTitle className="font-bold text-sm text-foreground">
-                {confirmAction.title}
-              </DialogTitle>
-              <DialogDescription className="text-foreground-subtle text-xs leading-relaxed">
-                {confirmAction.body}
-              </DialogDescription>
-              <DialogFooter className="gap-2">
-                <button
-                  type="button"
-                  onClick={() => setConfirmAction(null)}
-                  className="px-3 py-1.5 rounded-md border border-border text-foreground-subtle hover:text-foreground transition-colors cursor-pointer"
-                >
-                  {t("common.cancel")}
-                </button>
-                <button
-                  type="button"
-                  data-testid={confirmAction.testId}
-                  onClick={confirmAction.onConfirm}
-                  className="px-3 py-1.5 rounded-md bg-foreground text-background font-medium hover:bg-foreground-strong transition-colors cursor-pointer"
-                >
-                  {confirmAction.confirmLabel}
-                </button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-        )}
+            tone={confirmAction.tone}
+            title={confirmAction.title}
+            description={confirmAction.body}
+            confirmLabel={confirmAction.confirmLabel}
+            cancelLabel={t("common.cancel")}
+            confirmTestId={confirmAction.testId}
+            onConfirm={confirmAction.onConfirm}
+        />)}
 
         {/* 依赖自愈 / 能力降级指引弹窗（标题按健康契约 status 区分） */}
         {remediationTarget && (
@@ -940,29 +911,11 @@ export function AppStoreModal({
                 remediationTarget.health.message && (
               <div className="flex items-center justify-between p-2 rounded-lg bg-surface-sunken border border-border font-mono text-11">
                 <code>{remediationTarget.health.remediationGuide}</code>
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleCopyRemediation(
-                      remediationTarget.health.remediationGuide || ""
-                    )
-                  }
-                  className="px-2 py-0.5 rounded bg-card hover:bg-surface-raised border border-border text-foreground transition-colors flex items-center gap-1 shrink-0 cursor-pointer text-2xs"
-                >
-                  {copiedCmd ? (
-                    <>
-                      <Check className="w-3 h-3 text-success-fg" />
-                      <span className="text-success-fg">
-                        {t("chat.markdown.copied")}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3 h-3" />
-                      <span>{t("chat.markdown.copy")}</span>
-                    </>
-                  )}
-                </button>
+                <CopyButton
+                  text={remediationTarget.health.remediationGuide || ""}
+                  label={t("chat.markdown.copy")}
+                  copiedLabel={t("chat.markdown.copied")}
+                />
               </div>
             )}
           </div>

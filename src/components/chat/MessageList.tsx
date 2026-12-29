@@ -12,7 +12,7 @@ import type {
 import { PLAN_CONFIRM_ACTION_TYPE } from "@ginkgolab/app-sdk";
 import { usePlanConfirmPatterns } from "@/lib/chat/planConfirmPatterns";
 import { ToolInvocationCard } from "./ToolInvocationCard";
-import { ArrowDown, ArrowUp, Loader2, Sparkles, GitFork, RotateCcw, Square, Play, Brain, ListOrdered, X, CheckCircle2, AlertTriangle } from "lucide-react";
+import { ArrowDown, ArrowUp, Sparkles, GitFork, RotateCcw, Square, Play, Brain, ListOrdered, X, CheckCircle2, AlertTriangle } from "lucide-react";
 import { HumanInputCard, type HumanInputRequestedAnnotation } from "./HumanInputCard";
 import { useLaterUserFlags } from "./useLaterUserFlags";
 import { UiSpecRenderer } from "@ginkgolab/components";
@@ -30,8 +30,9 @@ export type { ToolInvocationState } from "./contentBlocks";
 import { Hint } from "@ginkgolab/components/ui/hint";
 import { Skeleton } from "@ginkgolab/components/ui/skeleton";
 import { MarkdownContent } from "./MarkdownContent";
+import { Spinner } from "@ginkgolab/components/ui/spinner";
 import { useLocale } from "@/i18n";
-import { toast } from "@/lib/toast";
+import { toast } from "@ginkgolab/components/ui/toast";
 
 export interface FinopsCostAnnotation {
   type: "finops_cost";
@@ -667,7 +668,7 @@ const MessageItem = React.memo(function MessageItem({
             data-testid="control-plane-activity"
             className="flex items-center gap-2 text-xs text-foreground-subtle py-1 font-medium animate-pulse"
           >
-            <Loader2 className="w-3.5 h-3.5 animate-spin text-brand-fg" />
+            <Spinner label={t("common.loading")} size="sm" className="text-brand-fg" />
             <span>{t("chat.working")}</span>
           </div>
         )}
@@ -675,7 +676,7 @@ const MessageItem = React.memo(function MessageItem({
         {/* 如果工具刚执行完，模型正在构思下一段文本/看板（过渡文案由应用声明，缺省中性） */}
         {isWaitingAfterTools && (
           <div className="flex items-center gap-2 text-xs text-foreground-subtle py-1 font-medium animate-pulse">
-            <Loader2 className="w-3.5 h-3.5 animate-spin text-brand-fg" />
+            <Spinner label={t("common.loading")} size="sm" className="text-brand-fg" />
             <span>
               {messageExtensions?.toolSettledHint ?? t("chat.toolSettledHint")}
             </span>
@@ -1055,7 +1056,7 @@ export function MessageList({
           <div className="max-w-4xl rounded-2xl p-4 text-sm bg-card border border-border text-foreground-strong rounded-bl-xs w-full shadow-xs space-y-3">
             <div className="flex items-center justify-between text-xs text-brand-fg font-medium">
               <div className="flex items-center gap-2">
-                <Loader2 className="w-4 h-4 animate-spin text-brand-fg" />
+                <Spinner label={t("common.loading")} className="text-brand-fg" />
                 <span>
                   {activeSources && activeSources.length > 0
                     ? t("chat.analyzingWithSources", {

@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { FileSpreadsheet, Loader2, Upload } from "lucide-react";
+import { FileSpreadsheet, Upload } from "lucide-react";
 import type { FileSourceManifest } from "@ginkgolab/datasources";
 import { authHeaders } from "@/lib/auth";
+import { Spinner } from "@ginkgolab/components/ui/spinner";
 import { useLocale } from "@/i18n";
 import { useDatasourceList } from "./useDatasources";
 
@@ -92,7 +93,7 @@ export function FileSourcePanel({ sourceId }: { sourceId: string }) {
       {/* 已灌表清单 */}
       {loading ? (
         <div className="text-2xs text-foreground-faint flex items-center gap-1">
-          <Loader2 className="w-3 h-3 animate-spin" />
+          <Spinner label={t("common.loading")} size="sm" className="size-3" />
           <span>{t("datasource.file.loading")}</span>
         </div>
       ) : manifest && manifest.tables.length > 0 ? (
@@ -148,7 +149,7 @@ export function FileSourcePanel({ sourceId }: { sourceId: string }) {
       >
         {uploading ? (
           <>
-            <Loader2 className="w-3 h-3 animate-spin" />
+            <Spinner label={t("common.loading")} size="sm" className="size-3" />
             <span>{t("datasource.file.uploading")}</span>
           </>
         ) : (

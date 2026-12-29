@@ -4,7 +4,6 @@ import React, { useRef, useState } from "react";
 import {
   Database,
   FileSpreadsheet,
-  Loader2,
   Pencil,
   Plus,
   Power,
@@ -25,7 +24,8 @@ import type {
   SupportedDbType,
 } from "@ginkgolab/datasources";
 import { authHeaders } from "@/lib/auth";
-import { toast } from "@/lib/toast";
+import { toast } from "@ginkgolab/components/ui/toast";
+import { Spinner } from "@ginkgolab/components/ui/spinner";
 import { t, useLocale, type MessageKey } from "@/i18n";
 import { useDatasources } from "./useDatasources";
 import { FileSourcePanel } from "./FileSourcePanel";
@@ -313,7 +313,7 @@ export function DatasourceSettings({
         )}
         {refreshing && sources.length > 0 && (
           <div className="text-2xs text-foreground-faint flex items-center gap-1">
-            <Loader2 className="w-3 h-3 animate-spin" />
+            <Spinner label={t("common.loading")} size="sm" className="size-3" />
             <span>{t("datasource.checkingHealth")}</span>
           </div>
         )}
@@ -364,7 +364,7 @@ export function DatasourceSettings({
                   }`}
                 >
                   {busyToggle ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <Spinner label={t("common.loading")} size="sm" />
                   ) : (
                     <Power className="w-3.5 h-3.5" />
                   )}
@@ -390,7 +390,7 @@ export function DatasourceSettings({
                     className="p-1 rounded text-foreground-faint hover:text-danger-fg hover:bg-muted disabled:opacity-50"
                   >
                     {busyDelete ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <Spinner label={t("common.loading")} size="sm" />
                     ) : (
                       <Trash2 className="w-3.5 h-3.5" />
                     )}
@@ -675,7 +675,7 @@ export function DatasourceSettings({
                 disabled={saving}
                 className="px-4 py-1.5 rounded-lg bg-brand-solid text-brand-on-solid text-xs font-medium hover:bg-brand-solid-hover shadow-xs disabled:opacity-50 flex items-center gap-1"
               >
-                {saving && <Loader2 className="w-3 h-3 animate-spin" />}
+                {saving && <Spinner label={t("common.loading")} size="sm" className="size-3" />}
                 <span>{t("common.save")}</span>
               </button>
             </DialogFooter>
