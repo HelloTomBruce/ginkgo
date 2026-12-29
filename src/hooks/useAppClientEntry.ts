@@ -62,9 +62,6 @@ function warnOnSuspiciousExports(
   declaredRuntimeSlots?: string[]
 ): void {
   const keys = Object.keys(mod as Record<string, unknown>);
-  const knownKeys = keys.filter(
-    (k) => k in CLIENT_RUNTIME_KEYS && (mod as Record<string, unknown>)[k] !== undefined
-  );
   // R2：唯一键**不在插槽白名单**且值为对象（排除合法对象/数组型插槽如
   // uiSpecLibrary/approvalRules 的单导出轻插件）才算嵌套嫌疑
   const isSuspiciousNesting =
@@ -257,6 +254,7 @@ export function useAppClientEntry(
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- opts 有意不入依赖（moduleCache 使重触发无意义；调用方每渲染新字面量会致每渲染重跑），理由详见 effect 内 C3 注释
   }, [appId, clientEntry]);
 
   return {

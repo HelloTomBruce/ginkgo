@@ -782,7 +782,7 @@ export function useChatSessionController(options: {
         },
       });
     },
-    [sendMessage, authHeaders, currentSessionId, applyMode, turnBody, markStreamStart, rememberTurn, body]
+    [sendMessage, authHeaders, currentSessionId, applyMode, markStreamStart, rememberTurn, body]
   );
   // 在途流的两种处置：
   // - 脱钩（切换/新建会话，默认）：仅中止客户端订阅并落盘进度——服务端 StreamHub
