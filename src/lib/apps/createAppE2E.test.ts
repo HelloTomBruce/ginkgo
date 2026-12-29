@@ -106,6 +106,17 @@ async function fabricateNodeModules(projectDir: string): Promise<void> {
       .symlink(tsupReal, tsupLink, process.platform === "win32" ? "junction" : "dir")
       .catch(() => {});
   }
+  // C1：模板 server.ts 运行期 import zod（defineTool inputSchema，bundledDeps
+  // 内联）——fabricate 补 zod 符号链接（根 node_modules 直链，与真实安装同构）
+  const zodLink = path.join(nmRoot, "zod");
+  if (!fssync.existsSync(zodLink)) {
+    const zodReal = path.join(REPO_ROOT, "node_modules", "zod");
+    if (fssync.existsSync(zodReal)) {
+      await fs
+        .symlink(zodReal, zodLink, process.platform === "win32" ? "junction" : "dir")
+        .catch(() => {});
+    }
+  }
 }
 
 /** 解析 workspace 内 tsup 包目录（真实存储位置，供 fabricate 符号链接） */

@@ -108,6 +108,15 @@ function fabricateNodeModules(projectDir) {
     throw new Error("未找到 tsup（packages/*/node_modules/tsup）——请先 pnpm install");
   })();
   fssync.symlinkSync(tsupReal, path.join(projectDir, "node_modules", "tsup"), "dir");
+  // C1：模板 server.ts 运行期 import zod（defineTool inputSchema，bundledDeps
+  // 内联）——fabricate 补 zod 符号链接（createAppE2E 同款）
+  const zodLink = path.join(projectDir, "node_modules", "zod");
+  if (!fssync.existsSync(zodLink)) {
+    const zodReal = path.join(REPO_ROOT, "node_modules", "zod");
+    if (fssync.existsSync(zodReal)) {
+      fssync.symlinkSync(zodReal, zodLink, "dir");
+    }
+  }
   // .bin/tsup（npm run build 的标准解析面；手动实验踩坑：只 symlink 包本体 127）
   const manifest = JSON.parse(fssync.readFileSync(path.join(tsupReal, "package.json"), "utf-8"));
   const binRel = typeof manifest.bin === "string" ? manifest.bin : manifest.bin?.tsup;
@@ -307,11 +316,15 @@ describe("ginkgo app verify 端到端（TASK-130）", () => {
       const srcErrors = srcIssues.filter((i) => i.severity === "error");
       expect(srcErrors, JSON.stringify(srcErrors)).toEqual([]);
 
-      // tarball：真实 pack → 闭包供给（含 ai symlink → runtime hoisted）→ 装载
-      // → 装配断言 → 动作冒烟。install.js 保留 `import { jsonSchema, tool } from "ai"`
-      // 外置面——若装载失败即外置形态不成立的裁决信号（改内联并留建议）。
+      // tarball：真实 pack → 闭包供给（zod symlink → bundledDeps 内联）→ 装载
+      // → 装配断言 → 动作冒烟。
+      // C1 形态迁移（DEC-1798188152984① 演进，record_decision 留痕）：模板
+      // 示例已迁移至 defineTools + zod（产物零 ai 依赖——比旧「ai 外置」更简
+      // 形态）；DEC-1798188152984① 的 ai 外置裁决验证面由仍 import ai 的外仓
+      // 应用（analytics 等）承载。断言反转：产物不得再出现 ai 内联或外置。
       const installJs = fssync.readFileSync(path.join(env.product, "dist", "install.js"), "utf-8");
-      expect(installJs).toContain('from "ai"');
+      expect(installJs).not.toContain('from "ai"');
+      expect(installJs).not.toContain('from "zod"'); // zod 按 bundledDeps 内联，不外置
       const { issues, artifact } = await verifyTarball(env.product, {
         cliPkgRoot: CLI_PKG_ROOT,
         tmpRoot: path.join(env.parent, "product-tarball"),

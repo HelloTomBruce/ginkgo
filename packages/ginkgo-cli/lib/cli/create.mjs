@@ -15,7 +15,7 @@ import {
   detectPackageManager,
   nextStepsMessage,
   readReactVersion,
-  readAiVersion,
+  readZodVersion,
 } from "../create-app.mjs";
 import { PKG_ROOT, pkgVersion } from "./shared.mjs";
 
@@ -104,7 +104,7 @@ export async function handleCreate(args) {
     cliVersion: pkgVersion,
     contract,
     reactVersion: await readReactVersion(PKG_ROOT),
-    aiVersion: await readAiVersion(PKG_ROOT),
+    zodVersion: await readZodVersion(PKG_ROOT),
   });
   let result;
   try {

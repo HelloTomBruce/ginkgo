@@ -7,7 +7,7 @@ import {
   createApp,
   loadPlatformContract,
   readReactVersion,
-  readAiVersion,
+  readZodVersion,
   resolveTemplateDir,
 } from "./create-app.mjs";
 
@@ -46,7 +46,7 @@ async function scaffoldProduct() {
     cliVersion: "9.9.9",
     contract,
     reactVersion: await readReactVersion(CLI_PKG_ROOT),
-    aiVersion: await readAiVersion(CLI_PKG_ROOT),
+    zodVersion: await readZodVersion(CLI_PKG_ROOT),
   });
   // 产物生成在 CLI 包内的临时子目录（不在系统临时区）：装载断言里 install.ts
   // 的裸说明符（@ginkgolab/app-sdk / ai）要经 Node 逐级向上解析命中 workspace
@@ -127,7 +127,7 @@ describe("模板产物 conformance（TASK-129）", () => {
     // getTools 定义点（带冒号属性形态；注释里的提及不算）后的第一个 return 即工具集
     const getToolsIdx = src.search(/getTools\s*:\s*\(/);
     expect(getToolsIdx).toBeGreaterThan(-1);
-    const returned = /\breturn\s*\{([^}]*)\};/.exec(src.slice(getToolsIdx))?.[1] ?? "";
+    const returned = /\breturn\s+(?:defineTools\()\s*\{([^}]*)\}/.exec(src.slice(getToolsIdx))?.[1] ?? "";
     const returnedTools = [...returned.matchAll(/([A-Za-z_][A-Za-z0-9_]*)\s*:/g)].map(
       (m) => m[1]
     );
@@ -258,12 +258,13 @@ describe("模板产物 conformance（TASK-129）", () => {
     expect(runtimeSrc).toContain("__GINKGO_PLUGIN__");
   });
 
-  it("package.json：ai 为外置 dependencies（宿主供给，不进 bundledDeps 面）", async () => {
+  it("package.json：C1 形态——defineTools + zod 进 dependencies（bundledDeps 内联），ai 外置依赖移除", async () => {
     const pkg = JSON.parse(
       await fs.readFile(path.join(target, "package.json"), "utf-8")
     );
     expect(pkg.dependencies["@ginkgolab/app-sdk"]).toMatch(/^\^/);
-    expect(pkg.dependencies.ai).toMatch(/^\^\d/);
+    expect(pkg.dependencies.zod).toMatch(/^\^/); // defineTool inputSchema 运行时依赖（bundledDeps 内联）
+    expect(pkg.dependencies.ai).toBeUndefined(); // C1 迁移：示例改 defineTools，ai 依赖移除（DEC-1798188152984① 验证面由外仓应用承载）
     // react 只进 devDependencies（运行时由宿主 shim 注入）
     expect(pkg.devDependencies.react).toMatch(/^\^/);
     expect(pkg.dependencies.react).toBeUndefined();

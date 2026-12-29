@@ -17,7 +17,6 @@ import {
   loadPlatformContract,
   nextStepsMessage,
   readReactVersion,
-  readAiVersion,
   CREATE_APP_TOKENS,
   FALLBACK_PLATFORM_RANGE,
 } from "./create-app.mjs";
@@ -222,7 +221,7 @@ describe("模板解析与端到端创建", () => {
         cliVersion: "9.9.9",
         contract: { platformRange: ">=0.3.0 <0.4.0", clientAbi: 1 },
         reactVersion: "19.3.1",
-        aiVersion: "5.0.299",
+    zodVersion: "4.6.7",
       });
       const result = await createApp({ targetDir: target, templateDir, tokens });
       expect(result.leftovers).toEqual([]);
@@ -235,9 +234,10 @@ describe("模板解析与端到端创建", () => {
       expect(pkg.description).toBe("测试应用");
       expect(pkg.dependencies["@ginkgolab/app-sdk"]).toBe("^9.9.9");
       expect(pkg.devDependencies["@ginkgolab/app-build"]).toBe("^9.9.9");
-      // ai：server 工具构造的外置运行时依赖（产物不内联，宿主供给）
-      expect(pkg.dependencies.ai).toBe("^5.0.299");
-      expect(pkg.devDependencies.ai).toBeUndefined();
+      // C1 形态迁移（DEC-1798544770458）：defineTools + zod 进 dependencies
+      // （bundledDeps 内联）；ai 外置依赖移除（验证面由外仓应用承载）
+      expect(pkg.dependencies.ai).toBeUndefined();
+      expect(pkg.dependencies.zod).toMatch(/^\^/);
       // react 仅 devDependencies（类型与转译；运行时由宿主 shim 注入）
       expect(pkg.devDependencies.react).toBe("^19.3.1");
       expect(pkg.dependencies.react).toBeUndefined();
@@ -269,11 +269,6 @@ describe("detectPackageManager / nextStepsMessage", () => {
   it("readReactVersion 返回可用的 semver 版本（runtime 捆绑 → cwd → 回退链）", async () => {
     const version = await readReactVersion(CLI_PKG_ROOT);
     expect(version).toMatch(/^\d+\.\d+/);
-  });
-
-  it("readAiVersion 返回可用的 semver 版本（与平台 ai 依赖同链）", async () => {
-    const version = await readAiVersion(CLI_PKG_ROOT);
-    expect(version).toMatch(/^5\.\d+/);
   });
 
   it("user-agent 探测", () => {

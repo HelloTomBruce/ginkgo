@@ -37,7 +37,7 @@ export const CREATE_APP_TOKENS = Object.freeze([
   "__PLATFORM_RANGE__",
   "__CLIENT_ABI__",
   "__REACT_VERSION__",
-  "__AI_VERSION__",
+  "__ZOD_VERSION__",
 ]);
 
 const KNOWN_TEMPLATES = new Set(["basic"]);
@@ -321,10 +321,14 @@ export const FALLBACK_AI_VERSION = "5.0.299";
  * （仓库开发态）→ 回退字面量。`ai` 是模板 server 工具构造的外置运行时依赖
  * （产物不内联、由宿主供给），盖章与当前平台一致防类型/运行时漂移。
  */
-export async function readAiVersion(cliPkgRoot) {
+/** 读 zod 版本（CLI runtime 捆绑 → cwd node_modules → 回退字面量）——
+ * 模板 defineTool inputSchema 的运行时依赖（bundledDeps 内联），
+ * 盖章与当前平台一致防类型/运行时漂移。（__AI_VERSION__ 随 C1 模板迁移移除：
+ * 旧「ai 外置运行时依赖」的盖章机制与占位符一并退役，DEC-1798544770458） */
+export async function readZodVersion(cliPkgRoot) {
   const candidates = [
-    path.join(cliPkgRoot, "runtime", "node_modules", "ai", "package.json"),
-    path.join(process.cwd(), "node_modules", "ai", "package.json"),
+    path.join(cliPkgRoot, "runtime", "node_modules", "zod", "package.json"),
+    path.join(process.cwd(), "node_modules", "zod", "package.json"),
   ];
   for (const file of candidates) {
     try {
@@ -336,7 +340,7 @@ export async function readAiVersion(cliPkgRoot) {
       // 下一个候选
     }
   }
-  return FALLBACK_AI_VERSION;
+  return "4.6.7";
 }
 
 /** 构造 token 映射（盖章的唯一组装点） */
@@ -348,7 +352,7 @@ export function buildTokens({
   cliVersion,
   contract,
   reactVersion,
-  aiVersion,
+  zodVersion,
 }) {
   return {
     __APP_ID__: appId,
@@ -359,7 +363,7 @@ export function buildTokens({
     __PLATFORM_RANGE__: contract.platformRange,
     __CLIENT_ABI__: String(contract.clientAbi),
     __REACT_VERSION__: reactVersion,
-    __AI_VERSION__: aiVersion,
+    __ZOD_VERSION__: zodVersion,
   };
 }
 

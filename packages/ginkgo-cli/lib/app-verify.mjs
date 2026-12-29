@@ -735,7 +735,8 @@ export async function verifySource(appRoot, contract) {
       const gt = /getTools\s*:\s*(?:async\s*)?\(/.exec(srcText);
       if (gt) {
         const after = srcText.slice(gt.index);
-        const ret = /\breturn\s*\{/.exec(after);
+        // C1：返回面支持 `return { ... }` 与 `return defineTools({ ... })` 两种形态
+        const ret = /\breturn\s+(?:defineTools\()?\s*\{/.exec(after);
         if (ret) {
           const braceStart = after.indexOf("{", ret.index);
           const sliced = sliceBalancedBraces(after, braceStart);

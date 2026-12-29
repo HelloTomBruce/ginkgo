@@ -38,6 +38,7 @@ export {
   wrapLanguageModel,
   stepCountIs,
   jsonSchema,
+  asSchema, // C1 存在性测试：defineTool zod inputSchema → AI SDK JSON Schema 全链背书
   // 客户端 UIMessage 历史 → ModelMessage 的 provider 边界转换（v5 严格校验必需）
   convertToModelMessages,
   InvalidToolInputError,
