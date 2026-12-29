@@ -22,3 +22,5 @@ export * from "./contracts/datasource";
 export * from "./contracts/execution";
 export * from "./contracts/approval";
 export * from "./contracts/context";
+
+export * from "./contracts/tools";
