@@ -7,6 +7,7 @@ import type { AppPermission } from "@ginkgolab/app-sdk";
 import { gateAppTools, previewToolGateDegradation } from "./permissionGate";
 import { recordTrustClass, clearTrustAnnotations } from "./trustClass";
 import { mutateAppsState } from "./appStateStore";
+import { suggestedToolPermissions } from "@ginkgolab/app-kit";
 import { resetStorageRootCacheForTesting } from "@/lib/storagePaths";
 import { resetAppsBootstrapForTesting } from "./bootstrap";
 
@@ -141,6 +142,44 @@ describe("gateAppTools 工具权限门禁（strict）", () => {
     const result = await gateAppTools("disabled_third", toolPermissions, tools);
     expect(result.tools).toEqual({});
     expect(Object.keys(result.stripped)).toHaveLength(3);
+  });
+
+  it("A5 旗舰演练：全量快照映射 + grants 全授权 → 零剥离；移除一条映射 → 该工具被剥", async () => {
+    // 详设 security-track-a-plan.md §5（评审 R2 重写）：**直接用全量快照映射**
+    // （含未装配的 browser_*/diagram_* 键——映射冗余无害语义），不做预过滤——
+    // 预过滤会让「快照丢键」场景断言恒真（测试空转）。快照丢键由 app-kit
+    // 的 parity 测试兜底，本测试锁门禁行为本身。
+    const generalTools = {
+      run_command: { name: "run_command" },
+      write_file: { name: "write_file" },
+      edit_file: { name: "edit_file" },
+      read_file: { name: "read_file" },
+      list_dir: { name: "list_dir" },
+      request_build_permission: { name: "request_build_permission" },
+      web_fetch: { name: "web_fetch" },
+    };
+    // 首轮：grants 覆盖映射所需全部权限 → 零剥离（映射冗余键不产生噪音）
+    await seedGrants("app-general", {
+      grantedPermissions: [
+        "shell.execute",
+        "workspace.read",
+        "workspace.write",
+        "network.outbound",
+        "mcp.tools",
+      ],
+      grantsVersion: 1,
+      sourceChannel: "install",
+    });
+    const full = await gateAppTools("app-general", suggestedToolPermissions, generalTools);
+    expect(Object.keys(full.tools).sort()).toEqual(Object.keys(generalTools).sort());
+    expect(Object.keys(full.stripped)).toHaveLength(0);
+
+    // 次轮：人为移除一条映射 → 该工具按 policy-missing 剥离 + 审计在案
+    const { read_file: _omitted, ...partialMapping } = suggestedToolPermissions;
+    void _omitted;
+    const stripped = await gateAppTools("app-general", partialMapping, generalTools);
+    expect(stripped.tools.read_file).toBeUndefined();
+    expect(stripped.stripped.read_file?.reason).toBe("policy-missing");
   });
 });
 

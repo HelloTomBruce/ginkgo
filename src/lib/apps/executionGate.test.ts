@@ -298,6 +298,29 @@ describe("evaluateExecutionPolicy：approvalRuleId 服务端口径（Q6.1/G6）"
     ).toBe("approval-required");
   });
 
+  it("A4-1 规则 pattern 编译失败 → fail-closed approval-required（G6 反转口径防回潮负测）", () => {
+    const d = evaluateExecutionPolicy(
+      gateInput({
+        mode: "build",
+        policy: { ...BUILD_ONLY, approvalRuleId: "rule-bad" },
+        approvalRules: [
+          {
+            id: "rule-bad",
+            toolName: "probe_write",
+            riskLevel: "danger",
+            title: "坏正则规则",
+            argsMatch: { field: "target", pattern: "(" }, // 编译失败
+          },
+        ],
+        approvalToolName: "probe_write",
+        approvalArgs: { target: "anything" },
+      })
+    );
+    expect(d.allowed).toBe(false);
+    expect(d.reason).toBe("approval-required");
+    expect(d.detail).toContain("fail-closed-invalid-pattern");
+  });
+
   it("悬空 approvalRuleId → fail-closed 拦截（approval-required）", () => {
     const d = evaluateExecutionPolicy(
       gateInput({
