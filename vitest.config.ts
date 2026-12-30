@@ -23,6 +23,7 @@ export default defineConfig({
       "packages/ginkgo-llm",
       "packages/ginkgo-models",
       "packages/ginkgo-sandbox",
+      "packages/ginkgo-skills",
       "packages/ginkgo-web",
       "packages/apps/*",
     ],

@@ -23,5 +23,6 @@ export * from "./contracts/execution";
 export * from "./contracts/approval";
 export * from "./contracts/context";
 export * from "./contracts/interaction";
+export * from "./contracts/skills";
 
 export * from "./contracts/tools";

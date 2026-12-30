@@ -1,11 +1,14 @@
 import path from "node:path";
 import fs from "node:fs/promises";
 import { toolFailure, type AppActionContext, type AppServerContext } from "@ginkgolab/app-sdk";
+import type { Tool } from "ai";
 import { createAppLogger } from "@ginkgolab/app-sdk/logger";
 import { composeCapabilityTools } from "@ginkgolab/app-kit";
 import { createBrowserTools } from "@ginkgolab/browser";
 import type { BrowserToolsPackage } from "@ginkgolab/browser";
 import { checkDiagramHealth } from "@ginkgolab/diagram";
+import { createUseSkillTool } from "@ginkgolab/skills";
+import { generalSkillsResolver } from "./skills";
 import type { WebSearchConfig } from "@ginkgolab/web";
 import type { AppHealthCheckResult } from "@ginkgolab/app-sdk";
 
@@ -99,7 +102,11 @@ export async function getGeneralTools(ctx: AppServerContext) {
     { sandbox: "full", browser: "core", web: true, diagram: true },
     webSearchConfig ? { webSearch: webSearchConfig } : {}
   );
-  return { ...kit.tools };
+  // 技能取用工具（docs/skills-mechanism-plan.md）：与 prompt 目录段同一
+  // resolver 实例（可见面/正文口径一致）；与 kit 工具平铺合并
+  const useSkill = createUseSkillTool({ resolver: generalSkillsResolver() });
+  const tools: Record<string, Tool> = { ...kit.tools, use_skill: useSkill };
+  return tools;
 }
 
 /**

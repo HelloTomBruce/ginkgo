@@ -290,9 +290,15 @@ importers:
       '@ginkgolab/diagram':
         specifier: workspace:*
         version: link:../../ginkgo-diagram
+      '@ginkgolab/llm':
+        specifier: workspace:*
+        version: link:../../ginkgo-llm
       '@ginkgolab/sandbox':
         specifier: workspace:*
         version: link:../../ginkgo-sandbox
+      '@ginkgolab/skills':
+        specifier: workspace:*
+        version: link:../../ginkgo-skills
       '@ginkgolab/web':
         specifier: workspace:*
         version: link:../../ginkgo-web
@@ -796,6 +802,28 @@ importers:
       tsup:
         specifier: ^9.0.0
         version: 9.0.0(jiti@2.7.0)(postcss@8.5.33)(typescript@5.9.3)
+      typescript:
+        specifier: ^5
+        version: 5.9.3
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@opentelemetry/api@1.9.0)(@types/node@22.20.5)(@vitest/coverage-v8@5.1.0)(jsdom@30.1.3)(vite@8.3.4(@types/node@22.20.5)(esbuild@0.28.2)(jiti@2.7.0))
+
+  packages/ginkgo-skills:
+    dependencies:
+      '@ginkgolab/app-sdk':
+        specifier: workspace:*
+        version: link:../ginkgo-app-sdk
+      ai:
+        specifier: 5.0.299
+        version: 5.0.299(zod@4.6.7)
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: ^22
+        version: 22.20.5
       typescript:
         specifier: ^5
         version: 5.9.3

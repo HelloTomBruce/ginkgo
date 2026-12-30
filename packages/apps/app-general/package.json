@@ -57,6 +57,8 @@
     "@ginkgolab/components": "workspace:*",
     "@ginkgolab/diagram": "workspace:*",
     "@ginkgolab/sandbox": "workspace:*",
+    "@ginkgolab/llm": "workspace:*",
+    "@ginkgolab/skills": "workspace:*",
     "@ginkgolab/web": "workspace:*",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",

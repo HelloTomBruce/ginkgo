@@ -176,6 +176,7 @@ export interface AppServerContract {
    */
   buildSystemPrompt?: (ctx: AppServerContext) => Promise<string> | string;
 
+
   /**
    * 无 API Key 降级流文案（可选，应用领域语境；缺省由编排层供给中立引导文案）。
    * 声明方惯例：默认应用供给（宿主 analyze 入口读默认应用 server 契约）。

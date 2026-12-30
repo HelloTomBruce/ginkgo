@@ -29,6 +29,7 @@ const K2_SCOPE_PKGS = [
   "ginkgo-datasources",
   "ginkgo-components",
   "ginkgo-diagram",
+  "ginkgo-skills",
 ];
 
 /**

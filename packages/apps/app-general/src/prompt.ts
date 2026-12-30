@@ -5,6 +5,7 @@ import { generalClientData } from "./clientContract";
 import { sandboxToolsPromptSection } from "@ginkgolab/sandbox/prompt";
 import { permissionForMode } from "@ginkgolab/sandbox/permission";
 import { buildBrowserPromptSection } from "@ginkgolab/browser/prompts";
+import { renderSkillsCatalog, type SkillManifest } from "@ginkgolab/skills";
 import { buildDiagramPromptSection } from "@ginkgolab/diagram/prompts";
 import { webToolsPromptSection } from "@ginkgolab/web/prompt";
 
@@ -25,7 +26,7 @@ import { webToolsPromptSection } from "@ginkgolab/web/prompt";
  */
 export function buildGeneralSystemPrompt(
   ctx?: AppServerContext,
-  opts?: { hasSearch?: boolean }
+  opts?: { hasSearch?: boolean; skillsCatalog?: SkillManifest[] }
 ): string {
   const mode = ctx?.mode ?? "build";
   const permission = permissionForMode(mode);
@@ -42,6 +43,8 @@ export function buildGeneralSystemPrompt(
 ${sandboxToolsPromptSection(permission)}
 
 ${buildBrowserPromptSection(permission)}
+
+${opts?.skillsCatalog ? renderSkillsCatalog(opts.skillsCatalog) : ""}
 
 ${buildDiagramPromptSection({ permissionLevel: permission, brandPreset: "ginkgo" })}
 

@@ -1,4 +1,5 @@
 import { defineApp, type AppPackageDefinition, type ExecutionPolicy } from "@ginkgolab/app-sdk";
+import { generalSkillsResolver } from "./server/skills";
 import { suggestedToolPermissions } from "@ginkgolab/app-kit";
 import { generalManifest } from "./manifestMeta";
 import { generalClientData } from "./clientContract";
@@ -55,7 +56,13 @@ export const generalInstallPackage: AppPackageDefinition = defineApp({
     // 传入 prompt（未配置搜索后端 → prompt 不再宣称不存在的工具）
     buildSystemPrompt: async (ctx) => {
       const search = await loadWebSearchConfig();
-      return buildGeneralSystemPrompt(ctx, { hasSearch: Boolean(search) });
+      // 技能目录段（docs/skills-mechanism-plan.md）：应用自治组装——resolver
+      // 与 use_skill 工具同一实例（目录可见面/正文口径一致）
+      const skillsCatalog = generalSkillsResolver().list();
+      return buildGeneralSystemPrompt(ctx, {
+        hasSearch: Boolean(search),
+        skillsCatalog,
+      });
     },
     getTools: getGeneralTools,
     // A5/R6 旗舰演练：strict default-deny 的映射补齐——kit 静态建议快照（L0
