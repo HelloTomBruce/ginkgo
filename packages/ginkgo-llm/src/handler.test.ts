@@ -2803,8 +2803,9 @@ describe("HITL 任务中挂起（request_human_input）", () => {
     ).request_human_input;
 
     const result = (await hitlTool.execute({
-      purpose: "credentials",
-      instruction: "请提供部署所需的 API Key",
+      title: "请提供部署凭证",
+      kind: "collect",
+      controls: [{ type: "password", name: "api_key", label: "部署 API Key" }],
     })) as { success: boolean; pending: boolean; id: string; message: string };
 
     expect(result.success).toBe(true);
@@ -2812,14 +2813,19 @@ describe("HITL 任务中挂起（request_human_input）", () => {
     expect(typeof result.id).toBe("string");
 
     const calls = updateContext.mock.calls as unknown as Array<
-      [string, { pendingHumanInput?: { purpose: string; instruction: string } | null }]
+      [string, { pendingInteraction?: { title: string; kind: string; controls: unknown[] } | null }]
     >;
-    const persisted = calls.find(([, patch]) => patch.pendingHumanInput);
+    const persisted = calls.find(([, patch]) => patch.pendingInteraction);
     expect(persisted).toBeDefined();
-    expect(persisted![1].pendingHumanInput).toMatchObject({
-      purpose: "credentials",
-      instruction: "请提供部署所需的 API Key",
+    expect(persisted![1].pendingInteraction).toMatchObject({
+      title: "请提供部署凭证",
+      kind: "collect",
     });
+    expect(
+      (persisted![1].pendingInteraction!.controls as Array<{ type: string }>).some(
+        (c) => c.type === "password"
+      )
+    ).toBe(true);
   });
 
   it("下一 run 消费挂起标记：系统段注入 Pending Human Input 并清除标记", async () => {

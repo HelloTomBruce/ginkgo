@@ -100,6 +100,83 @@ ${HUMAN_INPUT_PENDING_MARKER}
   如实收尾，不要虚构缺失的信息。`;
 }
 
+/** 交互卡回执段标记（幂等判定用；docs/interaction-spec-plan.md §2.3） */
+export const INTERACTION_REPLY_MARKER = "## Interaction Reply:";
+
+/** password 控件值在回执段的占位（值永不出持久层/提示词） */
+export const INTERACTION_REDACTED = "[REDACTED]";
+
+export interface InteractionReplySectionInput {
+  title: string;
+  kind: "collect" | "confirm";
+  askedAt: string;
+  /** 挂起请求的控件定义（映射 name→label 与 password 遮蔽判定） */
+  controls?: unknown[];
+  /** 显式结构化回复（interactionReply；与 freeReply 二选一） */
+  reply?: {
+    action: "submit" | "cancel";
+    values?: Record<string, string>;
+    note?: string;
+  };
+  /** 自由文本兜底（无显式回复但本轮存在用户轮次） */
+  freeReply?: boolean;
+}
+
+/**
+ * 交互卡回执段（上一轮交互卡的消费结果；turnAssembly 按 id 配对或自由文本
+ * 兜底后注入）。values 按 name→label 映射渲染，password 字段一律 REDACTED，
+ * 未匹配任何控件的 value 键按不可信数据丢弃。
+ */
+/** 回执段单行净化：值内换行折叠为空格（防伪造回执条目行），并截断到 2KB */
+function sanitizeLine(text: string): string {
+  return text.replace(/\s*[\r\n]+\s*/g, " ").slice(0, 2048);
+}
+
+export function interactionReplySection(input: InteractionReplySectionInput): string {
+  const labelOf = new Map<string, { label: string; secret: boolean }>();
+  if (Array.isArray(input.controls)) {
+    for (const c of input.controls) {
+      if (c && typeof c === "object") {
+        const rec = c as { type?: unknown; name?: unknown; label?: unknown };
+        if (typeof rec.name === "string" && typeof rec.label === "string") {
+          labelOf.set(rec.name, { label: rec.label, secret: rec.type === "password" });
+        }
+      }
+    }
+  }
+
+  const lines: string[] = ["", "", INTERACTION_REPLY_MARKER];
+  if (input.freeReply || !input.reply) {
+    lines.push(
+      `- 你在上一轮发起了交互卡请求（${input.kind}，发起于 ${input.askedAt}）：「${input.title}」`,
+      "- 用户未通过卡片作答，本轮最新消息为自由文本回应。",
+      "- 据此继续推进；若用户表示取消/无法提供：调用 finish_task（status: \"insufficient_data\"）如实收尾，不要虚构缺失信息。"
+    );
+    return lines.join("\n");
+  }
+
+  lines.push(
+    `- 你在上一轮发起了交互卡请求（${input.kind}，发起于 ${input.askedAt}）：「${input.title}」`,
+    `- 用户${input.reply.action === "cancel" ? "**取消**了该请求" : "已通过交互卡作答"}：`
+  );
+  if (input.reply.values) {
+    for (const [name, value] of Object.entries(input.reply.values)) {
+      const meta = labelOf.get(name);
+      if (!meta) continue; // 未匹配控件的键按不可信数据丢弃
+      lines.push(
+        `  - ${meta.label}${meta.secret ? `: ${INTERACTION_REDACTED}` : `: ${sanitizeLine(value)}`}`
+      );
+    }
+  }
+  if (input.reply.note) lines.push(`  - 补充说明: ${sanitizeLine(input.reply.note)}`);
+  if (input.reply.action === "cancel") {
+    lines.push('- 用户取消/无法提供：调用 finish_task（status: "insufficient_data"）如实收尾，不要虚构缺失信息。');
+  } else {
+    lines.push("- 据此继续推进任务；缺失的信息不要再追问一遍。");
+  }
+  return lines.join("\n");
+}
+
 /** 工具审批段标记（幂等判定用；详设 security-track-a-plan.md §1.4⑥） */
 export const TOOL_APPROVAL_SECTION_MARKER = "## Tool Approval:";
 

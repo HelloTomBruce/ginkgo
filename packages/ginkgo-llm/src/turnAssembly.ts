@@ -2,6 +2,7 @@ import type { LlmTool } from "./ai";
 import {
   getPlatformBasePrompt,
   humanInputPendingSection,
+  interactionReplySection,
   mcpSourcesSection,
   resolveHostTimeZone,
   resumedRunSection,
@@ -13,6 +14,7 @@ import type {
   AnalyzeHandlerOptions,
   AppResolutionContext,
   AppSourceSummary,
+  InteractionReply,
   SessionContextMeta,
   SessionContextStore,
 } from "./contracts";
@@ -78,6 +80,8 @@ export interface AssembleTurnDeps {
   toolApprovalSlot?: ToolApprovalSlot;
   /** 工具审批裁决（请求体上行；与 pendingToolApproval 按 id 配对消费） */
   toolApprovalDecision?: ToolApprovalDecisionPayload;
+  /** 交互卡回复（请求体上行；与 pendingInteraction 按 id 配对消费） */
+  interactionReply?: InteractionReply;
 }
 
 /**
@@ -105,6 +109,7 @@ export async function assembleTurn(deps: AssembleTurnDeps): Promise<AssembledTur
     toolTimeoutMs,
     toolApprovalSlot,
     toolApprovalDecision,
+    interactionReply,
   } = deps;
 
   const loadedTools: Record<string, LlmTool> = {};
@@ -276,8 +281,45 @@ export async function assembleTurn(deps: AssembleTurnDeps): Promise<AssembledTur
     hasFileWorkspace: loadedTools.read_file !== undefined,
   })}${clientResume ? resumedRunSection() : ""}`;
 
-  // HITL 挂起消费：上一轮 request_human_input 的待回应请求 → 系统段注入 +
-  // 清除会话标记（用户回应已在消息流里；此刻清除防陈旧复用，同 pendingPlan 纪律）
+  // 交互卡挂起消费（InteractionSpec，docs/interaction-spec-plan.md §2.2）：
+  // - interactionReply 按 id 配对 → 消费 + 结构化回执段（password REDACTED）；
+  // - 无显式回复但本轮存在用户轮次 → 兜底消费 + 「自由回复」回执段；
+  // - 都无（陈旧残留）→ 不注入、**不清除**（修复旧「存在即消费」语义：
+  //   无关轮次不再错误清掉挂起态）。
+  // 旧 pendingHumanInput 槽位保持原语义无条件消费（只读兼容，过渡期）。
+  const pendingInteraction = sessionCtx?.pendingInteraction;
+  let interactionSection = "";
+  if (pendingInteraction) {
+    const matchedReply =
+      interactionReply && interactionReply.id === pendingInteraction.id
+        ? interactionReply
+        : undefined;
+    const hasUserTurn = messages.some(
+      (m) => (m as { role?: unknown } | null)?.role === "user"
+    );
+    if (matchedReply || hasUserTurn) {
+      if (sessions && typeof clientSessionId === "string" && clientSessionId) {
+        void sessions
+          .updateContext(clientSessionId, { pendingInteraction: null })
+          .catch(() => {});
+      }
+      interactionSection = interactionReplySection({
+        title: pendingInteraction.title,
+        kind: pendingInteraction.kind,
+        askedAt: pendingInteraction.askedAt,
+        controls: pendingInteraction.controls,
+        ...(matchedReply
+          ? {
+              reply: {
+                action: matchedReply.action,
+                ...(matchedReply.values ? { values: matchedReply.values } : {}),
+                ...(matchedReply.note ? { note: matchedReply.note } : {}),
+              },
+            }
+          : { freeReply: true }),
+      });
+    }
+  }
   const pendingHuman = sessionCtx?.pendingHumanInput;
   if (pendingHuman) {
     if (sessions && typeof clientSessionId === "string" && clientSessionId) {
@@ -347,6 +389,8 @@ export async function assembleTurn(deps: AssembleTurnDeps): Promise<AssembledTur
   // 什么」（此前只存在于工具表前缀里，模型无从知晓）；说明为协议 instructions
   // 字段，有才带。无源时返回空串零开销；截断上限见 platformPrompt 常量。
   const systemFinal = `${systemWithEnv}${mcpSourcesSection(mcpSummaries)}${
+    interactionSection
+  }${
     pendingHuman
       ? humanInputPendingSection({
           purpose: pendingHuman.purpose,

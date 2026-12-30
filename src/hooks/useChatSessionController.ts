@@ -107,7 +107,17 @@ type TurnBody = {
   actionPayload?: Record<string, unknown>;
   /** A1 工具审批裁决（ToolApprovalCard 上行，仅当轮有效不持久化） */
   toolApprovalDecision?: ToolApprovalDecisionPayload;
+  /** 交互卡结构化回复（InteractionCard 上行，docs/interaction-spec-plan.md；仅当轮有效） */
+  interactionReply?: InteractionReplyPayload;
 };
+
+/** 交互卡回复载荷（服务端 InteractionReply 同构；宿主侧独立声明避免渲染层耦合 SDK 形态漂移） */
+export interface InteractionReplyPayload {
+  id: string;
+  action: "submit" | "cancel";
+  values: Record<string, string>;
+  note?: string;
+}
 
 /**
  * 会话流控制器（宿主组合层）：useChat 实例 + 流式生命周期 + 会话动作的整体封装。
@@ -527,6 +537,8 @@ export function useChatSessionController(options: {
   // （流在途时用户切档会让重连请求体与在跑任务错配，进而把 mode 错配进 onTaskFinish）
   // R3 防重入：已裁决的审批 id（进程生命周期 = 组件生命周期；双击/两卡同 id 拦截）
   const toolApprovalDecidedIdsRef = useRef<Set<string>>(new Set());
+  /** 交互卡已回复 id（防重入：双击/重渲染不产生第二个 run） */
+  const interactionRepliedIdsRef = useRef<Set<string>>(new Set());
   const streamTurnRef = useRef<{
     sessionId: string | null;
     body: TurnBody;
@@ -784,6 +796,41 @@ export function useChatSessionController(options: {
     },
     [sendMessage, authHeaders, currentSessionId, applyMode, markStreamStart, rememberTurn, body]
   );
+  // 交互卡结构化回复上行（docs/interaction-spec-plan.md §3）：payload 随下一轮
+  // 请求体走——服务端按 id 与 pendingInteraction 配对消费（TASK-170 定向消费）；
+  // 合成罐头用户消息进时间线（回复动作透明可追溯）。与审批裁决的差异：**不改
+  // 档位**——交互卡是信息收集不是提权确认，保持当前 plan/build 语义。
+  const sendInteractionReply = useCallback(
+    (payload: InteractionReplyPayload, opts?: { title?: string }) => {
+      if (interactionRepliedIdsRef.current.has(payload.id)) return;
+      interactionRepliedIdsRef.current.add(payload.id);
+      streamingSessionIdRef.current = currentSessionId;
+      markStreamStart(currentSessionId || null);
+      const title = opts?.title ?? payload.id;
+      const masked =
+        payload.values && Object.keys(payload.values).length > 0
+          ? t("chat.interaction.msgMasked")
+          : "";
+      const text =
+        payload.action === "cancel"
+          ? t("chat.interaction.msgCancelled", { title })
+          : t("chat.interaction.msgSubmitted", { title, masked });
+      const modeBody = turnBody();
+      const replyBody: TurnBody = { ...modeBody, interactionReply: payload };
+      // 回复不进 rememberTurn 冻结体（断线重连重放陈旧回复只会产生噪音；
+      // 服务端 pending 配对本身幂等，同审批裁决 C-b 纪律）
+      rememberTurn(currentSessionId, modeBody);
+      void sendMessage({ text }, {
+        headers: authHeaders(),
+        body: {
+          ...body,
+          ...replyBody,
+          sessionId: currentSessionId ?? undefined,
+        },
+      });
+    },
+    [sendMessage, authHeaders, currentSessionId, markStreamStart, rememberTurn, turnBody, body]
+  );
   // 在途流的两种处置：
   // - 脱钩（切换/新建会话，默认）：仅中止客户端订阅并落盘进度——服务端 StreamHub
   //   任务继续后台生成，回切时由重连探测无缝续接（页面刷新恢复同构）；
@@ -924,6 +971,7 @@ export function useChatSessionController(options: {
     attachmentsUploading,
     handleRendererAction,
     sendToolApprovalDecision,
+    sendInteractionReply,
     stopActiveStream,
     handleStop,
     handleSelectSessionSafe,

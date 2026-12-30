@@ -69,6 +69,15 @@ import { ScrollArea } from "@ginkgolab/components/ui/scroll-area";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@ginkgolab/components/ui/tabs-radix";
 import { Checkbox } from "@ginkgolab/components/ui/checkbox";
 import { CopyButton } from "@ginkgolab/components/ui/copy-button";
+import { ChoiceGroup } from "@ginkgolab/components/ui/choice-group";
+import { FieldInput } from "@ginkgolab/components/ui/field-input";
+import { RadioGroup, RadioGroupItem } from "@ginkgolab/components/ui/radio-group";
+import { WorkspaceTabs } from "@ginkgolab/components/ui/tabs";
+import { Hint } from "@ginkgolab/components/ui/hint";
+import { HoverTooltip } from "@ginkgolab/components/ui/hover-tooltip";
+import { PlainDialog } from "@ginkgolab/components/ui/dialog-plain";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@ginkgolab/components/ui/tooltip";
+import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@ginkgolab/components/ui/collapsible";
 
 function Section({
   title,
@@ -118,6 +127,15 @@ export default function ComponentsPage() {
   const [confirmOpen, setConfirmOpen] = React.useState(false);
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   const [inputVal, setInputVal] = React.useState("");
+  const [choiceSingle, setChoiceSingle] = React.useState<string[]>(["方案 A"]);
+  const [choiceMulti, setChoiceMulti] = React.useState<string[]>([]);
+  const [fieldText, setFieldText] = React.useState("");
+  const [fieldPwd, setFieldPwd] = React.useState("");
+  const [fieldDate, setFieldDate] = React.useState("2026-03-15");
+  const [radioVal, setRadioVal] = React.useState("weekly");
+  const [wsTab, setWsTab] = React.useState("overview");
+  const [plainOpen, setPlainOpen] = React.useState(false);
+  const [collOpen, setCollOpen] = React.useState(false);
   const [formError, setFormError] = React.useState<string | null>(null);
 
   return (
@@ -471,6 +489,121 @@ export default function ComponentsPage() {
             <Copy />
           </Button>
         </Row>
+      </Section>
+
+      <Section title="交互卡控件 InteractionSpec" description="ChoiceGroup/FieldInput/DatePicker——LLM 动态信息收集卡的表单原语（docs/interaction-spec-plan.md）；Select 上文已示">
+        <Row label="ChoiceGroup 单选">
+          <ChoiceGroup
+            options={["方案 A", "方案 B", "方案 C"]}
+            value={choiceSingle}
+            onChange={setChoiceSingle}
+            aria-label="选择方案"
+          />
+          <span className="text-xs text-foreground-faint">{choiceSingle.join("、") || "未选择"}</span>
+        </Row>
+        <Row label="ChoiceGroup 多选">
+          <ChoiceGroup
+            options={["日志", "指标", "链路"]}
+            value={choiceMulti}
+            onChange={setChoiceMulti}
+            multiple
+            aria-label="观测维度"
+          />
+          <span className="text-xs text-foreground-faint">{choiceMulti.join("、") || "未选择"}</span>
+        </Row>
+        <div className="grid w-full max-w-md grid-cols-2 gap-3">
+          <FieldInput name="demo-text" label="环境名" placeholder="prod" value={fieldText} onChange={setFieldText} />
+          <FieldInput name="demo-pwd" label="API Key" type="password" value={fieldPwd} onChange={setFieldPwd} />
+          <FieldInput name="demo-note" label="备注" type="textarea" required={false} value="" onChange={() => {}} />
+          <FieldInput
+            name="demo-date"
+            label="上线日期"
+            type="date"
+            min="2026-01-01"
+            max="2026-12-31"
+            locale="zh-CN"
+            value={fieldDate}
+            onChange={setFieldDate}
+          />
+        </div>
+        <p className="text-xs text-foreground-faint">
+          DatePicker：自绘月历（Intl 驱动 i18n，周起始跟随 locale），当前值 {fieldDate || "未选择"}
+        </p>
+      </Section>
+
+      <Section title="补充原语 Extras" description="RadioGroup/WorkspaceTabs/Hint/HoverTooltip/Tooltip/PlainDialog/Collapsible">
+        <Row label="RadioGroup">
+          <RadioGroup value={radioVal} onValueChange={setRadioVal} className="flex-row gap-4">
+            <span className="flex items-center gap-1.5 text-xs">
+              <RadioGroupItem value="weekly" id="rg-w" />
+              <label htmlFor="rg-w">每周</label>
+            </span>
+            <span className="flex items-center gap-1.5 text-xs">
+              <RadioGroupItem value="monthly" id="rg-m" />
+              <label htmlFor="rg-m">每月</label>
+            </span>
+          </RadioGroup>
+          <span className="text-xs text-foreground-faint">{radioVal}</span>
+        </Row>
+        <Row label="WorkspaceTabs">
+          <WorkspaceTabs
+            tabs={[
+              { value: "overview", label: "总览" },
+              { value: "logs", label: "日志" },
+              { value: "settings", label: "设置" },
+            ]}
+            value={wsTab}
+            onChange={setWsTab}
+          />
+          <span className="text-xs text-foreground-faint">{wsTab}</span>
+        </Row>
+        <Row label="Hint / Tooltip">
+          <Hint label="原 title 属性的轻量替代" side="bottom">
+            <Button variant="outline" size="sm">悬停提示 Hint</Button>
+          </Hint>
+          <TooltipProvider>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button variant="outline" size="sm">Radix Tooltip</Button>
+              </TooltipTrigger>
+              <TooltipContent>宿主场景用（完整 react-dom 上下文）</TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+          <HoverTooltip content={<span className="text-xs">HoverTooltip：面板可放任意 ReactNode</span>}>
+            <Button variant="outline" size="sm">富提示 HoverTooltip</Button>
+          </HoverTooltip>
+        </Row>
+        <Row label="PlainDialog">
+          <Button variant="outline" size="sm" onClick={() => setPlainOpen(true)}>
+            打开零 Radix 模态（插件 IIFE 可用）
+          </Button>
+          <span className="text-xs text-foreground-faint">焦点陷阱 + 滚动锁 + Escape 只关自己</span>
+        </Row>
+        <div className="w-full">
+          <Collapsible open={collOpen} onOpenChange={setCollOpen}>
+            <CollapsibleTrigger asChild>
+              <Button variant="ghost" size="sm">
+                {collOpen ? "收起" : "展开"} Collapsible
+              </Button>
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <div className="mt-2 rounded-lg border border-border bg-card p-3 text-xs text-foreground-subtle">
+                折叠内容区——动画与无障碍由 Radix Collapsible 承载
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
+        </div>
+        <PlainDialog open={plainOpen} onClose={() => setPlainOpen(false)} label="示例模态">
+          <div className="flex flex-col gap-3 p-5">
+            <h3 className="text-sm font-medium text-foreground">零 Radix 模态</h3>
+            <p className="text-xs text-foreground-subtle">
+              dialog-plain：无 Portal 依赖，可在插件 IIFE 环境使用；宿主场景请用 Radix 版 dialog。
+            </p>
+            <div className="flex justify-end">
+              <Button size="sm" onClick={() => setPlainOpen(false)}>知道了</Button>
+            </div>
+          </div>
+        </PlainDialog>
       </Section>
 
       {/* toast 渲染层（本页演示挂载点） */}

@@ -4,8 +4,12 @@ import type {
   AppSessionContextUpdateResult,
   AppTaskFinishEvent,
   AppToolApprovalRule,
+  InteractionReply,
   TurnMode,
 } from "@ginkgolab/app-sdk";
+
+/** 交互卡回复类型再导出（turnAssembly/handler 消费面，单一来源 app-sdk） */
+export type { InteractionReply };
 import {
   type CostLedger,
   type MCPClientManager,
@@ -44,6 +48,19 @@ export interface SessionContextMeta {
     id: string;
     purpose: string;
     instruction: string;
+    askedAt: string;
+  } | null;
+  /**
+   * 交互卡挂起标记（InteractionSpec，docs/interaction-spec-plan.md）：
+   * request_human_input（controls 形态）写入；用户经交互卡回复（interactionReply
+   * 按 id 配对，TASK-170）或自由文本兜底后的下一 run 消费并清除。
+   * 旧 pendingHumanInput 保留只读兼容（归一化为单 collect 控件消费）。
+   */
+  pendingInteraction?: {
+    id: string;
+    title: string;
+    kind: "collect" | "confirm";
+    controls: unknown[];
     askedAt: string;
   } | null;
   /**
@@ -332,6 +349,13 @@ export interface AnalyzeRequestBody {
     decision: "approved" | "rejected";
     feedback?: string;
   };
+  /**
+   * 交互卡回复（InteractionSpec，docs/interaction-spec-plan.md §2.2）。用户在
+   * 交互卡上提交后随下一轮请求上行，与 pendingInteraction 按 id 配对消费；
+   * 仅当轮有效、不持久化（toolApprovalDecision 同族纪律）。不带此字段的自由
+   * 文本回复走兜底消费语义（本轮存在用户轮次仍消费，回执段标注「自由回复」）。
+   */
+  interactionReply?: InteractionReply;
   messages?: unknown[];
   apiKey?: string;
   baseURL?: string;

@@ -70,6 +70,7 @@ export const SESSION_HOST_CONTEXT_KEYS = [
   "summary",
   "summaryUptoMessageId",
   "pendingHumanInput",
+  "pendingInteraction",
   "resumable",
 ] as const;
 export type SessionHostContextKey = (typeof SESSION_HOST_CONTEXT_KEYS)[number];
@@ -119,6 +120,17 @@ export interface SessionContextMeta {
     askedAt: string;
   } | null;
   /**
+   * 交互卡挂起标记（InteractionSpec，llm 平台级写读）：controls 形态挂起，
+   * interactionReply 配对消费后写 null 清除。旧 pendingHumanInput 只读兼容。
+   */
+  pendingInteraction?: {
+    id: string;
+    title: string;
+    kind: "collect" | "confirm";
+    controls: unknown[];
+    askedAt: string;
+  } | null;
+  /**
    * 断点续跑标记（llm 平台级写）：run 以非正常终态结束（预算熔断/步数截断/
    * 中止）时写入 { runId, reason, at }；正常终态写 null 清除。
    * T0.4 评级 low（「继续」入口未落地，消费侧缺位）；键位先补齐防再漂移。
@@ -143,6 +155,18 @@ export interface SessionHostContext {
     id: string;
     purpose: string;
     instruction: string;
+    askedAt: string;
+  } | null;
+  /**
+   * 交互卡挂起标记（InteractionSpec，docs/interaction-spec-plan.md；llm 平台级
+   * 写读）：request_human_input controls 形态写入；interactionReply 按 id 配对
+   * 消费（或自由文本兜底）后写 null 清除。旧 pendingHumanInput 保留只读兼容。
+   */
+  pendingInteraction?: {
+    id: string;
+    title: string;
+    kind: "collect" | "confirm";
+    controls: unknown[];
     askedAt: string;
   } | null;
   /** 断点续跑标记（非正常终态写对象；正常终态写 null 清除） */
@@ -416,6 +440,49 @@ function validateHostKeysInto(
           id: p.id as string,
           purpose: p.purpose as string,
           instruction: p.instruction as string,
+          askedAt: p.askedAt as string,
+        };
+      }
+    }
+  }
+  if (raw.pendingInteraction !== undefined) {
+    if (raw.pendingInteraction === null) {
+      // 显式清除（interactionReply 配对消费 / 自由文本兜底消费后写 null，turnAssembly）
+      host.pendingInteraction = null;
+    } else if (!isRecord(raw.pendingInteraction)) {
+      errors.push("context.pendingInteraction 必须是对象或 null");
+    } else {
+      const p = raw.pendingInteraction;
+      const shapeOk =
+        isBoundedString(p.id, SESSION_MESSAGE_ID_MAX) &&
+        isBoundedString(p.title, SESSION_CONTEXT_STATE_FIELD_MAX) &&
+        (p.kind === "collect" || p.kind === "confirm") &&
+        isBoundedString(p.askedAt, SESSION_CONTEXT_STATE_FIELD_MAX) &&
+        Array.isArray(p.controls) &&
+        p.controls.length >= 1 &&
+        p.controls.length <= 6 &&
+        p.controls.every((c) => {
+          if (!isRecord(c)) return false;
+          const type = (c as { type?: unknown }).type;
+          if (typeof type !== "string") return false;
+          // confirm 控件是纯动作（accept/reject），schema 上无 name/label——豁免；
+          // 其余控件必须可回填（name 键 + label 展示文案）。
+          if (type === "confirm") return true;
+          return (
+            isBoundedString((c as { name?: unknown }).name, 64) &&
+            isBoundedString((c as { label?: unknown }).label, 200)
+          );
+        });
+      if (!shapeOk) {
+        errors.push(
+          "context.pendingInteraction 必须含 id/title/kind(collect|confirm)/askedAt 字符串字段与 1~6 个含 type/name/label 的控件对象"
+        );
+      } else {
+        host.pendingInteraction = {
+          id: p.id as string,
+          title: p.title as string,
+          kind: p.kind as "collect" | "confirm",
+          controls: p.controls as unknown[],
           askedAt: p.askedAt as string,
         };
       }

@@ -283,6 +283,7 @@ export default function ChatDashboard() {
     attachmentsUploading,
     handleRendererAction,
     sendToolApprovalDecision,
+    sendInteractionReply,
     stopActiveStream,
     handleStop,
     handleSelectSessionSafe,
@@ -298,6 +299,7 @@ export default function ChatDashboard() {
     contextUsage,
     cumulativeStats,
   } = useChatSessionController({
+
     appId: activeAppId,
     model,
     contextWindow,
@@ -319,6 +321,22 @@ export default function ChatDashboard() {
     planMode,
     setPlanMode,
   });
+
+  // 待响应交互卡派生（docs/interaction-spec-plan.md §3.4）：最后一条
+  // interaction_requested 注解之后仍无用户轮次 → 卡片待响应，输入框换引导
+  // placeholder（自由回复兜底语义不变，同 MessageList 的 closed 派生逻辑）。
+  const hasPendingInteraction = useMemo(() => {
+    let pending = false;
+    for (const msg of messages as Array<{ role?: unknown; annotations?: unknown[] }>) {
+      if (msg?.role === "user") pending = false;
+      if (Array.isArray(msg?.annotations)) {
+        for (const a of msg.annotations as Array<{ type?: unknown }>) {
+          if (a && a.type === "interaction_requested") pending = true;
+        }
+      }
+    }
+    return pending;
+  }, [messages]);
 
   // dev-link 自动刷新（仅 ginkgo dev 进程生效；流式输出中延迟到生成结束再刷新）
   useDevAppReload(isLoading);
@@ -480,6 +498,7 @@ export default function ChatDashboard() {
                   activeSources={sessionSources}
                   onRendererAction={handleRendererAction}
                   onToolApprovalDecision={sendToolApprovalDecision}
+                  onInteractionReply={sendInteractionReply}
                   onReload={reload}
                   onStop={handleStop}
                   messageExtensions={effectiveClient.messageExtensions}
@@ -501,6 +520,7 @@ export default function ChatDashboard() {
                 input={input}
                 isLoading={isLoading || !sessionsLoaded}
                 mode={interactionMode}
+                hasPendingInteraction={hasPendingInteraction}
                 onModeChange={setInteractionMode}
                 // 视觉能力：显式勾选优先，未声明时按模型名保守推断（与 ReasoningEffortSwitcher 同构）
                 visionSupported={

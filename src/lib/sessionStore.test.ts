@@ -156,6 +156,31 @@ describe("update 局部更新", () => {
     if (cleared.ok) expect("context" in cleared.record).toBe(false);
   });
 
+  it("pendingInteraction：confirm 控件（无 name/label）通过校验并落盘；非法控件仍拒绝", async () => {
+    const created = await store.create({});
+    if (!created.ok) throw new Error("seed failed");
+    const id = created.record.id;
+
+    // Critical 回归（2026-12-30 评审）：confirm 是纯动作控件，schema 上无
+    // name/label——宿主校验若一刀切要求两者非空，confirm 卡挂起态会 400 拒绝，
+    // 槽位不落盘 → 用户回复后无消费锚点、任务挂死。
+    const confirmed = await store.update(id, { context: { pendingInteraction: {
+      id: "i1", title: "确认删除？", kind: "confirm", askedAt: "2026-12-30T00:00:00.000Z",
+      controls: [{ type: "confirm", acceptLabel: "删除", rejectLabel: "保留" }],
+    } } });
+    expect(confirmed.ok).toBe(true);
+    if (confirmed.ok) {
+      expect(confirmed.record.context?.pendingInteraction).toMatchObject({ id: "i1", kind: "confirm" });
+    }
+
+    const rejected = await store.update(id, { context: { pendingInteraction: {
+      id: "i2", title: "t", kind: "collect", askedAt: "2026-12-30T00:00:00.000Z",
+      controls: [{ type: "text" }],   // 非 confirm 缺 name/label → 拒绝
+    } } });
+    expect(rejected.ok).toBe(false);
+    if (!rejected.ok) expect(rejected.errors.join(" ")).toContain("pendingInteraction");
+  });
+
   it("无可更新字段 → 400；不存在 → 404", async () => {
     const created = await store.create({});
     if (!created.ok) throw new Error("seed failed");

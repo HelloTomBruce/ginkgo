@@ -22,6 +22,8 @@ interface ChatInputProps {
   isLoading: boolean;
   /** 会话档位（Plan 方案规划 / Build 直接构建）；唯一模式来源 */
   mode?: InteractionMode;
+  /** 存在待响应交互卡（引导用户就地作答；自由回复兜底不变） */
+  hasPendingInteraction?: boolean;
   onChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => void;
   onSubmit: (e: React.FormEvent<HTMLFormElement>, attachments: ChatInputAttachment[]) => void;
   onModeChange?: (mode: InteractionMode) => void;
@@ -93,6 +95,7 @@ export function ChatInput({
   input,
   isLoading,
   mode = "plan",
+  hasPendingInteraction = false,
   onChange,
   onSubmit,
   onModeChange,
@@ -237,9 +240,11 @@ export function ChatInput({
             placeholder={
               isLoading
                 ? t("chat.analyzing")
-                : isPlan
-                  ? t("chat.input.placeholderPlan")
-                  : t("chat.input.placeholderBuild")
+                : hasPendingInteraction
+                  ? t("chat.input.placeholderInteraction")
+                  : isPlan
+                    ? t("chat.input.placeholderPlan")
+                    : t("chat.input.placeholderBuild")
             }
             disabled={isLoading}
             className="w-full bg-transparent px-4 pt-3.5 pb-2 text-sm leading-6 placeholder:text-foreground-faint focus:outline-none resize-none disabled:opacity-50 overflow-y-auto"

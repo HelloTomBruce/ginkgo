@@ -6,6 +6,7 @@
  */
 import type { ComponentType } from "react";
 import type { RendererAction } from "../action";
+import type { PendingInteraction } from "./interaction";
 
 
 /** 工作区上下文详细信息（由宿主注入给插槽组件） */
@@ -251,6 +252,13 @@ export interface AppSessionContextMeta {
     instruction: string;
     askedAt: string;
   } | null;
+  /**
+   * 交互卡挂起标记（InteractionSpec，docs/interaction-spec-plan.md；llm 读写）：
+   * request_human_input 升级为受控 InteractionRequest 形态后写入；用户经交互卡
+   * 回复（interactionReply 按 id 配对）或自由文本兜底后，下一 run 消费并清除。
+   * 旧 pendingHumanInput 槽位保留只读兼容（turnAssembly 归一化后消费）。
+   */
+  pendingInteraction?: PendingInteraction | null;
   /**
    * 断点续跑标记（平台级状态，llm 读写；宿主持久化）：run 以非正常终态结束
    * （预算熔断/步数截断/中止）时写入 { runId, reason, at }；正常终态写 null 清除。

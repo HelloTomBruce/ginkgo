@@ -15,9 +15,10 @@ import { createResumableWriter } from "./resumable";
 import { prepareTurn } from "./requestPrep";
 import { resolveTurnParams } from "./modelParams";
 import { assembleTurn } from "./turnAssembly";
+import { interactionReplyFromUnknown } from "./interaction";
 import { sanitizeLocaleTag } from "./localeTag";
 import { createFinishStage } from "./finishPipeline";
-import { createHumanInputTool } from "./hitl";
+import { createInteractionTool } from "./interaction";
 import {
   createToolApprovalSlot,
   installApprovalGate,
@@ -126,10 +127,17 @@ export function createAnalyzeHandler(
         locale: rawLocale,
         outputLocale: rawOutputLocale,
         toolApprovalDecision,
+        interactionReply: interactionReplyRaw,
       } = rawBody;
       // 边界归一化：这两个值会内插进系统提示词（见 localeTag.ts 的注释）
       const clientLocale = sanitizeLocaleTag(rawLocale);
       const clientOutputLocale = sanitizeLocaleTag(rawOutputLocale);
+
+      // 交互卡回复结构收窄（不可信请求体边界；docs/interaction-spec-plan.md §3.2）：
+      // contracts 里的 interactionReply 是纯类型（编译期擦除），HTTP body 可伪造——
+      // 此处按 schema 同源上限做运行时裁剪（键数≤6/单值≤2KB/note≤1KB/action 白名单），
+      // 不合形态整体丢弃（宁可用自由回复兜底，不注膨胀载荷进系统段）。
+      const interactionReply = interactionReplyFromUnknown(interactionReplyRaw);
 
       const paramsResult = await resolveTurnParams({
         rawBody,
@@ -209,6 +217,7 @@ export function createAnalyzeHandler(
           toolTimeoutMs,
           toolApprovalSlot,
           ...(toolApprovalDecision ? { toolApprovalDecision } : {}),
+          ...(interactionReply ? { interactionReply } : {}),
         });
 
       // 断点续跑写入器：归属终态语义（finishPipeline 判定 termination 后调用；
@@ -299,7 +308,7 @@ export function createAnalyzeHandler(
           });
           const finishTaskTool = finishStage.finishTaskTool;
 
-          const requestHumanInputTool = createHumanInputTool({
+          const requestHumanInputTool = createInteractionTool({
             telemetry,
             runId,
             sessionIdForEvents,

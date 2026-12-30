@@ -14,6 +14,8 @@ import { usePlanConfirmPatterns } from "@/lib/chat/planConfirmPatterns";
 import { ToolInvocationCard } from "./ToolInvocationCard";
 import { ArrowDown, ArrowUp, Sparkles, GitFork, RotateCcw, Square, Play, Brain, ListOrdered, X, CheckCircle2, AlertTriangle } from "lucide-react";
 import { HumanInputCard, type HumanInputRequestedAnnotation } from "./HumanInputCard";
+import { InteractionCard, type InteractionRequestedAnnotation } from "./InteractionCard";
+import type { InteractionReplyPayload } from "@/hooks/useChatSessionController";
 import {
   ToolApprovalCard,
   type ToolApprovalDecisionPayload,
@@ -78,6 +80,18 @@ function extractHumanInputAnnotation(annotations?: unknown[]): HumanInputRequest
   return undefined;
 }
 
+/** 交互卡注解提取（InteractionSpec；取最后一条——并发挂起竞态下最后写者即服务端真 pending） */
+function extractInteractionAnnotation(annotations?: unknown[]): InteractionRequestedAnnotation | undefined {
+  if (!Array.isArray(annotations)) return undefined;
+  for (let i = annotations.length - 1; i >= 0; i -= 1) {
+    const a = annotations[i];
+    if (typeof a === "object" && a !== null && "type" in a && (a as { type: unknown }).type === "interaction_requested") {
+      return a as InteractionRequestedAnnotation;
+    }
+  }
+  return undefined;
+}
+
 /** A1 工具审批前置卡注解提取（服务端审批门挂起协议下发；详设 security-track-a-plan.md §1.5）。
  * 取**最后一条**（评审 R2：并发挂起竞态下最后写者即服务端真 pending，展示卡必须与之一致） */
 function extractToolApprovalAnnotation(annotations?: unknown[]): ToolApprovalRequestedAnnotation | undefined {
@@ -132,6 +146,8 @@ interface MessageItemProps {
   approvalRules?: AppToolApprovalRule[];
   /** A1 工具审批结构化裁决上行（ToolApprovalCard → useChatSessionController） */
   onToolApprovalDecision?: (payload: ToolApprovalDecisionPayload) => void;
+  /** 交互卡结构化回复上行（InteractionCard → useChatSessionController） */
+  onInteractionReply?: (payload: InteractionReplyPayload, meta: { title: string }) => void;
   /** 会话操作：从该消息分叉新会话；回滚到该用户消息重问（仅 user 消息展示） */
   onForkMessage?: (messageId: string) => void;
   onRewindMessage?: (messageId: string) => void;
@@ -277,6 +293,7 @@ const MessageItem = React.memo(function MessageItem({
   toolRenderers,
   approvalRules,
   onToolApprovalDecision,
+  onInteractionReply,
   onForkMessage,
   onRewindMessage,
   sessionId,
@@ -310,6 +327,10 @@ const MessageItem = React.memo(function MessageItem({
 
   const toolApprovalAnnotation = useMemo(() => {
     return extractToolApprovalAnnotation(msg.annotations as unknown[]);
+  }, [msg.annotations]);
+
+  const interactionAnnotation = useMemo(() => {
+    return extractInteractionAnnotation(msg.annotations as unknown[]);
   }, [msg.annotations]);
 
   // 平台终态载荷（data-ginkgo task_finish）：用于截断/续写引导（纯顺序扫描，成本 O(n)）
@@ -708,9 +729,18 @@ const MessageItem = React.memo(function MessageItem({
           </div>
         )}
 
-        {/* HITL 人工输入请求卡片：两态渲染见 HumanInputCard（自 MessageList 抽出） */}
+        {/* HITL 旧形态卡（legacy purpose/instruction 注解，过渡期兼容） */}
         {hitlAnnotation && (
           <HumanInputCard annotation={hitlAnnotation} closed={hasLaterUserMessage ?? false} />
+        )}
+
+        {/* 交互卡（InteractionSpec，docs/interaction-spec-plan.md）：结构化表单 + 回复上行 */}
+        {interactionAnnotation && (
+          <InteractionCard
+            annotation={interactionAnnotation}
+            closed={hasLaterUserMessage ?? false}
+            onReply={onInteractionReply}
+          />
         )}
 
         {/* A1 工具审批前置卡：裁决入口（结构化 toolApprovalDecision 上行），同 HITL 生命周期派生 */}
@@ -814,6 +844,8 @@ interface MessageListProps {
   approvalRules?: AppToolApprovalRule[];
   /** A1 工具审批结构化裁决上行（ToolApprovalCard → useChatSessionController） */
   onToolApprovalDecision?: (payload: ToolApprovalDecisionPayload) => void;
+  /** 交互卡结构化回复上行（InteractionCard → useChatSessionController） */
+  onInteractionReply?: (payload: InteractionReplyPayload, meta: { title: string }) => void;
   /** 会话操作：从某条消息分叉新会话；回滚到某条用户消息重问 */
   onForkMessage?: (messageId: string) => void;
   onRewindMessage?: (messageId: string) => void;
@@ -845,6 +877,7 @@ export function MessageList({
   toolRenderers,
   approvalRules,
   onToolApprovalDecision,
+  onInteractionReply,
   onForkMessage,
   onRewindMessage,
   onStop,
@@ -1075,6 +1108,7 @@ export function MessageList({
           toolRenderers={toolRenderers}
           approvalRules={approvalRules}
           onToolApprovalDecision={onToolApprovalDecision}
+          onInteractionReply={onInteractionReply}
           onForkMessage={onForkMessage}
           onRewindMessage={onRewindMessage}
         />
