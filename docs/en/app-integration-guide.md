@@ -322,6 +322,25 @@ read-only tools: read_file / list_dir /
 request_build_permission); build the tool-description prompt
 fragment with `sandboxToolsPromptSection(permission)` so it stays consistent with the assembly.
 
+Skill packs (content-processing spec packs) come from the `@ginkgolab/skills` capability package:
+loaded uniformly from the user root `~/.agents/skills/<id>/SKILL.md` (same source and format as
+mainstream agent skill libraries), with progressive disclosure — the system prompt only carries a
+catalog section (`renderSkillsCatalog(resolver.list())`), and the model fetches the assembled
+instructions on demand via the `use_skill` tool, writing artifacts into the workspace through the
+sandbox. The app's autonomy surface is just the tag list (`includeTags` filters catalog
+visibility) and the data-source directory:
+
+```ts
+import { createUserSkillsResolver } from "@ginkgolab/skills/resolver";
+import { createUseSkillTool, renderSkillsCatalog } from "@ginkgolab/skills";
+
+const skillsResolver = createUserSkillsResolver({ includeTags: ["html", "deck"] });
+// buildSystemPrompt: renderSkillsCatalog(skillsResolver.list())
+// getTools: createUseSkillTool({ resolver: skillsResolver })
+```
+
+See `docs/skills-mechanism-plan.md`.
+
 Browser automation tools likewise come from the `@ginkgolab/browser` capability package (a
 Playwright driver based on dsh-browser-view + intent-based semantic locating):
 

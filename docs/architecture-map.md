@@ -54,6 +54,7 @@
 | MCP 服务器配置与探测 | `src/lib/mcpStore.ts`；连接池在 harness-core `./mcp` | 配置落 `<存储根>/config/mcp-servers.json` |
 | 模型 / Provider 预设 | `packages/ginkgo-models/src/presets.ts`；宿主壳 `src/lib/llmProviders.ts` | 推理判定 `isReasoningModel` |
 | 应用工具组合器（能力包装配） | `packages/ginkgo-app-kit/src/index.ts`（`composeCapabilityTools`） | 全仓唯一聚合位；应用禁自行拼装多能力包 |
+| 技能目录段 / use_skill（用户技能库） | `packages/ginkgo-skills/src/`（loader/resolver/prompt/tool） | 加载 `~/.agents/skills/<id>/SKILL.md`；应用经 prompt.ts 组装目录段 + getTools 挂 use_skill（`skills-mechanism-plan.md`） |
 | 应用私有存储 / 日志 / 测试桩 | `@ginkgolab/app-sdk` 子出口 `./storage` / `./logger` / `./testing` | 存储需声明 `app.storage`；日志零门槛；桩供应用测试 |
 | 应用运行时通道注入（ctx.storage/mcp） | `src/lib/apps/appContextChannels.ts` | default deny：按 manifest.permissions 声明注入 |
 | 应用运行态（seedVersion/审计留痕） | `src/lib/apps/appStateStore.ts`（`data/apps-state.json`） | config/apps.json 只剩声明面（D2） |
@@ -260,7 +261,7 @@ src/
   server/index.ts   # getGeneralTools / checkGeneralHealth / dispatchGeneralAction / onSessionEnd
 ```
 
-声明要点：`workspaceMount: true`、`defaultInteractionMode: plan`、`approvalRules`（run_command danger + argsMatch 高危命令正则）、`messageExtensions`（planConfirm + toolSettledHint）、`toolRenderers`（diff/terminal/diagram 组件）、`requiredCapabilities: [workspace_sandbox, filesystem, bash, browser, diagram]`。工具来源：`ginkgo-sandbox` + `ginkgo-browser` + `ginkgo-diagram` + `ginkgo-web`。
+声明要点：`workspaceMount: true`、`defaultInteractionMode: plan`、`approvalRules`（run_command danger + argsMatch 高危命令正则）、`messageExtensions`（planConfirm + toolSettledHint）、`toolRenderers`（diff/terminal/diagram 组件）、`requiredCapabilities: [workspace_sandbox, filesystem, bash, browser, diagram]`。工具来源：`ginkgo-sandbox` + `ginkgo-browser` + `ginkgo-diagram` + `ginkgo-web` + `ginkgo-skills`（use_skill；prompt 目录段 renderSkillsCatalog）。
 
 ### 4.2 外仓应用（npm 安装形态，勿在仓内重建源码）
 
@@ -289,6 +290,7 @@ src/
 | `ginkgo-sandbox` | `createSandboxTools`、`./permission`、`./prompt`、`./tools` | 沙箱原子工具（read/edit/write/bash） | `tools.ts`、`permission.ts`（preset×permission 正交）、`checkpoints.ts` |
 | `ginkgo-browser` | `createBrowserTools`、`./prompts`、`./tools`、`./types` | Playwright 浏览器自动化（重交互） | `browser.ts`、`tools.ts`、`prompts.ts` |
 | `ginkgo-web` | `createWebTools`、`./prompt` | 轻量网页能力（web_fetch/web_search，轻常态） | `tools.ts`、`fetchPage.ts`、`search.ts` |
+| `ginkgo-skills` | `loadSkillsFromDir`、`createUserSkillsResolver`、`renderSkillsCatalog`、`createUseSkillTool` | 技能包：`~/.agents/skills/<id>/SKILL.md` 统一加载（渐进披露：目录段选型 + use_skill 按需取回组装指令） | `loader.ts`、`resolver.ts`、`assembler.ts`、`prompt.ts`、`tool.ts` |
 | `ginkgo-datasources` | `createDatasourceManager` + 11 子出口 | 数据源直连 + QueryGateway 只读网关 + Schema Card + Certified Queries | `manager.ts`、`connectors/db/dialect.ts`、`gateway/`、`http/datasourcesHttp.ts`、`crossSource.ts` |
 | `ginkgo-components` | `analyticsLibrary` + `./ui/*`（16 原语）+ `./styles/*` | UiSpec 渲染基建 + 看板组件库 + 全部共享 UI 原语 + 主题 token | `UiSpecRenderer.tsx`、`uiSpecDslValidator.ts`、`ui/`、`styles/theme.css` |
 > **chart-spec 退役注记（2026-12-22）**：`@ginkgolab/chart-spec`（DashboardSpec 2.0 + JSON Patch，zod-only）已随 v2 归账（grid-layout-plan §6.6）退役出 base workspace——权威副本迁外仓 `ginkgo-apps/packages/chart-spec`（workspace 私有，analytics 自持消费）；npm 旧版本仍可安装但停止更新。`cap.chart_spec` 平台能力（宿主侧 spec 物化）不受影响。
@@ -298,7 +300,7 @@ src/
 | `ginkgo-app-kit` | `composeCapabilityTools` | **L2 聚合位**（S1）：唯一允许 import 全部能力包——sandbox/browser/web/diagram 一次预接线（会话作用域/权限档/prompt 段/toolPermissions 建议） | `src/index.ts`；K2 白名单单向（kernel-boundary K4 豁免表） |
 | `ginkgo-cli` | `bin` → `ginkgo` | CLI launcher + standalone 分发 | `bin/ginkgo.mjs`（141 行入口）、`lib/cli/`、`runtime/`、`seeds/` |
 
-**非发布包**（private）：`ginkgo-browser`、`app-general`；其余 13 个经 `scripts/published-packages.mjs` 统一发布（版本纪律：全 workspace 同版本、`pnpm pkg:bump` 统一升）。
+**非发布包**（private）：`ginkgo-browser`、`ginkgo-skills`、`app-general`；其余 13 个经 `scripts/published-packages.mjs` 统一发布（版本纪律：全 workspace 同版本、`pnpm pkg:bump` 统一升）。
 
 **components 出口分层**（layering-guard 固化）：根入口与 `./ui/*` 是 `"use client"` 渲染面；`./server` 是 isomorphic 纯 zod 面（RSC 安全）；带 `"use client"` 的模块禁止 import `./server` 出口标识。
 
@@ -483,6 +485,7 @@ CLI 形态下 `.env` 放 `<存储根>/.env`（`ginkgo config` 查看模板；she
 | 文档 | 一句话 |
 | --- | --- |
 | `AGENTS.md` | 项目指南（裁决规则：分层/原则/主题/守卫/命令/红线） |
+| `docs/skills-mechanism-plan.md` | 技能机制设计（`~/.agents/skills` 加载、目录段 + use_skill、能力声明形态） |
 | `docs/guide/architecture.md` | 底座架构概念版（分层图 + 包结构表） |
 | `docs/guide/principles.md` | 五条底座原则 |
 | `docs/guide/getting-started.md` / `quality-checklist.md` | 快速开始 / 新应用接入质量准入 |

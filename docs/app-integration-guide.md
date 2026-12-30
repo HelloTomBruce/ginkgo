@@ -308,6 +308,24 @@ permission 是权限维度（readonly 只装配只读工具：read_file / list_d
 request_build_permission）；工具说明 prompt 片段
 用 `sandboxToolsPromptSection(permission)` 与装配同源拼接。
 
+技能（内容加工规范包）消费 `@ginkgolab/skills` 能力包：从用户根目录
+`~/.agents/skills/<id>/SKILL.md` 统一加载（与主流 agent 技能库同源同格式），
+渐进披露——system prompt 只注入目录段（`renderSkillsCatalog(resolver.list())`），
+模型按需经 `use_skill` 工具取回组装指令（框架声明 + 技能正文），经沙箱写工作区产物。
+应用自治面只有词表（`includeTags` 过滤目录可见性）与数据源目录：
+
+```ts
+import { createUserSkillsResolver } from "@ginkgolab/skills/resolver";
+import { createUseSkillTool } from "@ginkgolab/skills";
+import { renderSkillsCatalog } from "@ginkgolab/skills";
+
+const skillsResolver = createUserSkillsResolver({ includeTags: ["html", "deck"] });
+// buildSystemPrompt：renderSkillsCatalog(skillsResolver.list())
+// getTools：createUseSkillTool({ resolver: skillsResolver })
+```
+
+详见 `docs/skills-mechanism-plan.md`。
+
 浏览器自动化工具同理消费 `@ginkgolab/browser` 能力包（基于 dsh-browser-view 的
 Playwright 驱动 + 意图语义定位）：
 

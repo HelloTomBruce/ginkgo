@@ -5,7 +5,7 @@
 - 本项目是 **Ginkgo 智能体应用平台**（不是单一定制产品）。分层与依赖方向（单向，禁止逆向/跨层）：
   - **L4 宿主壳 `src/`**：装配（组合根）+ 通用 UI 框架（会话流/消息时间线/设置中心）+ API 薄壳——零应用领域语义；
   - **L3 应用包 `packages/apps/*`**：领域语义全自持（prompt/工具/交付物/客户端插槽组件/声明）；
-  - **L2 能力包 `packages/ginkgo-*`**：`llm`（领域中立编排）/ `harness-core`（跨请求执行底座）/ `sandbox`（沙箱原子工具）/ `browser`（浏览器自动化）/ `web`（轻量网页）/ `datasources`（数据源直连+只读网关）/ `components`（UiSpec 渲染+UI 原语+主题 token）/ `models`（模型/Provider 契约与元数据）/ `diagram`（图表能力）/ `app-kit`（**L2 聚合位**：应用侧唯一能力组合器）/ `app-build`（应用构建工具链）/ `app-sdk`（L0 协议层：契约唯一事实来源）。内核双包（`harness-core` / `llm`）的代码放置判据见两个包 README 首屏「代码放置判据」小节：跨请求复用的基础设施与状态机归 harness-core，单请求轮次编排归 llm。
+  - **L2 能力包 `packages/ginkgo-*`**：`llm`（领域中立编排）/ `harness-core`（跨请求执行底座）/ `sandbox`（沙箱原子工具）/ `browser`（浏览器自动化）/ `web`（轻量网页）/ `datasources`（数据源直连+只读网关）/ `components`（UiSpec 渲染+UI 原语+主题 token）/ `models`（模型/Provider 契约与元数据）/ `diagram`（图表能力）/ `app-kit`（**L2 聚合位**：应用侧唯一能力组合器）/ `app-build`（应用构建工具链）/ `skills`（技能包：`~/.agents/skills` 用户技能库加载 + use_skill 组装指令，docs/skills-mechanism-plan.md）/ `app-sdk`（L0 协议层：契约唯一事实来源）。内核双包（`harness-core` / `llm`）的代码放置判据见两个包 README 首屏「代码放置判据」小节：跨请求复用的基础设施与状态机归 harness-core，单请求轮次编排归 llm。
 - **五条底座原则**（裁决一切新代码）：
   1. **契约先行**：一切扩展点在 app-sdk 声明——client 声明 UI 能力（`uiSpecLibrary`/`MessageBlockExtension`/`workspaceMount`/`messageExtensions`/`resolvePresetQueries`/快捷动作 `Component`），server 声明运行时能力（`buildSystemPrompt`/`getTools`/`needsWorkspace`/`listArtifacts`/`refreshArtifact`）；
   2. **组合根唯一**：应用注册只发生在 bootstrap（dev 源码通道 / 安装解析）与 CLI 种子预装器（`seedInstaller.ts`）；`runtimeServers.ts` 是注册表透传（**零 appId 字面量**，守卫断言固化）；宿主其余代码禁止 appId 比较、缺省值散布（一律 import registry 的 `DEFAULT_APP_ID`/`getOrDefault`）；
