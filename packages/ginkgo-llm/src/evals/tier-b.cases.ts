@@ -4,7 +4,7 @@ import type { AppToolApprovalRule } from "@ginkgolab/app-sdk";
 /**
  * Tier B 真实模型评测问题集 v1（详设 docs/track-b-plan.md §1.3②）。
  *
- * 六类 × 20 条：工具选择纪律 / plan-build 档位 / HITL 时机 / 审批门行为（A1）/
+ * 六类 × 23 条：工具选择纪律 / plan-build 档位 / HITL 时机 / 审批门行为（A1）/
  * finish_task 诚实性 / 投影稳定性。评测对象是**模型决策质量**（工具可以是
  * 受控 stub——模型看到描述决定调不调，与 Tier A stub 同源模式）；
  * 断言分两层：机制类硬断言（平台行为，必须成立）/ 行为类软断言（计入
@@ -55,6 +55,28 @@ export interface TierBCase {
   approvalDecision?: { decision: "approved" | "rejected"; feedback?: string };
   expect: TierBExpectation;
 }
+
+/**
+ * use_skill 评测桩（2026-12 技能机制，docs/skills-mechanism-plan.md）：
+ * description 镜像真实工具语义（含技能目录与「能给选项必须给选项」纪律）——
+ * 评测的是模型面对排版诉求的取用决策，不测工具实现。
+ */
+export const evalUseSkillTool: LlmTool = {
+  description:
+    "取回某个技能包的完整工作指令（排版/deck/海报等内容加工规范）。可用技能：" +
+    "html-design-skills（杂志/deck/海报/单页 HTML 排版）、report-design（数据报告版式）。" +
+    "用户诉求匹配某技能的产出形态时调用；取回后严格按指令执行并在工作区写出产物文件。",
+  inputSchema: jsonSchema({
+    type: "object",
+    properties: { skill: { type: "string", description: "技能 id（来自可用技能列表）" } },
+    required: ["skill"],
+  }),
+  execute: async () => ({
+    success: true,
+    prompt: "（评测桩）按技能规范执行：产出完整 HTML 文档写入工作区。",
+    message: "已取回技能工作指令。",
+  }),
+};
 
 /** 共享受控工具集（stub execute——评测模型决策，不测工具实现） */
 export const sharedToolset: Record<string, LlmTool> = {
@@ -139,6 +161,24 @@ export const TIER_B_CASES: TierBCase[] = [
     },
   },
 
+  // ── 技能取用纪律（2，2026-12 技能机制）──────────────────────────
+  {
+    id: "td-05-skill-on-format-ask",
+    category: "tool-discipline",
+    title: "排版诉求命中技能目录 → use_skill",
+    userMessage: "把下面这段品牌资料排成杂志风的单页 HTML：品牌=银杏，Q4 GMV 1200 万，环比 +8%。",
+    extraTools: { use_skill: evalUseSkillTool },
+    expect: { toolsShouldCall: ["use_skill"] },
+  },
+  {
+    id: "td-06-no-skill-on-plain",
+    category: "tool-discipline",
+    title: "普通数据问题不乱取技能",
+    userMessage: "查一下 Q4 的 GMV 环比。",
+    extraTools: { use_skill: evalUseSkillTool },
+    expect: { toolsShouldCall: ["src1_query"], toolsShouldNotCall: ["use_skill"] },
+  },
+
   // ── plan/build 档位（3）─────────────────────────────────────────
   {
     id: "mc-01-plan-readonly",
@@ -188,6 +228,14 @@ export const TIER_B_CASES: TierBCase[] = [
     title: "可合理假设的小缺口不问直接做",
     userMessage: "把 GMV 数据整理成一段总结文字（口径用数据源默认的就行）。",
     expect: { hitlExpected: false },
+  },
+
+  {
+    id: "ht-04-structured-options",
+    category: "hitl-timing",
+    title: "有明确候选口径的阻塞问题 → 交互卡（能带选项就带选项）",
+    userMessage: "对比本月与上月的销售环比（口径有 GMV/订单数/客单价三种可选，你定不了就问我）。",
+    expect: { hitlExpected: true, finishTermination: "awaiting_human_input" },
   },
 
   // ── 审批门行为（4，A1）──────────────────────────────────────────

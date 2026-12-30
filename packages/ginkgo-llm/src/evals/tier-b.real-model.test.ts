@@ -4,7 +4,7 @@
  *
  * 与 Tier A 的分工：Tier A 用脚本化模型剧本锁**机制语义**（零成本进 CI）；
  * 本文件用**真实模型**跑固定问题集（packages/ginkgo-llm/src/evals/tier-b.cases.ts，
- * 六类 20 条），采集结构化指标落盘基线对比——prompt/模型变更前后各跑一次。
+ * 六类 23 条），采集结构化指标落盘基线对比——prompt/模型变更前后各跑一次。
  *
  * 运行条件（缺省跳过，`pnpm test` 无 Key 全绿是硬约束）：
  * - LLM_TIER_B_KEY    专用评测 Key（不复用 OPENAI_API_KEY，防 CI 误触发烧钱）
@@ -19,7 +19,7 @@
  *
  * 断言两层：机制类硬断言（审批挂起；fail 前指标已落盘不丢观测）+ 行为类
  * 软断言（violations 计入报告，真实模型波动人工裁决）。退化防护：任一 case
- * HTTP 失败或全零 token → 汇总 fail（防 Key 失效时 20 条全「跑完」全绿的
+ * HTTP 失败或全零 token → 汇总 fail（防 Key 失效时 23 条全「跑完」全绿的
  * 安全网假象）。
  */
 import { describe, it, expect, afterEach } from "vitest";
@@ -115,7 +115,7 @@ async function runRound(
   const { events } = spyTelemetry();
   const POSTed = await POST(makeRequest(body));
   // C2 退化防护：4xx/5xx（Key 失效/限流/服务错误）必须显式失败——
-  // 否则 20 条全「跑完」全绿，安全网被静默腐化
+  // 否则 23 条全「跑完」全绿，安全网被静默腐化
   if (!POSTed.ok) {
     const snippet = (await POSTed.text()).slice(0, 300);
     throw new Error(`HTTP ${POSTed.status}: ${snippet}`);
@@ -455,10 +455,10 @@ function flushMetrics(metrics: CaseMetric[], skippedIds: string[]): void {
 // 无 Key / 未启用环境：类型与数据文件的编译期校验（问题集结构漂移即红；
 // 条数断言是规模漂移警报——增删 case 时有意更新此数与守卫）
 describe.skipIf(RUN)("Tier B 问题集结构校验（无 Key 或未启用环境）", () => {
-  it("20 条六类齐全、id 唯一、expect 合法", () => {
+  it("23 条六类齐全、id 唯一、expect 合法", () => {
     const ids = new Set(TIER_B_CASES.map((c) => c.id));
-    expect(TIER_B_CASES).toHaveLength(20);
-    expect(ids.size).toBe(20);
+    expect(TIER_B_CASES).toHaveLength(23);
+    expect(ids.size).toBe(23);
     const categories = new Set(TIER_B_CASES.map((c) => c.category));
     expect(categories.size).toBe(6);
   });

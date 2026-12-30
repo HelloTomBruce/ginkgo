@@ -210,7 +210,7 @@ pnpm dev        # http://localhost:3006
 ## 评测体系（Evals）
 
 - **Tier A 轨迹回归（进 CI）**：`packages/ginkgo-llm/src/evals/trajectories.test.ts` 脚本化模型剧本驱动全链路，锁定工具调用序列、终态类型、token 锚点、上下文投影、审批门与不变量门——零 LLM 成本，`pnpm verify` 必跑
-- **Tier B 真实模型评估（手动/夜间）**：`packages/ginkgo-llm/src/evals/tier-b.real-model.test.ts` + `tier-b.cases.ts`（六类 20 条真实场景：工具纪律/档位/HITL/审批门/finish_task 诚实性/投影稳定性）。**prompt/模型变更前后各跑一次**，结构化指标落 `data/evals/tier-b-latest.json` 与基线对比（人工裁决）。运行条件：`LLM_TIER_B_KEY`（专用评测 Key，防 CI 误触发）+ 可选 `LLM_TIER_B_MODEL`/`LLM_TIER_B_BUDGET`；无 Key 自动跳过。命令（须在仓库根执行）：`pnpm eval:tier-b`（跑）／`pnpm eval:baseline`（固化基线）
+- **Tier B 真实模型评估（手动/夜间）**：`packages/ginkgo-llm/src/evals/tier-b.real-model.test.ts` + `tier-b.cases.ts`（六类 23 条真实场景：工具纪律/档位/HITL/审批门/finish_task 诚实性/投影稳定性）。**prompt/模型变更前后各跑一次**，结构化指标落 `data/evals/tier-b-latest.json` 与基线对比（人工裁决）。运行条件：`LLM_TIER_B_KEY`（专用评测 Key，防 CI 误触发）+ 可选 `LLM_TIER_B_MODEL`/`LLM_TIER_B_BUDGET`；无 Key 自动跳过。命令（须在仓库根执行）：`pnpm eval:tier-b`（跑）／`pnpm eval:baseline`（固化基线）
 
 ## 会话存储与操作
 

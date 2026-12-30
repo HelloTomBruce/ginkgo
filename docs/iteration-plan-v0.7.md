@@ -176,9 +176,9 @@ telemetry → readonly → 【approval（新）】 → safeExecution → timeout
 **不做**：托管 eval 平台、自动基线仲裁（基线对比人工裁决）、RAG Triad（无 RAG）。
 
 **交付单元**：
-- [ ] B1-a 幽灵引用修复 + README 评测节改写（半小时小票，可先行）
-- [ ] B1-b Tier B 骨架 + 问题集 v1（10 条）+ skipIf + 基线落盘
-- [ ] B1-c 问题集扩到 20–30 + `pnpm eval:tier-b` 脚本 + 文档
+- [x] B1-a 幽灵引用修复 + README 评测节改写 ✅（双轨描述在案；trajectories.test.ts 指向真实文件）
+- [x] B1-b Tier B 骨架 + 问题集 + skipIf + 基线落盘 ✅（tier-b.cases.ts + real-model 骨架 + eval:tier-b/eval:baseline + LLM_TIER_B_* 环境链）
+- [x] B1-c 问题集扩容 + `pnpm eval:tier-b` 脚本 + 文档 ✅（23 条；2026-12-30 增 3 条覆盖技能取用纪律与交互卡时机——skills/InteractionSpec 特性随带还清评测债）
 
 **验收**：验收点 5（§0）；无 Key 环境 `pnpm test` 全绿不飘红。
 
