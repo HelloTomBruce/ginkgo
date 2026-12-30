@@ -111,6 +111,11 @@ export const appServer = {
     }
     // 返回的工具名必须逐个登记进下方 toolPermissions（未登记 = default deny 丢弃）
     // C1：defineTools 记录键级类型（恒等；产物兼容本接缝返回签名）
+    // 工具单测示范（@ginkgolab/app-sdk/testing 桩——simulateToolGate 模拟宿主
+    // default-deny 剥离语义，快速反馈；执法点在宿主，发布前仍须 ginkgo app
+    // verify。用法示例见包内 testing.test.ts 与接入指南能力消费段）。
+    // ⚠️ 本文件被 app verify 源码扫描（含注释内的 toolPermissions 字面量）——
+    // 示例请勿写具体权限键值，避免与 manifest.permissions 一致性校验冲突。
     return defineTools({ notes_append: appendNoteTool });
   },
 

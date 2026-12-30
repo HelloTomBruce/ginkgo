@@ -67,8 +67,8 @@ export type AppToolTable = ReturnType<typeof defineTools>;
 
 ### 2.3 交付单元
 
-- [ ] C2-a 指南锚点自足化（zh/en 同步）
-- [ ] C2-b 模板 UiSpec 最小示例 + prompt 同步
+- [x] C2-a 指南锚点自足化（zh/en 同步）✅（2026-12-30：actionPolicies guideRef 去 RFC-2 仓内引用改自足描述——能力矩阵自动重渲染；扫描确认无其余仓内计划文档锚点）
+- [x] C2-b 模板 UiSpec 最小示例 + prompt 同步 ✅（clientRuntime.tsx C2-b InsightBox：createLibrary/defineComponent + Node 求值 try/catch；server.ts prompt 含 ginkgo 围栏产出指引——实施首日定稿选了模板内示例）
 
 ---
 
@@ -94,7 +94,7 @@ export type AppToolTable = ReturnType<typeof defineTools>;
 ### 3.3 验收与交付单元
 
 - 验收：故意嵌套导出的插件在 dev 下出 warn（负测）；正常插件零噪音（正测）。
-- 交付单元：[ ] C3 useAppClientEntry 校验 + 负正测。
+- 交付单元：[x] C3 useAppClientEntry 校验 + 负正测 ✅（useAppClientEntry.ts 三类检测：嵌套导出独立文案/未知键/声明缺失；NODE_ENV 生产静默；9 用例含负测嵌套与正测零噪音）。
 
 ---
 
@@ -130,7 +130,7 @@ export function createMockAppStorage(): AppStorageChannel;
 ### 4.3 验收与交付单元
 
 - 验收：三桩单测（含与 L0 函数一致性对照）；模板附带示例测试改用新桩（示范）。
-- 交付单元：[ ] C4 三桩 + 单测 + 模板示例更新。
+- 交付单元：[x] C4 三桩 + 单测 + 模板示例更新 ✅（simulateToolGate/simulateApprovalMatch/createMockAppStorage + testing.test.ts；模板示范走 JSDoc 形态——脚手架无测试基建，加 vitest 超出模板重量）。
 
 ---
 
@@ -153,7 +153,8 @@ export function createMockAppStorage(): AppStorageChannel;
 
 ### 5.3 交付单元
 
-- [ ] C5 RFC 文档 + 评审会（评审通过进 v0.8 排期；不写实现代码）
+- [x] C5 RFC 文档 ✅（docs/ginkgo-memory-rfc.md：契约位/存储布局/工具化召回取向/预算治理/开放问题七节齐备）
+- [ ] 评审会（人工步骤——结论回填 RFC §7 后进 v0.8 排期）
 
 ---
 
@@ -227,16 +228,13 @@ export function createMockAppStorage(): AppStorageChannel;
 ## 9. 文档同步义务（发版前 checklist）
 
 
-- [x] `docs/app-integration-guide.md` + en：defineTools 用法（C1）✅（2026-12-30，能力消费段）
-- [ ] UiSpec 模板示例指引（C2）、testing 桩清单（C4）
+- [x] `docs/app-integration-guide.md` + en：defineTools 用法（C1）✅（2026-12-30，能力消费段）+ testing 桩清单（C4）
+- [x] UiSpec 模板示例指引（C2）✅（模板 server.ts prompt 已含围栏指引）
 - [x] `docs/app-design-patterns.md`：工具类型推导模式（C1）✅（§3.0）
-- [ ]
-- [ ] （C2/C4 其余项）
 - [x] `docs/architecture-map.md`：§7 契约索引（contracts/tools.ts）✅（server 表 defineTool/defineTools 行）
-- [ ] testing 桩清单（C4）
-- [ ] `docs/ginkgo-memory-rfc.md`（C5 新建）
-- [ ] `docs/iteration-plan-v0.7.md` §1 轨道 C：完成项标日期
-- [ ] 本文档：实施偏差回写（如有）
+- [x] `docs/ginkgo-memory-rfc.md`（C5 新建）✅（七节齐备；评审会待人工回填 §7）
+- [x] `docs/iteration-plan-v0.7.md` §1 轨道 C：完成项标日期 ✅（2026-12-30）
+- [x] 本文档：实施偏差回写 ✅（各交付单元行内注记）
 
 ## 10. 任务票清单
 

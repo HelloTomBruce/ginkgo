@@ -372,9 +372,9 @@ const SERVER_SEAM_ENTRIES = [
     id: "server.actionPolicies",
     kind: "server-seam",
     name: "actionPolicies",
-    summary: "actionName → ExecutionPolicy 显式映射（RFC-2 F4.9；Plan 档未登记动作 policy-missing 拒，Build 档按 grants/approval 判定）",
+    summary: "actionName → ExecutionPolicy 显式映射——Plan 档未登记动作 policy-missing 拒，Build 档按 grants/approval 判定（执行策略模型：动作按副作用分 read-only/mutating，宿主按会话档位与权限裁决）",
     signature: "AppActionExecutionPolicies",
-    guideRef: "RFC-2 §5.1（T3.1 执行策略契约）",
+    guideRef: "指南 server 契约表 · actionPolicies 行（执行策略契约）",
     stability: "stable",
   },
   {

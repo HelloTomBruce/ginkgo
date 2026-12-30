@@ -48,7 +48,7 @@ source wording.
 | `server.summaryPromptBuilder` | 服务端接缝 | 会话摘要提示词构造器（结构子集类型，零 ai 依赖） | 指南 §4 |
 | `server.getTools` | 服务端接缝 | 应用工具集装配（领域工具全自持；plan 档副作用工具标 mutating；入参为 AppToolsContext——AppServerContext + 可选 warn 遥测出口，仅本接缝注入） | 指南 §4.2（四接缝） |
 | `server.toolPermissions` | 服务端接缝 | 工具 → 权限映射（配合 manifest.permissions；未声明的工具 default deny 丢弃） | 指南 §4.9 |
-| `server.actionPolicies` | 服务端接缝 | actionName → ExecutionPolicy 显式映射（RFC-2 F4.9；Plan 档未登记动作 policy-missing 拒，Build 档按 grants/approval 判定） | RFC-2 §5.1（T3.1 执行策略契约） |
+| `server.actionPolicies` | 服务端接缝 | actionName → ExecutionPolicy 显式映射——Plan 档未登记动作 policy-missing 拒，Build 档按 grants/approval 判定（执行策略模型：动作按副作用分 read-only/mutating，宿主按会话档位与权限裁决） | 指南 server 契约表 · actionPolicies 行（执行策略契约） |
 | `server.healthCheck` | 服务端接缝 | 运行前健康检查（外部依赖探测归应用，宿主调用与展示） | 指南 §4.8 |
 | `server.checkEnvironment` | 服务端接缝 | 安装/升级期环境校验（应用侧写探测，底座执行时机与守卫，非阻断） | 指南 §4.8.1 |
 | `server.deliverable` | 服务端接缝 | 交付物契约（finish_task 终态语义与证据标记） | 指南 §4.2（四接缝） |
@@ -321,6 +321,14 @@ read-only directory browsing); permission is the permission dimension (readonly 
 read-only tools: read_file / list_dir /
 request_build_permission); build the tool-description prompt
 fragment with `sandboxToolsPromptSection(permission)` so it stays consistent with the assembly.
+
+**Unit-test stubs** for tool/gate semantics: the `@ginkgolab/app-sdk/testing`
+subpath (simulates host semantics for fast app-level feedback; enforcement lives
+in the host — still run `ginkgo app verify` before release) —
+`createMockServerContext` / `createMockActionContext` (context stubs),
+`simulateToolGate` (default-deny stripping semantics with stripped reasons),
+`simulateApprovalMatch` (approval rule evaluation, same-source passthrough),
+`createMockAppStorage` (in-memory private storage, zero fs).
 
 Tool `execute` argument types are **inferred from the schema** via the L0
 `defineTool`/`defineTools` helpers (write the schema once, get typed args with
