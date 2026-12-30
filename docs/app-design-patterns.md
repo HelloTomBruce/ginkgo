@@ -106,6 +106,33 @@ content 扫描不含外仓应用源码**——应用私有工具类不会生成�
 
 ## 三、工具与流程模式
 
+### 3.0 工具类型推导（defineTool：schema 只写一遍）
+
+工具的 `execute` 入参**从 schema 自动推导**（L0 `contracts/tools.ts` 的
+`ToolInputSchema<S>` 结构接口——zod 对象天然满足，app-sdk 零新依赖）：
+
+```ts
+import { defineTool, defineTools } from "@ginkgolab/app-sdk";
+import { z } from "zod";
+
+const appendNote = defineTool({
+  description: "追加备忘",
+  inputSchema: z.object({ text: z.string().describe("备忘内容") }),
+  execute: async (args) => {
+    args.text; // ✅ 自动推导 string（有补全，拼错编译期红）
+    return { ok: true };
+  },
+});
+// server.getTools: () => defineTools({ notes_append: appendNote })
+```
+
+纪律：**schema 是单一事实源**（描述词写进 `.describe()`，模型侧参数定义与
+execute 类型同源）；`execute` 第二参是 AI SDK 调用选项（toolCallId/abortSignal），
+**不是应用上下文**——ctx 类资源（storage 等）经 getTools 闭包捕获；
+运行时校验语义由宿主管道保证（zod safeParse 失败返回结构化错误反馈，
+模型自我纠正），L0 只承载类型与恒等 helper。
+
+
 ### 3.1 确认即固化（HITL 检查点的数据语义）
 
 人机确认检查点必须产生**机器可读的数据落盘**，否则确认只是仪式。落地形态是反转

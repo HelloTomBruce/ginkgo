@@ -322,6 +322,25 @@ read-only tools: read_file / list_dir /
 request_build_permission); build the tool-description prompt
 fragment with `sandboxToolsPromptSection(permission)` so it stays consistent with the assembly.
 
+Tool `execute` argument types are **inferred from the schema** via the L0
+`defineTool`/`defineTools` helpers (write the schema once, get typed args with
+completion; runtime validation is backed by the host pipeline's zod safeParse):
+
+```ts
+import { defineTool, defineTools } from "@ginkgolab/app-sdk";
+import { z } from "zod";
+
+const notesAppend = defineTool({
+  description: "Append a note to this app's private storage.",
+  inputSchema: z.object({ text: z.string().describe("Note content (one line)") }),
+  execute: async ({ text }, callOpts) => {
+    // callOpts: { toolCallId, abortSignal? } — AI SDK call options (not app context)
+    return { ok: true, echoed: text };
+  },
+});
+// getTools: () => defineTools({ notes_append: notesAppend })  ← key-level types kept
+```
+
 Skill packs (content-processing spec packs) come from the `@ginkgolab/skills` capability package:
 loaded uniformly from the user root `~/.agents/skills/<id>/SKILL.md` (same source and format as
 mainstream agent skill libraries), with progressive disclosure — the system prompt only carries a

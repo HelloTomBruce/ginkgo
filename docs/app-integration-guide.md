@@ -308,6 +308,24 @@ permission 是权限维度（readonly 只装配只读工具：read_file / list_d
 request_build_permission）；工具说明 prompt 片段
 用 `sandboxToolsPromptSection(permission)` 与装配同源拼接。
 
+工具的 `execute` 入参类型用 L0 的 `defineTool`/`defineTools` 从 schema **自动推导**
+（schema 只写一遍，参数有补全；运行时校验由宿主管道 zod safeParse 兜底）：
+
+```ts
+import { defineTool, defineTools } from "@ginkgolab/app-sdk";
+import { z } from "zod";
+
+const notesAppend = defineTool({
+  description: "把一条备忘追加到本应用的私有存储。",
+  inputSchema: z.object({ text: z.string().describe("备忘内容（一句以内）") }),
+  execute: async ({ text }, callOpts) => {
+    // callOpts: { toolCallId, abortSignal? }——AI SDK 调用选项（非应用上下文）
+    return { ok: true, echoed: text };
+  },
+});
+// getTools: () => defineTools({ notes_append: notesAppend })  ← 键级类型保留
+```
+
 技能（内容加工规范包）消费 `@ginkgolab/skills` 能力包：从用户根目录
 `~/.agents/skills/<id>/SKILL.md` 统一加载（与主流 agent 技能库同源同格式），
 渐进披露——system prompt 只注入目录段（`renderSkillsCatalog(resolver.list())`），

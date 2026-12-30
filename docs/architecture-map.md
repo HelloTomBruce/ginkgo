@@ -360,6 +360,7 @@ harness-core 配置面：约 40 个 `HARNESS_*` 变量（含 `LLM_*` 兼容别�
 | --- | --- |
 | `buildSystemPrompt(ctx)` | 领域系统提示词（平台护栏由 llm 侧叠加） |
 | `getTools(ctx)` | 工具装配（`Record<name, tool>`）；`toolPermissions` 过滤，default deny |
+| `defineTool` / `defineTools`（`contracts/tools.ts`） | 工具定义类型契约：`execute` 入参从 schema 自动推导（`ToolInputSchema<S>` 结构接口，zod 天然满足）；恒等 helper，键级类型经字面量推断承载——第三方写一遍 schema 即得参数类型与补全 |
 | `dispatchAction(action, payload, ctx)` | 动作 RPC 网关（`/api/apps/[appId]/action`） |
 | `httpHandlers?: AppHttpHandler[]` | 领域 REST（`method + pattern + handler + scope`，catch-all 分发） |
 | `listArtifacts(ctx)` / `refreshArtifact({artifactId})` | 产物协议（刷新零 LLM） |

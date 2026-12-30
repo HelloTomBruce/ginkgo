@@ -45,7 +45,7 @@ export type AppToolTable = ReturnType<typeof defineTools>;
 ### 1.3 验收与交付单元
 
 - 验收：模板工具 `execute` 入参有类型推导（IDE 截图入 PR）；旧应用 `pnpm verify` + 外仓烟测零破坏；类型面单测（工具名键级保留、schema 推导正确性）。
-- 交付单元：[ ] C1-a 类型契约 + defineTools；[ ] C1-b 模板改造 + server 契约放宽 + 单测。
+- 交付单元：[x] C1-a 类型契约 + defineTools（contracts/tools.ts，评审 C1 修正/R1 兼容纪律回写在案）；[x] C1-b 模板改造 + 单测（template server.ts defineTool+defineTools；tools.test.ts 5 用例）。
 
 ---
 
@@ -226,9 +226,14 @@ export function createMockAppStorage(): AppStorageChannel;
 
 ## 9. 文档同步义务（发版前 checklist）
 
-- [ ] `docs/app-integration-guide.md` + en：defineTools 用法（C1）、UiSpec 模板示例指引（C2）、testing 桩清单（C4）
-- [ ] `docs/app-design-patterns.md`：工具类型推导模式（C1）
-- [ ] `docs/architecture-map.md`：§7 契约索引（contracts/tools.ts）、testing 桩清单（C4）
+
+- [x] `docs/app-integration-guide.md` + en：defineTools 用法（C1）✅（2026-12-30，能力消费段）
+- [ ] UiSpec 模板示例指引（C2）、testing 桩清单（C4）
+- [x] `docs/app-design-patterns.md`：工具类型推导模式（C1）✅（§3.0）
+- [ ]
+- [ ] （C2/C4 其余项）
+- [x] `docs/architecture-map.md`：§7 契约索引（contracts/tools.ts）✅（server 表 defineTool/defineTools 行）
+- [ ] testing 桩清单（C4）
 - [ ] `docs/ginkgo-memory-rfc.md`（C5 新建）
 - [ ] `docs/iteration-plan-v0.7.md` §1 轨道 C：完成项标日期
 - [ ] 本文档：实施偏差回写（如有）
