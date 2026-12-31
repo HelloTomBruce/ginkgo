@@ -75,7 +75,7 @@ MCP token、业务口径查询被打进每个新用户的存储根。现在组�
 ## 2.2 种子应用与嵌入关系
 
 - `app-general` 是私有种子应用，由 `pnpm cli:assemble` 逐个 `pnpm pack` 放进
-  `packages/ginkgo-cli/seeds/apps/`，`manifest.json` 记录 version + sha256；CLI 首启预装器按版本幂等。
+  `packages/ginkgo-cli/` 下的 `seeds/apps/`（assemble 生成、不提交），`manifest.json` 记录 version + sha256；CLI 首启预装器按版本幂等。
 - `browser` 由 `app-kit` 的 tsup `noExternal` 内联进 `dist`，不单独发布。
 - CLI 是**全量聚合分发物**：runtime（平台包）、seeds（`app-general`）、templates（`app-build/template`）都随 CLI 发布。
   因此任意平台包内容变化都必须推进 CLI 版本。
