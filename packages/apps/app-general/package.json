@@ -1,6 +1,6 @@
 {
   "name": "@ginkgolab/app-general",
-  "version": "0.7.0",
+  "version": "0.9.0",
   "description": "通用智能助手：多领域知识问答、方案撰写、网页自动化浏览、代码审查与日常工作协同",
   "private": true,
   "type": "module",
@@ -57,7 +57,6 @@
     "@ginkgolab/components": "workspace:*",
     "@ginkgolab/diagram": "workspace:*",
     "@ginkgolab/sandbox": "workspace:*",
-    "@ginkgolab/llm": "workspace:*",
     "@ginkgolab/skills": "workspace:*",
     "@ginkgolab/web": "workspace:*",
     "ajv": "^8.20.0",

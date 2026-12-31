@@ -300,7 +300,7 @@ src/
 | `ginkgo-app-kit` | `composeCapabilityTools` | **L2 聚合位**（S1）：唯一允许 import 全部能力包——sandbox/browser/web/diagram 一次预接线（会话作用域/权限档/prompt 段/toolPermissions 建议） | `src/index.ts`；K2 白名单单向（kernel-boundary K4 豁免表） |
 | `ginkgo-cli` | `bin` → `ginkgo` | CLI launcher + standalone 分发 | `bin/ginkgo.mjs`（141 行入口）、`lib/cli/`、`runtime/`、`seeds/` |
 
-**非发布包**（private）：`ginkgo-browser`、`ginkgo-skills`、`app-general`；其余 13 个经 `scripts/published-packages.mjs` 统一发布（版本纪律：全 workspace 同版本、`pnpm pkg:bump` 统一升）。
+**非发布包**（private）：`ginkgo-browser`、`app-general`；其余 15 个经 `scripts/published-packages.mjs` 统一发布（版本纪律：全 workspace 同版本、`pnpm pkg:bump` 统一升；`ginkgo-skills` 自 0.8.0 起发布——apps 以 npm 消费技能机制）。
 
 **components 出口分层**（layering-guard 固化）：根入口与 `./ui/*` 是 `"use client"` 渲染面；`./server` 是 isomorphic 纯 zod 面（RSC 安全）；带 `"use client"` 的模块禁止 import `./server` 出口标识。
 

@@ -290,9 +290,6 @@ importers:
       '@ginkgolab/diagram':
         specifier: workspace:*
         version: link:../../ginkgo-diagram
-      '@ginkgolab/llm':
-        specifier: workspace:*
-        version: link:../../ginkgo-llm
       '@ginkgolab/sandbox':
         specifier: workspace:*
         version: link:../../ginkgo-sandbox
@@ -824,6 +821,9 @@ importers:
       '@types/node':
         specifier: ^22
         version: 22.20.5
+      tsup:
+        specifier: ^9.0.0
+        version: 9.0.0(jiti@2.7.0)(postcss@8.5.33)(typescript@5.9.3)
       typescript:
         specifier: ^5
         version: 5.9.3

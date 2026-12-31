@@ -63,6 +63,9 @@ export const KIT_SUGGESTED_TOOL_PERMISSIONS: Record<string, AppPermission> = {
   // web（固定名）
   web_fetch: "network.outbound",
   web_search: "network.outbound",
+  // 技能取用（docs/skills-mechanism-plan.md）：只读提示词素材取回，无工作区
+  // 写副作用；读取的是用户技能库（~/.agents/skills），归 workspace.read 读语义
+  use_skill: "workspace.read",
   // browser core 全集（dsh-browser collectToolDefinitions core 白名单运行时快照；
   // web_search 为搜索后端装配条件键，快照冗余无害）
   browser_open: "network.outbound",

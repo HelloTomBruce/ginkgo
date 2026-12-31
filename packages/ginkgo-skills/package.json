@@ -1,7 +1,6 @@
 {
   "name": "@ginkgolab/skills",
-  "version": "0.1.0",
-  "private": true,
+  "version": "0.9.0",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
@@ -10,10 +9,13 @@
     "./resolver": "./src/resolver.ts"
   },
   "scripts": {
-    "test": "vitest run"
+    "test": "vitest run",
+    "build": "tsup",
+    "prepublishOnly": "pnpm build"
   },
   "devDependencies": {
     "@types/node": "^22",
+    "tsup": "^9.0.0",
     "typescript": "^5",
     "vitest": "^5.1.0"
   },
@@ -21,5 +23,36 @@
     "@ginkgolab/app-sdk": "workspace:*",
     "ai": "5.0.299",
     "zod": "4.6.7"
-  }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "./loader": {
+        "types": "./dist/loader.d.ts",
+        "import": "./dist/loader.js"
+      },
+      "./assembler": {
+        "types": "./dist/assembler.d.ts",
+        "import": "./dist/assembler.js"
+      },
+      "./resolver": {
+        "types": "./dist/resolver.d.ts",
+        "import": "./dist/resolver.js"
+      }
+    }
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "license": "MIT"
 }
