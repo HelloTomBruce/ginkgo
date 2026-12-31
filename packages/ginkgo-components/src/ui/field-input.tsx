@@ -35,6 +35,8 @@ export interface FieldInputProps {
   step?: number;
   /** date 型月历 locale（BCP-47；由消费方传入，组件不内置语言字符串） */
   locale?: string;
+  /** datalist 关联（自动补全候选项；透传 input 原生 list 语义） */
+  list?: string;
 }
 
 /** 内置 required 空值错误 i18n 缺省文案（消费方可经 error 覆盖） */
@@ -55,6 +57,7 @@ export function FieldInput({
   max,
   step,
   locale,
+  list,
 }: FieldInputProps) {
   const [touched, setTouched] = React.useState(false);
   const emptyInvalid = required && touched && value.trim() === "";
@@ -103,6 +106,7 @@ export function FieldInput({
           min={min}
           max={max}
           step={type === "number" ? (step ?? 1) : undefined}
+          list={list}
           value={value}
           placeholder={placeholder}
           disabled={disabled}

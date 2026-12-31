@@ -79,6 +79,37 @@ describe("ChoiceGroup", () => {
     expect(onChange).toHaveBeenCalledWith(["方案 B"]);
   });
 
+  it("对象选项：图标渲染 + 值语义不变（additive 0.10.0）", () => {
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <ChoiceGroup
+        options={[
+          { label: "浅色", icon: <span data-testid="icon-light">☀</span> },
+          { label: "深色", icon: <span data-testid="icon-dark">🌙</span> },
+        ]}
+        value={[]}
+        onChange={onChange}
+        aria-label="主题"
+      />
+    );
+    expect(screen.getByTestId("icon-light")).not.toBeNull();
+    fireEvent.click(screen.getByText("深色"));
+    expect(onChange).toHaveBeenCalledWith(["深色"]);
+
+    rerender(
+      <ChoiceGroup
+        options={[
+          { label: "浅色", icon: <span>☀</span> },
+          { label: "深色", icon: <span>🌙</span> },
+        ]}
+        value={["深色"]}
+        onChange={onChange}
+        aria-label="主题"
+      />
+    );
+    expect(screen.getByText("深色").getAttribute("aria-checked")).toBe("true");
+  });
+
   it("disabled：点击无效且 aria-disabled", () => {
     const onChange = vi.fn();
     render(
@@ -150,5 +181,18 @@ describe("FieldInput", () => {
       />
     );
     expect(screen.getByRole("alert").textContent).toBe("环境名已被占用");
+  });
+
+  it("list 透传（datalist 自动补全场景）", () => {
+    render(
+      <FieldInput
+        name="src"
+        label="数据源"
+        value=""
+        onChange={vi.fn()}
+        list="src-datalist"
+      />
+    );
+    expect(screen.getByLabelText(/数据源/).getAttribute("list")).toBe("src-datalist");
   });
 });

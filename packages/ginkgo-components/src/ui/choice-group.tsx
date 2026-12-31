@@ -9,9 +9,15 @@
 import * as React from "react";
 import { cn } from "cn";
 
+/** 选项：纯文本或带图标的对象形态（icon 渲染在文本前，尺寸由调用方类控制） */
+export interface ChoiceGroupOption {
+  label: React.ReactNode;
+  icon?: React.ReactNode;
+}
+
 export interface ChoiceGroupProps {
-  /** 选项文本列表（≤6 项，契约上限由消费方 schema 保证） */
-  options: string[];
+  /** 选项列表（字符串或对象形态；≤6 项，契约上限由消费方 schema 保证） */
+  options: Array<string | ChoiceGroupOption>;
   /** 选中值（单选时至多 1 个；多选时为已选集合） */
   value: string[];
   /** 多选模式（缺省单选：点击即替换为该选项） */
@@ -54,17 +60,20 @@ export function ChoiceGroup({
       className={cn("flex w-full flex-wrap gap-1.5", className)}
     >
       {options.map((option) => {
-        const checked = value.includes(option);
+        const isObj = typeof option !== "string";
+        const label = isObj ? (option as ChoiceGroupOption).label : option;
+        const icon = isObj ? (option as ChoiceGroupOption).icon : undefined;
+        const checked = value.includes(label as string);
         return (
           <button
-            key={option}
+            key={label as string}
             type="button"
             role={multiple ? "checkbox" : "radio"}
             aria-checked={checked}
             disabled={disabled}
             data-slot="choice-group-item"
             data-checked={checked || undefined}
-            onClick={() => toggle(option)}
+            onClick={() => toggle(label as string)}
             className={cn(
               "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors duration-quick outline-none",
               "border-border bg-card text-foreground-subtle hover:border-border-strong hover:text-foreground",
@@ -73,7 +82,8 @@ export function ChoiceGroup({
               "data-checked:border-brand-border data-checked:bg-brand-soft data-checked:text-brand-fg-strong data-checked:hover:border-brand-solid data-checked:hover:text-brand-fg-strong"
             )}
           >
-            {option}
+            {icon}
+            {label}
           </button>
         );
       })}
