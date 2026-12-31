@@ -61,6 +61,13 @@ export const GUARDS: GuardEntry[] = [
     layer: "发布链路",
   },
   {
+    file: "src/lib/release-guards.test.ts",
+    title: "独立版本发布链路守卫",
+    protects:
+      "内部运行时依赖统一 workspace:^；包级 tag/待发布计划/0.x major 守卫；嵌入容器闭包（browser→app-kit→app-general→cli）与发布 manifest 无 workspace: 泄漏、内部范围满足当前版本",
+    layer: "发布链路",
+  },
+  {
     file: "src/lib/theme-contract.test.ts",
     title: "主题契约守卫",
     protects: "禁硬编码色板类与任意值颜色绕过（颜色一律语义 token）",

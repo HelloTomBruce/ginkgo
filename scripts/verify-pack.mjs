@@ -19,6 +19,11 @@ const execFileAsync = promisify(execFile);
 
 import { PUBLISHED_PACKAGES as PACKAGES, SEED_PACKAGES } from "./published-packages.mjs";
 import { deriveRuntimeDependencies, detectDualSource } from "./lib/app-runtime-deps.mjs";
+import { readPackages } from "./lib/release-graph.mjs";
+import {
+  findUnsatisfiedInternalDependencies,
+  findWorkspaceProtocolDependencies,
+} from "./lib/published-manifest.mjs";
 
 /** 刻意不发布根入口的包（根入口内联客户端插槽组件，只能作客户端件）。
  *  全部五应用已切换 install 根出口（服务端安全的安装定义，npm 安装器 resolve
@@ -120,9 +125,33 @@ function scanSeedSafety(tgz, cwd) {
 }
 
 async function main() {
+  const onlyIndex = process.argv.indexOf("--only");
+  const only =
+    onlyIndex > -1
+      ? new Set(
+          String(process.argv[onlyIndex + 1] ?? "")
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean)
+        )
+      : null;
+  const localPackages = await readPackages();
+  const localVersions = new Map(
+    localPackages.map((pkg) => [pkg.name, pkg.version])
+  );
+  const targets = PACK_TARGETS.filter(({ dir }) => {
+    if (!only) return true;
+    const pkg = localPackages.find((item) => item.dir === dir);
+    return only.has(pkg?.name) || only.has(dir);
+  });
+  if (targets.length === 0) {
+    console.error(`--only 没有匹配任何打包目标：${[...(only ?? [])].join(", ")}`);
+    process.exit(1);
+  }
+
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "verify-pack-"));
   try {
-    for (const { dir: pkgDir, seed } of PACK_TARGETS) {
+    for (const { dir: pkgDir, seed } of targets) {
       const abs = path.resolve(pkgDir);
       let tgzName;
       try {
@@ -143,6 +172,28 @@ async function main() {
       const { files, symlinks, manifest } = await inspectTarball(tgz, abs);
       const name = manifest.name ?? pkgDir;
       const fileSet = new Set(files);
+
+      // 独立版本守卫：pnpm pack 必须已把 workspace: 改写为 semver 范围；且内部
+      // 依赖范围必须能满足工作区当前版本（防 pin 死旧版本 / 非法范围发上线）。
+      const protocolLeaks = findWorkspaceProtocolDependencies(manifest);
+      if (protocolLeaks.length > 0) {
+        fail(
+          name,
+          `发布 manifest 仍含 workspace: 协议依赖：${protocolLeaks
+            .map((item) => `${item.field}.${item.name}=${item.range}`)
+            .join("，")}`
+        );
+      }
+      const unsatisfied = findUnsatisfiedInternalDependencies(
+        manifest,
+        localVersions
+      );
+      if (unsatisfied.length > 0) {
+        fail(
+          name,
+          `内部依赖范围与工作区版本不匹配：${unsatisfied.join("；")}`
+        );
+      }
 
       // 应用包：`dependencies` 必须**精确等于运行期真外部依赖**（从服务端产物扫描）。
       // 两个方向都会出真实故障：

@@ -25,11 +25,11 @@
   "dependencies": {
     "@ai-sdk/anthropic": "2.0.117",
     "@ai-sdk/openai": "2.0.146",
-    "@ginkgolab/models": "workspace:*",
+    "@ginkgolab/models": "workspace:^",
     "@modelcontextprotocol/sdk": "^1.32.1",
     "ai": "5.0.299",
     "zod": "4.6.7",
-    "@ginkgolab/app-sdk": "workspace:*"
+    "@ginkgolab/app-sdk": "workspace:^"
   },
   "devDependencies": {
     "@types/ioredis-mock": "^8.2.8",

@@ -603,6 +603,7 @@
     "xml-name-validator",
     "xmlchars",
     "xtend",
+    "yaml",
     "zip-stream",
     "zod",
     "zod-to-json-schema",

@@ -1,40 +1,52 @@
 #!/usr/bin/env node
 /**
- * 发布版本一致性校验：tag 必须等于所有待发布包的 version。
+ * 包级发布 tag 校验：tag 必须等于目标包自己的版本，且该包是可发布包。
+ * （旧的 `vX.Y.Z` 统一版本 tag 已停用；发布由 main 分支的 release workflow 驱动。）
  *
- * 运行时机：CI 在 tag 触发时、以及本地打 tag 前。
- * 用法：node scripts/release-version.mjs [v0.1.1]   # 省略时读 GITHUB_REF_NAME
+ * 用法：node scripts/release-version.mjs [@ginkgolab/<pkg>@<version>]
+ *       省略时读 GITHUB_REF_NAME
  */
-import fs from "node:fs/promises";
-
-import { PUBLISHED_PACKAGES as PACKAGES } from "./published-packages.mjs";
+import {
+  parsePackageTag,
+  readPackages,
+} from "./lib/release-graph.mjs";
 
 const tag = (process.argv[2] ?? process.env.GITHUB_REF_NAME ?? "").trim();
-if (!/^v\d+\.\d+\.\d+/.test(tag)) {
-  console.error(`tag 形态非法：${tag || "(空)"}，期望 vX.Y.Z`);
+if (!tag) {
+  console.error("用法：node scripts/release-version.mjs @ginkgolab/<pkg>@<version>");
   process.exit(1);
 }
-const tagVersion = tag.replace(/^v/, "");
-
-const versions = new Map();
-for (const dir of PACKAGES) {
-  const pkg = JSON.parse(await fs.readFile(`${dir}/package.json`, "utf-8"));
-  versions.set(pkg.name, pkg.version);
-}
-
-const mismatched = [...versions].filter(([, v]) => v !== tagVersion);
-const unique = new Set(versions.values());
-
-if (unique.size > 1) {
-  console.error("待发布包版本不一致：");
-  for (const [name, v] of versions) console.error(`  ${name}@${v}`);
-  process.exit(1);
-}
-if (mismatched.length > 0) {
-  console.error(`tag ${tag} 与包版本不一致（包版本 ${[...unique].join(",")}）：`);
-  for (const [name, v] of mismatched) console.error(`  ${name}@${v}`);
-  console.error("\n请统一 package.json 版本后再打 tag。");
+if (/^v\d+\.\d+\.\d+/.test(tag)) {
+  console.error(
+    `旧式统一版本 tag 已停用：${tag}\n` +
+      "请使用包级 tag：@ginkgolab/<pkg>@<version>（发布由 main 的 release workflow 驱动）。"
+  );
   process.exit(1);
 }
 
-console.log(`✅ tag ${tag} 与 ${versions.size} 个包版本一致（${tagVersion}）`);
+let parsed;
+try {
+  parsed = parsePackageTag(tag);
+} catch (err) {
+  console.error(err instanceof Error ? err.message : String(err));
+  process.exit(1);
+}
+
+const packages = await readPackages();
+const pkg = packages.find((p) => p.name === parsed.name);
+if (!pkg) {
+  console.error(`未知包：${parsed.name}（不在当前版本图内）`);
+  process.exit(1);
+}
+if (pkg.private) {
+  console.error(`${parsed.name} 是私有包（不发布到 npm，不应有发布 tag）`);
+  process.exit(1);
+}
+if (pkg.version !== parsed.version) {
+  console.error(
+    `tag ${tag} 与当前版本不一致：${parsed.name} 当前为 ${pkg.version}`
+  );
+  process.exit(1);
+}
+
+console.log(`✅ tag ${tag} 与 ${pkg.name}@${pkg.version} 一致`);

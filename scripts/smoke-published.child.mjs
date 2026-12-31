@@ -29,7 +29,20 @@ const ENTRIES = [
   "@ginkgolab/web",
 ];
 
-for (const specifier of ENTRIES) {
+// 选择性发布（--only）：只验证本次安装的包，避免检查未安装的包导致误报。
+const selected = new Set(
+  JSON.parse(process.env.SMOKE_PACKAGES ?? "[]")
+);
+const rootOf = (specifier) =>
+  specifier.startsWith("@")
+    ? specifier.split("/").slice(0, 2).join("/")
+    : specifier.split("/")[0];
+const checkedEntries =
+  selected.size === 0
+    ? ENTRIES
+    : ENTRIES.filter((specifier) => selected.has(rootOf(specifier)));
+
+for (const specifier of checkedEntries) {
   await check(specifier, async () => `${Object.keys(await import(specifier)).length} 个导出`);
 }
 

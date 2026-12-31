@@ -46,13 +46,15 @@
 - `pnpm lint` / `pnpm typecheck` / `pnpm test` / `pnpm build`：质量门禁
 - `pnpm verify`：四道门禁串联（lint → typecheck → test → build），提交前跑这一条即可
 - `pnpm storage:migrate`：把本地 `./data`/`./config` 复制到显式配置的 `GINKGO_HOME`（只复制、不删除）
-- `pnpm pkg:bump <patch|minor|major|X.Y.Z>`：15 个包统一升版本（0.8.0 起含 `ginkgo-skills`）（scripts/published-packages.mjs 为事实来源）（断言一致 → 写入 → 回读校验）
-- `pnpm pkg:verify`：打包校验（private/license/engines/发布出口是否都指向真实产物）
+- `pnpm changeset`：为本次改动写 changeset（选择受影响包与 bump 类型；0.x 的破坏性变更用 minor 并标注 `BREAKING:`，major 留给 1.0.0，version 脚本会拦 0.x major）
+- `pnpm release:plan`（`--json`）：按包级 tag 计算待发布集合，并校验 CLI 聚合闭包；`pnpm release:publish`：只发布待发布集合（`--dry-run` 预览，`--push-tags` 推送包级 tag）
+- `pnpm release:check @ginkgolab/<pkg>@<ver>`：校验包级 tag 与当前版本一致（旧 `vX.Y.Z` 统一版本 tag 已停用）
+- `pnpm pkg:verify`：打包校验（private/license/engines/发布出口是否都指向真实产物；含 `workspace:` 泄漏与内部范围校验）
 - `pnpm pkg:smoke`：用本地 tarball 在临时工程模拟真实消费者安装 + 导入
 - `pnpm cli:assemble`：把 `.next/standalone` 组装成 `@ginkgolab/cli` 的 runtime + seeds（需先 `pnpm build`；会白名单裁剪，禁止 `data/`/`designs/`/`config/` 混入）
 - `pnpm cli:smoke`：CLI 真实启动冒烟（隔离 GINKGO_HOME + 动态端口 + 优雅停机断言）
-- 改 `config/*.json` 后必须重跑 `pnpm cli:assemble` 同步 seeds（`src/lib/packaging-guards.test.ts` 会拦截漂移）；发布链路在 publish.yml 内已自动 assemble + 冒烟
-- 发布：`git tag -a vX.Y.Z && git push origin vX.Y.Z` 触发 `.github/workflows/publish.yml`（详见 [docs/package-publishing.md](docs/package-publishing.md)）
+- 改 `config/*.json` 后必须重跑 `pnpm cli:assemble` 同步 seeds（`src/lib/packaging-guards.test.ts` 会拦截漂移）；Release workflow 的 publish job 先对全量 workspace 构建并跑 `pnpm verify`（避免发布先于 CI 测试），仅在 CLI 待发布时额外 assemble + cli:smoke
+- 发布：日常 PR 写 changeset → 合并 main 生成 Version Packages PR → 合并该 PR 触发 `.github/workflows/publish.yml` 按包发布（详见 [docs/package-publishing.md](docs/package-publishing.md)；改造计划见 [docs/package-independent-versioning-plan.md](docs/package-independent-versioning-plan.md)）
 
 > **发布成功 ≠ 立即可见（npm validating）**：`@ginkgolab/cli` 是大包（约 60MB / 1.6 万文件），
 > 上传后 npm 会进入 **validating 阶段**。此期间 CI 日志里的 `✅ Published package` 是**真实的**
@@ -60,8 +62,8 @@
 > - `https://registry.npmjs.org/<pkg>/-/<pkg>-<ver>.tgz` 返回 **404**
 > - packument 的 `versions` 里没有该版本，`time.modified` 停在上一版
 >
-> **这是正常现象，不要因此重跑发布**——重跑时 `exists()` 查不到会再次 publish，npm 大概率回
-> 「版本已存在」，反而制造一个假失败。判断是否真正上线的唯一可靠信号是 **tarball 直链返回 200**
+> **这是正常现象，不要因此重跑发布**——发布脚本按包级 tag 判断已发布，并在 registry 已存在时跳过/补 tag；
+> 但不要删 tag 重发同版本。判断是否真正上线的唯一可靠信号是 **tarball 直链返回 200**
 > （`npm view <pkg>@<ver> version` 有缓存与传播延迟，不作准）。等待期间不要反复触发 workflow。
 
 > **dev 报错先清缓存**：跑过 `pnpm install`、改过 workspace 包名/依赖后，Turbopack 的

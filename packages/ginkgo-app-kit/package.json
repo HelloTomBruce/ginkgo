@@ -11,10 +11,10 @@
     "prepublishOnly": "pnpm build"
   },
   "dependencies": {
-    "@ginkgolab/app-sdk": "workspace:*",
-    "@ginkgolab/sandbox": "workspace:*",
-    "@ginkgolab/web": "workspace:*",
-    "@ginkgolab/diagram": "workspace:*",
+    "@ginkgolab/app-sdk": "workspace:^",
+    "@ginkgolab/sandbox": "workspace:^",
+    "@ginkgolab/web": "workspace:^",
+    "@ginkgolab/diagram": "workspace:^",
     "ai": "5.0.299",
     "zod": "4.6.7",
     "dsh-browser-view": "^0.13.0"

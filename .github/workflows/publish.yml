@@ -1,26 +1,69 @@
-name: Publish
+name: Release
 
-# 打 tag 触发（vX.Y.Z）。tag 必须与所有待发布包的 version 一致，否则第一步就失败。
-# 幂等：已存在的版本会被跳过，失败后可直接重跑同一 tag。
+# 独立版本发布（Changesets）：
+#   - 日常 PR 带 changeset；合并到 main 时本 workflow 由 changesets/action 维护 Version Packages PR
+#   - 合并 Version PR 后，versions 已推进；publish job 按包级 tag 算出待发布集合，只构建/发布这些包
+#   - 包级 tag `@ginkgolab/<pkg>@<version>` 由 scripts/publish-packages.mjs 在发布成功后创建并推送
+#   - 不再使用统一 vX.Y.Z tag（历史 tag 保留）；不再全量锁步发布
+#   - 日常 lint/test/build 由 ci.yml（PR + main push）承担，本 workflow 聚焦 version/publish
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
   workflow_dispatch: {}
 
 permissions:
-  contents: read
+  contents: write
+  pull-requests: write
 
 concurrency:
-  group: publish-${{ github.ref }}
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  publish:
-    name: Publish @ginkgolab/* to npm
+  version:
+    name: Version Packages PR
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # 只维护 Version PR：不传 publish-script（action 2.x 输入名）。
+      # 没有 changeset 时 action 直接 no-op；发布由 publish job 的自有脚本完成。
+      # version-script 会先做 0.x major 守卫，并自动给嵌入容器补 patch changeset。
+      - name: Create or update Version Packages PR
+        uses: changesets/action@v2.2.0
+        with:
+          version-script: pnpm release:version
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  publish:
+    name: Publish pending packages
+    needs: version
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
@@ -37,82 +80,117 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # 失败最快的一步放最前面：tag 与版本不一致时立刻停
-      - name: Verify tag matches package versions
-        run: node scripts/release-version.mjs "${GITHUB_REF_NAME}"
+      # 发布状态以包级 tag 为准（不依赖 npm 可见性，避开 validating 期间重复发布）。
+      # release-plan 同时校验“已发布容器”是否随内容包一起推进版本（CLI 聚合闭包）。
+      - name: Compute pending release set
+        id: plan
+        shell: bash
+        run: |
+          node scripts/release-plan.mjs --json > "$RUNNER_TEMP/release-plan.json"
+          node -e '
+            const fs = require("fs");
+            const plan = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + "/release-plan.json", "utf8"));
+            const names = plan.pending.map((pkg) => pkg.name);
+            const hasCli = plan.pending.some((pkg) => pkg.name === "@ginkgolab/cli");
+            const verifyNames = hasCli ? [...names, "@ginkgolab/app-general"] : names;
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, [
+              `has_pending=${names.length > 0}`,
+              `has_cli=${hasCli}`,
+              `names=${names.join(",")}`,
+              `verify_names=${verifyNames.join(",")}`,
+            ].join("\n") + "\n");
+          '
 
       - name: Verify npm credentials
+        if: steps.plan.outputs.has_pending == 'true'
         run: npm whoami
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
-      # tag 路径跳过：tag 指向刚推的 main commit，ci.yml（push 触发）已在
-      # 同一 commit 上跑过 lint/test/build——此处重复一跑 9 分钟无增量拦截；
-      # workflow_dispatch 手动触发时可能未经 CI，保留门禁
+      - name: Build workspace packages
+        if: steps.plan.outputs.has_pending == 'true'
+        run: pnpm -r --filter "./packages/**" run build
+
+      # 发布前完整质量门禁：与 CI 保持同一套（lint / typecheck / test / next build）。
+      # 不依赖 ci.yml 的完成时序，避免 push main 后发布先于测试完成。
       - name: Quality gates (lint / typecheck / test / next build)
-        if: github.event_name == 'workflow_dispatch'
+        if: steps.plan.outputs.has_pending == 'true'
         run: pnpm verify
 
-      # 必须先于 assemble：种子应用 tarball 由 assemble 现场 pnpm pack 打包，
-      # 而应用包的产物（dist/install.js）只在 tsup 构建后存在（prepublishOnly
-      # 在 pack 时不触发）。顺序颠倒会让 assemble 在干净 checkout 上直接失败
-      # （v0.2.0 之所以通过，是当时 assemble 还没有 dist/install.js 校验）。
-      - name: Build platform packages and standalone runtime
-        run: |
-          # next build 产出 .next/standalone（CLI runtime 主体）——原由
-          # Quality gates 的 verify 覆盖，门禁条件化后在此显式补齐
-          pnpm build
-          pnpm -r --filter "./packages/**" run build
-
-      # @ginkgolab/cli 的 runtime 依赖 .next/standalone（由 verify 的 next build
-      # 产出），且 runtime 被 gitignore——不在 CI 现场组装就会发布出只有 bin 壳
-      # 的坏包。种子只含 general（平台仓 packages/apps/app-general）——
-      # ginkgo-apps 的构建验证已移入其自身 CI（0.4.1 起依赖直连 registry）。
-      - name: Assemble @ginkgolab/cli runtime
+      # pnpm verify 已包含 next build；这里只做 CLI runtime 组装与种子 tarball。
+      # 必须在 package build 之后：种子应用 tarball 的 dist/install.js 来自 package build。
+      - name: Assemble CLI runtime
+        if: steps.plan.outputs.has_cli == 'true'
         run: node scripts/assemble-cli.mjs
 
-      # 用真实启动链路冒烟 CLI（隔离 GINKGO_HOME + 动态端口 + 优雅停机）
       - name: Smoke test CLI launcher
+        if: steps.plan.outputs.has_cli == 'true'
         run: pnpm cli:smoke
         env:
-          # CI 冷启动（无缓存、低配 runner）慢于本地，放宽启动等待上限；
-          # 首启种子预装含 analytics（重数据依赖闭包），进一步放宽
           CLI_SMOKE_TIMEOUT_MS: 180000
 
       - name: Validate packed manifests
-        run: node scripts/verify-pack.mjs
+        if: steps.plan.outputs.has_pending == 'true'
+        run: node scripts/verify-pack.mjs --only "${{ steps.plan.outputs.verify_names }}"
 
-      # 发布前最后一关：用本地 tarball 模拟真实消费者安装与导入
+      # 发布前最后一关：用本地 tarball 模拟真实消费者安装与导入；只覆盖本次待发布集合。
       - name: Smoke test local artifacts
-        run: node scripts/smoke-published.mjs --from-pack
+        if: steps.plan.outputs.has_pending == 'true'
+        run: |
+          EXTRA=""
+          if [ "${{ steps.plan.outputs.has_cli }}" = "true" ]; then EXTRA="--include-seeds"; fi
+          node scripts/smoke-published.mjs --from-pack --only "${{ steps.plan.outputs.names }}" $EXTRA
 
-      - name: Publish by dependency layer
-        run: node scripts/publish-packages.mjs
+      - name: Configure git identity for release tags
+        if: steps.plan.outputs.has_pending == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Publish pending packages
+        if: steps.plan.outputs.has_pending == 'true'
+        run: node scripts/publish-packages.mjs --push-tags
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
-      # （已移除"发布后公网冒烟"：发布前 cli:smoke + pkg:smoke 已在同一份
-      # 产物上验证运行链与导出面；公网版步骤需等待 npm validating 传播
-      # （实测最长 58 分钟），且失败会诱导误重跑发布（版本已存在假失败）。
-      # 上线核验改由人工：tarball 直链 200 即为准。）
-
-      # F1（research 清单）：发布后公网核验回路——轮询 tarball 直链最长 10 分钟
-      # （npm validating 传播期内 404 属正常）。核验失败只出 warning 不 fail：
-      # 失败常见于传播慢，fail 会诱导误重跑发布（版本已存在假失败）；但告警
-      # 确保不再纯依赖人工记得查。仅发布成功后才轮询（前置步骤失败时轮询
-      # 一个永不存在的版本只会白等 10 分钟再误告警）。
+      # 发布后公网核验：tarball 直链 200 是唯一可靠信号（npm validating 期间 packument
+      # 与 tarball 可能长时间不可见）。只告警不失败，避免诱导重跑发布（同版本已存在会假失败）。
       - name: 公网核验（tarball 直链轮询，失败仅告警）
-        if: success()
+        if: steps.plan.outputs.has_pending == 'true'
+        continue-on-error: true
+        shell: bash
         run: |
-          PKG_VER=$(node -p "require('./packages/ginkgo-cli/package.json').version")
-          URL="https://registry.npmjs.org/@ginkgolab/cli/-/cli-${PKG_VER}.tgz"
-          for i in $(seq 1 10); do
-            sleep 60
-            CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 20 "$URL")
-            if [ "$CODE" = "200" ]; then
-              echo "✅ 公网 tarball 直链 200（第 ${i} 分钟）：$URL"
-              exit 0
-            fi
-            echo "第 ${i} 分钟：HTTP $CODE（validating 传播中，继续等待）"
-          done
-          echo "::warning::10 分钟内公网 tarball 直链未 200——请人工核验 npm 上架状态后再决定是否重试（直链 404 + packument 无该版本 ≠ 发布失败）"
+          node <<'NODE'
+          const fs = require("node:fs");
+          const plan = JSON.parse(
+            fs.readFileSync(process.env.RUNNER_TEMP + "/release-plan.json", "utf8")
+          );
+          const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+          const url = (name, version) =>
+            `https://registry.npmjs.org/${name}/-/${name.split("/").pop()}-${version}.tgz`;
+          (async () => {
+            for (let minute = 1; minute <= 10; minute++) {
+              await sleep(60_000);
+              const missing = [];
+              for (const pkg of plan.pending) {
+                try {
+                  const res = await fetch(url(pkg.name, pkg.version), { method: "HEAD" });
+                  if (res.status !== 200) missing.push(pkg);
+                } catch {
+                  missing.push(pkg);
+                }
+              }
+              if (missing.length === 0) {
+                console.log("✅ 公网 tarball 直链全部 200：");
+                for (const pkg of plan.pending) console.log(`  ${pkg.name}@${pkg.version}`);
+                return;
+              }
+              console.log(
+                `第 ${minute} 分钟：${missing.length} 个包尚不可见（npm validating 传播中，继续等待）`
+              );
+            }
+            console.log(
+              "::warning::10 分钟内部分公网 tarball 直链未 200——请人工核验 npm 上架状态，不要据此重跑发布（直链 404 + packument 无该版本 ≠ 发布失败）"
+            );
+          })();
+          NODE

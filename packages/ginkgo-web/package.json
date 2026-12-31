@@ -12,8 +12,8 @@
     "prepublishOnly": "pnpm build"
   },
   "dependencies": {
-    "@ginkgolab/app-sdk": "workspace:*",
-    "@ginkgolab/harness-core": "workspace:*",
+    "@ginkgolab/app-sdk": "workspace:^",
+    "@ginkgolab/harness-core": "workspace:^",
     "ai": "5.0.299",
     "zod": "4.6.7"
   },

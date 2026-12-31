@@ -26,12 +26,14 @@
     "dev:clean": "node scripts/dev-install-apps.mjs && node -e \"require('node:fs').rmSync('.next',{recursive:true,force:true})\" && node scripts/with-local-storage.mjs next dev -p 3006",
     "pkg:verify": "node scripts/verify-pack.mjs",
     "pkg:smoke": "node scripts/smoke-published.mjs --from-pack",
-    "release:check": "node scripts/release-version.mjs",
-    "pkg:bump": "node scripts/bump-version.mjs"
+    "changeset": "changeset",
+    "release:version": "node scripts/version-packages.mjs",
+    "release:plan": "node scripts/release-plan.mjs",
+    "release:publish": "node scripts/publish-packages.mjs",
+    "release:check": "node scripts/release-version.mjs"
   },
   "dependencies": {
     "@ai-sdk/react": "2.0.302",
-    "ai": "5.0.299",
     "@ginkgolab/app-general": "workspace:*",
     "@ginkgolab/app-kit": "workspace:*",
     "@ginkgolab/app-sdk": "workspace:*",
@@ -42,6 +44,7 @@
     "@ginkgolab/models": "workspace:*",
     "@ginkgolab/sandbox": "workspace:*",
     "@openuidev/react-lang": "^0.3.1",
+    "ai": "5.0.299",
     "cn": "^0.5.2",
     "lucide-react": "^1.73.0",
     "next": "16.4.6",
@@ -53,6 +56,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@changesets/cli": "3.2.0",
     "@tailwindcss/turbopack": "^4.3.5",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",
@@ -63,6 +67,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "jsdom": "^30.1.2",
+    "semver": "7.8.6",
     "shadcn": "^4.23.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^5",

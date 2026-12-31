@@ -98,8 +98,9 @@ function runtimeDescription(): string | undefined {
  * 构造详细 User-Agent：`ginkgo/0.1.3 (darwin; node/v22.11.0; arm64)`。
  * 遵循 OpenCode 的建议——客户端自报身份，而非通用 SDK/HTTP 库名。
  *
- * 版本默认取本包 package.json（全部发布包经 pkg:bump 版本锁定，等价于平台版本）；
- * tsup 构建时 esbuild 会把 JSON 内联进产物，发布物携带的即构建时版本。
+ * 版本默认取本包 package.json（独立版本下各包版本不再等价于 CLI/平台版本；
+ * 这里是 client 自报身份的版本字符串）；tsup 构建时 esbuild 会把 JSON 内联进产物，
+ * 发布物携带的即构建时版本。
  */
 export function formatUserAgent(version?: string): string {
   const product = `${CLIENT_PRODUCT}/${version?.trim() || pkg.version}`;
@@ -113,7 +114,7 @@ export function formatUserAgent(version?: string): string {
 export interface IdentityContext {
   /** 每会话稳定 ID（opencode 的路由与 prompt caching 依赖它） */
   sessionId?: string;
-  /** 客户端版本；缺省取本包 package.json 版本（= 平台版本） */
+  /** 客户端版本；缺省取本包 package.json 版本 */
   version?: string;
   /** 关闭全部身份头（完全裸请求） */
   disabled?: boolean;

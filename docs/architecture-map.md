@@ -300,7 +300,7 @@ src/
 | `ginkgo-app-kit` | `composeCapabilityTools` | **L2 聚合位**（S1）：唯一允许 import 全部能力包——sandbox/browser/web/diagram 一次预接线（会话作用域/权限档/prompt 段/toolPermissions 建议） | `src/index.ts`；K2 白名单单向（kernel-boundary K4 豁免表） |
 | `ginkgo-cli` | `bin` → `ginkgo` | CLI launcher + standalone 分发 | `bin/ginkgo.mjs`（141 行入口）、`lib/cli/`、`runtime/`、`seeds/` |
 
-**非发布包**（private）：`ginkgo-browser`、`app-general`；其余 15 个经 `scripts/published-packages.mjs` 统一发布（版本纪律：全 workspace 同版本、`pnpm pkg:bump` 统一升；`ginkgo-skills` 自 0.8.0 起发布——apps 以 npm 消费技能机制）。
+**非发布包**（private）：`ginkgo-browser`、`app-general`；其余 13 个可发布包经 `scripts/published-packages.mjs` 登记（版本纪律：Changesets 按包独立版本，`pnpm release:plan` / `pnpm release:publish` 只处理待发布集合；内部依赖 `workspace:^` 发布为 `^x.y.z`；CLI 为全量聚合分发物，随内容升版）。
 
 **components 出口分层**（layering-guard 固化）：根入口与 `./ui/*` 是 `"use client"` 渲染面；`./server` 是 isomorphic 纯 zod 面（RSC 安全）；带 `"use client"` 的模块禁止 import `./server` 出口标识。
 
@@ -439,6 +439,7 @@ harness-core 配置面：约 40 个 `HARNESS_*` 变量（含 `LLM_*` 兼容别�
 | 数据源路由面 | 宿主数据源路由不得 import 应用包；表单必须覆盖能力包声明的全部 dbType |
 | 安装门禁 | 安装/更新接口的高危开关必须存在 |
 | 文档回潮 | 根 `package.json`/`README.md`/`AGENTS.md` 不得引用非 workspace 且非白名单的 `@ginkgolab/*` 包 |
+| **独立版本发布链路**（release-guards） | 内部运行时依赖统一 `workspace:^`；包级 tag/待发布计划/0.x major 守卫；嵌入容器闭包（browser→app-kit→app-general→cli）；发布 manifest 无 `workspace:` 泄漏且内部范围满足当前版本 |
 
 外围守卫测试（同在 `src/lib/`）：`theme-contract`（禁硬编码色板类/任意值绕过）、`theme-contrast`（亮暗 34 组合 ≥4.5:1）、`ui-contract`（禁裸 ms 动效/定值 px 字号）、`i18n-guard` / `i18n-contract`、`docs-contract`、`capability-matrix-guard`、`packaging-guards`（config↔seeds 漂移）、`cli-seeds-guard`、`cli-template-guard`；`src/lib/apps/trustClass.guard.test.ts`（trust class 防伪造/G10 种子 id 保护区）；components 包内 `layering-guard`（出口分层）。
 
@@ -451,11 +452,11 @@ pnpm verify        # 四道串联：lint → typecheck → test → build（提�
 pnpm lint / pnpm typecheck / pnpm test / pnpm build
 pnpm dev           # 开发服务器（端口 3006；自动 GINKGO_LOCAL_STORAGE=1）
 pnpm dev:clean     # 清 .next 后启动（install/改包名后 Turbopack 缓存怪错先跑这个）
-pnpm pkg:bump <ver> / pnpm pkg:verify / pnpm pkg:smoke   # 版本与发布校验
+pnpm changeset / pnpm release:plan / pnpm pkg:verify / pnpm pkg:smoke   # 独立版本与发布校验
 pnpm cli:assemble / pnpm cli:smoke                       # CLI 组装与冒烟（改 config/*.json 后必须 assemble）
 ```
 
-发布链路：`git tag -a vX.Y.Z && git push origin vX.Y.Z` → `publish.yml` 自动 assemble + 冒烟 + 发布。npm 大包上传后有 validating 静默期（tarball 直链 200 才算上线，勿重跑）——详见 `docs/package-publishing.md`。
+发布链路：日常 PR 写 changeset → 合并 main 生成 Version Packages PR → 合并后 Release workflow 按包级 tag 计算待发布集合，发版前全量构建 + `pnpm verify`，只发布/校验待发布集合（仅 CLI 待发布时额外 assemble + `cli:smoke`）。旧 `vX.Y.Z` 统一 tag 已停用。npm 大包上传后有 validating 静默期（tarball 直链 200 才算上线，勿重跑）——详见 `docs/package-publishing.md`。
 
 ---
 

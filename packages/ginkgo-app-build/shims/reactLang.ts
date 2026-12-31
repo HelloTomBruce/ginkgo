@@ -42,8 +42,8 @@ export const Renderer = rt.Renderer as never;
 
 /**
  * 渲染动作触发器：仅 Renderer 上下文内有值（宿主运行时同源注入）。
- * 这三个能力是后加的（宿主 2026-12 才暴露）：**要求宿主同版本**——缺失即 IIFE
- * 载入失败（宽进严出），不做静默降级；宿主/插件版本本就锁在一起。
+ * 这三个能力是后加的（宿主 2026-12 才暴露）：缺失即 IIFE 载入失败（宽进严出），
+ * 不做静默降级；宿主与插件的兼容由 clientAbi / engines 兼容门约束，不依赖版本号锁步。
  */
 export const useTriggerAction = rt.useTriggerAction as never;
 

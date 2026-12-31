@@ -6,8 +6,10 @@
  * 依赖版本没发"。0.1.0 发布时就出现过两个包传播未就绪导致的 E404。
  *
  * 用法：
- *   node scripts/smoke-published.mjs --version 0.1.1   # 验证已发布版本（发布后）
- *   node scripts/smoke-published.mjs --from-pack       # 验证本地待发布产物（发布前）
+ *   node scripts/smoke-published.mjs --from-pack       # 验证本地待发布产物（发布前，默认全部发布包+种子）
+ *   node scripts/smoke-published.mjs --from-pack --only @ginkgolab/llm,@ginkgolab/cli
+ *   node scripts/smoke-published.mjs --only @ginkgolab/llm   # 验证 registry 上各包当前版本（发布后）
+ * 说明：独立版本下不再有统一 --version；每个包按自己的 package.json 版本解析。
  */
 import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
@@ -29,12 +31,6 @@ const PACKAGE_DIRS = PUBLISH_LAYERS.flat();
 const SEED_DIRS = SEED_PACKAGES;
 
 const CLI_PACKAGE = "@ginkgolab/cli";
-const PACKAGES = PACKAGE_DIRS.map((dir) =>
-  JSON.parse(readFileSync(path.resolve(HERE, "..", dir, "package.json"), "utf8")).name
-);
-const SEED_NAMES = SEED_DIRS.map((dir) =>
-  JSON.parse(readFileSync(path.resolve(HERE, "..", dir, "package.json"), "utf8")).name
-);
 
 /** 包名 + 版本 → registry tarball 直链 */
 function tarballUrl(name, version) {
@@ -51,26 +47,29 @@ function tarballUrl(name, version) {
  * tarball 也 404。用 `npm view` 判断会把「还在验证」误判为「没发上去」，
  * 进而重跑发布（重跑又会因版本已存在而假失败）。tarball 直链 200 是唯一可靠信号。
  */
-async function waitForAvailability(names, version) {
+async function waitForAvailability(specs) {
   const timeoutMs = Number(process.env.SMOKE_WAIT_TIMEOUT_MS ?? 300_000);
   const intervalMs = Number(process.env.SMOKE_WAIT_INTERVAL_MS ?? 8_000);
   const deadline = Date.now() + timeoutMs;
-  let pending = [...names];
+  let pending = [...specs];
 
   while (Date.now() < deadline) {
     const missing = [];
-    for (const name of pending) {
+    for (const { name, version } of pending) {
       try {
         const res = await fetch(tarballUrl(name, version), { method: "HEAD" });
-        if (res.status !== 200) missing.push(name);
+        if (res.status !== 200) missing.push({ name, version });
       } catch {
-        missing.push(name);
+        missing.push({ name, version });
       }
     }
     if (missing.length === 0) return;
     console.log(
       `  等待 registry 就绪（已等 ${Math.round((Date.now() - (deadline - timeoutMs)) / 1000)}s）：` +
-        `${missing.length} 个包尚不可见（${missing.slice(0, 3).join(", ")}${missing.length > 3 ? " …" : ""}）`
+        `${missing.length} 个包尚不可见（${missing
+          .slice(0, 3)
+          .map(({ name, version }) => `${name}@${version}`)
+          .join(", ")}${missing.length > 3 ? " …" : ""}）`
     );
     pending = missing;
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
@@ -78,19 +77,18 @@ async function waitForAvailability(names, version) {
 
   // 大包 validating 可能持续较久：这通常是"上传成功但验证未完成"，不是发布失败。
   throw new Error(
-    `等待 registry 就绪超时（${Math.round(timeoutMs / 1000)}s）：${pending.join(", ")} 未见 @${version} 的 tarball。\n` +
+    `等待 registry 就绪超时（${Math.round(timeoutMs / 1000)}s）：${pending
+      .map(({ name, version }) => `${name}@${version}`)
+      .join(", ")} 的 tarball 尚不可见。\n` +
       "  若 publish 步骤已成功，说明只是 npm validating/传播未完成（大包尤其慢）；稍后重跑即可（脚本会跳过已发布版本）。\n" +
       "  可通过 SMOKE_WAIT_TIMEOUT_MS 调大等待上限。"
   );
 }
 
-async function resolveVersion() {
-  const idx = process.argv.indexOf("--version");
-  if (idx > -1) return process.argv[idx + 1];
-  const pkg = JSON.parse(
-    await fs.readFile(path.resolve(HERE, "../packages/ginkgo-app-sdk/package.json"), "utf-8")
+function readPkg(dir) {
+  return JSON.parse(
+    readFileSync(path.resolve(HERE, "..", dir, "package.json"), "utf8")
   );
-  return pkg.version;
 }
 
 /** 打包本地产物并用 tarball 安装（发布前的同一套检查）；dirs 由调用方给定
@@ -163,8 +161,8 @@ async function verifyCli(dir, version) {
 
   const { stdout } = await execFileAsync(cliBin, ["version"], { maxBuffer: 8 * 1024 * 1024 });
   const printed = stdout.trim();
-  // --from-pack 模式没有可比对的发布版本号，只要求能打印版本
-  if (version !== "(local pack)" && printed !== `v${version}`) {
+  // 独立版本下 CLI 也按自己的 package.json 版本比对（--from-pack 与 registry 一致）
+  if (printed !== `v${version}`) {
     throw new Error(`${CLI_PACKAGE}：ginkgo version 输出 ${printed}，期望 v${version}`);
   }
   if (!/^v\d+\.\d+\.\d+/.test(printed)) {
@@ -305,25 +303,63 @@ async function verifyPluginsContext(entries, npmCache) {
 
 async function main() {
   const fromPack = process.argv.includes("--from-pack");
-  const version = fromPack ? "(local pack)" : await resolveVersion();
+  if (process.argv.includes("--version")) {
+    console.error(
+      "已停止支持统一 --version：独立版本下每个包按自己的 package.json 版本验证；" +
+        "请用 --only 指定包（逗号分隔），或直接使用 --from-pack。"
+    );
+    process.exit(1);
+  }
+  const onlyIndex = process.argv.indexOf("--only");
+  const only =
+    onlyIndex > -1
+      ? new Set(
+          String(process.argv[onlyIndex + 1] ?? "")
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean)
+        )
+      : null;
+  if (only && only.size === 0) {
+    console.error("--only 需要包名或包目录（逗号分隔）");
+    process.exit(1);
+  }
+
+  const selectedDirs = PACKAGE_DIRS.filter((dir) => {
+    if (!only) return true;
+    const pkg = readPkg(dir);
+    return only.has(pkg.name) || only.has(dir);
+  });
+  if (selectedDirs.length === 0) {
+    console.error(`--only 没有匹配任何可发布包：${[...only].join(", ")}`);
+    process.exit(1);
+  }
+  // 种子只在 --from-pack 且显式/全量时加入（私有包不能从 registry 安装）
+  const includeSeeds =
+    fromPack && (process.argv.includes("--include-seeds") || !only);
+
+  const targetDirs = includeSeeds ? [...selectedDirs, ...SEED_DIRS] : selectedDirs;
+  const targetPkgs = targetDirs.map((dir) => ({ dir, ...readPkg(dir) }));
+  const targetNames = targetPkgs.map((pkg) => pkg.name);
+  const selectedPkgs = targetPkgs.filter((pkg) => selectedDirs.includes(pkg.dir));
+
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "smoke-published-"));
   console.log(`临时工程：${dir}`);
 
-  // 打包目标：发布链 + 种子形态应用（后者仅 --from-pack 模式——private 包
-  // 不上 registry，--version 模式无从安装）
-  const targetDirs = fromPack ? [...PACKAGE_DIRS, ...SEED_DIRS] : PACKAGE_DIRS;
-  const targetNames = fromPack ? [...PACKAGES, ...SEED_NAMES] : PACKAGES;
-
   // 安装形态应用（dist/install.js 存在）：插件语境冒烟的对象
-  const installFormEntries = targetDirs
-    .map((pkgDir, i) => ({ dir: pkgDir, i, name: targetNames[i] }))
-    .filter(({ dir: pkgDir }) => existsSync(path.resolve(HERE, "..", pkgDir, "dist", "install.js")))
-    .map(({ i, name }) => ({
+  const installFormEntries = targetPkgs
+    .map((pkg, i) => ({ ...pkg, index: i }))
+    .filter(({ dir: pkgDir }) =>
+      existsSync(path.resolve(HERE, "..", pkgDir, "dist", "install.js"))
+    )
+    .map(({ index, name, version }) => ({
       name,
       spec: fromPack ? null : `${name}@${version}`, // from-pack 模式在拿到 tarball 路径后回填
-      index: i,
+      index,
     }));
-  console.log(`安装 @ginkgolab/*@${version} + react@19 …`);
+  console.log(
+    `安装 ${selectedPkgs.map((pkg) => `${pkg.name}@${pkg.version}`).join(", ")} + react@19 …`
+  );
 
   await fs.writeFile(
     path.join(dir, "package.json"),
@@ -348,8 +384,10 @@ async function main() {
       });
     }
   } else {
-    await waitForAvailability(PACKAGES, version);
-    installSpecs = PACKAGES.map((n) => `${n}@${version}`);
+    await waitForAvailability(
+      selectedPkgs.map(({ name, version }) => ({ name, version }))
+    );
+    installSpecs = selectedPkgs.map(({ name, version }) => `${name}@${version}`);
   }
 
   for (const entry of installFormEntries) {
@@ -381,12 +419,26 @@ async function main() {
       "node",
       [child],
       // SMOKE_INCLUDE_SEEDS：种子形态应用只在 --from-pack 模式的安装集里，
-      // 子脚本据此跳过其检查（registry 模式装不到 general）
-      { cwd: dir, maxBuffer: 32 * 1024 * 1024, env: { ...process.env, SMOKE_INCLUDE_SEEDS: fromPack ? "1" : "" } }
+      // 子脚本据此跳过其检查（registry 模式装不到 general）；
+      // SMOKE_PACKAGES：只验证本次选中的包（选择性发布时避免检查未安装的包）
+      {
+        cwd: dir,
+        maxBuffer: 32 * 1024 * 1024,
+        env: {
+          ...process.env,
+          SMOKE_INCLUDE_SEEDS: includeSeeds ? "1" : "",
+          SMOKE_PACKAGES: JSON.stringify(targetNames),
+        },
+      }
     );
     console.log(stdout.trim());
     // 库包出口验证通过后再验 CLI（bin 型，不走 import）
-    await verifyCli(dir, version);
+    const cliPkg = targetPkgs.find((pkg) => pkg.name === CLI_PACKAGE);
+    if (cliPkg) {
+      await verifyCli(dir, cliPkg.version);
+    } else {
+      console.log(`（未选择 ${CLI_PACKAGE}，跳过 CLI bin 验证）`);
+    }
     // 插件语境冒烟（安装形态应用，2026-12 新增 D2 门禁）
     await verifyPluginsContext(
       // 保留 siblings：--from-pack 模式逐应用安装必须连同本地闭包 tarball
@@ -403,7 +455,9 @@ async function main() {
     await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
   }
 
-  console.log(`\n✅ 冒烟通过（@ginkgolab/* ${version}）`);
+  console.log(
+    `\n✅ 冒烟通过：${targetPkgs.map((pkg) => `${pkg.name}@${pkg.version}`).join(", ")}`
+  );
 }
 
 main().catch((err) => {

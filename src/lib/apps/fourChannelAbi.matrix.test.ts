@@ -56,7 +56,7 @@ import {
   currentHostRuntime,
   PLATFORM_APP_API_VERSION,
 } from "@ginkgolab/app-sdk";
-import { PUBLISHED_PACKAGES, PUBLISH_LAYERS, SEED_PACKAGES } from "../../../scripts/published-packages.mjs";
+import { ALL_PACKAGES, PUBLISHED_PACKAGES, PUBLISH_LAYERS } from "../../../scripts/published-packages.mjs";
 import { AppPackageManager } from "./packageManager";
 import { preinstallSeedApps } from "./seedInstaller";
 import { bootstrapApps, resetAppsBootstrapForTesting } from "./bootstrap";
@@ -1292,17 +1292,19 @@ describe.skipIf(!canPack)("M·安装握手审批规则校验", () => {
 
 describe("M·发布顺序（静态断言）", () => {
   it(
-    "M26 版本矩阵一致（pkg:bump 语义）：全部发布包 + 种子应用单一版本；种子清单条目版本与包版本代际配对",
+    "M26 逐包版本合法（独立版本语义）：发布包/种子/私有包各自独立版本；种子清单条目版本与包版本代际配对",
     async () => {
       const versions = new Map<string, string>();
-      for (const dir of [...PUBLISHED_PACKAGES, ...SEED_PACKAGES]) {
+      for (const dir of ALL_PACKAGES) {
         const pkg = JSON.parse(
           await fs.readFile(path.join(dir, "package.json"), "utf-8")
         ) as { name: string; version: string };
+        expect(
+          pkg.version,
+          `${pkg.name} 的版本必须是合法 semver（独立版本由 Changesets 推进）`
+        ).toMatch(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
         versions.set(pkg.name, pkg.version);
       }
-      const unique = new Set(versions.values());
-      expect([...unique]).toHaveLength(1); // bump-version.mjs currentVersion 同款不变量
       // 种子清单代际配对：manifest 条目 version ≡ app-general package.json version
       // 与 packaging-guards「私有种子 private 标记」同款容忍：seeds/apps/
       // 是 gitignore 的 assemble 产物，CI 干净 checkout 未 assemble 时缺席——
