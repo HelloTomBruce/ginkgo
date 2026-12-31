@@ -1419,6 +1419,36 @@ async function main() {
     }
   }
 
+  // 11.6 skills 供给（0.9.0，docs/skills-mechanism-plan.md）：与 diagram 同判
+  // ——external + runtime 供给。plugins 树对 @ginkgolab/skills 的解析走
+  // runtime/packages/ginkgo-skills（发布形态：exports → dist，含 node:fs 面
+  // loader/resolver）。skills 无资产目录，pack → 解包即可。
+  {
+    console.log(`   - skills 代码形态就位（pack → 覆盖 packages/ginkgo-skills）...`);
+    const skillsDir = path.join(CLI_RUNTIME_DIR, "packages", "ginkgo-skills");
+    const l2Tmp = await fs.mkdtemp(path.join(os.tmpdir(), "ginkgo-skills-mirror-"));
+    try {
+      const { stdout } = await execFileAsync(
+        "pnpm",
+        ["pack", "--json", "--pack-destination", l2Tmp],
+        { cwd: path.join(REPO_ROOT, "packages", "ginkgo-skills"), maxBuffer: 128 * 1024 * 1024 }
+      );
+      const jsonStart = stdout.indexOf("{");
+      const parsedPack = JSON.parse(stdout.slice(jsonStart));
+      const packInfo = Array.isArray(parsedPack) ? parsedPack[0] : parsedPack;
+      const tgz = path.isAbsolute(packInfo.filename)
+        ? packInfo.filename
+        : path.join(l2Tmp, packInfo.filename);
+      await fs.mkdir(skillsDir, { recursive: true });
+      await execFileAsync("tar", ["-xzf", tgz, "-C", skillsDir, "--strip-components", "1"], {
+        maxBuffer: 128 * 1024 * 1024,
+      });
+      console.log(`     ✓ skills dist 就位`);
+    } finally {
+      await fs.rm(l2Tmp, { recursive: true, force: true });
+    }
+  }
+
   // 12. diagram 能力包资产断言：发布态必须携带完整规范/模板/提取脚本，
   // 且被剪成运行时形态（无 src/dist/test-fixtures）。缺失即图表能力在 CLI 安装态不可用。
   {

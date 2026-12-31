@@ -18,6 +18,9 @@ export const RUNTIME_SUPPLIED_L2: ReadonlySet<string> = new Set([
   "@ginkgolab/harness-core",
   "@ginkgolab/sandbox",
   "@ginkgolab/llm",
+  // 技能包（0.9.0，docs/skills-mechanism-plan.md）：external + runtime 供给
+  // （plugin 闭包经 runtime/packages/ginkgo-skills 解析，assemble 供给）
+  "@ginkgolab/skills",
 ]);
 
 /** 宿主私有层允许投影的契约包（单实例 / 运行时契约） */
