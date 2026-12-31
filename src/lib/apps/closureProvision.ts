@@ -178,8 +178,16 @@ export function resolveRuntimePackageSource(
   name: string,
   runtimeNm: string
 ): string | null {
-  if (name === "@ginkgolab/diagram") {
-    const candidate = path.join(runtimeNm, "..", "packages", "ginkgo-diagram");
+  // packages/ 供给形态（assemble 显式 pack → 覆盖）：diagram（资产/代码同根）
+  // 与 skills（0.9.0，external + runtime 供给）走 runtime/packages/<pkg>；
+  // 其余 runtime-supplied 包走 hoisted node_modules。
+  if (name === "@ginkgolab/diagram" || name === "@ginkgolab/skills") {
+    const candidate = path.join(
+      runtimeNm,
+      "..",
+      "packages",
+      name.replace("@ginkgolab/", "ginkgo-")
+    );
     return fssync.existsSync(path.join(candidate, "package.json")) ? candidate : null;
   }
   const candidate = path.join(runtimeNm, name);
