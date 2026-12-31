@@ -140,7 +140,10 @@ factory 级测试 + 接入规范增量章节。
 产物因此从 956K/1.1M 降到 140K/64K，也顺带消除了「内联 CJS 依赖导致 ESM 产物动态 require
 报错」的问题。`publishConfig` 覆盖语义已实测：**`pnpm pack` 生效、`npm pack` 不生效**。
 
-剩余待办：首版发布后引入 changesets 做多包版本协同（许可证已定为 MIT）。
+~~剩余待办：首版发布后引入 changesets 做多包版本协同~~ —— **2026-12 已完成**：接入 Changesets 3.x，按包独立版本、
+内部依赖 `workspace:^`（发布为 `^x.y.z`）、包级 tag 判定待发布；version 阶段自动为嵌入容器补 patch changeset，
+release workflow 按待发布集合选择性构建/发布。详见 [package-publishing.md](package-publishing.md) 与
+[package-independent-versioning-plan.md](package-independent-versioning-plan.md)。
 
 ### P2.6 · 单一应用模型（✅ 已落地 · 2026-12）
 

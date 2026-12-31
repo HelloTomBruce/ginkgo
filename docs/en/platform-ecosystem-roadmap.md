@@ -136,7 +136,11 @@ Any "bundle the whole package + global banner" approach breaks the boundaries (m
 artifacts dropped from 956K/1.1M to 140K/64K as a result, which also eliminated the problem of "inlined CJS dependencies causing dynamic require
 errors in ESM artifacts". The `publishConfig` override semantics were verified in practice: **`pnpm pack` honors it, `npm pack` does not**.
 
-Remaining TODO: after the first release, introduce changesets for multi-package version coordination (license already set to MIT).
+~~Remaining TODO: after the first release, introduce changesets for multi-package version coordination~~ — **completed 2026-12**:
+Changesets 3.x now drives per-package independent versions, internal dependencies use `workspace:^` (published as `^x.y.z`),
+release state is decided by per-package tags, the version step auto-adds patch changesets for embedding containers, and the
+release workflow selectively builds/publishes only the pending set. See [package-publishing.md](package-publishing.md)
+and [package-independent-versioning-plan.md](../package-independent-versioning-plan.md) (Chinese plan).
 
 ### P3 · Runtime Sandbox Distribution (Long Term · App-Store End State · Invest Only After the First Two Stages Prove the Ecosystem)
 

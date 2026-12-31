@@ -42,6 +42,11 @@ Ginkgo 智能体应用平台**统一模型与 Provider 规范契约、预设与�
 - `ModelCatalogRegistry`：支持动态扩展与自定义模型上下文注册。
 - `ensureProviderCatalog()` / `mergePresets()`：对接社区 `models.dev` 动态全量 Provider 目录拉取、过滤、本地 24h 缓存与内置预设无缝合并。
 
+### 5. Provider 身份头 (`providerTargets.ts`)
+- `buildIdentityHeaders(target, ctx)` / `formatUserAgent(version?)` 生成端点头身份（`User-Agent`、`x-opencode-session` 等）；
+- UA 的客户端版本缺省取 `@ginkgolab/models` 自己的 `package.json` 版本，可用 `ctx.version` 显式覆盖；
+- **独立版本下该版本不再等价于 CLI/平台版本**——若调用方需要声明平台版本，请显式传入 `version`。
+
 ---
 
 ## 安装与使用
