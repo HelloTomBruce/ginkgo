@@ -39,6 +39,25 @@ function Harness({
   );
 }
 
+describe("PlainDialog 内置关闭钮（closeLabel）", () => {
+  it("提供 closeLabel → 渲染右上角关闭钮，点击触发 onClose", () => {
+    const onClose = vi.fn();
+    render(<PlainDialog open onClose={onClose} label="测试" closeLabel="关闭弹窗">
+      <div>内容</div>
+    </PlainDialog>);
+    const btn = screen.getByRole("button", { name: "关闭弹窗" });
+    fireEvent.click(btn);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("缺省不渲染关闭钮（消费方自绘 chrome 时零重复）", () => {
+    render(<PlainDialog open onClose={vi.fn()} label="测试">
+      <div>内容</div>
+    </PlainDialog>);
+    expect(screen.queryByRole("button", { name: "关闭弹窗" })).toBeNull();
+  });
+});
+
 describe("PlainDialog", () => {
   it("渲染 role=dialog / aria-modal / aria-label", () => {
     render(<Harness />);

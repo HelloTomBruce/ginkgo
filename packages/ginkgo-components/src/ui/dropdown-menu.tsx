@@ -20,6 +20,12 @@ import { attachOverlayEsc } from "./overlayDismiss";
 export interface MenuItem {
   value: string;
   label: React.ReactNode;
+  /**
+   * 覆盖项的可访问名（当 label 为图标+短文本、需要携带上下文全名时使用，
+   * 如「存为模板 渠道复盘」——图标无文本，短文本缺上下文时读屏歧义）。
+   * 缺省用 label 的文本内容。
+   */
+  ariaLabel?: string;
   disabled?: boolean;
   /** 破坏性动作（删除等）：danger-fg 色 */
   danger?: boolean;
@@ -230,6 +236,7 @@ export function DropdownMenu({
           ref={panelRef}
           id={menuId}
           role="menu"
+          aria-label={ariaLabel}
           className={`absolute z-[var(--z-panel)] min-w-36 max-h-60 overflow-auto rounded-md border border-border bg-popover py-1 shadow-md ${
             flip ? "bottom-full mb-1" : "top-full mt-1"
           } ${align === "end" ? "right-0" : "left-0"} ${panelClassName ?? ""}`}
@@ -241,6 +248,7 @@ export function DropdownMenu({
                 id={`${menuId}-item-${i}`}
                 type="button"
                 role="menuitem"
+                aria-label={it.ariaLabel}
                 data-index={i}
                 disabled={it.disabled}
                 onClick={() => {

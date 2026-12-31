@@ -18,6 +18,7 @@
  * 宿主环境（非插件插槽）请优先用 ./dialog（Radix 版）。
  */
 import React, { useCallback, useEffect, useRef } from "react";
+import { X } from "lucide-react";
 import { createPortal } from "react-dom";
 
 export interface PlainDialogProps {
@@ -32,6 +33,12 @@ export interface PlainDialogProps {
   scrimClassName?: string;
   /** 初始焦点选择器（CSS selector），缺省取面板内第一个可聚焦元素 */
   initialFocusSelector?: string;
+  /**
+   * 内置关闭钮的可访问名（提供即渲染面板右上角 X 钮）。
+   * 缺省不渲染关闭钮——消费方自带头部关闭钮（或依赖 Escape/scrim）时不传，
+   * 避免 chrome 重复。
+   */
+  closeLabel?: string;
 }
 
 const FOCUSABLE =
@@ -45,6 +52,7 @@ export function PlainDialog({
   panelClassName = "bg-card border border-border rounded-xl shadow-xl max-w-lg w-full max-h-[88vh] overflow-y-auto",
   scrimClassName = "bg-black/25",
   initialFocusSelector,
+  closeLabel,
 }: PlainDialogProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   // 打开前的焦点元素与 body overflow，关闭时还原
@@ -124,8 +132,18 @@ export function PlainDialog({
         aria-label={label}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className={`focus:outline-none ${panelClassName}`}
+        className={`relative focus:outline-none ${panelClassName}`}
       >
+        {closeLabel ? (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={closeLabel}
+            className="absolute right-3 top-3 z-[var(--z-panel)] rounded-lg p-1.5 text-foreground-faint hover:text-foreground-subtle hover:bg-muted transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        ) : null}
         {children}
       </div>
     </div>,
